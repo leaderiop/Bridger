@@ -213,6 +213,7 @@ export const makeBuilds = ({ activationScopes, buildTimeout, cleanup, concurrenc
       const building: Building = { state: "starting", phase: "building", activation: number, running, config: undefined, unwanted: Deferred.makeUnsafe(), place: { state: "held" } }
       mint({ registration: r, running })
       become(w, r, building)
+      r.ranWith = new Map([...providers].flatMap(([id, { owner }]) => owner === "base" ? [] : [[id, nameOf(owner.registration)] as const]))
       w.event({ type: "build-started", ...about(r) })
       const activated: Effect.Effect<void> = Effect.updateContext(correlated(undefined, nextId)(activate(r, building)), () => madeReadyIn)
       w.after(Effect.andThen(scheduler.begins("build", nameOf(r), "system-start"), activated))

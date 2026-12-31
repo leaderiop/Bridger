@@ -353,7 +353,9 @@ it.effect("BEH-BR-197: nobody can change a value once it was approved", () => Ef
 it.effect("INV-BR-026: a fingerprinter alone changes no outcome, and a host asks the one it was built with", () => Effect.gen(function* () {
   const { asked, stamped } = fingerprints()
   const { host } = yield* installed([tunable()], { config: source })
-  yield* stamped(host.plugin("a").reconfigure(NextConfig.value({ n: 2 })))
+  // That of the caller alone is asked by nobody, which the caller is told.
+  expect(String(failureOf(yield* Effect.exit(stamped(host.plugin("a").reconfigure(NextConfig.value({ n: 2 }))))))).toContain("ConfigFingerprinter is provided to this call")
+  yield* host.plugin("a").reconfigure(NextConfig.value({ n: 2 }))
   expect(asked).toEqual([])
   const alone = yield* stamped(installed([tunable()], { config: source }))
   yield* alone.host.plugin("a").reconfigure(NextConfig.value({ n: 2 }))

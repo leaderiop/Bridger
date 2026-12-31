@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Checks the model of the stop protocol with TLC, and that each guard that is left out of it breaks the property that needs it.
+# Checks the models with TLC, and that each guard that is left out of one breaks the property that needs it.
 #   bash formal/check.sh        Needs Java 11 or later. The first run downloads TLC.
 set -u
 cd "$(dirname "$0")" || exit 1
@@ -19,11 +19,12 @@ actual="$( (sha256sum "$jar" 2>/dev/null || shasum -a 256 "$jar") | cut -d' ' -f
 cores="$(getconf _NPROCESSORS_ONLN)"
 # Three large cases run at once.
 workers=$((cores / 3)); [ "$workers" -gt 0 ] || workers=1
-tlc() { # <name> <config> <workers> [option ...]
+module=StopProtocolBounds
+tlc() { # <name> <config> <workers> [option ...], of $module
   local name=$1 config=$2 n=$3; shift 3
   # TLC unpacks its own modules there: two that share it can read each other's half-written files.
   mkdir "$out/$name.tmp"
-  java -Xmx3g -XX:+UseParallelGC -Djava.io.tmpdir="$out/$name.tmp" -cp "$jar" tlc2.TLC -workers "$n" -metadir "$out/$name.states" -config "$config" "$@" StopProtocolBounds >"$out/$name.log" 2>&1
+  java -Xmx3g -XX:+UseParallelGC -Djava.io.tmpdir="$out/$name.tmp" -cp "$jar" tlc2.TLC -workers "$n" -metadir "$out/$name.states" -config "$config" "$@" "$module" >"$out/$name.log" 2>&1
 }
 fail=0
 bad() { echo "FAIL $1: $2"; tail -n 150 "$out/$1.log"; fail=$((fail + 1)); }
@@ -53,14 +54,21 @@ tlc pair pair.cfg 1 &
   sed -i.bak 's/^PROPERTIES.*/PROPERTIES RemovalsEnd/' "$out/unattended.cfg"
   tlc unattended "$out/unattended.cfg" 1
 ) &
+(
+  module=ListTurns; tlc turns turns.cfg 1; tlc turns-two turns-two.cfg 1 -coverage 1
+  for m in blind-queue no-refusal no-look-ahead; do mutant "$m" turns-two.cfg; tlc "$m" "$out/$m.cfg" 1; done
+  module=BuildWork; tlc build-work build-work.cfg 1 -coverage 1
+  for m in unknown-jobs forgets-inner; do mutant "$m" build-work.cfg; tlc "$m" "$out/$m.cfg" 1; done
+) &
 wait
 
-for case in pair chain diamond liveness family used nested family-liveness deaths family-deaths deaths-liveness; do passes "$case"; done
+for case in pair chain diamond liveness family used nested family-liveness deaths family-deaths deaths-liveness turns turns-two build-work; do passes "$case"; done
 # In neither of the two that count them.
 idle() { grep -E '^<[A-Za-z]+ line .*>: 0:0$' "$out/$1.log" | cut -d' ' -f1 | sort -u; }
 never="$(comm -12 <(idle used) <(idle family-deaths))"
 for case in used family-deaths; do grep -qE '^<Take line .*>: [0-9]+:[1-9]' "$out/$case.log" || bad "$case" "TLC did not say which actions were taken"; done
 [ -z "$never" ] || bad used "actions that never happen: $never"
+for case in turns-two build-work; do [ -z "$(idle "$case")" ] || bad "$case" "actions that never happen: $(idle "$case")"; done
 breaks no-leases "Invariant NoCloseUnderLease is violated"
 breaks early-release "Invariant NoCloseUnderLease is violated"
 breaks no-dependents "Invariant DependentsCloseFirst is violated"
@@ -73,5 +81,10 @@ breaks alone-at-once "Invariant DependentsCloseFirst is violated"
 breaks orphans "Invariant ChildrenGoFirst is violated"
 breaks unattended "Temporal properties were violated"
 breaks no-take-along "Temporal properties were violated"
+breaks blind-queue "Temporal properties were violated"
+breaks no-refusal "Temporal properties were violated"
+breaks no-look-ahead "Invariant WholeSeesItself is violated"
+breaks unknown-jobs "Invariant JobsHaveWhatTheyUse is violated"
+breaks forgets-inner "Invariant JobsHaveWhatTheyUse is violated"
 echo "formal: $fail failure(s)"
 exit $((fail > 0))

@@ -1,6 +1,7 @@
 // Effect forgets the finalizers of a scope that has closed. This keeps the failed ones of an activation, so that
 // `retryCleanup` can run them again (references/core BEH-BR-074), through the public `Layer.MemoMap` and `Scope.state` alone.
 import { Effect, Exit, Layer, Predicate, type Cause, type Scope } from "effect"
+import { endingItsWork } from "./layerWork.js"
 
 export interface KeptFinalizers {
   /** For the build: sees the scope of every layer built through it, which hangs on no parent. */
@@ -49,7 +50,7 @@ export const keepFinalizers = (root: Scope.Scope, onFailure: (cause: Cause.Cause
       return inner.getOrElseMemoize(layer, scope, (_, own) => {
         roots.push(own)
         // Effect closes a layer that fails, and those only it uses, as part of the build, before the host closes the activation.
-        return Effect.onError(build(memoMap, own), () => Effect.sync(watchAll))
+        return Effect.onError(endingItsWork(own, build(memoMap, own)), () => Effect.sync(watchAll))
       })
     })
   }

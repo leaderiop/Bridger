@@ -17,7 +17,7 @@ const make = ({ authorize = () => Effect.void, take = () => Effect.void }: { rea
   const nextId = Effect.sync(() => `id-${++ids}`)
   const audit = yield* makeAuditWriter({ hostId: "h", nextId, timeout: 10_000, sink: { record: (r) => Effect.andThen(take(r), Effect.sync(() => { records.push(r); steps.push(r.phase) })) } })
   const oversight = makeOversight({
-    attribution: {}, audit, gate: { authorize: (request) => Effect.andThen(Effect.sync(() => { steps.push("gate") }), authorize(request)) }, fingerprinter: undefined, refusalList: undefined, nextId, redacted: (_tag) => ({ _tag, message: "redacted" }),
+    attribution: {}, audit, gate: { authorize: (request) => Effect.andThen(Effect.sync(() => { steps.push("gate") }), authorize(request)) }, fingerprinter: undefined, refusalList: undefined, withoutPorts: [], nextId, redacted: (_tag) => ({ _tag, message: "redacted" }),
     controls: { timeouts: { build: Duration.seconds(60), close: "forever", drain: "forever", shutdown: Duration.seconds(60), gate: Duration.seconds(60), audit: Duration.seconds(10), fingerprint: Duration.seconds(5), capability: Duration.seconds(5), callLog: Duration.seconds(1) } }, registry
   })
   const change = <E = never>(outcome: Outcome<string, E> = done("changed")) => () => Effect.sync(() => { steps.push("change"); return outcome })

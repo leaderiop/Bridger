@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-BEH-11                                               |
-> | Revision       | 0.33                                                         |
+> | Revision       | 0.34                                                         |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.33 (2026-12-30): BEH-BR-098: a source of a realm is made once (CCR-BR-168)<br>0.32 (2026-12-30): BEH-BR-097: a field that the plugin does not know is told (CCR-BR-162)<br>0.31 (2026-12-30): `Plugin.Config` gives `config`, as `make` is given it (CCR-BR-159)<br>0.30 (2026-12-30): BEH-BR-101: a plain value is a defect that says what to give (CCR-BR-157)<br>0.29 (2026-12-30): BEH-BR-103: `ConfigInvalid` has a `reason`; BEH-BR-097: the message names the plugin once (CCR-BR-156)<br>0.28 (2026-12-30): BEH-BR-097: what a missing configuration is told with (CCR-BR-153)<br>0.27 (2026-12-30): BEH-BR-099: any rollback brings the override back (CCR-BR-150)<br>0.26 (2026-12-30): BEH-BR-097: settings that may all be left out (CCR-BR-144)<br>0.25 (2026-12-29): BEH-BR-102: the rule holds for both functions that make a definition (CCR-BR-124)<br>0.24 (2026-12-29): BEH-BR-098: a function is told the realm, and a realm can have a source of its own (CCR-BR-117)<br>0.23 (2026-12-29): BEH-BR-097 and 100: `value` lacks the volatile fields, and a build names them; BEH-BR-099 and 101: `NextConfig` for `replace` and `reconfigure`, unknown fields of a value are refused; BEH-BR-101: `reconfigure` takes `StopOptions`, and its change is dropped when the stop is undone (CCR-BR-110)<br>0.22 (2026-12-29): Lazy registrations exist (CCR-BR-106)<br>0.21 (2026-12-29): Source: `Operations.ts` (CCR-BR-094)<br>0.20 (2026-12-29): Source: `Configuration.ts` (CCR-BR-093)<br>0.19 (2026-12-29): Source: `ConfigFingerprinter.ts` (CCR-BR-091)<br>0.18 (2026-12-29): `unmount` belongs to the handle of a child (CCR-BR-078)<br>0.17 (2026-12-29): BEH-BR-099 and BEH-BR-101: `reconfigure(ref, { config } | "source")`; `replace` can bring an override (CCR-BR-076)<br>0.16 (2026-12-28): Source: the gate, the fingerprints and the audit trail apply to `reconfigure`; an override is a copy of what the call gave (CCR-BR-059)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-11) |
+> | Change History | 0.34 (2026-12-30): BEH-BR-100: to read a volatile field of `config` fails (CCR-BR-169)<br>0.33 (2026-12-30): BEH-BR-098: a source of a realm is made once (CCR-BR-168)<br>0.32 (2026-12-30): BEH-BR-097: a field that the plugin does not know is told (CCR-BR-162)<br>0.31 (2026-12-30): `Plugin.Config` gives `config`, as `make` is given it (CCR-BR-159)<br>0.30 (2026-12-30): BEH-BR-101: a plain value is a defect that says what to give (CCR-BR-157)<br>0.29 (2026-12-30): BEH-BR-103: `ConfigInvalid` has a `reason`; BEH-BR-097: the message names the plugin once (CCR-BR-156)<br>0.28 (2026-12-30): BEH-BR-097: what a missing configuration is told with (CCR-BR-153)<br>0.27 (2026-12-30): BEH-BR-099: any rollback brings the override back (CCR-BR-150)<br>0.26 (2026-12-30): BEH-BR-097: settings that may all be left out (CCR-BR-144)<br>0.25 (2026-12-29): BEH-BR-102: the rule holds for both functions that make a definition (CCR-BR-124)<br>0.24 (2026-12-29): BEH-BR-098: a function is told the realm, and a realm can have a source of its own (CCR-BR-117)<br>0.23 (2026-12-29): BEH-BR-097 and 100: `value` lacks the volatile fields, and a build names them; BEH-BR-099 and 101: `NextConfig` for `replace` and `reconfigure`, unknown fields of a value are refused; BEH-BR-101: `reconfigure` takes `StopOptions`, and its change is dropped when the stop is undone (CCR-BR-110)<br>0.22 (2026-12-29): Lazy registrations exist (CCR-BR-106)<br>0.21 (2026-12-29): Source: `Operations.ts` (CCR-BR-094)<br>0.20 (2026-12-29): Source: `Configuration.ts` (CCR-BR-093)<br>0.19 (2026-12-29): Source: `ConfigFingerprinter.ts` (CCR-BR-091)<br>0.18 (2026-12-29): `unmount` belongs to the handle of a child (CCR-BR-078)<br>0.17 (2026-12-29): BEH-BR-099 and BEH-BR-101: `reconfigure(ref, { config } | "source")`; `replace` can bring an override (CCR-BR-076)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-11) |
 
 ---
 
@@ -283,6 +283,13 @@ schema's top-level fields; a definition that declares `volatile` without
 `config` is also `InvalidDefinition`. A misspelt volatile name would
 otherwise turn every change to the intended field into a silent restart, or
 a correct name into nothing at all.
+
+```
+REQUIREMENT: To read a volatile field of `config` all the same, as a getter of a `Schema.Class` or code
+             without types may, MUST throw an error that names the plugin and the field and says to
+             read it from `current`. The field MUST NOT be enumerable, so a copy and JSON of `config`
+             go without it (CCR-BR-169).
+```
 
 ## BEH-BR-101: reconfigure validates first, then restarts
 

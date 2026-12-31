@@ -445,7 +445,7 @@ The prototype is not evidence for any requirement (CCR-BR-004); a citation says 
 | BEH-BR-323 | Prototyped | src/host.ts:2982 | — |
 | BEH-BR-324 | Prototyped | src/errors.catalog.ts:30 | — |
 | BEH-BR-325 | Tested | src/gxp.ts:67 | test/sec-undo-binding.test.ts:2 |
-| BEH-BR-326 | Prototyped | src/host.ts:3138 | — |
+| BEH-BR-326 | Prototyped | src/errors.catalog.ts:111 | — |
 | BEH-BR-327 | Tested | src/audit-chain.ts:438 | test/sec-reversibility.test.ts:1 |
 | BEH-BR-328 | Specified | — | — |
 | BEH-BR-329 | Prototyped | src/realms.ts:1 | — |

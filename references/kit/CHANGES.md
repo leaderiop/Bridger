@@ -70,6 +70,7 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `kit/behaviors/07-error-catalog.md`
 
+- 0.46 (2026-12-29): `ChildNotAllowed`: "undeclared child"; `AccessDenied` is not for a child; what mends a `PolicyMismatch` (CCR-KT-025)
 - 0.45 (2026-12-29): `IncompatibleContract`: `dependent` and `provider`; `ContributionUnavailable`: who raises it (CCR-KT-024)
 - 0.44 (2026-12-29): `WouldDeadlock`: also from `awaitActive` (CCR-KT-023)
 - 0.43 (2026-12-29): `OperationRejected`: also for another configuration (CCR-KT-022)

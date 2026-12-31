@@ -233,7 +233,7 @@ it.effect("BEH-BR-326: a caller that goes stops nothing, and the next list waits
   expect(states(yield* host.awaitIdle())).toEqual({ a: "active", b: "active" })
 }))
 
-it.effect("BEH-BR-326: who holds a plugin, or builds one, cannot wait for all of them", () => Effect.gen(function* () {
+it.effect("BEH-BR-326: who holds a plugin cannot take it away with a list; a build can apply one that does not touch its own", () => Effect.gen(function* () {
   const { host } = yield* closable()
   yield* host.reconcile("default", [listing(a)], whole)
   expect(yield* Effect.flip(host.use(A, () => host.reconcile("default", [], whole)))).toMatchObject({ _tag: "WouldDeadlock", id: "a" })
@@ -241,7 +241,7 @@ it.effect("BEH-BR-326: who holds a plugin, or builds one, cannot wait for all of
   const built: Array<unknown> = []
   yield* host.install(Plugin.fromLayer({ id: "p", requires: [], provides: [], build: Layer.effectDiscard(Effect.flatMap(Effect.exit(host.reconcile("default", [], whole)), (exit) => Effect.sync(() => { built.push(failureOf(exit)) }))) }))
   yield* host.awaitIdle()
-  expect(built).toMatchObject([{ _tag: "WouldDeadlock", id: "p" }])
+  expect(built).toEqual([undefined])
 }))
 
 it.effect("BEH-BR-322: once the failure is told, what the list had stopped runs again", () => Effect.gen(function* () {

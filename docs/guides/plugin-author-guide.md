@@ -259,7 +259,8 @@ export const inviter = Plugin.define({
 `Plugin.Runtime` has two ways to run work of the plugin. `background` is for
 `make`: the work belongs to what `make` acquires, and is gone if the build
 fails. `start` is for a method: the call returns at once, and the work goes on
-until it ends or the plugin stops.
+until it ends or the plugin stops. If `make` calls such a method and then fails,
+the work ends before anything is released.
 
 ```ts product
 // digest.ts

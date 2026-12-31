@@ -8,7 +8,7 @@ import { declaredIn } from "./internal/declared.js"
 import { OPTIONAL } from "./internal/optional.js"
 import type { Partly } from "./Contract.js"
 import { manifestOf, type ManifestDetails } from "./internal/manifestOf.js"
-import type { Gives, GivesWork, Returned, Unrun, Whole } from "./internal/work.js"
+import type { GivesWork, Returned, Unrun, Whole } from "./internal/work.js"
 import type { PluginPrincipal } from "./internal/principal.js"
 import type { FromJson, PluginManifest } from "./internal/manifest.js"
 
@@ -67,7 +67,7 @@ export interface RuntimeShape {
   readonly background: <A, E, R, const O extends BackgroundOptions = {}>(name: string, effect: Effect.Effect<A, E, R> & Alone<R> & Whole<A> & Decided<E, NoInfer<O>>, options?: O & { readonly [K in Exclude<keyof O, keyof BackgroundOptions>]: never }) => Effect.Effect<void, never, Scope.Scope>
   /**
    * `background` for a method of a service, which has no scope to end with: the work goes on until it ends or the plugin does, whoever
-   * asked for it. It always says `onFailure`, as any work can crash: with "fail-plugin" one bad call stops the service for everybody. In a build use `background`, whose work ends before what the build acquired is released, also when the build fails.
+   * asked for it. It always says `onFailure`, as any work can crash: with "fail-plugin" one bad call stops the service for everybody. In a build use `background`. A method that `make` itself calls may use this all the same: when the build fails, the work ends before anything is released.
    *
    * @example
    * ```ts
@@ -267,10 +267,10 @@ type Faults<A, S, Id extends string> = S extends object
   ? { [N in keyof S]-?: N extends keyof A ? [A[N], GivesWork<A[N], S[N]>] extends [S[N], false] ? never : `${Text<N>} ${Reason<A[N], S[N], Id>}` : Record<never, never> extends Pick<S, N> ? never : `${Text<N>} is missing` }[keyof S]
   : "it has another type"
 /**
- * Which members of the services give work. A mapped type, so that it is the same for the same service, also while that is generic. With `-?`
+ * Which members of the services `A` give work that those of `I` do not. A mapped type, so that it is the same for the same service, also while that is generic. With `-?`
  * the compiler looks at the flags: without it, it takes what holds between the services for what holds between these.
  */
-type WorkIn<A> = { [N in keyof A]-?: { [K in keyof A[N]]: Gives<A[N][K]> } }
+type WorkIn<A, I> = { [N in keyof A]-?: { [K in keyof A[N]]: N extends keyof I ? K extends keyof I[N] ? GivesWork<A[N][K], I[N][K]> : false : false } }
 /** The members of a service that a provider may leave out. */
 type MayLack<S> = { [N in keyof S]-?: Record<never, never> extends Pick<S, N> ? N : never }[keyof S]
 type FirstOf<N> = N extends `${infer First}${string}` ? Lowercase<First> : never
@@ -295,7 +295,7 @@ type SuccessOf<M> = M extends Effect.Effect<infer A, unknown, unknown> ? A : nev
  * inside `make`. The check has this form, one conditional and no `infer`, so that it also holds for a `provides` or `requires` that is generic.
  */
 type Checked<Id extends string, M, P, Uses, Fits> = [unknown] extends [M] ? Fits
-  : [Made<M>, SuccessOf<Made<M>>, Unnamed<SuccessOf<Made<M>>, P>, MisspeltIn<SuccessOf<Made<M>>, P>, WorkIn<SuccessOf<Made<M>>>] extends [Effect.Effect<unknown, unknown, Uses>, Implementation<P>, never, never, WorkIn<Implementation<P>>] ? Fits & M : Explained<Problem<Id, Made<M>, P, Uses>, M, Fits>
+  : [Made<M>, SuccessOf<Made<M>>, Unnamed<SuccessOf<Made<M>>, P>, MisspeltIn<SuccessOf<Made<M>>, P>, WorkIn<SuccessOf<Made<M>>, Implementation<P>>] extends [Effect.Effect<unknown, unknown, Uses>, Implementation<P>, never, never, WorkIn<Implementation<P>, Implementation<P>>] ? Fits & M : Explained<Problem<Id, Made<M>, P, Uses>, M, Fits>
 /** Where only the types differ, the compiler shows best where: it compares `M` with `Fits`. */
 type Explained<Why, M, Fits> = [Why] extends [`${string} ${"returns another type" | "succeeds with another type" | "has another type"}`] ? M extends Fits ? Why : Fits : Why
 

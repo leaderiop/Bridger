@@ -113,7 +113,7 @@ test("a realm takes the ids of its own plugins, and its calls may find that it i
   expect(host.reconcile).type.toBeCallableWith("shop", [], { prune: false })
   expect(host.reconcile).type.not.toBeCallableWith("shop", [], { prune: { drain: "1 second" } })
   expect(Desired.overlay).type.not.toBeCallableWith([], [placed])
-  expect(effectOf(realm.reconcile("default", [{ plugin: row.plugin }], { onFailure: "report" })).e).type.toBe<Exclude<Refusal, OperationRejected> | HostClosed | UnknownRealm>()
+  expect(effectOf(realm.reconcile("default", [{ plugin: row.plugin }], { onFailure: "report" })).e).type.toBe<Exclude<Refusal, OperationRejected> | HostClosed | WouldDeadlock | UnknownRealm>()
   expect(host.plugin("a").replace).type.not.toBeCallableWith(Plugin.group({ id: "suite" }, []), { config: NextConfig.source, realm: "tenant" })
 })
 
@@ -139,15 +139,15 @@ test("an operation fails only with what its row of the legality tables allows", 
   expect(host.plugin("a").replace).type.not.toBeCallableWith("a")
   // The host can always be shut down, whatever the state of its audit trail.
   // The gate answers for each change of a list, so its refusal is in the report.
-  expect(effectOf(host.reconcile("default", [], { onFailure: "report" })).e).type.toBe<Exclude<Refusal, OperationRejected> | HostClosed>()
+  expect(effectOf(host.reconcile("default", [], { onFailure: "report" })).e).type.toBe<Exclude<Refusal, OperationRejected> | HostClosed | WouldDeadlock>()
   // What a call fails with depends on what it does about a failure; without a word it fails.
   expect(effectOf(host.reconcile("shop", [])).e).type.toBe<ReconcileFailure<"fail">>()
   expect(effectOf(host.reconcile("shop", [], { drain: "1 second", timeout: "1 second" })).e).type.toBe<ReconcileFailure<"fail">>()
   expect(effectOf(realm.reconcile("shop", [], { onFailure: "undo", timeout: "1 second" })).e).type.toBe<ReconcileFailure<"undo"> | UnknownRealm>()
   expect(effectOf(host.reconcile("shop", [], options)).e).type.toBe<ReconcileFailure<OnListFailure>>()
-  expect<ReconcileFailure<"report">>().type.toBe<Exclude<Refusal, OperationRejected> | HostClosed>()
+  expect<ReconcileFailure<"report">>().type.toBe<Exclude<Refusal, OperationRejected> | HostClosed | WouldDeadlock>()
   expect<ReconcileFailure<"fail">>().type.toBe<ReconcileFailure<"report"> | ListNotApplied>()
-  expect<ReconcileFailure<"undo">>().type.toBe<ReconcileFailure<"report"> | ApplyRolledBack | PartialApply | WouldDeadlock>()
+  expect<ReconcileFailure<"undo">>().type.toBe<ReconcileFailure<"report"> | ApplyRolledBack | PartialApply>()
   // It does not wait, so there is nothing to limit.
   expect(host.reconcile).type.not.toBeCallableWith("shop", [], { onFailure: "report", timeout: "1 second" })
   // A list has a name.

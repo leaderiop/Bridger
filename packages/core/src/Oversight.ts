@@ -73,6 +73,8 @@ export interface ListCall extends Call {
   readonly undoing: (made: Origin) => Ask
   /** Fails when nothing more may be changed: the host closes, or can no longer record it. */
   readonly mayGoOn: Effect.Effect<void, HostClosed | AuditUnavailable>
+  /** Done once the call has ended, with its outcome on record: `overseen` sees to that, however it ends. */
+  readonly ended: Effect.Effect<void>
   /** Fails when one of these needs a reason and the caller gave none. */
   readonly reasonFor: (operations: ReadonlyArray<Mutation>) => Effect.Effect<void, ReasonRequired>
 }
@@ -98,7 +100,7 @@ const rejection = ({ by, reason }: Refused | { readonly by: "host"; readonly rea
 /** How many of the changes of a `reconcile` have a record of their own. */
 interface Tally { children: number }
 /** What a call is to others: by itself, a `reconcile`, one of the changes of that, or the host's own undo of what `made` it, as a part `of` another call. */
-type Role = { readonly as: "alone" } | { readonly as: "list"; readonly list: ListScope; readonly tally: Tally } | { readonly as: "entry"; readonly of: Origin; readonly tally: Tally } | { readonly as: "undo"; readonly of: Origin; readonly made: Origin; readonly tally: Tally }
+type Role = { readonly as: "alone" } | { readonly as: "list"; readonly list: ListScope; readonly tally: Tally; readonly ended: Deferred.Deferred<void> } | { readonly as: "entry"; readonly of: Origin; readonly tally: Tally } | { readonly as: "undo"; readonly of: Origin; readonly made: Origin; readonly tally: Tally }
 /** Its target is a realm and no plugin, so that there is no definition to name. */
 const isOfRealm = (operation: Mutation) => operation === "defineRealm" || operation === "retireRealm"
 /** The record that it follows from. */
@@ -109,7 +111,7 @@ const causeOf = (role: Role): string | undefined => {
   }
 }
 
-export const makeOversight = ({ attribution, audit, controls, fingerprinter, gate, nextId, redacted, refusalList, registry }: {
+export const makeOversight = ({ attribution, audit, controls, fingerprinter, gate, nextId, redacted, refusalList, registry, withoutPorts }: {
   readonly attribution: AttributionPolicy
   readonly audit: AuditWriter | undefined
   readonly gate: OperationGate["Service"] | undefined
@@ -118,6 +120,8 @@ export const makeOversight = ({ attribution, audit, controls, fingerprinter, gat
   readonly fingerprinter: unknown
   readonly controls: Pick<HostControls, "timeouts">
   readonly nextId: Effect.Effect<string>
+  /** The ids of the ports that the host was made without. */
+  readonly withoutPorts: ReadonlyArray<string>
   /** Makes a text of the plugin's own fit for a record. */
   readonly redacted: (tag: string, message: string) => NonNullable<AuditRecord["error"]>
   readonly registry: Pick<Registry, "life" | "catalog">
@@ -232,7 +236,7 @@ export const makeOversight = ({ attribution, audit, controls, fingerprinter, gat
       return yield* outcome.exit
     })
     const run = Effect.uninterruptibleMask((waits) => Effect.gen(function* () {
-      const found = (yield* waits(check)) ?? {}, over = Deferred.makeUnsafe<void>()
+      const found = (yield* waits(check)) ?? {}, over = role.as === "list" ? role.ended : Deferred.makeUnsafe<void>()
       // The trail may have ended meanwhile. From here on a shutdown waits for this call.
       if (isClosing(registry) && !o.closes) return yield* new HostClosed()
       owing.set(over, o)
@@ -249,24 +253,29 @@ export const makeOversight = ({ attribution, audit, controls, fingerprinter, gat
     const mine: Origin = { ...from, request: { operation, ...only("target", target) } }
     return following(mine)(plain(mine, change))
   })
+  /** A policy that the caller has and the host does not is one that the application takes to be in force. Plugins never see it: they have no service of their caller. */
+  const reached = Effect.flatMap(Effect.context<never>(), ({ mapUnsafe }) => {
+    const missed = withoutPorts.filter((id) => mapUnsafe.has(id))
+    return missed.length === 0 ? Effect.void : Effect.die(new Error(`Bridger: ${missed.join(", ")} is provided to this call, but the host was made without it and never asks it: give it to the host, as with \`Bridger.layer({ requires: [...] }).pipe(Layer.provide(...))\`, where \`requires\` has the compiler see to it. If this host is to go without, do not provide it to whoever calls the host`))
+  })
   /** What comes before every call that somebody makes: who that is, and under which id it runs. */
   const attributed = <A, E>(operation: Mutation, { context }: OperationOptions = {}, alsoFor: (() => ReadonlyArray<Mutation>) | undefined, run: (who: Who) => Overseen<A, E>): Overseen<A, E> => Effect.suspend(() => {
     if (isClosing(registry) && operation !== "shutdown") return Effect.fail(new HostClosed())
-    return Effect.flatMap(actingOwner, (owner) => Effect.flatMap(checkAttribution(operation, context, operation === "acknowledgeAuditDegraded" ? { require: true, requireReason: [operation] } : attribution, alsoFor), (who) =>
+    return Effect.flatMap(Effect.andThen(operation === "shutdown" ? Effect.void : reached, actingOwner), (owner) => Effect.flatMap(checkAttribution(operation, context, operation === "acknowledgeAuditDegraded" ? { require: true, requireReason: [operation] } : attribution, alsoFor), (who) =>
       correlated(context?.correlationId, nextId)(run({ ...who, correlationId: context?.correlationId, onBehalfOf: owner && refOf(owner.running.principal) }))))
   })
 
   return {
     byCaller: (options) => (operation, subject, change) => attributed(operation, options, undefined, (who) => isWired ? overseen(operation, who, subject, change, { as: "alone" }) : plainly(operation, subject.target, change)),
     byList: (options, list, alsoFor, change) => attributed("reconcile", options, alsoFor, (who) => {
-      const tally: Tally = { children: 0 }
+      const tally: Tally = { children: 0 }, ended = Deferred.makeUnsafe<void>()
       return overseen("reconcile", who, {}, (call) => change({
-        ...call,
+        ...call, ended: Deferred.await(ended),
         ask: (operation, subject, change) => isWired ? overseen(operation, who, subject, change, { as: "entry", of: call.origin, tally }) : plainly(operation, subject.target, change),
         undoing: (made) => (operation, subject, change) => isWired ? overseen(operation, who, subject, change, { as: "undo", of: call.origin, made, tally }) : plainly(operation, subject.target, change),
         mayGoOn: Effect.suspend((): Effect.Effect<void, HostClosed | AuditUnavailable> => isClosing(registry) ? Effect.fail(new HostClosed()) : intact("reconcile")),
         reasonFor: (operations) => Effect.suspend(() => lacksReason(attribution, who.reason, () => operations) ?? Effect.void)
-      }), { as: "list", list, tally })
+      }), { as: "list", list, tally, ended })
     }),
     undoing: ({ origin, who }) => (operation, subject, change) => who ? overseen(operation, who, subject, change, { as: "undo", of: origin, made: origin, tally: { children: 0 } }) : plain(origin, change),
     closing: (change) => correlated(undefined, nextId)(audit ? Effect.orDie(overseen("shutdown", { actor: Actor.system, annotations: undefined, correlationId: undefined, onBehalfOf: undefined, reason: undefined }, {}, change, { as: "alone" })) : plainly("shutdown", undefined, change)),
