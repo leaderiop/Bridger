@@ -816,7 +816,8 @@ it.effect("BEH-BR-144: events that set each other off end at the cap, with the c
     yield* settle
   }))
   expect(told).toBe(16)
-  expect(seen).toMatchObject([{ type: "listener-failed", message: "events nest deeper than emitDepthCap, 3: test/told -> test/told -> test/told -> test/told" }])
+  // The one that went too far is told, and none of those around it.
+  expect(seen).toMatchObject([{ type: "listener-failed", event: "test/found", message: "events nest deeper than emitDepthCap, 3: test/found -> test/asked -> test/found -> test/asked" }, { type: "listener-failed", message: "events nest deeper than emitDepthCap, 3: test/told -> test/told -> test/told -> test/told" }])
 }))
 
 it.effect("BEH-BR-008: the bounds of the bus must be positive integers", () => Effect.gen(function* () {

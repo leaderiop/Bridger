@@ -38,15 +38,35 @@ it.effect("BEH-BR-282: a service that somebody has kept is a defect that says so
   expect(failureOf(yield* Effect.exit(begun))).toMatchObject(ended)
 }))
 
+it.effect("BEH-BR-282: so is a stream that somebody has kept, and what stands under one name of the service", () => Effect.gen(function* () {
+  class Feed extends Context.Service<Feed, { readonly all: Stream.Stream<number>; readonly from: (n: number) => Stream.Stream<number>; readonly orders: { readonly count: Effect.Effect<number>; readonly get: (n: number) => Effect.Effect<number> }; readonly state: { seen: number; readonly see: () => void } }>()("test/Feed") {}
+  const { host } = yield* installed([Plugin.define({ id: "feed", provides: { feed: Feed } }, () => Effect.succeed({ feed: {
+    all: Stream.make(1, 2), from: (n: number) => Stream.make(n), orders: { count: Effect.succeed(3), get: (n: number) => Effect.succeed(n) }, state: { seen: 0, see() { this.seen++ } }
+  } }))])
+  const kept = yield* host.use(Feed, Effect.succeed), begun = kept.from(7)
+  expect([yield* Stream.runCollect(kept.all), yield* Stream.runCollect(begun), yield* kept.orders.count, yield* kept.orders.get(5)]).toEqual([[1, 2], [7], 3, 5])
+  expect([kept.all === kept.all, kept.orders === kept.orders]).toEqual([true, true])
+  // One that holds a value too is no part of the service, but something that it hands out.
+  kept.state.seen = 4
+  kept.state.see()
+  expect(kept.state.seen).toBe(5)
+  yield* host.remove("feed")
+  const ended = { _tag: "ServiceEnded", serviceId: "test/Feed", provider: id("feed") }
+  for (const late of [Stream.runDrain(kept.all), Stream.runDrain(begun), Effect.suspend(() => Stream.runDrain(kept.from(1))), kept.orders.count, Effect.suspend(() => kept.orders.get(1))])
+    expect(failureOf(yield* Effect.exit(late))).toMatchObject(ended)
+}))
+
 it.effect("BEH-BR-081: a use that answers with work which it did not run is told of; a value that is also an Effect is not", () => Effect.gen(function* () {
   const { layer, lines } = logged(), { host } = yield* installed([service("a", A, [])]), told = Effect.sync(() => warnings(lines, "did not run").length)
   yield* Effect.gen(function* () {
     yield* host.use(A, () => Effect.succeed(Effect.log("later")))
     expect(yield* told).toBe(1)
+    yield* host.use(A, () => Effect.succeed(Stream.empty))
+    expect(warnings(lines, "a use of service test/A succeeds with a Stream that it did not run")).toHaveLength(1)
     yield* host.use(A, () => Effect.exit(Effect.void))
     yield* host.use(A, () => Effect.flip(host.remove("nobody")))
     yield* host.use(A, () => Effect.succeed(B))
-    expect(yield* told).toBe(1)
+    expect(yield* told).toBe(2)
   }).pipe(Effect.provide(layer))
   expect(warnings(lines, "a use of service test/A succeeds with an Effect that it did not run")).toHaveLength(1)
 }))

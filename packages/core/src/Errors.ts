@@ -1,7 +1,7 @@
 // Tagged errors (ADR-BR-008): identifiers and messages only, never a configuration value, a key or a raw cause.
 // `message` is for people and its text may change; programs read `_tag` and the fields.
-import { Schema } from "effect"
-import { type Blocker, Causes, DEFAULT, Failure, InactivePlugin, ListOperation, Mutation, Operation, PluginId, StopLeft } from "./Snapshot.js"
+import { Predicate, Schema } from "effect"
+import { Blocker, Causes, DEFAULT, Failure, InactivePlugin, ListOperation, Mutation, Operation, PluginId, StopLeft } from "./Snapshot.js"
 
 const Plugin = PluginId.fields
 const Service = { serviceId: Schema.String }
@@ -18,11 +18,13 @@ const doing = (kind: "listen" | "emit" | "contribute") => {
 }
 const howItIs = (x: Exclude<InactivePlugin, { readonly state: "waiting" }> | Extract<Blocker["provider"], { readonly state: "waiting" }>) => x.state === "failed" ? `failed: ${x.failure.message}` : `is ${x.state}`
 const blockedBy = ({ provider, serviceId }: Blocker) => `${serviceId}, ${provider ? `whose provider ${named(provider)} ${howItIs(provider)}` : "which nobody provides"}`
+const whyWaiting = ({ waitsFor }: { readonly waitsFor: ReadonlyArray<Blocker> }) => waitsFor.length === 0 ? "is waiting" : `waits for ${waitsFor.map(blockedBy).join("; and for ")}`
 /** Why a plugin does not run, after its name. */
 export const whyInactive = (x: InactivePlugin): string => {
-  if (x.state !== "waiting") return howItIs(x)
-  return x.waitsFor.length === 0 ? "is waiting" : `waits for ${x.waitsFor.map(blockedBy).join("; and for ")}`
+  return x.state === "waiting" ? whyWaiting(x) : howItIs(x)
 }
+/** Why a plugin that was to come up has not. */
+export const whyDown = (x: ReplaceRolledBack["failure"]): string => "phase" in x ? x.message : `it ${whyWaiting(x)}`
 /** What kept a plugin from stopping in time. */
 const heldUpBy = (leases: number) => {
   if (leases === 0) return "was still starting or stopping"
@@ -102,10 +104,12 @@ export class IncompatibleContract extends Schema.TaggedError<IncompatibleContrac
   dependent: Schema.Union([PluginId, Schema.Struct({ registry: Schema.String })]),
   provider: Schema.Union([PluginId, Schema.Literals(["base", "application"])]),
   required: Schema.String, provided: Schema.optionalKey(Schema.String),
+  /** Of an extension point that takes only what was built with a version in that range, which that of the dependent is not. */
+  accepts: Schema.optionalKey(Schema.String),
   missingMethods: Schema.Array(Schema.String), mismatchedMethods: Schema.Array(Schema.String)
 }) {
   override get message() {
-    const wrong = [...this.missingMethods.map((name) => `without ${name}`), ...this.mismatchedMethods.map((name) => `with another ${name}`)]
+    const wrong = [...this.missingMethods.map((name) => `without ${name}`), ...this.mismatchedMethods.map((name) => `with another ${name}`), ...(this.accepts === undefined ? [] : [`which takes only what was built for ${this.accepts}`])]
     const provided = [this.provided ?? "it without a version", ...wrong].join(", ")
     return `${dependentName(this.dependent)} requires ${this.serviceId} ${this.required}, but ${providerName(this.provider)} provides ${provided}`
   }
@@ -138,20 +142,16 @@ export class RealmInUse extends Schema.TaggedError<RealmInUse>()("RealmInUse", {
 export class InvalidRealm extends Schema.TaggedError<InvalidRealm>()("InvalidRealm", { id: Schema.String, reason: Schema.String }) {
   override get message() { return `realm ${this.id} is refused: ${this.reason}` }
 }
-/** Why a definition is not taken: it is wrong in itself, or does not fit what is installed. */
+/** Why a definition is not taken: it is wrong in itself, or does not fit what is installed. A plugin that it was to replace runs on, unchanged. */
 export type DefinitionError = InvalidDefinition | IncompatibleEngine | DuplicatePlugin | DuplicateProvider | DependencyCycle | IncompatibleContract
-/** The new definition was refused, for the reason `install` would give. The plugin runs on, unchanged. */
-export class ReplaceError extends Schema.TaggedError<ReplaceError>()("ReplaceError", {
-  ...Plugin, cause: Schema.Union([InvalidDefinition, IncompatibleEngine, DuplicatePlugin, DuplicateProvider, DependencyCycle, IncompatibleContract])
-}) {
-  override get message() { return `${named(this)} is not replaced: ${this.cause.message}` }
-}
-/** The new definition failed, and the one to fall back to was put in its place. "failed": that did not work either, and `message` says why. */
+/** The new definition failed to start, or waits for what nobody brings, and the one to fall back to was put in its place. "failed": that did not work either, and `message` says why. */
 export class ReplaceRolledBack extends Schema.TaggedError<ReplaceRolledBack>()("ReplaceRolledBack", {
-  ...Plugin, failure: Failure,
+  ...Plugin,
+  /** How the new build failed, or for what the plugin waits: a service that nobody is about to bring. */
+  failure: Schema.Union([Failure, Schema.Struct({ state: Schema.Literal("waiting"), waitsFor: Schema.Array(Blocker) })]),
   rollback: Schema.Union([Schema.Struct({ state: Schema.Literal("restored") }), Schema.Struct({ state: Schema.Literal("failed"), message: Schema.String })])
 }) {
-  override get message() { return `${named(this)} failed ${this.rollback.state === "restored" ? "and was rolled back" : `and could not be rolled back (${this.rollback.message})`}: ${this.failure.message}` }
+  override get message() { return `${named(this)} ${"phase" in this.failure ? "failed" : "did not start"} ${this.rollback.state === "restored" ? "and was rolled back" : `and could not be rolled back (${this.rollback.message})`}: ${whyDown(this.failure)}` }
 }
 /** The configuration does not fit the plugin's schema, or could not be read. `reason` names paths and what they expect, never a value. */
 export class ConfigInvalid extends Schema.TaggedError<ConfigInvalid>()("ConfigInvalid", { ...Plugin, reason: Schema.String }) {
@@ -290,7 +290,7 @@ export type InstallError = Refusal | DefinitionError | ConfigInvalid | ConfigFin
 /** Of a plugin that mounts a child, itself or as a group. */
 export type ChildInstallError = DefinitionError | UnknownRealm | ConfigInvalid | Conflict | HostClosed | ChildNotAllowed
 /** Of any operation. Which of them one can fail with follows from its row in the tables of behaviour 08. */
-export type OperationError = StopError | ReplaceError | ReplaceRolledBack | ConfigInvalid | ConfigFingerprintUnavailable | UnknownRealm | DefinitionError
+export type OperationError = StopError | ReplaceRolledBack | ConfigInvalid | ConfigFingerprintUnavailable | UnknownRealm | DefinitionError
 
 /** The host did not take a change back: another call has changed the plugin since, or removed it. */
 export class ChangedSinceApply extends Schema.TaggedError<ChangedSinceApply>()("ChangedSinceApply", Plugin) {
@@ -379,3 +379,12 @@ export class DuplicateAnnotationKey extends Schema.TaggedError<DuplicateAnnotati
 export class MonotonicAnnotation extends Schema.TaggedError<MonotonicAnnotation>()("MonotonicAnnotation", { id: Schema.String }) {
   override get message() { return `annotation ${this.id} can only be combined, never replaced or removed` }
 }
+
+const isTaggedAs = (tags: ReadonlySet<string>, error: unknown): boolean => Predicate.hasProperty(error, "_tag") && typeof error._tag === "string" && tags.has(error._tag)
+const REFUSALS: Record<Refusal["_tag"], true> = { Unattributed: true, ReasonRequired: true, AuditUnavailable: true, OperationRejected: true }
+const DEFINITIONS: Record<DefinitionError["_tag"], true> = { InvalidDefinition: true, IncompatibleEngine: true, DuplicatePlugin: true, DuplicateProvider: true, DependencyCycle: true, IncompatibleContract: true }
+const refusals = new Set(Object.keys(REFUSALS)), definitions = new Set(Object.keys(DEFINITIONS))
+/** Whether the call was not allowed, or nobody could be asked or told of it: `Effect.catchIf(isRefusal, …)`. */
+export const isRefusal = (error: unknown): error is Refusal => isTaggedAs(refusals, error)
+/** Whether a definition was not taken: `Effect.catchIf(isDefinitionError, …)`. */
+export const isDefinitionError = (error: unknown): error is DefinitionError => isTaggedAs(definitions, error)

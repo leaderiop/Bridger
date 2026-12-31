@@ -114,7 +114,7 @@ describe("BEH-BR-267: what the host starts itself", () => {
     const PING = Event.emit<number>("t/ping"), code = given(service("lazy", B, [A]), "lazy"), lazy = Plugin.lazy({
       manifest: { manifestVersion: 1, id: "lazy", version: "1.0.0", provides: [{ serviceId: "test/B" }], requires: [{ serviceId: "test/A" }], contributions: [{ registry: "menu", id: "x" }], activation: [{ _tag: "OnEvent", eventId: "t/ping" }] }, digest: "lazy", load: Effect.sync(() => { loads++; return code })
     })
-    const { bad, host, records } = yield* guarded([]), heard = yield* recorder(host), wake = host.wake({ _tag: "OnEvent", eventId: "t/ping" }, { correlationId: "w" })
+    const { bad, host, records } = yield* guarded([]), heard = yield* recorder(host), wake = host.wake({ _tag: "OnEvent", eventId: "t/ping" }, { context: { correlationId: "w" } })
     yield* host.install(lazy)
     bad.add("lazy")
     yield* next(heard)
@@ -126,7 +126,7 @@ describe("BEH-BR-267: what the host starts itself", () => {
     const [refused, ...more] = yield* next(records)
     expect([refused, more]).toMatchObject([{ operation: "start-refused", correlationId: "w", before: { state: "dormant" }, after: { state: "disabled" } }, []])
     expect(refused).not.toHaveProperty("causationId")
-    expect((yield* host.declaredContributions("menu")).map(({ status }) => status)).toEqual(["refused"])
+    expect((yield* host.link.declaredContributions("menu")).map(({ status }) => status)).toEqual(["refused"])
     // It is no longer woken, until a call turns it on again.
     bad.clear()
     expect(yield* wake).toEqual({ triggered: [] })
@@ -341,7 +341,7 @@ describe("BEH-BR-071: a plugin that the list has turned off", () => {
   it.effect("replace checks the definition as one that starts", () => Effect.gen(function* () {
     const { host } = yield* off
     yield* host.install(service("other", A, []))
-    expect(yield* errorOf(host.replace(given(service("a", A, [B]), "two"), { config: NextConfig.source }))).toMatchObject({ _tag: "ReplaceError", cause: { _tag: "DuplicateProvider" } })
+    expect(yield* errorOf(host.replace(given(service("a", A, [B]), "two"), { config: NextConfig.source }))).toMatchObject({ _tag: "DuplicateProvider" })
     expect(yield* state(host)).toBe("refused-digest")
   }))
   it.effect("BEH-BR-154, 159: a list for reconcile counts it as one that is on", () => Effect.gen(function* () {
@@ -373,7 +373,7 @@ it.effect("BEH-BR-267, INV-BR-037: with `requireDigest` no definition is let in 
   expect(yield* errorOf(host.install(plain))).toEqual(why)
   expect(yield* errorOf(host.install(plain, { disabled: true }))).toEqual(why)
   yield* host.install(given(plain, "one"))
-  expect(yield* errorOf(host.replace(plain, { config: NextConfig.source }))).toMatchObject({ _tag: "ReplaceError", cause: why })
+  expect(yield* errorOf(host.replace(plain, { config: NextConfig.source }))).toMatchObject(why)
   const { host: free } = yield* installed([given(plain, "one")])
   expect([(yield* host.controls).wired.refusalList, (yield* entry(free, "a"))?.state]).toEqual([false, "active"])
 }))

@@ -2,6 +2,7 @@
 import { Context, Deferred, Effect, Scope, SubscriptionRef } from "effect"
 import type { Plugin } from "../src/index.js"
 import { HostLink } from "../src/HostLink.js"
+import { Plugins } from "../src/Installed.js"
 import { keeping } from "../src/Lifecycle.js"
 import { UNBOUND } from "../src/Policy.js"
 import { principalFor } from "../src/Principal.js"
@@ -17,7 +18,7 @@ export const drive = (): Drive => ({ expiry: Effect.never, over: Deferred.makeUn
 export const flight = (target: Registration, request: Request, of: Drive & Partial<Pick<Flight, "onDrainTimeout">>): Flight => ({ onDrainTimeout: "park", ...of, target, request, outcome: Deferred.makeUnsafe() })
 
 export const world = () => {
-  const plugins = new Map<string, Registration>(), realms = new Map([[DEFAULT, everywhere]]), registry: Registry & { life: Life } = { base: { keys: new Map(), services: Context.empty() }, baseFor: Context.empty, interceptions: [], mandatoryInterceptions: [], catalog: new Map(), realms, shared: "anything", requireDigest: false, plugins, life: { state: "open", over: Deferred.makeUnsafe() } }
+  const plugins = new Plugins(), realms = new Map([[DEFAULT, everywhere]]), registry: Registry & { life: Life } = { base: { keys: new Map(), services: Context.empty() }, baseFor: Context.empty, interceptions: [], mandatoryInterceptions: [], catalog: new Map(), realms, shared: "anything", requireDigest: false, plugins, life: { state: "open", over: Deferred.makeUnsafe() } }
   let runs = 0
   /** Adds an active plugin that provides `key`, and defines its realm, with what it requires captured from those that are there. */
   const add = <I>(name: string, key: Context.Key<I, string>, requires: Plugin.Keys = [], { parent, realm = everywhere, scope }: { readonly parent?: Registration; readonly realm?: Realm; readonly scope?: string } = {}) => {
@@ -81,3 +82,5 @@ const runningOf = ({ status }: Registration) => {
   if (status.state === "failed" && status.phase !== "broken") return status.of
   throw new Error("it does not run")
 }
+/** Of a shutdown that has all the time there is. */
+export const unlimited = { half: Effect.never, share: Effect.never }

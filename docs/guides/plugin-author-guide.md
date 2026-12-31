@@ -25,6 +25,9 @@ export class Writer extends Context.Service<Writer, { readonly write: (id: strin
 export class Mailer extends Context.Service<Mailer, { readonly send: (to: string) => Effect.Effect<string> }>()("example/Mailer") {}
 ```
 
+Write each key as a class. Two keys made as constants with the same type of service are one to the
+compiler, which then cannot say which of them `requires` lacks.
+
 A key may do in one `yield*` what the guide does in two steps: `const { log } =
 yield* Logger` gets the service and takes `log` out of it.
 
@@ -145,7 +148,15 @@ that is its own, such as a nightly clean-up, wrap that in `asSelf` of
 | `start` with work that can fail, and no `onFailure` | `"it can fail: say in the options, with onFailure, what happens to the plugin then"` |
 | a member of the type `any` | `"example/store: make returns reader with a type that is not known: say its type, or correct the other errors first"` |
 | something in `make` has a type that is wrong or unknown | `"example/store: make has a type that is not known: correct the other errors first"` |
+| two of `requires`, `optional` and `provides` name one service | no message: `install` refuses it, with `InvalidDefinition` |
+| `provides: Mailer` or `provides: [Mailer]`, without a name for the service | `is not assignable to type 'ServicesByName'`: write `provides: { mailer: Mailer }` |
+| `declares` without a version | `Property 'meta' is missing`: a manifest needs `meta: { version: "1.0.0" }` |
 | no `provides` | `"example/mailer: make returns a value, but the definition has no provides"` |
+
+**An effect that nobody runs does nothing,** and the compiler sees only some of them: a statement
+`mailer.send("ada")` without `yield*` is lost without a word. The
+[Effect language service](https://github.com/Effect-TS/language-service) reports these as you type; add
+`{ "name": "@effect/language-service" }` to `plugins` in your `tsconfig.json`.
 
 ## Configuration
 
@@ -423,7 +434,7 @@ await Effect.runPromise(Effect.scoped(Effect.gen(function* () {
 
 ```text output of versions.ts
 500 cents, no note
-plugin example/pay is not replaced: plugin example/shop requires example/Pay@2 ^2.0, but plugin example/pay provides 2.2.0, with another charge
+plugin example/shop requires example/Pay@2 ^2.0, but plugin example/pay provides 2.2.0, with another charge
 ```
 
 The host compares the two contracts at `install` and `replace`, before anything
@@ -506,7 +517,7 @@ the caller needs back:
 | know whether anyone objects | `Event.check` | one after the other, up to the first that fails | the caller gets that failure |
 | have the first answer | `Event.ask` | one after the other, up to the first answer | the caller gets that failure |
 | have every answer, or wait until all are done | `Event.parallel` | at the same time | the caller gets the first failure, once all have ended |
-| let others change an operation or its result | `Event.waterfall` | around the operation, each inside the one before | the operation fails |
+| let others do something around an operation, stop it, or change its result; what was dispatched stays as it is | `Event.waterfall` | around the operation, each inside the one before | the operation fails |
 
 This posts an invoice with one of each:
 
@@ -637,7 +648,8 @@ interface PricesShape {
   readonly priceOf: (item: string) => Effect.Effect<number>
 }
 class Prices extends Context.Service<Prices, PricesShape>()("example/Prices") {}
-class PricesExtensions extends Context.Service<PricesExtensions, Extensible.Extensions<PricesShape>>()("example/PricesExtensions") {}
+// The key of the extension point follows from that of the service
+const PricesExtensions = Extensible.pointOf(Prices)
 
 const prices = Plugin.define({ id: "example/prices", provides: { prices: Prices, extensions: PricesExtensions } }, () =>
   Effect.gen(function* () {
@@ -674,16 +686,18 @@ tenant's calls.
 
 When the owner of the service does not offer this, the application can. `Extensible.opening(Prices)`
 gives an `interception` for `mandatoryInterceptions` of the host, and the `registry`, which
-the application provides in its `base`. For the plugins that extend, it is all the same. A
+the application provides in its `base` under `Extensible.pointOf(Prices)`. For the plugins that extend, it is all the same. A
 plugin alone cannot open the service of another.
 
 When an extension has a bug, the caller gets that error as if it were the service's.
 The log says whose it is: `extension discount of example/Prices, from plugin
-example/discount, failed in priceOf`.
+example/discount, failed in priceOf`. One that hangs holds up its callers. Give
+`Extensible.make` a `stepTimeout` to limit what each may take for itself; the time
+inside `next` does not count.
 
 If the plugins come from packages of their own, give `Extensible.make` the
-[contract](#versions-of-a-service) in place of the key, and provide the extension
-point as `Extensible.ContractExtensions`. An extension then says what it was
+[contract](#versions-of-a-service) in place of the key, and `Extensible.pointOf` too: the
+extension point then has the version of the contract. An extension then says what it was
 written for, with `add(id, extension, { extends: PricesContract })`, and is
 refused with `IncompatibleContract` if a method that it changes has other
 schemas now.

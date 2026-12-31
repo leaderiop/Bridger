@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-BEH-15                                               |
-> | Revision       | 0.21                                                         |
+> | Revision       | 0.22                                                         |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.21 (2026-12-30): BEH-BR-131: `attempt` (CCR-BR-156)<br>0.20 (2026-12-29): BEH-BR-130: an optional service looked up in the context is refused (CCR-BR-120)<br>0.19 (2026-12-29): BEH-BR-130, 131 and 134: a service under another key object is there, fails `use` with `KeyMismatch`, and is a failure of a `whenAvailable` run (CCR-BR-113); BEH-BR-133: what follows an expired drain, `StopOptions` in place of `force` (CCR-BR-110)<br>0.18 (2026-12-29): The `RefusalList` exists (CCR-BR-107)<br>0.17 (2026-12-29): Contract ranges and `dormant` providers exist (CCR-BR-106)<br>0.16 (2026-12-29): BEH-BR-130 to 132: an optional service is reached through `Plugin.Optional`, and an undeclared one does not compile (CCR-BR-080)<br>0.15 (2026-12-28): BEH-BR-132 keys and services are records with the same names (CCR-BR-072)<br>0.14 (2026-12-28): BEH-BR-132 a run asks for no service but its scope (CCR-BR-071)<br>0.13 (2026-12-28): Source: interceptions exist; BEH-BR-130 what `useOptional` and `whenAvailable` hand out is wrapped, as `optional` hands out nothing (CCR-BR-068)<br>0.12 (2026-12-28): Source: realms exist (CCR-BR-067)<br>0.11 (2026-12-28): Source exists; BEH-BR-132 what a run acquired stays after it returns, a registration ends with the scope it was made in; BEH-BR-134 what a failure and a failed finalizer lead to (CCR-BR-062)<br>0.10 (2026-12-28): `HeldPlugins` holds `PluginId` records (CCR-BR-047)<br>0.9 (2026-11-22): BEH-BR-130 a service reference kept past its lease throws `InactiveAccess` once the activation it came from has ended (improvement report 06, R1)<br>0.8 (2026-11-21): BEH-BR-130 `optional` returns an existence witness, the service only through `useOptional` (improvement report 01, R8)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-15) |
+> | Change History | 0.22 (2026-12-30): BEH-BR-134: work that can fail says what happens then (CCR-BR-158)<br>0.21 (2026-12-30): BEH-BR-131: `attempt` (CCR-BR-156)<br>0.20 (2026-12-29): BEH-BR-130: an optional service looked up in the context is refused (CCR-BR-120)<br>0.19 (2026-12-29): BEH-BR-130, 131 and 134: a service under another key object is there, fails `use` with `KeyMismatch`, and is a failure of a `whenAvailable` run (CCR-BR-113); BEH-BR-133: what follows an expired drain, `StopOptions` in place of `force` (CCR-BR-110)<br>0.18 (2026-12-29): The `RefusalList` exists (CCR-BR-107)<br>0.17 (2026-12-29): Contract ranges and `dormant` providers exist (CCR-BR-106)<br>0.16 (2026-12-29): BEH-BR-130 to 132: an optional service is reached through `Plugin.Optional`, and an undeclared one does not compile (CCR-BR-080)<br>0.15 (2026-12-28): BEH-BR-132 keys and services are records with the same names (CCR-BR-072)<br>0.14 (2026-12-28): BEH-BR-132 a run asks for no service but its scope (CCR-BR-071)<br>0.13 (2026-12-28): Source: interceptions exist; BEH-BR-130 what `useOptional` and `whenAvailable` hand out is wrapped, as `optional` hands out nothing (CCR-BR-068)<br>0.12 (2026-12-28): Source: realms exist (CCR-BR-067)<br>0.11 (2026-12-28): Source exists; BEH-BR-132 what a run acquired stays after it returns, a registration ends with the scope it was made in; BEH-BR-134 what a failure and a failed finalizer lead to (CCR-BR-062)<br>0.10 (2026-12-28): `HeldPlugins` holds `PluginId` records (CCR-BR-047)<br>0.9 (2026-11-22): BEH-BR-130 a service reference kept past its lease throws `InactiveAccess` once the activation it came from has ended (improvement report 06, R1)<br>0.8 (2026-11-21): BEH-BR-130 `optional` returns an existence witness, the service only through `useOptional` (improvement report 01, R8)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-15) |
 
 ---
 
@@ -399,6 +399,11 @@ REQUIREMENT: After a failure under "ignore", `run` MUST NOT be called again
 same bounded, spaced default schedule that `background` uses when none is
 given, and an exhausted schedule is handled as "fail-plugin". An immediate,
 unbounded re-run would turn a deterministic failure into a busy loop.
+
+```
+REQUIREMENT: The type of `whenAvailable` MUST ask for `onFailure` when `run` can fail, as
+             that of `Plugin.Runtime.start` does (CCR-BR-158).
+```
 
 ## BEH-BR-135: Inspection shows optional and reactive use
 

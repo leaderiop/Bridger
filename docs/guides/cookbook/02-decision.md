@@ -23,8 +23,7 @@ const Judging = Contract.proposal(Rule, { version: "1.0.0", methods: {
 } })
 
 // The application has a list of each, and gives them to its plugins.
-class Discounts extends Context.Service<Discounts, ContributionRegistry.ContractRegistry<DiscountShape>>()("shop/Discounts") {}
-class Rules extends Context.Service<Rules, ContributionRegistry.ContractRegistry<RuleShape>>()("shop/Rules") {}
+const Discounts = ContributionRegistry.pointOf(Offering), Rules = ContributionRegistry.pointOf(Judging)
 const promotion = Plugin.define({ id: "shop/promotion", requires: [Discounts] }, () => Effect.gen(function* () {
   const discounts = yield* Discounts
   yield* discounts.add("promotion", { offer: (total) => Effect.succeed(total >= 100 ? 10 : 0) }, { implements: Offering })
@@ -57,10 +56,8 @@ const words = (refusal: Proposals.Refusal<{ "too-small": { readonly least: numbe
 }
 
 await Effect.runPromise(Effect.scoped(Effect.gen(function* () {
-  const discounts = yield* ContributionRegistry.make({ name: "discounts", contract: Offering })
-  const rules = yield* ContributionRegistry.make({ name: "rules", contract: Judging })
   const host = yield* Bridger.make({
-    base: Bridger.base({ provides: [Discounts, Rules], build: Layer.merge(Layer.succeed(Discounts, discounts), Layer.succeed(Rules, rules)) })
+    base: Bridger.base({ provides: [Discounts, Rules], build: Layer.merge(Layer.effect(Discounts, Discounts.make()), Layer.effect(Rules, Rules.make())) })
   })
   yield* host.reconcile([{ plugin: promotion }, { plugin: minimum }, { plugin: slow }])
   yield* host.requireActive(["shop/promotion", "shop/minimum", "shop/slow"])

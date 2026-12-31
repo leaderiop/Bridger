@@ -82,7 +82,7 @@ it.effect("problem 2, solved also there by a contributor that takes the menu as 
     build: Layer.effectDiscard(Effect.gen(function* () {
       builds++
       const items = yield* Plugin.Optional(Menu), { whenAvailable } = yield* Plugin.Runtime
-      yield* whenAvailable({ items }, ({ items }) => items.add("orders/open", { label: "orders", run: Effect.succeed("saved") }))
+      yield* whenAvailable({ items }, ({ items }) => items.add("orders/open", { label: "orders", run: Effect.succeed("saved") }), { onFailure: "fail-plugin" })
     }))
   })
   yield* installed(host, [orders])

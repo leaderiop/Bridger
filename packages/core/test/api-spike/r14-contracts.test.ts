@@ -73,7 +73,7 @@ it.effect("5. `replace` with an older provider is refused before anything stops:
   yield* host.install(checkout())
   yield* host.awaitIdle()
   const { revision } = yield* host.snapshot
-  expect(yield* Effect.flip(host.replace(oldProvider()))).toMatchObject({ _tag: "ReplaceError", id: "pay", cause: incompatible })
+  expect(yield* Effect.flip(host.replace(oldProvider()))).toMatchObject(incompatible)
   expect((yield* host.snapshot).revision).toBe(revision)
   expect(yield* host.use(pay21(), (x) => x.refund(5))).toBe("refunded")
 }))

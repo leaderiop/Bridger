@@ -1,4 +1,5 @@
 // What surrounds a change (behaviours 22, 23 and 25), with changes that are plain effects: no host and no plugin.
+import { unlimited } from "./world.js"
 import { expect, it } from "@effect/vitest"
 import { Deferred, Duration, Effect, Exit, Fiber } from "effect"
 import { makeAuditWriter } from "../src/AuditWriter.js"
@@ -20,7 +21,7 @@ const make = ({ authorize = () => Effect.void, take = () => Effect.void }: { rea
     controls: { auditTimeout: Duration.seconds(10), gateTimeout: Duration.seconds(60) }, registry
   })
   const change = <E = never>(outcome: Outcome<string, E> = done("changed")) => () => Effect.sync(() => { steps.push("change"); return outcome })
-  const close = Effect.suspend(() => { registry.life = { state: "closing", origin: { correlationId: "close", recordId: undefined } }; return Deferred.succeed(begun, undefined) })
+  const close = Effect.suspend(() => { registry.life = { state: "closing", origin: { correlationId: "close", recordId: undefined }, limits: unlimited }; return Deferred.succeed(begun, undefined) })
   return { audit, oversight, steps, records, change, close }
 })
 const conflict = new Conflict({ ...id("a"), pending: "remove" }), other = { correlationId: "other", recordId: "r-other" }

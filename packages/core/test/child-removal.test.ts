@@ -13,7 +13,7 @@ import { atOnce } from "../src/Scheduler.js"
 import { A, B, ann, fork, pass, service, settle, the } from "./support.js"
 import { it } from "./watched.js"
 import { wired } from "./wired.js"
-import { drive, flight, origin, world } from "./world.js"
+import { drive, flight, origin, unlimited, world } from "./world.js"
 
 const made = Effect.gen(function* () {
   /** The record that each change followed from. */
@@ -88,7 +88,7 @@ it.effect("BEH-BR-121: a run that stops mounts nothing any more, and nor does a 
   if (status.state !== "active") throw new Error("the parent does not run")
   yield* revisions.commit((w) => Effect.sync(() => { stops.beginStop(w, parent, status, flight(parent, { operation: "disable" }, drive()), false, { trigger: "operator" }) }))
   expect(yield* Effect.flip(install)).toMatchObject({ _tag: "Conflict", id: "app", pending: "disable" })
-  registry.life = { state: "closing", origin }
+  registry.life = { state: "closing", origin, limits: unlimited }
   expect(yield* Effect.flip(install)).toMatchObject({ _tag: "HostClosed" })
   expect([...registry.plugins.values()]).toEqual([parent])
 }).pipe(Effect.scoped))
@@ -99,7 +99,7 @@ it.effect("BEH-BR-121: a mount with several things wrong is refused for the host
   expect(yield* Effect.flip(wrong)).toMatchObject({ _tag: "UnknownRealm", id: "nowhere" })
   yield* revisions.commit((w) => Effect.sync(() => { stops.beginStop(w, parent, status, flight(parent, { operation: "disable" }, drive()), false, { trigger: "operator" }) }))
   expect(yield* Effect.flip(wrong)).toMatchObject({ _tag: "Conflict", pending: "disable" })
-  registry.life = { state: "closing", origin }
+  registry.life = { state: "closing", origin, limits: unlimited }
   expect(yield* Effect.flip(wrong)).toMatchObject({ _tag: "HostClosed" })
 }).pipe(Effect.scoped))
 

@@ -98,6 +98,7 @@ const problem = (def: Plugin.Installable, parentId: string | undefined): string 
   if (broken !== undefined) return broken
   const wrong = fieldsProblem(def) ?? listsProblem(def) ?? (Plugin.isLazy(def) ? lazyProblem(def) : codeProblem(def))
   if (wrong !== undefined || !manifest) return wrong
+  if (!Plugin.isLazy(def) && def.meta?.version === undefined) return "it has `declares`, which needs a `meta.version`"
   const field = Plugin.isLazy(def) ? undefined : disagreementOf(def, ownId(def.id, parentId, manifest.id), manifest, "of the manifest"), range = engineOf(manifest)
   if (field !== undefined) return `manifest: ${field} is not that of the definition`
   return range === undefined || isRange(range) ? undefined : `manifest: engines["@bridger/core"] is not a range`
@@ -109,7 +110,9 @@ export const checkDefinition = (def: Plugin.Installable, parentId?: string): Inv
   return range === undefined || satisfies(VERSION, range) ? undefined : new IncompatibleEngine({ id: def.id, engine: "@bridger/core", range, actual: VERSION })
 }
 /** What is wrong with the code that a lazy definition has loaded, if it is a definition at all. */
-export const checkLoaded = (code: Plugin.Any, { manifest, meta }: Plugin.Lazy): { readonly breaks: string } | { readonly differsIn: string } | undefined => {
+export const checkLoaded = (code: Plugin.Any | undefined, { manifest, meta }: Plugin.Lazy): { readonly breaks: string } | { readonly differsIn: string } | undefined => {
+  // A module that does not export the name gives nothing.
+  if (!Predicate.isObject(code)) return { breaks: `load gave ${code === undefined ? "undefined" : "something else"}, not a plugin: is the name of the export right?` }
   if (Plugin.isLazy(code)) return { differsIn: "lazy" }
   const breaks = idProblem(code.id) ?? fieldsProblem(code) ?? listsProblem(code) ?? codeProblem(code)
   if (breaks !== undefined) return { breaks }

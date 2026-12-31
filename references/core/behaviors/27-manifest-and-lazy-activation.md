@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-BEH-27                                               |
-> | Revision       | 0.30                                                         |
+> | Revision       | 0.31                                                         |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.30 (2026-12-30): BEH-BR-241: `declares` and `Manifest.of`; BEH-BR-252: work of `start` is use (CCR-BR-157)<br>0.29 (2026-12-30): BEH-BR-241: `Manifest.of` has the configuration; BEH-BR-244: a lazy plugin that nothing can start; BEH-BR-250: `awaitContributors` and `contributions-missing` (CCR-BR-156)<br>0.28 (2026-12-30): BEH-BR-241: `Manifest.of`; BEH-BR-250: `declaredChanges` and `ContributionRegistry.listing` (CCR-BR-155)<br>0.27 (2026-12-30): BEH-BR-245: `wake` acts in one realm; BEH-BR-250: active plugins are listed (CCR-BR-149)<br>0.26 (2026-12-30): decisions with `Proposals.decide` in place of hook points (CCR-BR-148)<br>0.25 (2026-12-30): `requireActive` of a handle (CCR-BR-146)<br>0.24 (2026-12-29): BEH-BR-251: a stop that begins once the plugin is active waits for the delivery (CCR-BR-125)<br>0.23 (2026-12-29): BEH-BR-251: a held event does not reach a listener under another key object (CCR-BR-118)<br>0.22 (2026-12-29): BEH-BR-245 and 251: the modes `check` and `ask`, and an event that stays in its realm (CCR-BR-111); BEH-BR-252: a user of a contribution keeps the plugin from being idle (CCR-BR-116)<br>0.21 (2026-12-29): The principal of a wake and the status "refused" exist (CCR-BR-107)<br>0.20 (2026-12-29): Implemented but for BEH-BR-253; `DeclaredContribution.owner` is a `PluginId`; a held event and a `restart` (CCR-BR-106)<br>0.19 (2026-12-29): an optional service is reached through `Plugin.Optional` (CCR-BR-080)<br>0.18 (2026-12-27): BEH-BR-250 reports every registration that is not active, eager or lazy; status "inactive" (URS gap G64) (CCR-BR-043)<br>0.17 (2026-11-22): BEH-BR-241 the manifest fields `emits`, `mounts` and `hostOps`; BEH-BR-243 `consentDiff` classifies them as sets (improvement report 06, R2)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-27) |
+> | Change History | 0.31 (2026-12-30): BEH-BR-245: `wake` takes a `context`; BEH-BR-250: `declaredContributions` is on `link` alone (CCR-BR-158)<br>0.30 (2026-12-30): BEH-BR-241: `declares` and `Manifest.of`; BEH-BR-252: work of `start` is use (CCR-BR-157)<br>0.29 (2026-12-30): BEH-BR-241: `Manifest.of` has the configuration; BEH-BR-244: a lazy plugin that nothing can start; BEH-BR-250: `awaitContributors` and `contributions-missing` (CCR-BR-156)<br>0.28 (2026-12-30): BEH-BR-241: `Manifest.of`; BEH-BR-250: `declaredChanges` and `ContributionRegistry.listing` (CCR-BR-155)<br>0.27 (2026-12-30): BEH-BR-245: `wake` acts in one realm; BEH-BR-250: active plugins are listed (CCR-BR-149)<br>0.26 (2026-12-30): decisions with `Proposals.decide` in place of hook points (CCR-BR-148)<br>0.25 (2026-12-30): `requireActive` of a handle (CCR-BR-146)<br>0.24 (2026-12-29): BEH-BR-251: a stop that begins once the plugin is active waits for the delivery (CCR-BR-125)<br>0.23 (2026-12-29): BEH-BR-251: a held event does not reach a listener under another key object (CCR-BR-118)<br>0.22 (2026-12-29): BEH-BR-245 and 251: the modes `check` and `ask`, and an event that stays in its realm (CCR-BR-111); BEH-BR-252: a user of a contribution keeps the plugin from being idle (CCR-BR-116)<br>0.21 (2026-12-29): The principal of a wake and the status "refused" exist (CCR-BR-107)<br>0.20 (2026-12-29): Implemented but for BEH-BR-253; `DeclaredContribution.owner` is a `PluginId`; a held event and a `restart` (CCR-BR-106)<br>0.19 (2026-12-29): an optional service is reached through `Plugin.Optional` (CCR-BR-080)<br>0.18 (2026-12-27): BEH-BR-250 reports every registration that is not active, eager or lazy; status "inactive" (URS gap G64) (CCR-BR-043)<br>0.17 (2026-11-22): BEH-BR-241 the manifest fields `emits`, `mounts` and `hostOps`; BEH-BR-243 `consentDiff` classifies them as sets (improvement report 06, R2)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-27) |
 
 ---
 
@@ -565,7 +565,7 @@ REQUIREMENT: `Plugin.lazy` MUST refuse a manifest from which no trigger follows,
 interface Host {
   // ...
   // In the realm it is called on, as `use` and `install`: of a `RealmHandle` too, and there it can fail with `UnknownRealm`.
-  wake(trigger: LazyTrigger, options?: { readonly correlationId?: string }):
+  wake(trigger: LazyTrigger, options?: { readonly context?: { readonly correlationId?: string } }):
     Effect.Effect<WakeReport, HostClosed>
 }
 interface WakeReport { readonly triggered: readonly { readonly id: string; readonly realm: string }[] }
@@ -961,7 +961,6 @@ interface DeclaredContribution {
 
 interface Host {
   // ...
-  declaredContributions(registry: string): Effect.Effect<readonly DeclaredContribution[], HostClosed>
   readonly link: HostLink
 }
 
@@ -973,7 +972,7 @@ interface HostLink {
   // Starts those that sleep and declare something for the registry, and waits until none of them changes any more (19, BEH-BR-168)
   readonly awaitContributors: (registry: string, options?: { readonly realm?: string }) => Effect.Effect<void, HostClosed>
   // Default realm: that of the plugin the fiber runs for, and "default" for the application.
-  readonly wake: (trigger: LazyTrigger, options?: { readonly realm?: string; readonly correlationId?: string }) =>
+  readonly wake: (trigger: LazyTrigger, options?: { readonly realm?: string; readonly context?: { readonly correlationId?: string } }) =>
     Effect.Effect<WakeReport, UnknownRealm | HostClosed>
 }
 

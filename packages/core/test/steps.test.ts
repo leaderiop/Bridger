@@ -1,14 +1,14 @@
 // What a list of plugins comes to (behaviour 18), with registrations as plain data and operations that only say that they were asked for: no host.
 import { expect, it } from "@effect/vitest"
 import { Deferred, Effect, Exit, Fiber, identity } from "effect"
-import { AuditUnavailable, HostClosed, InvalidDefinition, ReplaceError, ReplaceRolledBack, UnknownPlugin, type DesiredPlugin, type Plugin } from "../src/index.js"
+import { AuditUnavailable, HostClosed, InvalidDefinition, ReplaceRolledBack, UnknownPlugin, type DesiredPlugin, type Plugin } from "../src/index.js"
 import type { OperationError } from "../src/Errors.js"
 import { defaultRealm, realmOf } from "../src/Realm.js"
 import { makeReconcile, type Hosting } from "../src/Reconcile.js"
 import { become, incoming, OFF, type Request } from "../src/Registration.js"
 import type { Registry } from "../src/Resolver.js"
 import { A, B, C, D, errorOf, fork, id, service, settle } from "./support.js"
-import { ask, drive, origin, stop, unlocked, world } from "./world.js"
+import { ask, drive, origin, stop, unlimited, unlocked, world } from "./world.js"
 
 const ours = { scope: "default" }
 const listing = (plugin: Plugin.Installable, more: Omit<DesiredPlugin, "plugin"> = {}): DesiredPlugin => ({ plugin, ...more })
@@ -93,7 +93,7 @@ it.effect("BEH-BR-155: whose a plugin is, is asked again at each action", () => 
 it.effect("BEH-BR-157: what goes wrong with one plugin ends the changes to that one, with the cause of a failed replace", () => Effect.gen(function* () {
   const { add, registry } = world(), a = add("a", A, [], ours), b = add("b", B, [], ours), cause = new InvalidDefinition({ id: "a", reason: "r" })
   become(unlocked, a, OFF)
-  const { calls, reconcile } = making(registry, (call): Effect.Effect<void, OperationError> => call === "replace a" ? Effect.fail(new ReplaceError({ ...id("a"), cause })) : Effect.void)
+  const { calls, reconcile } = making(registry, (call): Effect.Effect<void, OperationError> => call === "replace a" ? Effect.fail(cause) : Effect.void)
   const report = yield* reconcile([listing(service("a", A, [])), listing(b.def, { config: 1 })])
   expect(calls).toEqual(["replace a", "reconfigure b"])
   expect(report).toMatchObject({ replaced: [], enabled: [], reconfigured: [id("b")], rejected: [{ ...id("a"), reason: cause }] })
@@ -115,7 +115,7 @@ it.effect("BEH-BR-157: what concerns the whole list ends it, and a fault of the 
   const last = making(registry, undefined, Effect.suspend(() => ++asked > 2 ? Effect.fail(unavailable) : Effect.void))
   expect(yield* errorOf(last.reconcile([]))).toEqual(unavailable)
   expect(last.calls).toEqual(["remove a", "remove b"])
-  expect(yield* errorOf(making({ ...registry, life: { state: "closing", origin } }).reconcile([]))).toEqual(new HostClosed())
+  expect(yield* errorOf(making({ ...registry, life: { state: "closing", origin, limits: unlimited } }).reconcile([]))).toEqual(new HostClosed())
 }))
 
 it.effect("BEH-BR-153, 155: the list is read at the call, and each step that stops a plugin gets its limits", () => Effect.gen(function* () {

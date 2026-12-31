@@ -11,6 +11,16 @@ import type { Names } from "./internal/options.js"
 export const OPERATION: Names<OperationOptions> = { context: true }
 export const TIMEOUT: Names<{ readonly timeout?: Duration.Input }> = { timeout: true }
 
+export interface ActiveOptions {
+  readonly timeout?: Duration.Input
+  /**
+   * Also all that needs them, but for what somebody turned off or what sleeps: a `replace`, a `restart` or a `reconfigure` stops those too, and
+   * each starts again only once its provider is up. Default: false.
+   */
+  readonly dependents?: boolean
+}
+export const ACTIVE: Names<ActiveOptions> = { ...TIMEOUT, dependents: true }
+
 /** `Raw` is the encoded form of the plugin's configuration. */
 export interface InstallOptions<Raw = unknown> extends OperationOptions, InstallPolicy {
   /** Replaces the configuration source for this plugin. One that does not fit is refused (`ConfigInvalid`); of lazy code only the first start can tell. Decoded again at each activation. */
@@ -50,7 +60,7 @@ export interface PluginHandle<Raw = unknown> {
   readonly plugin: PluginId
   readonly state: Effect.Effect<PluginState | "uninstalled">
   /** `Host.requireActive` for this installation only: succeeds once the plugin runs, and fails as soon as it will not by itself. One that waits for a provider that nobody installs does not: install all first, then ask. */
-  readonly requireActive: (options?: { readonly timeout?: Duration.Input }) => Effect.Effect<void, NotActive | HostClosed | WouldDeadlock>
+  readonly requireActive: (options?: ActiveOptions) => Effect.Effect<void, NotActive | HostClosed | WouldDeadlock>
   /** `Host.remove` for this installation only; `UnknownPlugin` once it has ended. */
   readonly remove: (options?: StopOptions) => Effect.Effect<void, RemoveError>
   /** `Host.restart` for this installation only; `UnknownPlugin` once it has ended. */

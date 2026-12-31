@@ -58,7 +58,18 @@ const nextOf = (registry: Registry, r: Registration, { course, drive, system }: 
   if (brought && Plugin.isLazy(brought)) return "dormant"
   return missing(registry, r.realm, brought ?? r.def).length > 0 ? "waiting" : "starting"
 }
+/** Of the plugins that are active, which most are, and which nothing but these changes. A snapshot is made with every change of any plugin. */
+const shownActive = new WeakMap<Registration, { readonly def: Plugin.Declared; readonly status: Registration["status"]; readonly health: string; readonly snapshot: PluginSnapshot }>()
 export const snapshotOf = (registry: Registry, r: Registration, staleFailureLimit: number): PluginSnapshot => {
+  const { def, status } = r
+  if (status.state !== "active") return freshSnapshotOf(registry, r, staleFailureLimit)
+  const { health } = status.running, known = shownActive.get(r)
+  if (known && known.def === def && known.status === status && known.health === health) return known.snapshot
+  const snapshot = freshSnapshotOf(registry, r, staleFailureLimit)
+  shownActive.set(r, { def, status, health, snapshot })
+  return snapshot
+}
+const freshSnapshotOf = (registry: Registry, r: Registration, staleFailureLimit: number): PluginSnapshot => {
   const { def, status, discardedFailures } = r
   const { version, digest, description } = def.meta ?? {}
   const common = { ...nameOf(r), ...(r.parent && { parentId: nameOf(r.parent.registration) }), ...(r.scope !== undefined && { scope: r.scope }), allowChildren: r.policy.allowChildren, mandatoryServiceIds: serviceIdsOf(r.policy.mandatoryInterceptions), ...declared(def), ...(Plugin.isLazy(def) && { lazy: { loaded: codeOf(r) !== undefined } }), ...(def.meta && { meta: { ...(version !== undefined && { version }), ...(digest !== undefined && { digest }), ...(description !== undefined && { description }) } }) }
@@ -102,6 +113,14 @@ export const isAsListed = ({ status }: Registration): boolean => {
     case "active": case "dormant": return true
     case "disabled": return status.by === "operator"
     case "waiting": case "starting": case "stopping": case "failed": return false
+  }
+}
+/** Whether whoever waits for it to come up can expect that: not of one that somebody turned off, or that sleeps until it is needed. */
+export const isAwaited = ({ status }: Registration): boolean => {
+  switch (status.state) {
+    case "waiting": case "starting": case "active": case "stopping": case "failed": return true
+    case "disabled": return status.by !== "operator"
+    case "dormant": return false
   }
 }
 /** With the members of a group: it is up only when they are. */

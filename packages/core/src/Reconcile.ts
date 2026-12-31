@@ -3,9 +3,10 @@ import { Cause, Deferred, Effect, Equal, Exit, Option, Semaphore } from "effect"
 import type { Origin } from "./Attribution.js"
 import { ownOf } from "./Configuration.js"
 import { ENTRY, idOf, type DesiredPlugin } from "./Desired.js"
-import { ActivationFailed, ApplyRolledBack, ChangedSinceApply, Conflict, DuplicatePlugin, InvalidDefinition, NotActive, OperationRejected, PartialApply, PolicyMismatch, UnknownRealm, HostClosed, type AuditUnavailable, type DefinitionError, type OperationError, type ReasonRequired, type ReplaceError, type ReplaceRolledBack, type Superseded, type Unattributed, type WouldDeadlock } from "./Errors.js"
+import { ActivationFailed, ApplyRolledBack, ChangedSinceApply, Conflict, DuplicatePlugin, InvalidDefinition, NotActive, OperationRejected, PartialApply, PolicyMismatch, UnknownRealm, HostClosed, type AuditUnavailable, type DefinitionError, type OperationError, type ReasonRequired, type ReplaceRolledBack, type Superseded, type Unattributed, type WouldDeadlock } from "./Errors.js"
 import { STOP, type InstallOptions, type StopOptions } from "./Handle.js"
 import { HostLink } from "./HostLink.js"
+import { Plugins } from "./Installed.js"
 import { byCodeUnit } from "./internal/byCodeUnit.js"
 import { copied } from "./internal/copied.js"
 import { checkDefinition } from "./internal/definition.js"
@@ -49,7 +50,7 @@ export type ReconcileError = Unattributed | ReasonRequired | AuditUnavailable | 
 export type ApplyError = ApplyRolledBack | PartialApply | WouldDeadlock
 /** What a call can fail with, by its `atomic`. */
 export type ReconcileFailure<Atomic extends boolean> = ReconcileError | (Atomic extends true ? ApplyError : never)
-export type EntryError = Exclude<OperationError, ReconcileError | ReplaceError | ReplaceRolledBack | UnknownRealm> | Superseded | PolicyMismatch
+export type EntryError = Exclude<OperationError, ReconcileError | ReplaceRolledBack | UnknownRealm> | Superseded | PolicyMismatch
 /** Every plugin is in the list of each change that was made to it, in `rejected`, or in `unchanged`. All that tells what was changed, not what runs: `installed` also has a plugin whose build then fails. */
 export interface ReconcileReport {
   readonly installed: ReadonlyArray<PluginId>
@@ -84,6 +85,8 @@ interface Step {
   readonly leaves: "nothing" | { readonly def: Plugin.Installable; readonly disabled: boolean; readonly policy: Policy }
 }
 interface Diff {
+  /** It removes all that is there of this scope, and wants something else: perhaps it is another list. */
+  readonly isStrange: boolean
   readonly steps: ReadonlyArray<Step>
   /** Of a step that stops something: those of the others that do, and whose plugin needs this one. */
   readonly usersOf: (step: Step) => ReadonlyArray<Step>
@@ -155,7 +158,7 @@ export const dependentsFirst = <A, E>(registry: Registry, plugins: ReadonlyArray
 
 /** Goes through the steps without taking them: says what each would be refused for once those before it are done. */
 const rehearsal = (registry: Registry, realm: Realm) => {
-  const plugins = new Map(registry.plugins), then: Registry = { ...registry, plugins }
+  const plugins = Plugins.of(registry.plugins.values()), then: Registry = { ...registry, plugins }
   /** Children go with the run that mounted them. */
   const withoutChildren = (parent: Registration) => {
     for (const child of childrenOf(then, parent)) {
@@ -229,7 +232,8 @@ const diff = (registry: Registry, desired: ReadonlyArray<DesiredPlugin>, domain:
     return !reason
   })
   const wanted = new Set(desired.filter(({ disabled = false, plugin }) => !disabled && !Plugin.isLazy(plugin)).map(idOf))
-  return { steps, usersOf: (step) => present(inUseBy.get(step), "a step that stops"), unchanged, rejected, expectedActive: Array.from(wanted, (id) => ({ id, realm: realm.id })) }
+  const isStrange = pruned.length > 0 && desired.length > 0 && !all.some((r) => isOwn(r) && listed.has(r.def.id))
+  return { steps, isStrange, usersOf: (step) => present(inUseBy.get(step), "a step that stops"), unchanged, rejected, expectedActive: Array.from(wanted, (id) => ({ id, realm: realm.id })) }
 }
 
 /** What a list, or a call with `atomic` that takes it back, makes of a plugin. */
@@ -303,7 +307,7 @@ export const wrongWith = (operation: Effect.Effect<unknown, OperationError>) => 
   const { value: reason } = error
   // Only a `replace` with something to fall back to, which a list never asks for.
   if (reason._tag === "ReplaceRolledBack") return yield* Effect.die(reason)
-  return reason._tag === "ReplaceError" ? reason.cause : reason
+  return reason
 })
 /** Any other error is a fault of the host, not an answer that the caller could expect. */
 export const failingFor = <Atomic extends boolean>(atomic: Atomic | undefined) => (error: ReconcileError | ApplyError): Effect.Effect<never, ReconcileFailure<Atomic>> => isFailureOf(atomic, error) ? Effect.fail(error) : Effect.die(error)
@@ -425,6 +429,7 @@ export const makeReconcile = ({ between, byList, install, mayWait, operate, refu
           const r = find(registry, target)
           if (r && action.do === "replace" && isUnidentified(r.def, action.def)) yield* identified(target)(Effect.logWarning(`Bridger: a list replaces plugin ${target.id}, as nothing tells whether it is the same: give it a meta.version and a meta.digest`))
         }
+        if (scope === "default" && found.isStrange) yield* Effect.logWarning(`Bridger: a list has nothing in common with what the last one for realm ${realm.id} has installed, and removes all of that: if both are to stand, give each a \`scope\``)
         return done(yield* atomic ? applyWhole(list, found, domain, limits, desired.map((entry) => ({ id: idOf(entry), realm: realm.id }))) : carryOut(list, found, domain, limits))
       }), () => Semaphore.release(turn, 1))).pipe(Effect.catchTag("OperationRejected", Effect.die)) // no gate is asked about the list itself
       return atomic ? Effect.andThen(mayWait, call) : call

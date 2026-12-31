@@ -1,7 +1,7 @@
 // Who has called what, as the application keeps it (BEH-BR-276, 277, 279 and 280).
 import { expect } from "@effect/vitest"
 import { Context, Deferred, Effect, Exit, Fiber, Layer, Option, Schema, Stream } from "effect"
-import { Annotation, Bridger, Broker, CallLog, CallLogUnavailable, CapabilityDenied, CapabilityPolicy, Contract, CurrentActor, CurrentCall, CurrentCorrelation, InvalidCallEntry, Plugin, PrincipalRef, type CallEntry, type CallInfo, type CallLogShape, type Grant, type OfferedCallEntry } from "../src/index.js"
+import { Annotation, Bridger, Broker, CallLog, CallLogUnavailable, CapabilityDenied, CapabilityPolicy, Contract, ContributionRegistry, CurrentActor, CurrentCall, CurrentCorrelation, InvalidCallEntry, Plugin, PrincipalRef, type CallEntry, type CallInfo, type CallLogShape, type Grant, type OfferedCallEntry } from "../src/index.js"
 import { TestHost } from "../src/testing/TestHost.js"
 import { Empty, Price, PriceKey, priced, Stock, stock, stocked, taker, type StockShape } from "./calls.js"
 import { ann, closable, failureOf, fork, logged, pass, settle, the, untyped } from "./support.js"
@@ -267,7 +267,7 @@ it.effect("BEH-BR-168, 276: an entry names the implementation that a broker has 
   interface Shape { readonly pay: (sum: number) => Effect.Effect<string> }
   class Pay extends Context.Service<Pay, Shape>()("test/Pay@1") {}
   const contract = Contract.make(Pay, { version: "1.0.0", methods: { pay: { payload: Schema.Finite, success: Schema.String } } })
-  const broker = yield* Broker.make(contract, { unavailable: Effect.die })
+  const broker = yield* Broker.make(ContributionRegistry.pointOf(contract), { unavailable: Effect.die })
   yield* broker.registry.add("card", { pay: () => Effect.succeed("card") }, { implements: contract })
   const { entries, host } = yield* recording({}, { base: Bridger.base({ provides: [Pay], build: Layer.succeed(Pay, broker.service) }) })
   expect(yield* host.use(Pay, (pay) => pay.pay(1))).toBe("card")

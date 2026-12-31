@@ -436,7 +436,7 @@ for (const [way, hour] of [["back", "-1 hour"], ["forward", "1 hour"]] as const)
       const { host } = yield* installed([service("a", A, []), service("b", B, [A], [], Effect.sleep("1 second"))])
       yield* holding(host, A, until, log)
       yield* settle
-      const closing = yield* fork(host.shutdown({ timeout: "3 seconds" }))
+      const closing = yield* fork(host.shutdown({ timeout: "6 seconds" }))
       yield* set(hour)
       yield* pass("2900 millis")
       expect(log).toEqual([])

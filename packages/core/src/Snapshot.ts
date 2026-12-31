@@ -29,8 +29,8 @@ export const PrincipalRef = Object.assign(Principal, {
     }
   }
 })
-/** A bare string means the plugin of that id in the realm that is asked: "default" for the host, its own for a `RealmHandle`. */
-export type PluginRef = string | PluginId
+/** An id, or whatever has one, such as the definition. Without a `realm` it means the plugin of that id in the realm that is asked: "default" for the host, its own for a `RealmHandle`. */
+export type PluginRef = string | { readonly id: string; readonly realm?: string }
 
 export const PluginState = Schema.Literals(["dormant", "waiting", "starting", "active", "stopping", "failed", "disabled"])
 export type PluginState = typeof PluginState.Type
@@ -191,7 +191,7 @@ export const CloseReport = Schema.Struct({
   stopped: Schema.Array(PluginId),
   failed: Schema.Array(Schema.Struct({
     ...Id,
-    /** "cleanup": closing it failed, now or before, and something may have leaked. "drain": it was still in use after the host's `drainTimeout`. */
+    /** "cleanup": closing it failed or took too long, now or before, and something may have leaked. "drain": it was still in use after the host's `drainTimeout`. */
     cause: Schema.Literals(["cleanup", "drain"]),
     message: Schema.String
   })),
@@ -225,7 +225,9 @@ export const ContractDescriptor = Schema.Struct({
   /** It must not be served to another host, nor provided from one. */
   local: Schema.Boolean,
   /** Of `Contract.proposal` alone. */
-  proposal: Schema.optionalKey(Schema.Literal(true))
+  proposal: Schema.optionalKey(Schema.Literal(true)),
+  /** Of an extension point alone: the versions that a plugin which adds to it may have been built with. */
+  accepts: Schema.optionalKey(Schema.String)
 })
 export type ContractDescriptor = typeof ContractDescriptor.Type
 

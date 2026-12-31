@@ -26,7 +26,7 @@ The prototype is not evidence for any requirement (CCR-BR-004); a citation says 
 | --- | --- | --- |
 | BEH-AC | 14 | 40 |
 | BEH-AG | 1 | 36 |
-| BEH-BR | 246 | 330 |
+| BEH-BR | 246 | 332 |
 | BEH-CM | 9 | 46 |
 | BEH-DB | 4 | 56 |
 | BEH-EN | 7 | 32 |
@@ -174,16 +174,16 @@ The prototype is not evidence for any requirement (CCR-BR-004); a citation says 
 | BEH-BR-037 | Tested | src/host.ts:1342 | test/children.test.ts:260 “BEH-BR-128: a member that fails its install checks fails the group's activation and leaves no member mounted” |
 | BEH-BR-038 | Tested | src/host.ts:1178 | test/lifecycle.test.ts:46 “check 11 / BEH-BR-038: two key objects with one ServiceId fail the activation with KeyMismatch” |
 | BEH-BR-039 | Tested | src/host.ts:105 | test/confluence-faults.test.ts:1 |
-| BEH-BR-040 | Prototyped | src/errors.catalog.ts:94 | — |
+| BEH-BR-040 | Prototyped | src/errors.catalog.ts:93 | — |
 | BEH-BR-041 | Prototyped | src/host.ts:1645 | — |
 | BEH-BR-042 | Tested | src/host.ts:1859 | test/ordering.test.ts:32 “check 43 / BEH-BR-078, 088: a lease holder's calls never wait on the drain its lease blocks” |
 | BEH-BR-043 | Tested | src/host.ts:668 | test/lifecycle.test.ts:104 “check 1 / BEH-BR-043, 044: dependents stop first and can use their provider in their finalizers” |
 | BEH-BR-044 | Specified | — | — |
 | BEH-BR-045 | Specified | — | — |
-| BEH-BR-046 | Tested | src/errors.ts:19 | test/children.test.ts:291 “report 03 R2 (BEH-BR-046, 047): every failing finalizer is reported, last acquired first, on the error, the snapshot and the leak record” |
+| BEH-BR-046 | Tested | src/errors.ts:18 | test/children.test.ts:291 “report 03 R2 (BEH-BR-046, 047): every failing finalizer is reported, last acquired first, on the error, the snapshot and the leak record” |
 | BEH-BR-047 | Tested | src/errors.catalog.ts:39 | test/r3-retry-cleanup.test.ts:1 |
 | BEH-BR-048 | Prototyped | src/host.ts:2478 | — |
-| BEH-BR-049 | Prototyped | src/errors.catalog.ts:88 | — |
+| BEH-BR-049 | Prototyped | src/errors.catalog.ts:87 | — |
 | BEH-BR-050 | Tested | src/host.ts:2461 | test/children.test.ts:97 “BEH-BR-121: a mount edge closes a cycle only through the parent's own definition — a replace that requires its child's service” |
 | BEH-BR-051 | Specified | — | — |
 | BEH-BR-052 | Specified | — | — |
@@ -217,10 +217,10 @@ The prototype is not evidence for any requirement (CCR-BR-004); a citation says 
 | BEH-BR-082 | Tested | src/host.ts:2739 | test/leases.test.ts:71 “check 18 / BEH-BR-082, 083: useAll is all-or-nothing and goes through the same drain path” |
 | BEH-BR-083 | Specified | — | — |
 | BEH-BR-084 | Tested | src/host.ts:2782 | test/leases.test.ts:43 “check 12 / BEH-BR-084: interrupting the caller interrupts the child and runs its finalizers before the lease is released” |
-| BEH-BR-085 | Tested | src/errors.ts:24 | test/leases.test.ts:10 “check 2 / BEH-BR-085, 086: removal waits for a lease, fails with DrainTimeout, succeeds with force” |
+| BEH-BR-085 | Tested | src/errors.ts:23 | test/leases.test.ts:10 “check 2 / BEH-BR-085, 086: removal waits for a lease, fails with DrainTimeout, succeeds with force” |
 | BEH-BR-086 | Prototyped | src/host.ts:1669 | — |
 | BEH-BR-087 | Tested | — | test/leases.test.ts:62 “BEH-BR-087: a per-call timeout interrupts the callback and fails with LeaseTimeout” |
-| BEH-BR-088 | Tested | src/errors.catalog.ts:112 | test/leases.test.ts:29 “check 3 / BEH-BR-088: a callback that removes its own provider fails at once with WouldDeadlock” |
+| BEH-BR-088 | Tested | src/errors.catalog.ts:111 | test/leases.test.ts:29 “check 3 / BEH-BR-088: a callback that removes its own provider fails at once with WouldDeadlock” |
 | BEH-BR-089 | Prototyped | src/host.ts:965 | — |
 | BEH-BR-090 | Tested | src/host.ts:1399 | test/p2.test.ts:71 “check 5 / BEH-BR-090, 094, 096: a failing background fiber stops dependents first and ends failed(runtime), sticky until retry” |
 | BEH-BR-091 | Tested | src/host.ts:315 | test/p2.test.ts:131 “BEH-BR-091: a failure reported during the build fails the activation and publishes nothing” |
@@ -235,7 +235,7 @@ The prototype is not evidence for any requirement (CCR-BR-004); a citation says 
 | BEH-BR-100 | Prototyped | src/config.ts:5 | — |
 | BEH-BR-101 | Tested | src/host.ts:1681 | test/p2.test.ts:293 “BEH-BR-101, 080 (T1, T13): a parked reconfigure ended by a cascade reverts the override; intent-ended carries the paths” |
 | BEH-BR-102 | Tested | src/config.ts:13 | test/p2.test.ts:229 “check 28 / BEH-BR-102: a volatile-only change updates in place; a non-volatile change restarts with configChange paths” |
-| BEH-BR-103 | Tested | src/errors.ts:35 | test/p2.test.ts:251 “check 37 / BEH-BR-103: no configuration value appears in any record, event, snapshot or error” |
+| BEH-BR-103 | Tested | src/errors.ts:34 | test/p2.test.ts:251 “check 37 / BEH-BR-103: no configuration value appears in any record, event, snapshot or error” |
 | BEH-BR-104 | Specified | — | — |
 | BEH-BR-105 | Tested | src/errors.catalog.ts:39 | test/fixtures.ts:57 |
 | BEH-BR-106 | Prototyped | src/host.ts:92 | — |
@@ -370,6 +370,8 @@ The prototype is not evidence for any requirement (CCR-BR-004); a citation says 
 | BEH-BR-235 | Tested | src/contract.ts:31 | test/proposals-hard.test.ts:1 |
 | BEH-BR-236 | Tested | src/errors.catalog.ts:83 | test/proposals.test.ts:139 “an ordinary contract registry is unchanged, and `withheld` on it is a defect” |
 | BEH-BR-237 | Specified | — | — |
+| BEH-BR-238 | Specified | — | — |
+| BEH-BR-239 | Specified | — | — |
 | BEH-BR-241 | Tested | src/host.ts:1025 | test/dx-manifest.test.ts:1 |
 | BEH-BR-242 | Prototyped | src/host.ts:349 | — |
 | BEH-BR-243 | Prototyped | src/manifest.ts:152 | — |
@@ -556,7 +558,7 @@ The prototype is not evidence for any requirement (CCR-BR-004); a citation says 
 | BEH-DB-045 | Specified | — | — |
 | BEH-DB-046 | Specified | — | — |
 | BEH-DB-047 | Specified | — | — |
-| BEH-DB-048 | Prototyped | src/errors.catalog.ts:100 | — |
+| BEH-DB-048 | Prototyped | src/errors.catalog.ts:99 | — |
 | BEH-DB-049 | Specified | — | — |
 | BEH-DB-050 | Specified | — | — |
 | BEH-DB-051 | Specified | — | — |
@@ -993,7 +995,7 @@ The prototype is not evidence for any requirement (CCR-BR-004); a citation says 
 | BEH-LD-062 | Specified | — | — |
 | BEH-LD-063 | Specified | — | — |
 | BEH-LD-064 | Specified | — | — |
-| BEH-LD-065 | Prototyped | src/errors.catalog.ts:99 | — |
+| BEH-LD-065 | Prototyped | src/errors.catalog.ts:98 | — |
 | BEH-LD-066 | Specified | — | — |
 | BEH-LD-067 | Specified | — | — |
 | BEH-LD-068 | Prototyped | src/kit-release.ts:69 | — |
@@ -1001,8 +1003,8 @@ The prototype is not evidence for any requirement (CCR-BR-004); a citation says 
 | BEH-LD-070 | Specified | — | — |
 | BEH-LD-071 | Specified | — | — |
 | BEH-LD-073 | Tested | src/updates.ts:1 | test/updates-hard.test.ts:1 |
-| BEH-LD-074 | Prototyped | src/errors.catalog.ts:110 | — |
-| BEH-LD-075 | Tested | src/errors.catalog.ts:98 | test/updates.test.ts:99 “a copy of the data that fails says nothing against the release” |
+| BEH-LD-074 | Prototyped | src/errors.catalog.ts:109 | — |
+| BEH-LD-075 | Tested | src/errors.catalog.ts:97 | test/updates.test.ts:99 “a copy of the data that fails says nothing against the release” |
 | BEH-LD-076 | Specified | — | — |
 | BEH-LD-077 | Specified | — | — |
 | BEH-LD-078 | Specified | — | — |

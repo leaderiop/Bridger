@@ -42,12 +42,14 @@ it.effect("INV-BR-049, BEH-BR-233: a registry with a contract takes only what sa
   yield* registry.add("acme", shop("acme"), has("2.4.0"))
   yield* registry.add("beta", shop("beta"), { implements: Contract.at(ordering, "2.1.4", { methods: ["place"] }), priority: 1 })
   expect((yield* registry.view).entries).toMatchObject([{ id: "acme", version: "2.4.0", methods: ["place", "status"] }, { id: "beta", version: "2.1.4", methods: ["place"] }])
-  // Without a range, that of its own version.
-  expect(yield* Effect.flip((yield* ContributionRegistry.make({ contract: ordering })).add("x", shop("x"), has("2.2.0")))).toMatchObject({ required: "^2.3.0" })
+  // Without a range all of the major: one that was built before a minor version added to the contract still fits.
+  const any = yield* ContributionRegistry.make({ contract: ordering })
+  yield* any.add("x", shop("x"), has("2.0.0"))
+  expect(yield* Effect.flip(any.add("y", shop("y"), { implements: drifted }))).toMatchObject({ required: "^2", mismatchedMethods: ["place"] })
 }))
 
 it.effect("BEH-BR-233: a plugin is named with its realm, and its build fails", () => Effect.gen(function* () {
-  const registry = yield* ContributionRegistry.make({ contract: ordering }), { host } = yield* closable()
+  const registry = yield* ContributionRegistry.make({ contract: ordering, range: "^2.1" }), { host } = yield* closable()
   yield* host.install(Plugin.fromLayer({ id: "old", requires: [], provides: [], build: Layer.effectDiscard(Effect.flip(registry.add("x", shop("x"), has("2.0.0"))).pipe(Effect.flatMap((error) => Effect.fail(JSON.stringify("provider" in error && error.provider))))) }))
   yield* host.awaitIdle()
   expect(yield* entry(host, "old")).toMatchObject({ state: "failed", failure: { message: JSON.stringify(id("old")) } })
@@ -75,7 +77,7 @@ it.effect("BEH-BR-233: within a range there are only those of its versions, howe
 }))
 
 it.effect("BEH-BR-166: what is acquired stays until the scope closes, or is taken back from its fiber", () => Effect.gen(function* () {
-  const registry = yield* ContributionRegistry.make<string>({ drainTimeout: "5 seconds" })
+  const registry = yield* ContributionRegistry.make<string>({ name: "registry", drainTimeout: "5 seconds" })
   const close = yield* added(registry.add("a", "value", {})), scope = yield* Scope.make()
   expect(yield* Scope.provide(registry.acquire("a"), scope)).toBe("value")
   const closing = yield* fork(close)
@@ -109,7 +111,7 @@ it.effect("BEH-BR-233, 235: what makes no sense is a defect that names the regis
 
 // ---- one service over many
 it.effect("BEH-BR-168: a call goes to the one chosen for it, and exchanging one restarts nobody", () => Effect.gen(function* () {
-  const { registry, service } = yield* Broker.make(ordering, { unavailable: Effect.die }), { host } = yield* closable({ base: Bridger.base({ provides: [ordering], build: Layer.succeed(ordering, service) }) })
+  const { registry, service } = yield* Broker.make(ContributionRegistry.pointOf(ordering), { unavailable: Effect.die }), { host } = yield* closable({ base: Bridger.base({ provides: [ordering], build: Layer.succeed(ordering, service) }) })
   const none = yield* Effect.exit(service.status("1")).pipe(Effect.map(failureOf))
   expect(none).toMatchObject({ _tag: "ContributionUnavailable", id: "test/Order@2" })
   let starts = 0
@@ -124,16 +126,16 @@ it.effect("BEH-BR-168: a call goes to the one chosen for it, and exchanging one 
 }))
 
 it.effect("BEH-BR-168: a selector sees the view and the call; an id that is not there is none", () => Effect.gen(function* () {
-  const byArgument = yield* Broker.make(ordering, { unavailable: Effect.die, name: "byArgument", range: "^2.1", select: Broker.byKey(({ args: [order], method }) => method === "status" && typeof order === "string" ? order : undefined) })
+  const byArgument = yield* Broker.make(ContributionRegistry.pointOf(ordering, { accepts: "^2.1" }), { unavailable: Effect.die, select: Broker.byKey(({ args: [order], method }) => method === "status" && typeof order === "string" ? order : undefined) })
   for (const name of ["a", "b"]) yield* added(byArgument.registry.add(name, shop(name), has("2.2.0")))
   expect([yield* byArgument.service.status("a"), yield* byArgument.service.status("b")]).toEqual(["a has a", "b has b"])
-  expect(failureOf(yield* Effect.exit(byArgument.service.status("c")))).toMatchObject({ _tag: "ContributionUnavailable", id: "byArgument" })
-  expect(failureOf(yield* Effect.exit(byArgument.service.place({ n: 1 })))).toMatchObject({ _tag: "ContributionUnavailable", id: "byArgument" })
+  expect(failureOf(yield* Effect.exit(byArgument.service.status("c")))).toMatchObject({ _tag: "ContributionUnavailable", id: "test/Order@2" })
+  expect(failureOf(yield* Effect.exit(byArgument.service.place({ n: 1 })))).toMatchObject({ _tag: "ContributionUnavailable", id: "test/Order@2" })
 }))
 
 it.effect("BEH-BR-168: one that leaves between the choice and the call is replaced once; one that fails is not", () => Effect.gen(function* () {
   let leave: Effect.Effect<void> = Effect.void, choices = 0
-  const { registry, service } = yield* Broker.make(ordering, { unavailable: Effect.die, select: ({ entries }) => { choices++; Effect.runFork(leave); return entries[0]?.id } })
+  const { registry, service } = yield* Broker.make(ContributionRegistry.pointOf(ordering), { unavailable: Effect.die, select: ({ entries }) => { choices++; Effect.runFork(leave); return entries[0]?.id } })
   const close = yield* added(registry.add("a", shop("a"), has("2.3.0")))
   const closeB = yield* added(registry.add("b", { ...shop("b"), status: () => untyped<never>(Effect.fail(new ContributionUnavailable({ id: "its own" }))) }, has("2.3.0")))
   leave = close
@@ -152,7 +154,7 @@ it.effect("BEH-BR-168: a call keeps its implementation until it is done, and a s
   interface TailShape { readonly tail: (from: number) => Stream.Stream<number>; readonly wait: (x: void) => Effect.Effect<string> }
   const Tail = Context.Service<TailShape, TailShape>("test/Tail@1"), open = yield* Deferred.make<void>(), seen: Array<number> = []
   const contract = Contract.make(Tail, { version: "1.0.0", methods: { tail: Contract.method({ payload: Schema.Number, success: Schema.Number, stream: true }), wait: Contract.method({ payload: Schema.Void, success: Schema.String }) } })
-  const { registry, service } = yield* Broker.make(contract, { unavailable: Effect.die, drainTimeout: "5 seconds" })
+  const { registry, service } = yield* Broker.make(ContributionRegistry.pointOf(contract), { unavailable: Effect.die, drainTimeout: "5 seconds" })
   const impl: TailShape = { tail: (from) => Stream.concat(Stream.make(from, from + 1), Stream.fromEffect(Effect.as(Deferred.await(open), 9))), wait: () => Effect.as(Deferred.await(open), "done") }
   const close = yield* added(registry.add("a", impl, { implements: contract }))
   const reading = yield* fork(Stream.runForEach(service.tail(1), (n) => Effect.sync(() => { seen.push(n) }))), waiting = yield* fork(service.wait())
@@ -166,9 +168,9 @@ it.effect("BEH-BR-168: a call keeps its implementation until it is done, and a s
   yield* Fiber.join(closing)
   expect(seen).toEqual([1, 2, 9])
   const odd = Contract.makeUnchecked(Context.Service<object, object>("test/Odd@1"), { version: "1.0.0", methods: { a: status, b: status, c: { ...status, stream: true } } })
-  const broken = yield* Broker.make(odd, { unavailable: Effect.die, name: "odd" }), of = (name: string): unknown => untyped<() => unknown>(Reflect.get(broken.service, name))()
+  const broken = yield* Broker.make(ContributionRegistry.pointOf(odd), { unavailable: Effect.die }), of = (name: string): unknown => untyped<() => unknown>(Reflect.get(broken.service, name))()
   yield* added(broken.registry.add("x", { a: 1, b: () => 1, c: () => 1 }, { implements: odd }))
-  for (const [name, message] of [["a", "broker odd: a of the implementation is no function"], ["b", "returned no Effect"]] as const) expect(failureOf(yield* Effect.exit(untyped<Effect.Effect<unknown>>(of(name))))).toMatchObject({ message: containing(message) })
+  for (const [name, message] of [["a", "broker test/Odd@1: a of the implementation is no function"], ["b", "returned no Effect"]] as const) expect(failureOf(yield* Effect.exit(untyped<Effect.Effect<unknown>>(of(name))))).toMatchObject({ message: containing(message) })
   expect(failureOf(yield* Effect.exit(Stream.runDrain(untyped<Stream.Stream<unknown>>(of("c")))))).toMatchObject({ message: containing("returned no Stream") })
 }))
 
@@ -176,7 +178,7 @@ it.effect("BEH-BR-168: when nobody answers, a call fails as its owner says, and 
   class Down extends Schema.TaggedError<Down>()("Down", { why: Schema.String, method: Schema.String }) {}
   interface PayShape { readonly pay: (n: number) => Effect.Effect<string, Down>; readonly fees: (n: number) => Stream.Stream<number, Down> }
   const paying = Contract.make(Context.Service<PayShape>("test/Pay@1"), { version: "1.0.0", methods: { pay: Contract.method({ payload: Schema.Number, success: Schema.String, error: Down }), fees: Contract.method({ payload: Schema.Number, success: Schema.Number, error: Down, stream: true }) } })
-  const { registry, service } = yield* Broker.make(paying, { drainTimeout: 1, unavailable: ({ _tag }, { method }) => Effect.fail(new Down({ why: _tag, method })) })
+  const { registry, service } = yield* Broker.make(ContributionRegistry.pointOf(paying), { drainTimeout: 1, unavailable: ({ _tag }, { method }) => Effect.fail(new Down({ why: _tag, method })) })
   expect(yield* errorOf(service.pay(1))).toEqual(new Down({ why: "ContributionUnavailable", method: "pay" }))
   expect(yield* errorOf(Stream.runDrain(service.fees(1)))).toEqual(new Down({ why: "ContributionUnavailable", method: "fees" }))
   const close = yield* added(registry.add("a", { pay: (n) => n > 5 ? Effect.fail(new Down({ why: "its own", method: "pay" })) : Effect.never, fees: () => Stream.empty }, { implements: paying }))
@@ -301,7 +303,7 @@ it.effect("BEH-BR-236: what the caller does wrong is a defect that quotes nothin
   yield* dies(Proposals.collect(registry, "review", { n: untyped<never>("secret"), at: new Date(0) }, { timeout: "1 second" }), "proposals: the payload of review in registry reviews does not fit its schema")
   for (const timeout of [0, Infinity]) yield* dies(Proposals.collect(registry, "review", order, { timeout }), "proposals: timeout must be a positive finite duration")
   yield* dies(Proposals.collect(registry, "review", order, { timeout: 1, concurrency: 0 }), "proposals: concurrency must be a positive integer")
-  yield* dies(Proposals.collect(plain, "status", "1", { timeout: 1 }), "proposals: registry registry has no proposal contract with a method status")
+  yield* dies(Proposals.collect(plain, "status", "1", { timeout: 1 }), "proposals: registry test/Order/implementations@2 has no proposal contract with a method status")
   yield* dies(Proposals.collect(registry, untyped<never>("toString"), untyped<never>(order), { timeout: 1 }), "proposals: registry reviews has no proposal contract with a method toString")
   yield* registry.add("loop", { review: () => Effect.as(Effect.orDie(Proposals.collect(registry, "review", order, { timeout: "1 second" })), []) }, yes)
   expect(yield* errorOf(Proposals.collect(registry, "review", order, { timeout: "1 second" }))).toMatchObject({ failures: [{ id: "loop", reason: "defect" }] })
@@ -322,7 +324,7 @@ it.effect("BEH-BR-236: what passes is data: nobody can change what another gets,
 }))
 
 it.effect("BEH-BR-236: who is asked speaks for no plugin", () => Effect.gen(function* () {
-  const { host } = yield* closable(), registry = yield* reviewers, other = yield* ContributionRegistry.make<string>(), seen: Array<unknown> = []
+  const { host } = yield* closable(), registry = yield* reviewers, other = yield* ContributionRegistry.make<string>({ name: "registry" }), seen: Array<unknown> = []
   yield* registry.add("a", { review: () => Effect.scoped(Effect.andThen(Effect.orDie(other.add("x", "x")), Effect.map(other.view, ({ entries }) => { seen.push(entries.map(({ owner }) => owner)); return [] }))) }, yes)
   yield* host.install(Plugin.fromLayer({ id: "asks", requires: [], provides: [], build: Layer.effectDiscard(Proposals.collect(registry, "review", order, { timeout: "1 second" })) }))
   yield* host.awaitIdle()

@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-BEH-26                                               |
-> | Revision       | 0.29                                                         |
+> | Revision       | 0.30                                                         |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.29 (2026-12-30): BEH-BR-227: `sometimes` has a key of its own; BEH-BR-233: an earlier version is accepted (CCR-BR-157)<br>0.28 (2026-12-30): BEH-BR-227: `sometimes`; BEH-BR-236, 237: sleeping participants are started first (CCR-BR-156)<br>0.27 (2026-12-30): BEH-BR-237: a refusal has details (CCR-BR-155)<br>0.26 (2026-12-30): `DefinitionError` in place of `InstallError` (CCR-BR-154)<br>0.25 (2026-12-30): BEH-BR-236: a veto that a running plugin has not added (CCR-BR-149)<br>0.24 (2026-12-30): BEH-BR-237, `Proposals.decide`; BEH-BR-236: `deadline` (CCR-BR-148)<br>0.23 (2026-12-30): BEH-BR-236: a declared veto that does not run is absent (CCR-BR-142)<br>0.22 (2026-12-29): BEH-BR-225, 228 and 230: a later version may add fields; `shapes`, `schemaVersion` (CCR-BR-135)<br>0.21 (2026-12-29): BEH-BR-236: the view of one realm (CCR-BR-134)<br>0.20 (2026-12-29): Examples: `Plugin.fromLayer` (CCR-BR-124)<br>0.19 (2026-12-29): BEH-BR-227 and 228: a base service declares its contract in `Bridger.base` (CCR-BR-113); BEH-BR-233: `implements` is a `ContractClaim` (CCR-BR-116)<br>0.18 (2026-12-29): Contracts, contract registries and proposals exist; `IncompatibleContract` names both sides by `PluginId`; a `replace` in flight counts; what a digest is; `Host.use` with a range; what a participant keeps of its caller (CCR-BR-105)<br>0.17 (2026-12-29): an optional service is reached through `Plugin.Optional` (CCR-BR-080)<br>0.16 (2026-12-27): `Resolver.ts` exists, without contracts (CCR-BR-046)<br>0.15 (2026-12-27): BEH-BR-235 (proposal contracts) and BEH-BR-236 (`Proposals.collect`), check 118 (CCR-BR-042)<br>0.14 (2026-11-22): BEH-BR-225 `Contract.local` is implemented: `descriptor.local`, members without codecs, no schema digests, a repeated member is invalid, an omitted member is a compile error (improvement report 05 follow-up 3)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-26) |
+> | Change History | 0.30 (2026-12-30): BEH-BR-238, 239 added: an extension point is a key with a version (CCR-BR-158)<br>0.29 (2026-12-30): BEH-BR-227: `sometimes` has a key of its own; BEH-BR-233: an earlier version is accepted (CCR-BR-157)<br>0.28 (2026-12-30): BEH-BR-227: `sometimes`; BEH-BR-236, 237: sleeping participants are started first (CCR-BR-156)<br>0.27 (2026-12-30): BEH-BR-237: a refusal has details (CCR-BR-155)<br>0.26 (2026-12-30): `DefinitionError` in place of `InstallError` (CCR-BR-154)<br>0.25 (2026-12-30): BEH-BR-236: a veto that a running plugin has not added (CCR-BR-149)<br>0.24 (2026-12-30): BEH-BR-237, `Proposals.decide`; BEH-BR-236: `deadline` (CCR-BR-148)<br>0.23 (2026-12-30): BEH-BR-236: a declared veto that does not run is absent (CCR-BR-142)<br>0.22 (2026-12-29): BEH-BR-225, 228 and 230: a later version may add fields; `shapes`, `schemaVersion` (CCR-BR-135)<br>0.21 (2026-12-29): BEH-BR-236: the view of one realm (CCR-BR-134)<br>0.20 (2026-12-29): Examples: `Plugin.fromLayer` (CCR-BR-124)<br>0.19 (2026-12-29): BEH-BR-227 and 228: a base service declares its contract in `Bridger.base` (CCR-BR-113); BEH-BR-233: `implements` is a `ContractClaim` (CCR-BR-116)<br>0.18 (2026-12-29): Contracts, contract registries and proposals exist; `IncompatibleContract` names both sides by `PluginId`; a `replace` in flight counts; what a digest is; `Host.use` with a range; what a participant keeps of its caller (CCR-BR-105)<br>0.17 (2026-12-29): an optional service is reached through `Plugin.Optional` (CCR-BR-080)<br>0.16 (2026-12-27): `Resolver.ts` exists, without contracts (CCR-BR-046)<br>0.15 (2026-12-27): BEH-BR-235 (proposal contracts) and BEH-BR-236 (`Proposals.collect`), check 118 (CCR-BR-042)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-26) |
 
 ---
 
@@ -31,7 +31,7 @@ The decision is [ADR-BR-040](../decisions/040-versioned-contracts-in-core.md),
 which amends [ADR-BR-027](../decisions/027-core-exclusions.md) ("the core
 does not version") and [ADR-BR-011](../decisions/011-serviceid-is-key-identity.md)
 (object identity between two copies of one key). It has no SPEC.md source
-section. This file owns BEH-BR-225–240 and uses BEH-BR-225–237; 238–240 are
+section. This file owns BEH-BR-225–240 and uses BEH-BR-225–239; 240 is
 reserved.
 
 > **What core does and does not do with versions**
@@ -1305,6 +1305,80 @@ others; its outage refuses those too. (4) No breaker: a rule that hangs costs
 its `timeout` on each decision. (5) `decide` starts
 the plugins that sleep and waits for them, so the first decision is as good as the next. Until
 CCR-BR-156 it did not wait, and refused the first with "absent"; and one that was no veto was not asked, without a word.
+
+## BEH-BR-238: An extension point is one key with a version
+
+> **See:** [ADR-BR-058](../decisions/058-an-extension-point-is-a-versioned-key.md), [ADR-BR-040](../decisions/040-versioned-contracts-in-core.md)
+> **Satisfies:** [URS-BR-014](../urs.md#urs-br-014-contribute-to-a-shared-extension-point-safely), [URS-BR-029](../urs.md#urs-br-029-evolve-a-service-contract-without-breaking-its-consumers)
+
+```ts
+// illustrative — not type-checked
+declare const ContributionRegistry: {
+  // a key, for `provides` and `requires`; `make()` gives the registry to provide under it
+  point<Id, A, Target>(id: `${string}@${number}`, options: {
+    version: ContractVersion; entry: Schema.Codec<A, unknown>; target?: Schema.Codec<Target, unknown>; accepts?: ContractRange
+  }): Point<Id, A, Target>
+  // that of the implementations of a contract: "<name>/implementations@<major>"
+  pointOf<Self, S>(contract: Contract<Self, S>, options?: { accepts?: ContractRange }): ImplementationPoint<Self, S>
+}
+declare const Extensible: { pointOf(keyOrContract): Point of its extensions }   // "<key>/extensions" or "<name>/extensions@<major>"
+// each has: arrangement(arrange, { declared }), contribution({ id, target, priority, before, after })
+```
+
+```
+REQUIREMENT: The `ServiceId` of an extension point MUST be the name of its registry, for
+             manifests, arrangements, `inspect` and log lines. A point MUST be a
+             contract as BEH-BR-225 has it, and break the same rules in the same way.
+             Its descriptor MUST hold a digest of `entry`. A value that does not
+             fit `entry` MUST be refused by `add` as BEH-BR-163 says of a
+             `schema`.
+```
+
+```
+REQUIREMENT: `arrangement` and `contribution` of a point MUST give what
+             `BridgerOptions.arrange` and `contributions` of a manifest take, with
+             the id of the point; a `target` is given decoded and is encoded with
+             the schema of the point.
+```
+
+```
+REQUIREMENT: `update(id, value)` of a registry MUST replace the value of an entry in one
+             step, so that no view lacks the entry. Its place, its owner and its scope
+             MUST stay as they are. It MUST check and arrange the value as
+             `add` does, MUST be a defect for whoever did not add the entry, and MUST
+             fail with `ContributionUnavailable` when there is none. A `use` that has
+             begun MUST keep the value that it was given.
+```
+
+## BEH-BR-239: Both sides of an extension point are compared before anything stops
+
+> **Invariant:** [INV-BR-031](../invariants.md#inv-br-031-a-registered-contract-requirement-is-satisfied-by-its-registered-provider)
+> **See:** [ADR-BR-058](../decisions/058-an-extension-point-is-a-versioned-key.md)
+> **Satisfies:** [URS-BR-029](../urs.md#urs-br-029-evolve-a-service-contract-without-breaking-its-consumers)
+
+```
+REQUIREMENT: A plugin that requires an extension point MUST be read as requiring all of
+             its major, or below 1.0.0 all of its minor, whatever version its own
+             copy has. The pair MUST be compared by BEH-BR-228, at `install`,
+             `replace` and `enable`: the digests of `entry` MUST fit.
+```
+
+```
+REQUIREMENT: With `accepts`, a pair MUST be incompatible unless the version of the
+             copy of the plugin that adds is in that range. `IncompatibleContract` MUST then
+             carry `accepts`, and its message MUST say it. `accepts` MUST be a
+             range of the major of the point.
+```
+
+A plugin that adds is not a consumer of the owner: it gives values, and the owner
+reads them. An owner of a later minor version knows every field of an earlier one, and
+one of an earlier version ignores a field that it does not know, so the major alone
+is the right default. A dependent that wanted `^1.4` of a point would be refused by
+an owner of 1.3 for nothing. Which entries it no longer takes only the owner
+knows, so the owner says it.
+
+The manifest of a lazy owner does not carry `accepts`: that is compared once the
+owner is loaded.
 
 ---
 

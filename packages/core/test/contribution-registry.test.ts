@@ -38,7 +38,7 @@ const contributor = (name: string, items: ReadonlyArray<string>, log: Array<stri
 })
 
 it.effect("BEH-BR-163, 164: what is added stays until its scope closes, the last first, and leaves the rest as it is", () => Effect.gen(function* () {
-  const registry = yield* ContributionRegistry.make<string>(), scope = yield* Scope.make(), views = yield* collect(registry.changes)
+  const registry = yield* ContributionRegistry.make<string>({ name: "registry" }), scope = yield* Scope.make(), views = yield* collect(registry.changes)
   yield* added(registry, "other")
   yield* Scope.provide(Effect.andThen(registry.add("a", "1"), registry.add("b", "2")), scope)
   expect(yield* registry.get("a")).toEqual(Option.some("1"))
@@ -51,7 +51,7 @@ it.effect("BEH-BR-163, 164: what is added stays until its scope closes, the last
 }))
 
 it.effect("BEH-BR-163: an id is taken once, by one of two that want it at the same time", () => Effect.gen(function* () {
-  const registry = yield* ContributionRegistry.make<string>()
+  const registry = yield* ContributionRegistry.make<string>({ name: "registry" })
   const both = yield* Effect.forEach(["1", "2"], (value) => Effect.exit(registry.add("a", value)), { concurrency: 2 })
   expect(both.filter(Exit.isSuccess).length).toBe(1)
   expect(failureOf(both.find(Exit.isFailure) ?? Exit.void)).toMatchObject({ _tag: "DuplicateContribution", id: "a" })
@@ -65,11 +65,11 @@ it.effect("BEH-BR-163: a priority that is no finite number is a defect, and adds
 }))
 
 it.effect("BEH-BR-167: limits are positive and finite, or \"forever\"", () => Effect.gen(function* () {
-  for (const options of [{ drainTimeout: 0 }, { revokeTimeout: Infinity }]) expect(failureOf(yield* Effect.exit(ContributionRegistry.make(options)))).toMatchObject({ message: matching(/must be a positive finite duration/) })
+  for (const options of [{ drainTimeout: 0 }, { revokeTimeout: Infinity }]) expect(failureOf(yield* Effect.exit(ContributionRegistry.make({ name: "registry", ...options })))).toMatchObject({ message: matching(/must be a positive finite duration/) })
 }))
 
 it.effect("BEH-BR-165: a view is in order of priority and then of id, and each change is one revision", () => Effect.gen(function* () {
-  const registry = yield* ContributionRegistry.make<string>()
+  const registry = yield* ContributionRegistry.make<string>({ name: "registry" })
   yield* added(registry, "b")
   yield* added(registry, "Z")
   yield* added(registry, "last", 5)
@@ -83,7 +83,7 @@ it.effect("BEH-BR-165: a view is in order of priority and then of id, and each c
 }))
 
 it.effect("BEH-BR-165: a subscriber gets the view there is, then newer ones; a slow one gets the latest; all end with the registry", () => Effect.gen(function* () {
-  const scope = yield* Scope.make(), registry = yield* Scope.provide(ContributionRegistry.make<string>(), scope), open = yield* Deferred.make<void>()
+  const scope = yield* Scope.make(), registry = yield* Scope.provide(ContributionRegistry.make<string>({ name: "registry" }), scope), open = yield* Deferred.make<void>()
   yield* added(registry, "a")
   const quick: Array<number> = [], slow: Array<number> = []
   const reading = yield* fork(Stream.runForEach(registry.changes, ({ revision }) => Effect.sync(() => { quick.push(revision) })))
@@ -100,7 +100,7 @@ it.effect("BEH-BR-165: a subscriber gets the view there is, then newer ones; a s
 }))
 
 it.effect("BEH-BR-164, 166, 167: out of sight at once, but there for who uses it, and the id is taken until then", () => Effect.gen(function* () {
-  const registry = yield* ContributionRegistry.make<string>(), open = yield* Deferred.make<void>(), notices = yield* collect(registry.revocations)
+  const registry = yield* ContributionRegistry.make<string>({ name: "registry" }), open = yield* Deferred.make<void>(), notices = yield* collect(registry.revocations)
   const close = yield* added(registry, "a"), user = yield* using(registry, "a", open)
   yield* added(registry, "b")
   const everybody = yield* fork(registry.useAll((view) => Effect.as(Deferred.await(open), view.entries.map((x) => x.id))))
@@ -137,7 +137,7 @@ it.effect("BEH-BR-167: at the limit the callbacks are interrupted, and their fin
 }))
 
 it.effect("BEH-BR-167: finalizers that do not end hold the removal for `revokeTimeout` only, and are told of", () => Effect.gen(function* () {
-  const registry = yield* ContributionRegistry.make<string>({ drainTimeout: "5 seconds", revokeTimeout: "2 seconds" }), open = yield* Deferred.make<void>()
+  const registry = yield* ContributionRegistry.make<string>({ name: "registry", drainTimeout: "5 seconds", revokeTimeout: "2 seconds" }), open = yield* Deferred.make<void>()
   const notices = yield* collect(registry.revocations), close = yield* added(registry, "a")
   const user = yield* fork(registry.use("a", () => Effect.onInterrupt(Effect.never, () => Deferred.await(open)))), quick = yield* using(registry, "a", open)
   const closing = yield* fork(close)
@@ -154,7 +154,7 @@ it.effect("BEH-BR-167: finalizers that do not end hold the removal for `revokeTi
 }))
 
 it.effect("BEH-BR-167: one that uses two is taken back once, and the other waits for it to end", () => Effect.gen(function* () {
-  const registry = yield* ContributionRegistry.make<string>({ drainTimeout: "5 seconds", revokeTimeout: "1 minute" }), open = yield* Deferred.make<void>(), notices = yield* collect(registry.revocations)
+  const registry = yield* ContributionRegistry.make<string>({ name: "registry", drainTimeout: "5 seconds", revokeTimeout: "1 minute" }), open = yield* Deferred.make<void>(), notices = yield* collect(registry.revocations)
   const closes = [yield* added(registry, "a"), yield* added(registry, "b")]
   const user = yield* fork(registry.useAll(() => Effect.onInterrupt(Effect.never, () => Deferred.await(open)))), closing = yield* fork(Effect.forEach(closes, (close) => close, { concurrency: 2 }))
   yield* pass("5 seconds")
@@ -166,7 +166,7 @@ it.effect("BEH-BR-167: one that uses two is taken back once, and the other waits
 }))
 
 it.effect("BEH-BR-167: \"forever\" waits, however long", () => Effect.gen(function* () {
-  const registry = yield* ContributionRegistry.make<string>({ drainTimeout: "forever" }), open = yield* Deferred.make<void>()
+  const registry = yield* ContributionRegistry.make<string>({ name: "registry", drainTimeout: "forever" }), open = yield* Deferred.make<void>()
   const close = yield* added(registry, "a"), user = yield* using(registry, "a", open), closing = yield* fork(close)
   yield* pass("30 days")
   expect(closing.pollUnsafe()).toBeUndefined()
@@ -176,7 +176,7 @@ it.effect("BEH-BR-167: \"forever\" waits, however long", () => Effect.gen(functi
 }))
 
 it.effect("BEH-BR-167: notices are for who listens, numbered without a gap, and end with the registry", () => Effect.gen(function* () {
-  const scope = yield* Scope.make(), registry = yield* Scope.provide(ContributionRegistry.make<string>({ drainTimeout: "1 second" }), scope), never = yield* Deferred.make<void>()
+  const scope = yield* Scope.make(), registry = yield* Scope.provide(ContributionRegistry.make<string>({ name: "registry", drainTimeout: "1 second" }), scope), never = yield* Deferred.make<void>()
   const revoke = Effect.gen(function* () {
     const close = yield* added(registry, "a")
     yield* using(registry, "a", never)
@@ -195,7 +195,7 @@ it.effect("BEH-BR-167: notices are for who listens, numbered without a gap, and 
 }))
 
 it.effect("BEH-BR-166: a caller that is interrupted ends its callback first, and then its hold", () => Effect.gen(function* () {
-  const registry = yield* ContributionRegistry.make<string>(), open = yield* Deferred.make<void>(), log: Array<string> = []
+  const registry = yield* ContributionRegistry.make<string>({ name: "registry" }), open = yield* Deferred.make<void>(), log: Array<string> = []
   const close = yield* added(registry, "a")
   const user = yield* Effect.forkChild(registry.use("a", () => Effect.onInterrupt(Effect.never, () => Effect.andThen(Deferred.await(open), Effect.sync(() => { log.push("ended") })))))
   yield* settle
@@ -207,7 +207,7 @@ it.effect("BEH-BR-166: a caller that is interrupted ends its callback first, and
 }))
 
 it.effect("BEH-BR-166: a callback has the caller's references, its own failure, and at most the time that it is given", () => Effect.gen(function* () {
-  const registry = yield* ContributionRegistry.make<string>(), Tenant = Context.Reference<string>("test/Tenant", { defaultValue: () => "none" })
+  const registry = yield* ContributionRegistry.make<string>({ name: "registry" }), Tenant = Context.Reference<string>("test/Tenant", { defaultValue: () => "none" })
   yield* registry.add("a", "1")
   expect(yield* registry.use("a", () => Tenant).pipe(Effect.provideService(Tenant, "acme"))).toBe("acme")
   expect(yield* errorOf(registry.use("a", () => Effect.fail("own")))).toBe("own")
@@ -247,7 +247,7 @@ it.effect("BEH-BR-119, 163, 165, 168: what a plugin adds names it, there and in 
 }))
 
 it.effect("BEH-BR-119, 164: a plugin can take back one thing while it runs, and is no longer listed with it", () => Effect.gen(function* () {
-  const menu = yield* ContributionRegistry.make<string>(), scope = yield* Scope.make()
+  const menu = yield* ContributionRegistry.make<string>({ name: "registry" }), scope = yield* Scope.make()
   const { host } = yield* installed([Plugin.fromLayer({ id: "sales", requires: [Menu], provides: [], build: Layer.effectDiscard(Effect.gen(function* () {
     const items = yield* Menu
     yield* items.add("orders", "1")
@@ -258,7 +258,7 @@ it.effect("BEH-BR-119, 164: a plugin can take back one thing while it runs, and 
 }))
 
 it.effect("BEH-BR-163, 164: a build that fails takes back what it added", () => Effect.gen(function* () {
-  const menu = yield* ContributionRegistry.make<string>(), { host } = yield* closable({ base: based(Menu, menu) })
+  const menu = yield* ContributionRegistry.make<string>({ name: "registry" }), { host } = yield* closable({ base: based(Menu, menu) })
   yield* menu.add("orders", "taken")
   yield* host.install(contributor("sales", ["quotes", "orders"]))
   expect(states(yield* host.awaitIdle())).toEqual({ sales: "failed" })
@@ -266,7 +266,7 @@ it.effect("BEH-BR-163, 164: a build that fails takes back what it added", () => 
 }))
 
 it.effect("BEH-BR-088, 166: a callback that waits for the plugin of what it uses is refused at once, also from a hold of a scope", () => Effect.gen(function* () {
-  const menu = yield* ContributionRegistry.make<string>({ drainTimeout: "5 seconds" }), { host } = yield* installed([contributor("sales", ["orders"])], { base: based(Menu, menu) })
+  const menu = yield* ContributionRegistry.make<string>({ name: "registry", drainTimeout: "5 seconds" }), { host } = yield* installed([contributor("sales", ["orders"])], { base: based(Menu, menu) })
   for (const waiting of [menu.use("orders", () => host.disable("sales")), menu.useAll(() => host.disable("sales")), Effect.scoped(Effect.andThen(menu.acquire("orders"), host.disable("sales")))])
     expect(yield* errorOf(waiting)).toMatchObject({ _tag: "WouldDeadlock", ...id("sales") })
   expect(states(yield* host.snapshot)).toEqual({ sales: "active" })
@@ -275,7 +275,7 @@ it.effect("BEH-BR-088, 166: a callback that waits for the plugin of what it uses
 
 const Name = Schema.Literals(["a", "b", "c"])
 it.effect.prop("BEH-BR-164, 160: whatever plugins came and went, in whatever order, the registry has what those there contribute", [Arbitrary.array(Arbitrary.schema(Schema.Struct({ op: Schema.Literals(["install", "remove", "disable", "enable", "restart"]), at: Name, step: Name })), { maxLength: 14 })], ([script]) => Effect.gen(function* () {
-  const scope = yield* Scope.make(), menu = yield* Scope.provide(ContributionRegistry.make<string>(), scope), host = yield* Scope.provide(SteppedHost.make({ base: based(Menu, menu) }), scope)
+  const scope = yield* Scope.make(), menu = yield* Scope.provide(ContributionRegistry.make<string>({ name: "registry" }), scope), host = yield* Scope.provide(SteppedHost.make({ base: based(Menu, menu) }), scope)
   const plugins = { a: contributor("a", ["a1", "a2"]), b: contributor("b", ["b1"]), c: contributor("c", ["c1"]) }
   for (const { at, op, step } of script) {
     yield* fork<unknown, unknown, never>(op === "install" ? host.install(plugins[at]) : host[op](at))
@@ -287,6 +287,6 @@ it.effect.prop("BEH-BR-164, 160: whatever plugins came and went, in whatever ord
 }), { arbitrary: { runs: 40, size: 14 } })
 
 it("BEH-BR-162: it is a value like any other, and needs no host", () => {
-  expect(Object.keys(ContributionRegistry).sort()).toEqual(["arrangement", "listing", "make", "open"])
+  expect(Object.keys(ContributionRegistry).sort()).toEqual(["arrangement", "listing", "make", "open", "point", "pointOf"])
   expect(Bridger).not.toHaveProperty("ContributionRegistry")
 })

@@ -118,7 +118,7 @@ it.effect("BEH-BR-121: a child is checked like any plugin, and a refused one lea
   expect(yield* refused(service("other", A, []))).toMatchObject({ _tag: "DuplicateProvider", provider: id("a") })
   expect(yield* host.snapshot).toEqual(before)
   // Its own child would have to be there before it, and goes before it.
-  expect(yield* Effect.flip(host.replace(parent(() => Effect.void, [], { requires: [B] }), { config: NextConfig.source }))).toMatchObject({ _tag: "ReplaceError", cause: { _tag: "DependencyCycle", path: [id("app"), id("app/kid")] } })
+  expect(yield* Effect.flip(host.replace(parent(() => Effect.void, [], { requires: [B] }), { config: NextConfig.source }))).toMatchObject({ _tag: "DependencyCycle", path: [id("app"), id("app/kid")] })
 }))
 
 it.effect("BEH-BR-121: a child that closes a cycle is refused; the path begins with it", () => Effect.gen(function* () {
@@ -128,7 +128,7 @@ it.effect("BEH-BR-121: a child that closes a cycle is refused; the path begins w
 }))
 it.effect("BEH-BR-121, 052: a plugin cannot be replaced by one that uses a child of a user of it", () => Effect.gen(function* () {
   const { host } = yield* installed([service("a", A, []), parent(mounting(service("kid", B, [])), [], { requires: [A] })])
-  expect(yield* Effect.flip(host.replace(service("a", A, [B]), { config: NextConfig.source }))).toMatchObject({ _tag: "ReplaceError", cause: { _tag: "DependencyCycle", path: [id("a"), id("app/kid"), id("app")] } })
+  expect(yield* Effect.flip(host.replace(service("a", A, [B]), { config: NextConfig.source }))).toMatchObject({ _tag: "DependencyCycle", path: [id("a"), id("app/kid"), id("app")] })
 }))
 
 it.effect("BEH-BR-121: a parent that stops, has failed or has ended mounts nothing more", () => Effect.gen(function* () {
@@ -706,7 +706,7 @@ it.effect("BEH-BR-088: whoever uses a child cannot wait for its parent to stop",
 
 it.effect("BEH-BR-105, 121: a closing host stops children first, keeps their leaks, and whoever waits for a child is told", () => Effect.gen(function* () {
   const log: Array<string> = []
-  const { host, runtime } = yield* running([], { drainTimeout: "1 second", shutdownTimeout: "3 seconds" }, log)
+  const { host, runtime } = yield* running([], { drainTimeout: "1 second", shutdownTimeout: "6 seconds" }, log)
   yield* (yield* runtime.install(service("bad", B, [], log, Effect.die("stuck")))).requireActive()
   const { end, handle } = yield* mounted(runtime, service("kid", A, [], log))
   yield* handle.requireActive()
@@ -728,7 +728,7 @@ it.effect("BEH-BR-107, 121: a close takes over the removals that run, under its 
   const log: Array<string> = [], over = yield* Deferred.make<void>()
   // In the scope of the run, not of the layer: only the host can remove "inner" in time.
   let scope!: Scope.Scope
-  const { host, runtime } = yield* running([], { drainTimeout: "1 second", shutdownTimeout: "5 seconds" }, log)
+  const { host, runtime } = yield* running([], { drainTimeout: "1 second", shutdownTimeout: "10 seconds" }, log)
   // One is waited for by its scope while another call stops it, one by a build that has failed.
   const { end, handle } = yield* mounted(runtime, service("kid", A, [], log))
   yield* handle.requireActive()

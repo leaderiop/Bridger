@@ -1,9 +1,9 @@
 // What wraps a service on its way to whoever uses it, and in which order (references/core BEH-BR-151, 260, 261 and 262).
-import { Context, Deferred, Effect } from "effect"
-import { Annotation } from "./Annotations.js"
+import { Context, Deferred, Effect, Stream } from "effect"
+import { Annotation, Annotations, CurrentAnnotations } from "./Annotations.js"
 import { ServiceEnded } from "./Errors.js"
-import type { Consumer, Interception, MandatoryInterception, MandatoryInterceptions, Wrapper } from "./Interception.js"
-import { copyable, isService, runningAs, viewOf, type Work } from "./internal/members.js"
+import type { Consumer, Interception, Interceptions, MandatoryInterception, MandatoryInterceptions, Wrapper } from "./Interception.js"
+import { copyable, isService, runningAs, viewOf, type AnyStream, type Work } from "./internal/members.js"
 import type { Keys } from "./Plugin.js"
 import { refOf } from "./Principal.js"
 import type { Realm } from "./Realm.js"
@@ -11,7 +11,7 @@ import { nameOf, type Owner, type Registration } from "./Registration.js"
 import type { Registry } from "./Resolver.js"
 
 /** The services that they wrap, each once. */
-export const serviceIdsOf = (mandatory: MandatoryInterceptions): ReadonlyArray<string> => [...new Set(mandatory.map(({ key }) => key.key))].sort()
+export const serviceIdsOf = (interceptions: MandatoryInterceptions | Interceptions): ReadonlyArray<string> => [...new Set(interceptions.map(({ key }) => key.key))].sort()
 
 type Wrappers = Pick<Registry, "interceptions" | "mandatoryInterceptions">
 type Ordinary = { readonly source: "host" | "realm" | "install" | "inherited"; readonly interception: Interception<unknown> }
@@ -33,7 +33,8 @@ const consumerOf = ({ running }: Owner): Consumer => ({ kind: "plugin", principa
 
 /**
  * What a plugin provides, as everybody gets it, itself aside: while a method runs, `Annotation.Via` names the plugin whose code that is (BEH-BR-282), and once the plugin has ended it is a defect. On
- * whose behalf it runs stays as it was. What a method returns is not looked into, and neither is a service that is a plain value.
+ * whose behalf it runs stays as it was. A stream is held to the same each time that it is run, and so are members that stand together under one name. What else a method
+ * returns is not looked into, and neither is a service that is a plain value.
  */
 export const offered = ({ running }: Pick<Owner, "running">, provides: Keys, services: Context.Context<never>): Context.Context<never> => {
   const { revision: _, ...provider } = refOf(running.principal), named = (run: Work) => Annotation.add(Annotation.Via, [provider])(run)
@@ -42,14 +43,18 @@ export const offered = ({ running }: Pick<Owner, "running">, provides: Keys, ser
   const marked = <S>(serviceId: string, service: S): S => {
     if (!isService(service)) return service
     const ended = { serviceId, provider: { id: provider.id, realm: provider.realm } }, guarded = (run: Work): Work => Effect.suspend(() => isEnded() ? Effect.die(new ServiceEnded(ended)) : named(run))
-    return viewOf(service, {
-    method: (_name, method) => (args) => {
-      if (isEnded()) throw new ServiceEnded(ended)
-      const made = Reflect.apply(method, service, args)
-      return Effect.isEffect(made) ? runningAs(made, guarded(made)) : made
-    },
-    work: guarded
-  })
+    const streaming = (stream: AnyStream): AnyStream => Stream.suspend(() => isEnded() ? Stream.die(new ServiceEnded(ended))
+      : Stream.updateService(stream, CurrentAnnotations, (bag) => Annotations.add(bag, Annotation.Via, [provider])))
+    const shown = <X>(of: X): X => viewOf(of, {
+      method: (_name, method) => (args) => {
+        if (isEnded()) throw new ServiceEnded(ended)
+        const made = Reflect.apply(method, of, args)
+        if (Stream.isStream(made)) return streaming(made)
+        return Effect.isEffect(made) ? runningAs(made, guarded(made)) : made
+      },
+      work: guarded, stream: streaming, group: shown
+    })
+    return shown(service)
   }
   return Context.merge(services, Context.mergeAll(...provides.map((key) => Context.make(key, marked(key.key, Context.getUnsafe(services, key))))))
 }

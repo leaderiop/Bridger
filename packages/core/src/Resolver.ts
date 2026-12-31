@@ -3,6 +3,7 @@ import { Context, Deferred, Effect, HashSet, Option } from "effect"
 import type { Origin } from "./Attribution.js"
 import { mismatchOf, providedBy, requiredBy, type Required } from "./Contract.js"
 import { DependencyCycle, DuplicatePlugin, DuplicateProvider, IncompatibleContract, InvalidDefinition, type IncompatibleEngine, type DefinitionError, type OtherVersion, UnknownRealm } from "./Errors.js"
+import type { Installed } from "./Installed.js"
 import { byCodeUnit } from "./internal/byCodeUnit.js"
 import { checkDefinition } from "./internal/definition.js"
 import type { Interceptions, MandatoryInterceptions, NamedInterception } from "./Interception.js"
@@ -16,8 +17,16 @@ import { type Blocker, DEFAULT, type InactivePlugin, type PluginId } from "./Sna
 /** Closing from the change that stops everything, and closed with the one after which nothing runs any more. `over` is done when it is no longer open, `origin` the shutdown's. */
 export type Life =
   | { readonly state: "open"; readonly over: Deferred.Deferred<void> }
-  | { readonly state: "closing"; readonly origin: Origin }
+  | { readonly state: "closing"; readonly origin: Origin; readonly limits: CloseLimits }
   | { readonly state: "closed"; readonly origin: Origin }
+
+/** How a shutdown shares out its time: no step takes more than half of what is left, so there is time for whatever comes after it. */
+export interface CloseLimits {
+  /** Ends when half of the whole time is over: whatever still uses a plugin, or builds one, is interrupted. */
+  readonly half: Effect.Effect<void>
+  /** Takes half of what is left when it begins: nobody waits longer than that for one step of a stop. */
+  readonly share: Effect.Effect<void>
+}
 
 /** What the application and the host itself give to every plugin. */
 export interface BaseServices {
@@ -44,7 +53,7 @@ export interface Registry {
   /** Whether a definition without a digest is refused (`BridgerOptions.requireDigest`). */
   readonly requireDigest: boolean
   /** In registration order, by `keyOf`. */
-  readonly plugins: ReadonlyMap<string, Registration>
+  readonly plugins: Installed
   /** That of the host. Only `Close` changes it. */
   readonly life: Life
 }
@@ -52,21 +61,23 @@ export const isClosing = ({ life }: Pick<Registry, "life">) => life.state !== "o
 /** Until the close of the host has begun. */
 export const untilClosing = (registry: Pick<Registry, "life">): Effect.Effect<void> => Effect.suspend(() => registry.life.state === "open" ? Deferred.await(registry.life.over) : Effect.void)
 
+/** That limit of the shutdown, once one has begun. */
+export const untilLimit = (registry: Pick<Registry, "life">, limit: keyof CloseLimits): Effect.Effect<void> =>
+  Effect.andThen(untilClosing(registry), Effect.suspend(() => registry.life.state === "closing" ? registry.life.limits[limit] : Effect.void))
+
 /** The key under which the application itself provides the service to that realm. */
 const baseKeyFor = ({ base }: Registry, realm: Realm, serviceId: string) => scopeOf(realm, serviceId) === DEFAULT ? base.keys.get(serviceId) : undefined
 
-/** The key under which the plugin provides the service to `realm` while it is active. */
-const keyFor = (r: Registration, realm: Realm, serviceId: string) => sharesSlot(r.realm, realm, serviceId) ? r.def.provides.find(({ key }) => key === serviceId) : undefined
 /** Whether anything that is there now, running or not, provides the service to `realm`. */
 export const isProvided = (registry: Registry, realm: Realm, serviceId: string): boolean =>
-  baseKeyFor(registry, realm, serviceId) !== undefined || Array.from(registry.plugins.values()).some((r) => keyFor(r, realm, serviceId))
+  baseKeyFor(registry, realm, serviceId) !== undefined || Array.from(registry.plugins.providing(realm, serviceId)).length > 0
 /** The active provider of a service for a plugin of `realm`. One that is still building does not count: its services are not published. */
 export const resolve = (registry: Registry, realm: Realm, serviceId: string): Provider | undefined => {
   const base = baseKeyFor(registry, realm, serviceId)
   if (base) return { owner: "base", key: base, services: registry.baseFor(realm) }
-  for (const registration of registry.plugins.values()) {
+  for (const registration of registry.plugins.providing(realm, serviceId)) {
     const { status } = registration
-    if (status.state !== "active" || !sharesSlot(registration.realm, realm, serviceId)) continue
+    if (status.state !== "active") continue
     // By the key object of the code, for whoever asks with that very one (`isSameKey`).
     const key = present(codeOf(registration), "the code of an active plugin").provides.find((k) => k.key === serviceId)
     if (key) return { owner: { registration, running: status.running, leaving: status.leaving }, key, services: status.built.offered }
@@ -76,7 +87,7 @@ export const resolve = (registry: Registry, realm: Realm, serviceId: string): Pr
 
 /** When `resolve` finds none: the plugin that would provide the service if it were active. A disabled one holds no service, so any other goes before it. */
 const absentProvider = ({ plugins }: Registry, realm: Realm, serviceId: string): Registration | undefined => {
-  const absent = Array.from(plugins.values()).filter((r) => r.status.state !== "active" && keyFor(r, realm, serviceId))
+  const absent = Array.from(plugins.providing(realm, serviceId)).filter(({ status }) => status.state !== "active")
   return absent.find(({ status }) => status.state !== "disabled") ?? absent[0]
 }
 /** Whether the host has the service for this realm, be it of a plugin that is not active now. */
@@ -134,11 +145,19 @@ export const absenteeOf = (registry: Registry, realm: Realm, serviceId: string):
 }
 /** All that it requires is there. A child starts only while the run that mounted it is on. */
 export const isReady = (registry: Registry, { def, parent, realm }: Registration): boolean => missing(registry, realm, def).length === 0 && !(parent && isOver(parent))
-/** The services that a plugin of `realm` can use now, sorted. */
-export const availableIn = (registry: Registry, realm: Realm): ReadonlyArray<string> => [
-  ...[...registry.base.keys.keys()].filter((id) => baseKeyFor(registry, realm, id)),
-  ...Array.from(registry.plugins.values()).flatMap((r) => r.status.state === "active" ? r.def.provides.map(({ key }) => key).filter((id) => sharesSlot(r.realm, realm, id)) : [])
-].sort()
+/** Answers which services a plugin of a realm can use now, sorted, after one pass over all plugins. Only until the next change. */
+export const available = ({ base, plugins }: Registry): (realm: Realm) => ReadonlyArray<string> => {
+  /** By the realm that they are provided to. */
+  const services = new Map([[DEFAULT, [...base.keys.keys()]]])
+  for (const { def, realm, status } of plugins.values()) if (status.state === "active") for (const { key } of def.provides) {
+    const scope = scopeOf(realm, key), known = services.get(scope)
+    if (known) known.push(key)
+    else services.set(scope, [key])
+  }
+  for (const known of services.values()) known.sort()
+  const shared = services.get(DEFAULT) ?? []
+  return ({ id, isolated }) => id === DEFAULT ? shared : [...shared.filter((key) => !isolated.has(key)), ...services.get(id) ?? []].sort()
+}
 /** Whether a plugin in this state needs what it requires. */
 const needsProviders = (status: Status): boolean => {
   switch (status.state) {
@@ -171,7 +190,10 @@ const held = (r: Registration): ReadonlyArray<Declared> => r.status.state === "d
 export type Site = Pick<Registration, "realm"> & { readonly parent?: Pick<Owner, "registration"> }
 /** The plugin other than the one named `except` that holds the service, as it means it in `realm`. */
 export const holderOf = ({ plugins }: Registry, realm: Realm, serviceId: string, except: string): Registration | undefined => {
-  for (const [name, r] of plugins) if (name !== except && sharesSlot(r.realm, realm, serviceId) && held(r).some(({ provides }) => provides.some((k) => k.key === serviceId))) return r
+  const holds = (r: Registration) => keyOf(nameOf(r)) !== except && held(r).some(({ provides }) => provides.some((k) => k.key === serviceId))
+  for (const r of plugins.providing(realm, serviceId)) if (holds(r)) return r
+  // What a `replace` may still put in place is not its definition yet.
+  for (const r of plugins.values()) if ((incoming(r) || r.fallback) && sharesSlot(r.realm, realm, serviceId) && holds(r)) return r
   return undefined
 }
 
@@ -209,7 +231,8 @@ const badPair = (registry: Registry, { realm }: Site, def: Declared): Incompatib
       : base && pair(own, required, "base", base)
     if (bad) return bad
   }
-  const others = Array.from(registry.plugins.values()).filter((r) => keyOf(nameOf(r)) !== keyOf(own)).sort((a, b) => byCodeUnit(a.def.id, b.def.id) || byCodeUnit(a.realm.id, b.realm.id))
+  // Few services have a version, and few plugins ask for one.
+  const others = Array.from(registry.plugins.values()).filter((r) => held(r).some(({ requires }) => requires.some((key) => requiredBy(key) !== undefined)) && keyOf(nameOf(r)) !== keyOf(own)).sort((a, b) => byCodeUnit(a.def.id, b.def.id) || byCodeUnit(a.realm.id, b.realm.id))
   for (const r of others) for (const { requires } of held(r)) for (const key of requires) {
     const required = requiredBy(key), offered = def.provides.find((k) => k.key === key.key && sharesSlot(realm, r.realm, k.key))
     const bad = required && offered && pair(nameOf(r), required, own, offered)
@@ -283,7 +306,10 @@ const dependentsIn = ({ plugins }: Registry): (r: Registration) => ReadonlyArray
   return (r) => dependents.get(r) ?? []
 }
 /** Every activation that captured a service of `r`, or that `r` has mounted: built, building or stopping. */
-export const dependentsOf = (registry: Registry, r: Registration) => dependentsIn(registry)(r)
+export const dependentsOf = ({ plugins }: Registry, r: Registration): ReadonlyArray<Dependent> => Array.from(plugins.values()).flatMap((d) => {
+  const running = runOf(d), uses = (owner: Provider["owner"]) => owner !== "base" && owner.registration === r
+  return running && (d.parent?.registration === r || Array.from(running.providers.values()).some(({ owner }) => uses(owner))) ? [{ d, running }] : []
+})
 /** `r` and all that comes up after it, whether that runs or not: its members, what requires a service of it, and what comes up after those. */
 export const upAfter = ({ plugins }: Registry, r: Registration): ReadonlyArray<Registration> => {
   const found = new Set([r])

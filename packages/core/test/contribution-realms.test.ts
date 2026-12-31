@@ -63,7 +63,7 @@ interface PayShape { readonly charge: (cents: number) => Effect.Effect<string> }
 class Pay extends Context.Service<Pay, PayShape>()("test/Pay@1") {}
 const methods = { charge: Contract.method({ payload: Schema.Number, success: Schema.String }) }, paying = Contract.make(Pay, { version: "1.0.0", methods })
 it.effect("BEH-BR-168: a broker sends a call to an implementation of the realm it is made in", () => Effect.gen(function* () {
-  const { registry, service } = yield* Broker.make(paying, { unavailable: Effect.die }), host = yield* Bridger.make({ base: based(paying, service) })
+  const { registry, service } = yield* Broker.make(ContributionRegistry.pointOf(paying), { unavailable: Effect.die }), host = yield* Bridger.make({ base: based(paying, service) })
   const pays = Plugin.define({ id: "pays" }, () => Effect.gen(function* () {
     const { plugin } = yield* Plugin.Runtime
     yield* registry.add("bank", { charge: () => Effect.succeed(`bank of ${plugin.realm}`) }, { implements: paying })

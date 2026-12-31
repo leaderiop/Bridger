@@ -29,10 +29,10 @@ it("ADR-BR-008: a message counts, puts in order and leaves out what goes without
   expect([
     new Core.DrainTimeout({ ...a, leases: 1, stop: { state: "undone" } }), new Core.DrainTimeout({ ...b, leases: 2, target: a, stop: { state: "parked", because: "asked" } }), new Core.DrainTimeout({ ...a, leases: 0, stop: { state: "undone" } }),
     new Core.DependencyCycle({ path: [a, b] }), new Core.DuplicateProvider({ serviceId: "test/A", provider: "base" }),
-    new Core.LeaseTimeout({ timeout: 5 }), new Core.ReplaceError({ ...a, cause: new Core.DuplicateProvider({ serviceId: "test/B", provider: b }) })
+    new Core.LeaseTimeout({ timeout: 5 }), new Core.DuplicateProvider({ serviceId: "test/B", provider: b })
   ].map(({ message }) => message)).toEqual([
     "plugin a still had 1 lease when the time was up: plugin a goes on as before", "plugin b of realm acme still had 2 leases when the time was up: plugin a is parked (asked)", "plugin a was still starting or stopping when the time was up: plugin a goes on as before",
     "these need each other: plugin a -> plugin b of realm acme -> plugin a", "test/A is already provided by the base of the host",
-    "the callback was interrupted after 5 ms", "plugin a is not replaced: test/B is already provided by plugin b of realm acme"
+    "the callback was interrupted after 5 ms", "test/B is already provided by plugin b of realm acme"
   ])
 })

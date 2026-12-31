@@ -368,7 +368,7 @@ it.effect("BEH-BR-136: a run holds its providers and is part of nothing else", (
       told.push(yield* Effect.flip(inside.remove("a")), Option.isNone(yield* CurrentTransition), (yield* heldIds).length, yield* CurrentActor)
       yield* events.on(Told, () => Effect.sync(() => { told.push("heard") }))
       yield* Effect.logWarning("from the run")
-    }))
+    }), { onFailure: "fail-plugin" })
   })) }) ])
   yield* settle
   expect(told).toMatchObject([{ _tag: "WouldDeadlock", id: "a" }, true, 1, Actor.unattributed])
