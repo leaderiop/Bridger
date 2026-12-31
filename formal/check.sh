@@ -1,0 +1,60 @@
+#!/usr/bin/env bash
+# Checks the model of the stop protocol with TLC, and that each guard that is left out of it breaks the property that needs it.
+#   bash formal/check.sh        Needs Java 11 or later. The first run downloads TLC.
+set -u
+cd "$(dirname "$0")" || exit 1
+version=1.7.4 sum=936a262061c914694dfd669a543be24573c45d5aa0ff20a8b96b23d01e050e88
+cache=../node_modules/.cache/tla jar=$cache/tla2tools-$version.jar
+out="$(mktemp -d)"
+trap 'kill $(jobs -p) 2>/dev/null; rm -rf "$out"' EXIT
+
+java -version >/dev/null 2>&1 || { echo "formal: Java 11 or later is needed"; exit 1; }
+if [ ! -f "$jar" ]; then
+  mkdir -p "$cache"
+  curl -fsSL --retry 3 -o "$out/jar" "https://github.com/tlaplus/tlaplus/releases/download/v$version/tla2tools.jar" && mv "$out/jar" "$jar" || { echo "formal: TLC could not be downloaded"; exit 1; }
+fi
+actual="$( (sha256sum "$jar" 2>/dev/null || shasum -a 256 "$jar") | cut -d' ' -f1)"
+[ "$actual" = "$sum" ] || { echo "formal: $jar is not TLC $version: its SHA-256 is $actual"; exit 1; }
+
+cores="$(getconf _NPROCESSORS_ONLN)"
+# Three large cases run at once.
+workers=$((cores / 3)); [ "$workers" -gt 0 ] || workers=1
+tlc() { # <name> <config> <workers> [option ...]
+  local name=$1 config=$2 n=$3; shift 3
+  # TLC unpacks its own modules there: two that share it can read each other's half-written files.
+  mkdir "$out/$name.tmp"
+  java -Xmx3g -XX:+UseParallelGC -Djava.io.tmpdir="$out/$name.tmp" -cp "$jar" tlc2.TLC -workers "$n" -metadir "$out/$name.states" -config "$config" "$@" StopProtocolBounds >"$out/$name.log" 2>&1
+}
+fail=0
+bad() { echo "FAIL $1: $2"; tail -n 150 "$out/$1.log"; fail=$((fail + 1)); }
+passes() {
+  if grep -q "No error has been found" "$out/$1.log"; then echo "ok   $1: $(grep -E '^[0-9]+ states generated, .* 0 states left' "$out/$1.log")"; else bad "$1" "TLC did not pass it"; fi
+}
+breaks() { # <mutant> <what TLC has to say>
+  if grep -q "$2" "$out/$1.log"; then echo "ok   without its guard, $1: $2"; else bad "$1" "expected '$2'"; fi
+}
+mutant() { sed "s/Mutant = \"none\"/Mutant = \"$1\"/" "$2" >"$out/$1.cfg"; }
+
+for case in chain diamond liveness; do tlc "$case" "$case.cfg" "$workers" & done
+tlc pair pair.cfg 1 -coverage 1 &
+# Small, so they take one core.
+(
+  for m in no-leases no-dependents early-release blind-give-up; do mutant "$m" pair.cfg; tlc "$m" "$out/$m.cfg" 1; done
+  # TLC does not name the temporal property that fails, so this one is asked alone.
+  mutant no-take-along liveness.cfg
+  sed -i.bak -e 's/MaxRuns = 2/MaxRuns = 1/' -e 's/^PROPERTIES.*/PROPERTIES EndingEnds/' "$out/no-take-along.cfg"
+  tlc no-take-along "$out/no-take-along.cfg" 1
+) &
+wait
+
+for case in pair chain diamond liveness; do passes "$case"; done
+never="$(grep -E '^<[A-Za-z]+ line .*>: 0:0$' "$out/pair.log")"
+grep -qE '^<Take line .*>: [0-9]+:[1-9]' "$out/pair.log" || bad pair "TLC did not say which actions were taken"
+[ -z "$never" ] || bad pair "actions that never happen: $never"
+breaks no-leases "Invariant NoCloseUnderLease is violated"
+breaks early-release "Invariant NoCloseUnderLease is violated"
+breaks no-dependents "Invariant DependentsCloseFirst is violated"
+breaks blind-give-up "Action property FinalStaysFinal is violated"
+breaks no-take-along "Temporal properties were violated"
+echo "formal: $fail failure(s)"
+exit $((fail > 0))

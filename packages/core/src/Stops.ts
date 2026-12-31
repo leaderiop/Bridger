@@ -402,6 +402,9 @@ export const makeStops = ({ cleanup, drainTimeout, fulfil, nextRecordId, registr
   })
   const orClosing = (wait: Effect.Effect<void>) => Effect.raceFirst(wait, untilClosing(registry))
 
+  /** Ends when a closing host has waited long enough for those that it has interrupted: a call that cannot be would keep it open for ever. An open host waits. */
+  const stuck = (r: Registration, running: Activation) => untilLimit(registry, "half").pipe(Effect.andThen(untilLimit(registry, "share")), Effect.andThen(Effect.sync(() => { overran.set(r, `${running.leases.size} still in use, though interrupted`) })))
+
   /** One stop under one drive: dependents first, then the leases, then the scope, so a finalizer can still use its providers. */
   const stopOnce = (r: Registration, running: Activation, drive: Drive, closes: () => void): Effect.Effect<void> => Effect.gen(function* () {
     // A close gives every plugin until its one limit, but reports who needed more than a plugin normally gets.
@@ -410,11 +413,9 @@ export const makeStops = ({ cleanup, drainTimeout, fulfil, nextRecordId, registr
       overran.set(r, `${running.leases.size} still in use after ${Duration.toMillis(drainTimeout)} ms`)
       return noLeases(running)
     })
-    // A call that cannot be interrupted would keep the host open for ever.
-    const stuck = untilLimit(registry, "half").pipe(Effect.andThen(untilLimit(registry, "share")), Effect.andThen(Effect.sync(() => { overran.set(r, `${running.leases.size} still in use, though interrupted`) })))
     const ready = scheduler.begins("stop", nameOf(r), ownerOf(r)).pipe(
       Effect.andThen(alongside(r, drive)),
-      Effect.andThen(Effect.suspend(() => drive.settled ? Effect.void : Effect.ensuring(Effect.raceFirst(within(unused, r, running, drive), stuck), isFlight(drive) ? Effect.void : Effect.sync(telemetry.time("wait"))))))
+      Effect.andThen(Effect.suspend(() => drive.settled ? Effect.void : Effect.ensuring(Effect.raceFirst(within(unused, r, running, drive), stuck(r, running)), isFlight(drive) ? Effect.void : Effect.sync(telemetry.time("wait"))))))
     yield* Effect.raceFirst(ready, Deferred.await(drive.over))
     const isOwn = yield* revisions.locked((lock) => Effect.sync(() => {
       const { status } = r
@@ -429,11 +430,11 @@ export const makeStops = ({ cleanup, drainTimeout, fulfil, nextRecordId, registr
     /** Set by the stop that closes the scope: from there on the run is its own to end. */
     let closing = false
     const closes = () => { closing = true }, once = stopOnce(r, running, drive, closes)
-    /** Its provider closes next, so it has to be closed itself, whatever cannot be told or waited for any more. */
+    /** Its provider closes next, so it has to be closed itself, whatever cannot be told any more. It still waits for its leases, also for those that somebody else has revoked, for as long as any stop does. */
     const atOnce = revisions.locked((lock) => Effect.sync(() => {
       closes()
       if (r.status.state === "stopping") become(lock, r, { ...r.status, phase: "closing" })
-    })).pipe(Effect.andThen(Effect.suspend(() => revoke(running).interrupt)), Effect.andThen(closeStopped(r, running)), Effect.flatMap(stopEnded(r, running)))
+    })).pipe(Effect.andThen(Effect.suspend(() => Effect.forkDetach(revoke(running).interrupt, { startImmediately: true }))), Effect.andThen(Effect.raceFirst(noLeases(running), stuck(r, running))), Effect.andThen(closeStopped(r, running)), Effect.flatMap(stopEnded(r, running)))
     const orElse = (goOn: Effect.Effect<void>) => Effect.suspend(() => {
       if (closing) return giveUpOn(r, running)
       const { status } = r

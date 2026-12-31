@@ -1,0 +1,61 @@
+# A model of how plugins stop while they are in use
+
+`StopProtocol.tla` states in TLA+ how leases, stops and calls of `packages/core` act on each other (`Lease.ts`,
+`Stops.ts`, `Operations.ts`, `Builds.ts`, `Close.ts`). TLC goes through every order in which that can happen, for a few
+plugins and calls.
+
+    pnpm formal:check
+
+This needs Java 11 or later, and the first run downloads TLC. It is not part of `pnpm check`; CI runs it as a job of its own.
+
+## What it checks
+
+| Property | Statement | Source |
+| --- | --- | --- |
+| `NoCloseUnderLease` | No plugin closes while a lease on it is in use, the finalizers of that work included | INV-BR-006 |
+| `DependentsCloseFirst` | No plugin closes before all that captured it has closed | INV-BR-005 |
+| `ActiveHasProviders` | What is active has all that it uses, also after a stop was undone | BEH-BR-074 |
+| `FinalStaysFinal` | A stop that is final is neither undone nor parked | BEH-BR-074, 079 |
+| `AdmittedOnlyWhenActive` | A lease is granted only while all that it is on is active | BEH-BR-081 |
+| `WaitingIsPending` | A call that waits is the operation in flight on its plugin | BEH-BR-073 |
+| `CallsEnd`, `EndingEnds`, `HostRests` | Every call ends, so does every stop that is final, and a host that closes comes to rest | INV-BR-017, 030 |
+
+| Case | Plugins | Calls |
+| --- | --- | --- |
+| `chain.cfg` | C uses B, B uses A; two runs each | Two, each on any plugin, with any of `remove`, `restart`, `replace` and any `onDrainTimeout` |
+| `diamond.cfg` | B and C use A, D uses both; one run each | Two, `replace` |
+| `pair.cfg` | B uses A; two runs each | As the chain. Also shows that every action happens |
+| `liveness.cfg` | B uses A; two runs each | Two, `replace` |
+
+Each case has two leases that are taken again and again: one of a caller from outside on the first and the last plugin
+at once, and one that the code of the last plugin holds on the first. Any plugin may fail to build or break, and the
+host may close, at any time.
+
+`check.sh` also leaves out one guard at a time (`Mutant`) and expects TLC to find what that breaks. A property that
+passes whatever the model does would say nothing.
+
+## What it takes for granted
+
+- **The finalizers of leased work end.** After it has taken a lease back, `Stops.ts` waits for it without a limit. Work
+  whose finalizer never ends keeps its plugin from closing, and `CallsEnd` does not hold. Only a closing host gives up on
+  such work after a time, and then closes the plugin under it: the model leaves that out, so `NoCloseUnderLease` says
+  nothing of it.
+- A build and a close end: `timeouts.build` and `timeouts.close` see to that.
+- Every limit passes at some time. It may pass at any moment, so no duration is part of the model. `"forever"` is not covered.
+- Nobody has to release a lease.
+- Whoever makes a call holds no plugin: that one gets `WouldDeadlock` (INV-BR-016).
+
+## What it leaves out
+
+Children and sub-scopes, lazy plugins, optional services, cleanups that fail, the event bus, contributions, generations,
+audit and gates, realms, and a step of the host that dies, with the rescue that follows in `stop`. `disable` and
+`reconfigure` stop a plugin as `remove` and `restart` do. `reconcile` only makes ordinary calls.
+
+## What a pass means
+
+In the model, within these bounds, nothing goes wrong. It is no proof of the TypeScript, and evidences no requirement
+(CCR-BR-004). Nothing notices when the two drift apart: whoever changes one of the functions that the comments in
+`StopProtocol.tla` name has to change the model too.
+
+When TLC finds something, follow its trace in the code first. If the code does the same, begin with a test of it in
+`packages/core/test/stops.test.ts`.

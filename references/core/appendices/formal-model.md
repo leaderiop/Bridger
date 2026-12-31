@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-APP-05                                               |
-> | Revision       | 0.2                                                          |
+> | Revision       | 0.3                                                          |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Appendix — Informative                                       |
-> | Change History | 0.2 (2026-12-28): a service means the same slot for its providers as for its users (CCR-BR-067)<br>0.1 (2026-11-22): The reference model and the properties it states (improvement report 07, R1) |
+> | Change History | 0.3 (2026-12-31): refers to the TLA+ model of the stop protocol (CCR-BR-163)<br>0.2 (2026-12-28): a service means the same slot for its providers as for its users (CCR-BR-067)<br>0.1 (2026-11-22): The reference model and the properties it states (improvement report 07, R1) |
 
 ---
 
@@ -52,3 +52,6 @@ Leases and handoff beyond the drain bound, hooks, the audit gate, lazy registrat
 transition or a bounded timer) is not modelled: the host's states in the model are the settled ones, so the bounded
 drain property and the shutdown scenarios are what stand in for it. INV-BR-009 and INV-BR-016 have no model predicate;
 their `predicate` field reads `none`.
+
+How leases, stops and calls act on each other, and that they come to an end, is the subject of another model, in TLA+:
+`formal/StopProtocol.tla`, with its bounds and assumptions in `formal/README.md`. It evidences no requirement either.

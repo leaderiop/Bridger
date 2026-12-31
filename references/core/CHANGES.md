@@ -23,6 +23,8 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/README.md`
 
+- 0.119 (2026-12-29): CCR-BR-131 registered (CCR-BR-131)
+- 0.118 (2026-12-29): CCR-BR-130 registered (CCR-BR-130)
 - 0.117 (2026-12-29): CCR-BR-129 registered (CCR-BR-129)
 - 0.116 (2026-12-29): CCR-BR-128 registered (CCR-BR-128)
 - 0.115 (2026-12-29): CCR-BR-127 registered (CCR-BR-127)
@@ -254,6 +256,9 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/roadmap.md`
 
+- 0.110 (2026-12-29): CCR-BR-127 row (CCR-BR-127)
+- 0.109 (2026-12-29): CCR-BR-126 row (CCR-BR-126)
+- 0.108 (2026-12-29): CCR-BR-125 row (CCR-BR-125)
 - 0.107 (2026-12-29): CCR-BR-124; the kit has no facade (CCR-BR-124)
 - 0.106 (2026-12-29): CCR-BR-122 row (CCR-BR-122)
 - 0.105 (2026-12-29): CCR-BR-121 row (CCR-BR-121)

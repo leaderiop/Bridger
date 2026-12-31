@@ -6,12 +6,12 @@ import { DrainTimeout, Superseded } from "../src/index.js"
 import { leasing } from "../src/Lease.js"
 import { OFF, pendingOf, runOf, type Flight, type Registration, type Request } from "../src/Registration.js"
 import { A, B, id, pass, settle, the } from "./support.js"
-import { it } from "./watched.js"
+import { it, plants } from "./watched.js"
 import { wired } from "./wired.js"
 import { drive, flight, origin } from "./world.js"
 
 const made = Effect.gen(function* () {
-  const { add, log, revisions, stops } = yield* wired({ fulfil: ({ move }, log, w, r, { kind }) => {
+  const { add, log, registry, revisions, stops } = yield* wired({ fulfil: ({ move }, log, w, r, { kind }) => {
     log.push(`${r.def.id} ${kind}`)
     move(w, r, OFF, { trigger: "operator" })
     return Exit.void
@@ -22,7 +22,7 @@ const made = Effect.gen(function* () {
     if (r.status.state !== "active") throw new Error("it does not run")
     stops.beginStop(w, r, r.status, of, false, { trigger: "operator" })
   })), settle)
-  return { add, asked, begin, stops, log, revisions }
+  return { add, asked, begin, stops, log, registry, revisions }
 })
 /** Holds a lease on the run of `r` until `gate` opens. */
 const use = (r: Registration, gate: Deferred.Deferred<void>): Effect.Effect<Fiber.Fiber<unknown, unknown>, never, Scope.Scope> =>
@@ -122,4 +122,43 @@ it.effect("BEH-BR-121: a removed child that is at rest is gone at once", () => E
   log.length = 0
   yield* revisions.commit((w) => Effect.sync(() => { stops.seeOff(w, kid, stops.alone(origin)) }))
   expect(log).toEqual(["plugin-removed kid"])
+}).pipe(Effect.scoped))
+
+it.effect("INV-BR-006, BEH-BR-107: a stop whose step dies twice still waits for a lease that another stop has taken back", () => Effect.gen(function* () {
+  const { add, stops, revisions } = yield* made, a = add("a", A), b = add("b", B), finalizing = yield* Deferred.make<void>(), gate = yield* Deferred.make<void>()
+  const on = new Map([a, b].map((r) => [the(runOf(r)), { of: { kind: "service" as const, id: "s" } }]))
+  const work = Effect.onInterrupt(Effect.never, () => Effect.andThen(Deferred.succeed(finalizing, undefined), Deferred.await(gate)))
+  yield* Effect.forkScoped(leasing(() => ({ on, use: (run) => run(work, Fiber.await) })))
+  yield* settle
+  const goes = (r: Registration, expiry: Effect.Effect<void>) => Effect.andThen(revisions.commit((w) => Effect.sync(() => {
+    if (r.status.state === "active") stops.beginStop(w, r, r.status, { ...drive(), expiry }, true, { trigger: "system" })
+  })), settle)
+  yield* goes(a, Effect.void)
+  const revoked = yield* Deferred.isDone(finalizing)
+  yield* plants("defects")
+  yield* goes(b, Effect.die("no clock"))
+  // The work still runs its finalizers, which may use either of them. Looked at later: a test that fails here would never end.
+  const open = [a, b].filter((r) => runOf(r) !== undefined).map(({ def }) => def.id)
+  yield* Deferred.succeed(gate, undefined)
+  yield* settle
+  expect([revoked, open, phaseOf(a), phaseOf(b)]).toEqual([true, ["a", "b"], "waiting", "waiting"])
+}).pipe(Effect.scoped))
+
+it.effect("BEH-BR-107: on a closing host a stop whose step dies twice gives up on a lease that cannot be interrupted, in time", () => Effect.gen(function* () {
+  const { add, stops, registry, revisions } = yield* made, a = add("a", A), gate = yield* Deferred.make<void>(), run = the(runOf(a))
+  yield* Effect.forkScoped(leasing(() => ({ on: new Map([[run, { of: { kind: "service" as const, id: "s" } }]]), use: (leased) => leased(Effect.uninterruptible(Deferred.await(gate)), Fiber.await) })))
+  yield* settle
+  registry.life = { state: "closing", origin, limits: { half: Effect.sleep("1 second"), share: Effect.sleep("1 second") } }
+  yield* plants("defects")
+  yield* revisions.commit((w) => Effect.sync(() => {
+    if (a.status.state === "active") stops.beginStop(w, a, a.status, { ...drive(), expiry: Effect.die("no clock") }, true, { trigger: "system" })
+  }))
+  yield* pass("1999 millis")
+  const before = phaseOf(a)
+  yield* pass("1 millis")
+  yield* settle
+  const after = Deferred.isDoneUnsafe(run.ended)
+  yield* Deferred.succeed(gate, undefined)
+  yield* settle
+  expect([before, after]).toEqual(["closing", true])
 }).pipe(Effect.scoped))
