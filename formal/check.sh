@@ -78,6 +78,8 @@ if has smaller; then
     module=RealmRetire; tlc retire retire.cfg 1 -coverage 1; tlc retire-closing retire-closing.cfg 1
     for m in one-look from-outside early-find unseen-caller blind-end by-name reopens still-lent late-begin late-end; do mutant "$m" retire.cfg; tlc "$m" "$out/$m.cfg" 1; done
     mutant no-limit retire-closing.cfg; tlc no-limit "$out/no-limit.cfg" 1
+    module=WayIn; tlc way-in way-in.cfg 1 -coverage 1
+    for m in goes-on-unread one-look-in config-first; do mutant "$m" way-in.cfg; tlc "$m" "$out/$m.cfg" 1; done
   ) &
   (
     module=OwnWait; tlc own-wait own-wait.cfg 1 -coverage 1; tlc own-wait-four own-wait-four.cfg 1
@@ -139,10 +141,10 @@ if has stop-protocol; then
   breaks patient-revoke "Temporal properties were violated"
 fi
 if has smaller; then
-  for case in turns turns-two turns-limited build-work retire retire-closing port-call member-call member-again late-plugins late-realms aftermath aftermath-held own-wait own-wait-four wait-for wait-for-time; do passes "$case"; done
+  for case in turns turns-two turns-limited build-work retire retire-closing port-call member-call member-again late-plugins late-realms aftermath aftermath-held own-wait own-wait-four wait-for wait-for-time way-in; do passes "$case"; done
   never="$(comm -12 <(idle turns-two) <(idle turns-limited))"
   [ -z "$never" ] || bad turns-two "actions that never happen: $never"
-  for case in build-work retire port-call member-call late-plugins late-realms aftermath own-wait wait-for; do [ -z "$(idle "$case")" ] || bad "$case" "actions that never happen: $(idle "$case")"; done
+  for case in build-work retire port-call member-call late-plugins late-realms aftermath own-wait wait-for way-in; do [ -z "$(idle "$case")" ] || bad "$case" "actions that never happen: $(idle "$case")"; done
   breaks blind-queue "Temporal properties were violated"
   breaks no-refusal "Temporal properties were violated"
   breaks no-look-ahead "Invariant WholeSeesItself is violated"
@@ -162,6 +164,9 @@ if has smaller; then
   breaks late-begin "Action property ClosedStays is violated"
   breaks late-end "Action property ClosedStays is violated"
   breaks no-limit "Temporal properties were violated"
+  breaks goes-on-unread "Invariant OnlyFitting is violated"
+  breaks one-look-in "Action property OnlyWhenOpen is violated"
+  breaks config-first "Action property ToldIsTrue is violated"
   breaks late-counts "Action property Once is violated"
   breaks defect-passes "Invariant OnlyYes is violated"
   breaks hasty "Invariant OnlyApproved is violated"

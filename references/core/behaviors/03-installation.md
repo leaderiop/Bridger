@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-BEH-03                                               |
-> | Revision       | 0.35                                                         |
+> | Revision       | 0.36                                                         |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.35 (2026-12-31): BEH-BR-018: `DuplicatePlugin` carries the failure; `IncompatibleEvent` (CCR-BR-172)<br>0.34 (2026-12-31): BEH-BR-017, 021 and 068: `install` waits until the plugin runs, or waits for a service itself, and fails with `NotActive` when it does not start; BEH-BR-022: `onFailure`; `config` and `configFrom` (CCR-BR-171)<br>0.33 (2026-12-31): BEH-BR-024: a handle belongs to its host; the calls that start a plugin fail with `NotActive` (CCR-BR-170)<br>0.32 (2026-12-31): BEH-BR-024: `host.plugin(ref)`; every operation on one plugin is a member of the handle (CCR-BR-167)<br>0.31 (2026-12-30): BEH-BR-024: a handle has `id` and `realm`, and means its installation wherever it is given (CCR-BR-161)<br>0.30 (2026-12-30): BEH-BR-024: `requireActive` of a handle takes `dependents` (CCR-BR-158)<br>0.29 (2026-12-30): BEH-BR-024: a handle disables, enables, retries and inspects (CCR-BR-156)<br>0.28 (2026-12-30): BEH-BR-017: a handle reconfigures its installation (CCR-BR-155)<br>0.27 (2026-12-30): BEH-BR-018: `DefinitionError`, and `InstallError` for all that `install` fails with (CCR-BR-154)<br>0.26 (2026-12-30): BEH-BR-024: `requireActive` of a handle (CCR-BR-146)<br>0.25 (2026-12-30): BEH-BR-022: `install` checks `config` (CCR-BR-144)<br>0.24 (2026-12-29): `interceptions`, `mandatoryInterceptions`, `interceptionCatalog`, `mandatoryInterceptionIds` (CCR-BR-136)<br>0.23 (2026-12-29): BEH-BR-020: names `requireActive` (CCR-BR-128)<br>0.22 (2026-12-29): BEH-BR-024: `WaitTimeout.inactive` (CCR-BR-127)<br>0.21 (2026-12-29): Names of the functions that make a definition (CCR-BR-124)<br>0.20 (2026-12-29): BEH-BR-022 and 024: `NextConfig.value`, `StopOptions`; BEH-BR-021: `awaitSettled` for several plugins (CCR-BR-110)<br>0.19 (2026-12-29): BEH-BR-024: `awaitActive` fails with `WouldDeadlock` (CCR-BR-101)<br>0.18 (2026-12-29): Source: `Transitions.ts` (CCR-BR-100)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-03) |
+> | Change History | 0.36 (2026-12-31): BEH-BR-018: no plugin comes in with a configuration nobody has checked; Source: `Installing.ts` (CCR-BR-186)<br>0.35 (2026-12-31): BEH-BR-018: `DuplicatePlugin` carries the failure; `IncompatibleEvent` (CCR-BR-172)<br>0.34 (2026-12-31): BEH-BR-017, 021 and 068: `install` waits until the plugin runs, or waits for a service itself, and fails with `NotActive` when it does not start; BEH-BR-022: `onFailure`; `config` and `configFrom` (CCR-BR-171)<br>0.33 (2026-12-31): BEH-BR-024: a handle belongs to its host; the calls that start a plugin fail with `NotActive` (CCR-BR-170)<br>0.32 (2026-12-31): BEH-BR-024: `host.plugin(ref)`; every operation on one plugin is a member of the handle (CCR-BR-167)<br>0.31 (2026-12-30): BEH-BR-024: a handle has `id` and `realm`, and means its installation wherever it is given (CCR-BR-161)<br>0.30 (2026-12-30): BEH-BR-024: `requireActive` of a handle takes `dependents` (CCR-BR-158)<br>0.29 (2026-12-30): BEH-BR-024: a handle disables, enables, retries and inspects (CCR-BR-156)<br>0.28 (2026-12-30): BEH-BR-017: a handle reconfigures its installation (CCR-BR-155)<br>0.27 (2026-12-30): BEH-BR-018: `DefinitionError`, and `InstallError` for all that `install` fails with (CCR-BR-154)<br>0.26 (2026-12-30): BEH-BR-024: `requireActive` of a handle (CCR-BR-146)<br>0.25 (2026-12-30): BEH-BR-022: `install` checks `config` (CCR-BR-144)<br>0.24 (2026-12-29): `interceptions`, `mandatoryInterceptions`, `interceptionCatalog`, `mandatoryInterceptionIds` (CCR-BR-136)<br>0.23 (2026-12-29): BEH-BR-020: names `requireActive` (CCR-BR-128)<br>0.22 (2026-12-29): BEH-BR-024: `WaitTimeout.inactive` (CCR-BR-127)<br>0.21 (2026-12-29): Names of the functions that make a definition (CCR-BR-124)<br>0.20 (2026-12-29): BEH-BR-022 and 024: `NextConfig.value`, `StopOptions`; BEH-BR-021: `awaitSettled` for several plugins (CCR-BR-110)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-03) |
 
 ---
 
@@ -27,7 +27,7 @@ groups" (children and groups are converted in
 [14 — Children and Groups](./14-children-and-groups.md)). This file owns
 BEH-BR-017–024 and uses all eight.
 
-Source: `packages/core/src/Host.ts`, `packages/core/src/Resolver.ts`,
+Source: `packages/core/src/Installing.ts` (what lies between a definition and its registration), `packages/core/src/Host.ts`, `packages/core/src/Resolver.ts`,
 `packages/core/src/Transitions.ts` and `packages/core/src/Handle.ts`,
 with the options `config` and `disabled` and the
 handle members `id`, `realm`, `state`, `requireActive`, `remove` and `restart`.
@@ -182,6 +182,14 @@ REQUIREMENT: The duplicate, provider and cycle checks MUST run within the
              plugin's resolution scope (its realm, per 17 — Realms and
              Interception) and against the definitions installed at the
              moment the call is linearized (08 — Operation Legality).
+```
+
+```
+REQUIREMENT: `install` and `Plugin.Runtime.mount` MUST NOT register a plugin whose given configuration
+             has not been checked against its schema, where its code is loaded (11, BEH-BR-097). What a check refuses before the
+             configuration is read MUST stay refused, also when the reason is gone by the time
+             that the call could be linearized. `ConfigInvalid` for a configuration that was given MUST be
+             told last, once nothing above is wrong with the plugin at that moment (CCR-BR-186).
 ```
 
 Definition errors are things wrong with the *definition* relative to what is
