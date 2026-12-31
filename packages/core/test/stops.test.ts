@@ -11,7 +11,7 @@ import { wired } from "./wired.js"
 import { drive, flight, origin } from "./world.js"
 
 const made = Effect.gen(function* () {
-  const { add, log, revisions, stops } = yield* wired({ fulfil: ({ move }, log, w, r, { kind }) => {
+  const { add, log, registry, revisions, stops } = yield* wired({ fulfil: ({ move }, log, w, r, { kind }) => {
     log.push(`${r.def.id} ${kind}`)
     move(w, r, OFF, { trigger: "operator" })
     return Exit.void
@@ -22,7 +22,7 @@ const made = Effect.gen(function* () {
     if (r.status.state !== "active") throw new Error("it does not run")
     stops.beginStop(w, r, r.status, of, false, { trigger: "operator" })
   })), settle)
-  return { add, asked, begin, stops, log, revisions }
+  return { add, asked, begin, stops, log, registry, revisions }
 })
 /** Holds a lease on the run of `r` until `gate` opens. */
 const use = (r: Registration, gate: Deferred.Deferred<void>): Effect.Effect<Fiber.Fiber<unknown, unknown>, never, Scope.Scope> =>
@@ -168,4 +168,23 @@ it.effect("BEH-BR-107, 121: a child that drains for a call goes also when what w
   }))
   yield* pass("1 second")
   expect([log.at(-1), phaseOf(app)]).toEqual(["plugin-removed kid", "active"])
+}).pipe(Effect.scoped))
+
+it.effect("BEH-BR-107: on a closing host a stop whose step dies twice gives up on a lease that cannot be interrupted, in time", () => Effect.gen(function* () {
+  const { add, stops, registry, revisions } = yield* made, a = add("a", A), gate = yield* Deferred.make<void>(), run = the(runOf(a))
+  yield* Effect.forkScoped(leasing(() => ({ on: new Map([[run, { of: { kind: "service" as const, id: "s" } }]]), use: (leased) => leased(Effect.uninterruptible(Deferred.await(gate)), Fiber.await) })))
+  yield* settle
+  registry.life = { state: "closing", origin, limits: { half: Effect.sleep("1 second"), share: Effect.sleep("1 second") } }
+  yield* plants("defects")
+  yield* revisions.commit((w) => Effect.sync(() => {
+    if (a.status.state === "active") stops.beginStop(w, a, a.status, { ...drive(), expiry: Effect.die("no clock") }, true, { trigger: "system" })
+  }))
+  yield* pass("1999 millis")
+  const before = phaseOf(a)
+  yield* pass("1 millis")
+  yield* settle
+  const after = Deferred.isDoneUnsafe(run.ended)
+  yield* Deferred.succeed(gate, undefined)
+  yield* settle
+  expect([before, after]).toEqual(["closing", true])
 }).pipe(Effect.scoped))

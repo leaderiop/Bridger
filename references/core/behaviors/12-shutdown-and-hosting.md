@@ -441,7 +441,8 @@ REQUIREMENT: When a step of the host dies of a defect, of its own or of what
                dies too, it has what uses the plugin go, and takes the leases
                on that and on itself back at once, and closes as soon as all
                have ended, also those that another stop has taken back, so
-               that no provider closes under it (CCR-BR-166);
+               that no provider closes under it; a closing host waits for them
+               no longer than for those of any other stop (CCR-BR-166);
              - the children of a build that has failed or is discarded go
                before it does, and whoever removes a child waits until it has
                gone, as if nothing had died (CCR-BR-166);

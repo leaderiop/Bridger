@@ -51,8 +51,10 @@ passes whatever the model does would say nothing.
 ## What it takes for granted
 
 - **The finalizers of leased work end.** After it has taken a lease back, `Stops.ts` waits for it without a limit. Work
-  whose finalizer never ends keeps its plugin from closing, and `CallsEnd` does not hold.
-- A build and a close end: `buildTimeout` and `closeTimeout` see to that.
+  whose finalizer never ends keeps its plugin from closing, and `CallsEnd` does not hold. Only a closing host gives up on
+  such work after a time, and then closes the plugin under it: the model leaves that out, so `NoCloseUnderLease` says
+  nothing of it.
+- A build and a close end: `timeouts.build` and `timeouts.close` see to that.
 - Every limit passes at some time. It may pass at any moment, so no duration is part of the model. `"forever"` is not covered.
 - Nobody has to release a lease.
 - Whoever makes a call, unmounts a child or closes its scope holds no plugin: that one gets `WouldDeadlock` (INV-BR-016).
@@ -61,8 +63,8 @@ passes whatever the model does would say nothing.
 
 Lazy plugins, optional services, cleanups that fail, the event bus, contributions, generations,
 audit and gates, and realms. Of the steps that die: that of a call before it has decided anything, `dismiss` in `Children.ts`
-(`packages/core/test/defects.test.ts` has that one), and the close of the host itself. A host that closes gives up on work that
-cannot be interrupted, and on a cleanup that takes too long: here both end. `disable` and
+(`packages/core/test/defects.test.ts` has that one), and the close of the host itself. A closing host also
+gives up on a cleanup that takes too long: here it ends. `disable` and
 `reconfigure` stop a plugin as `remove` and `restart` do. `reconcile` only makes ordinary calls.
 
 ## What a pass means

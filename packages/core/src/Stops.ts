@@ -424,8 +424,8 @@ export const makeStops = ({ cleanup, drainTimeout, fulfil, nextRecordId, registr
   })
   const orClosing = (wait: Effect.Effect<void>) => Effect.raceFirst(wait, untilClosing(registry))
 
-  /** The host closes, and work that cannot be interrupted would keep it open for ever. */
-  const untilStuck = (r: Registration, { leases }: Activation) => untilLimit(registry, "half").pipe(Effect.andThen(untilLimit(registry, "share")), Effect.andThen(Effect.sync(() => { overran.set(r, `${leases.size} still in use, though interrupted`) })))
+  /** Ends when a closing host has waited long enough for those that it has interrupted: a call that cannot be would keep it open for ever. An open host waits. */
+  const stuck = (r: Registration, running: Activation) => untilLimit(registry, "half").pipe(Effect.andThen(untilLimit(registry, "share")), Effect.andThen(Effect.sync(() => { overran.set(r, `${running.leases.size} still in use, though interrupted`) })))
   /** One stop under one drive: dependents first, then the leases, then the scope, so a finalizer can still use its providers. */
   const stopOnce = (r: Registration, running: Activation, drive: Drive, closes: () => void): Effect.Effect<void> => Effect.gen(function* () {
     // A close gives every plugin until its one limit, but reports who needed more than a plugin normally gets.
@@ -436,7 +436,7 @@ export const makeStops = ({ cleanup, drainTimeout, fulfil, nextRecordId, registr
     })
     const ready = scheduler.begins("stop", nameOf(r), ownerOf(r)).pipe(
       Effect.andThen(alongside(r, drive)),
-      Effect.andThen(Effect.suspend(() => drive.settled ? Effect.void : Effect.ensuring(Effect.raceFirst(within(unused, r, running, drive), untilStuck(r, running)), isFlight(drive) ? Effect.void : Effect.sync(telemetry.time("wait"))))))
+      Effect.andThen(Effect.suspend(() => drive.settled ? Effect.void : Effect.ensuring(Effect.raceFirst(within(unused, r, running, drive), stuck(r, running)), isFlight(drive) ? Effect.void : Effect.sync(telemetry.time("wait"))))))
     yield* Effect.raceFirst(ready, Deferred.await(drive.over))
     const isOwn = yield* revisions.locked((lock) => Effect.sync(() => {
       const { status } = r
@@ -459,7 +459,7 @@ export const makeStops = ({ cleanup, drainTimeout, fulfil, nextRecordId, registr
       Effect.andThen(hurryAlong(r, drive)),
       Effect.andThen(Effect.suspend(() => Effect.forkDetach(revoke(running).interrupt, { startImmediately: true }))),
       // A clock that fails must not end the wait early.
-      Effect.andThen(Effect.raceFirst(noLeases(running), Effect.catchCause(untilStuck(r, running), () => Effect.never))),
+      Effect.andThen(Effect.raceFirst(noLeases(running), Effect.catchCause(stuck(r, running), () => Effect.never))),
       Effect.andThen(closeStopped(r, running)),
       Effect.flatMap(stopEnded(r, running)))
     const orElse = (goOn: Effect.Effect<void>) => Effect.suspend(() => {
