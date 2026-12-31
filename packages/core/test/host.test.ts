@@ -1,8 +1,8 @@
 // Behaviours 03 to 05: installing plugins and activating them, seen only through the host's own members.
 import { expect } from "@effect/vitest"
-import { ConfigProvider, Context, Deferred, Effect, Exit, Fiber, Layer, Logger, Redacted, Schema, Stream } from "effect"
+import { ConfigProvider, Context, Deferred, Effect, Fiber, Layer, Logger, Redacted, Schema, Stream } from "effect"
 import { TestClock } from "effect/testing"
-import { Bridger, CurrentTransition, HostEvent, HostSnapshot, IdGenerator, IdleTimeout, NextConfig, Plugin, PluginInspection } from "../src/index.js"
+import { Bridger, CurrentTransition, HostEvent, HostSnapshot, IdGenerator, NextConfig, Plugin, PluginInspection } from "../src/index.js"
 import { A, B, C, closable, rising, settle, states, the, loaded, containing, matching, based } from "./support.js"
 import { it, plants } from "./watched.js"
 
@@ -203,9 +203,7 @@ it.effect("BEH-BR-040: awaitIdle times out with the latest snapshot, and refuses
   yield* settle
   yield* TestClock.adjust(100)
   const error = yield* Fiber.join(waiting)
-  expect(error._tag === "IdleTimeout" && states(error.snapshot)).toEqual({ p: "active", slow: "starting" })
-  const decode = Schema.decodeUnknownExit(IdleTimeout)
-  expect([null, { nonsense: 1 }].map((snapshot) => Exit.isSuccess(decode({ _tag: "IdleTimeout", snapshot })))).toEqual([false, false])
+  expect(error).toMatchObject({ _tag: "SettleTimeout", ids: [{ id: "slow", realm: "default" }] })
   yield* TestClock.adjust("60 seconds")
 }))
 

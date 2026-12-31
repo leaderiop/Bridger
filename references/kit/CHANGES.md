@@ -64,6 +64,8 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `kit/behaviors/07-error-catalog.md`
 
+- 0.42 (2026-12-29): `ConfigFingerprintFailed`: who raises it (CCR-KT-021)
+- 0.41 (2026-12-29): `UnknownRealm`: who raises it (CCR-KT-020)
 - 0.40 (2026-12-29): `GateRefused`; the fields of `OperationRejected`, `ActivationFailed` and `ReplaceRolledBack` (CCR-KT-019)
 - 0.39 (2026-12-29): `unmount` belongs to the handle of a child (CCR-KT-017)
 - 0.38 (2026-12-29): `ConfigInvalid` and `ConfigFingerprintUnavailable` also from `replace` (CCR-KT-016)

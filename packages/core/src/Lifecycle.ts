@@ -109,7 +109,8 @@ export const build = (
   const { def: installed } = registration, { running } = building, { finalizers, providers, scope } = running
   // The full cause goes to the log alone: a snapshot, an event and an error carry its message (BEH-BR-116).
   const fail = (failure: PluginFailure, end: BuildFailure["end"], cause: Cause.Cause<unknown> = Cause.empty) =>
-    Effect.andThen(Effect.logError(`Bridger: plugin ${installed.id} did not start: ${failure.message}`, cause), Effect.fail<BuildFailure>({ message: failure.message, failure, end }))
+    // Whoever has named a rollback is told of the failure, and has an answer to it.
+    Effect.andThen((registration.fallback ? Effect.logWarning : Effect.logError)(`Bridger: plugin ${installed.id} did not start: ${failure.message}`, cause), Effect.fail<BuildFailure>({ message: failure.message, failure, end }))
   /** Before anything of the plugin has run. */
   const unbegun = (phase: "load" | "activation") => (code: PluginFailure["code"], message: string, cause?: Cause.Cause<unknown>) => fail({ phase, code, message }, (clear) => Effect.as(clear, []), cause)
   const activation = unbegun("activation"), there = codeOf(registration)

@@ -13,6 +13,7 @@ import * as Plugin from "./Plugin.js"
 import { mint, principalFor } from "./Principal.js"
 import { watchHealth, type Watch } from "./PluginRuntime.js"
 import type { Realm } from "./Realm.js"
+import { madeRegistries } from "./internal/contributors.js"
 import { become, buildOf, codeOf, isBuilding, isQueued, isUnderway, isUp, load, nameOf, OFF, pendingOf, type Activation, type Active, type Building, type Built, type Course, type Drive, type Owner, type Registration, type Status } from "./Registration.js"
 import { refusalOf, type RefusalListShape } from "./RefusalList.js"
 import { blockersOf, childrenOf, find, isClosing, isInstalled, isReady, isRequiredBy, missing, resolve, verdictOnSignal, type Registry, isOffered } from "./Resolver.js"
@@ -116,6 +117,14 @@ export const makeBuilds = ({ activationScopes, buildTimeout, closeTimeout, concu
     const missing = r.status === status ? contributionsMissing(r, status.running) : []
     if (missing.length > 0) w.event({ type: "contributions-missing", ...about(r), contributions: missing })
   }).pipe(Effect.delay(stallWarning), Effect.forkIn(activationScopes), Effect.asVoid)
+  /** A plugin that sleeps, and declares something for a registry that nobody has made: it shows nowhere, and nothing that needs the entry starts it. */
+  const watchRegistries = (r: Registration, status: Status) => {
+    const unmade = () => [...new Set((r.def.manifest?.contributions ?? []).map(({ registry }) => registry))].filter((name) => !madeRegistries.has(name))
+    return stallWarning === "never" || unmade().length === 0 ? Effect.void : Effect.suspend(() => {
+      const names = isInstalled(registry, r) && r.status === status ? unmade() : []
+      return names.length === 0 ? Effect.void : identified(nameOf(r))(Effect.logWarning(`Bridger: plugin ${r.def.id} sleeps, and its manifest declares contributions to ${names.join(", ")}, which nobody has made so far: is the name the right one?`))
+    }).pipe(Effect.delay(stallWarning), Effect.forkIn(activationScopes), Effect.asVoid)
+  }
   /** What was given with its installation to wrap services that neither it nor a child of it uses: a name that is not the right one protects nothing. */
   const wrapsNothing = (r: Registration): ReadonlyArray<string> => {
     const family = (of: Registration): ReadonlyArray<Registration> => [of, ...childrenOf(registry, of).flatMap(family)]
@@ -128,6 +137,7 @@ export const makeBuilds = ({ activationScopes, buildTimeout, closeTimeout, concu
   }).pipe(Effect.delay(stallWarning), Effect.forkIn(activationScopes), Effect.asVoid)
   const follows: Builds["follows"] = (w, r, status) => {
     if (status.state === "waiting") w.after(watchForStall(r))
+    if (status.state === "dormant") w.after(watchRegistries(r, status))
     if (status.state === "active") {
       const { running } = status, { refused, signal } = running
       // Either came during its build, or while a stop ran that was then aborted.

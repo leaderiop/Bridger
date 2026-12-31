@@ -130,6 +130,7 @@ test("whoever starts work for one call says what becomes of the plugin when it f
   expect(runtime.start).type.not.toBeCallableWith("save", save)
   expect(runtime.start).type.not.toBeCallableWith("save", save, {})
   expect(runtime.start).type.toBeCallableWith("save", save, { onFailure: "ignore" })
+  expect(runtime.start).type.not.toBeCallableWith("save", Effect.void, { onFailur: "ignore" })
   expect(runtime.start).type.toBeCallableWith("save", save, { onFailure: "restart" })
 })
 

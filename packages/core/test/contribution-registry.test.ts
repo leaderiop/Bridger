@@ -3,7 +3,7 @@ import { expect } from "@effect/vitest"
 import { Annotation, Bridger, ContributionRegistry, Plugin, type HostSnapshot } from "../src/index.js"
 import { Arbitrary, Clock, Context, Deferred, Effect, Exit, Fiber, Layer, Option, Schema, Scope, Stream } from "effect"
 import { TestClock } from "effect/testing"
-import { TestHost } from "../src/testing/TestHost.js"
+import { SteppedHost } from "../src/testing/TestHost.js"
 import { closable, errorOf, failureOf, fork, id, installed, logged, matching, pass, settle, states, based } from "./support.js"
 import { it } from "./watched.js"
 
@@ -275,7 +275,7 @@ it.effect("BEH-BR-088, 166: a callback that waits for the plugin of what it uses
 
 const Name = Schema.Literals(["a", "b", "c"])
 it.effect.prop("BEH-BR-164, 160: whatever plugins came and went, in whatever order, the registry has what those there contribute", [Arbitrary.array(Arbitrary.schema(Schema.Struct({ op: Schema.Literals(["install", "remove", "disable", "enable", "restart"]), at: Name, step: Name })), { maxLength: 14 })], ([script]) => Effect.gen(function* () {
-  const scope = yield* Scope.make(), menu = yield* Scope.provide(ContributionRegistry.make<string>(), scope), host = yield* Scope.provide(TestHost.make({ base: based(Menu, menu) }), scope)
+  const scope = yield* Scope.make(), menu = yield* Scope.provide(ContributionRegistry.make<string>(), scope), host = yield* Scope.provide(SteppedHost.make({ base: based(Menu, menu) }), scope)
   const plugins = { a: contributor("a", ["a1", "a2"]), b: contributor("b", ["b1"]), c: contributor("c", ["c1"]) }
   for (const { at, op, step } of script) {
     yield* fork<unknown, unknown, never>(op === "install" ? host.install(plugins[at]) : host[op](at))
@@ -287,6 +287,6 @@ it.effect.prop("BEH-BR-164, 160: whatever plugins came and went, in whatever ord
 }), { arbitrary: { runs: 40, size: 14 } })
 
 it("BEH-BR-162: it is a value like any other, and needs no host", () => {
-  expect(Object.keys(ContributionRegistry).sort()).toEqual(["arrangement", "listing", "make"])
+  expect(Object.keys(ContributionRegistry).sort()).toEqual(["arrangement", "listing", "make", "open"])
   expect(Bridger).not.toHaveProperty("ContributionRegistry")
 })

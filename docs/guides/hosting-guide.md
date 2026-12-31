@@ -16,6 +16,7 @@ Which call do you need?
 | wait until some plugins run, or learn why they do not | `requireActive`, or `requireApplied` for the report of a `reconcile` |
 | wait until nothing changes any more, whatever became of it | `awaitIdle` |
 | use a service of a plugin | `use` for a call, `lease` for as long as a scope lasts |
+| keep the application running until it is told to stop | [an application that stays up](#an-application-that-stays-up) |
 | give each customer plugins of their own | [`defineRealm`](#tenants) |
 | see what is there, and why | [`snapshot`, `inspect`](#inspecting-a-host) |
 
@@ -23,6 +24,47 @@ Which call do you need?
 installed, as when its id is taken. Whether it starts is told by `requireActive`, of
 the host or of the handle that `install` gives. The handle also has `reconfigure`,
 whose configuration is checked by the compiler, as the host knows only the id.
+
+### What each call waits for
+
+| Call | Ends when |
+| ---- | --------- |
+| `install`, `enable`, `retry` | the plugin is registered; its build goes on |
+| `reconcile` | every change is made; the builds go on. With `atomic`, once the listed plugins run |
+| `replace`, `restart` | the old one has stopped; the build of the new one goes on. `replace` with `rollback` waits for the build, and for the plugins that need it |
+| `reconfigure` | the new value has reached the plugin, for `volatile` fields; else as `restart` |
+| `remove`, `disable` | the plugin has stopped, and those that need it |
+
+So after a change that starts something again, wait before you use it, **also for the plugins
+that need it**, which start after it:
+
+```ts product
+// waiting.ts
+import { Bridger, NextConfig } from "@bridger/core"
+import { Console, Effect, References } from "effect"
+import { Mailer, mailer } from "./plugins.js"
+
+await Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+  const host = yield* Bridger.make()
+  const { reconfigure, requireActive } = yield* host.install(mailer, { config: { host: "old.example", retries: 1 } })
+  yield* requireActive()
+
+  // `host` is not volatile, so this stops the plugin and starts it again
+  yield* reconfigure(NextConfig.value({ host: "new.example", retries: 1 }))
+  yield* requireActive() // of all of them: `host.awaitIdle()`
+  yield* Console.log(yield* host.use(Mailer, ({ send }) => send("ada")))
+})).pipe(Effect.provideService(References.MinimumLogLevel, "Warn")))
+```
+
+```text output of waiting.ts
+to ada by new.example, 1 tries
+```
+
+Without the second `requireActive()`, `use` fails with `ServiceUnavailable`.
+
+**Do not keep a service beyond the callback of `use`.** The plugin may be replaced at any time, and a
+call of what it had provided is then a defect, `ServiceEnded`. Call `use` each time, or hold the
+service with `lease`.
 
 ## The plugins of the example
 
@@ -321,10 +363,12 @@ database closed
 ```
 
 `removeAll` removes all plugins at the same time, but each only after those that need
-it. When one cannot be removed the call fails and says which; call it again to go on.
+it. When some cannot be removed the call goes on with the others, and fails with `RemoveAllFailed`, which names each and
+why; call it again to go on. The handle ends with its realm: after `retireRealm` every call on it fails with
+`UnknownRealm`, also when another realm has the name since.
 
 A handle also has the `snapshot` of its realm and the `changes` of that, for a page that
-shows one tenant. A tenant whose plugins hang while they start does not keep those of
+shows one tenant, and an `awaitIdle` that waits for no other tenant. A tenant whose plugins hang while they start does not keep those of
 another from starting: at most four build at once, and one realm never takes the
 last place while it holds another.
 
@@ -413,7 +457,8 @@ log: [example/hello] hello
 
 For a service with more members, `{ ...service, log: … }` changes one and keeps
 the others, also when the service is an instance of a class. A getter is read once
-for such a copy: write one of your own if its value changes.
+for such a copy: write one of your own if its value changes. The service itself cannot be
+changed: assigning to a member of it throws, as every plugin has the same one.
 
 `defineRealm` takes `interceptions` too, for the plugins of one tenant, and
 `install` for one plugin. One given to `install` that turns out to wrap nothing is
@@ -433,12 +478,65 @@ reaches `host.use` too.
 - `host.changes` streams snapshots, and `host.events` what happens. The events
   are a diagnostic feed, not an audit trail.
 
+## An application that stays up
+
+A server runs until it is told to stop, and then lets its plugins finish. The scope of the host
+does that: when it closes, the host stops all plugins, those that need others first.
+
+```ts product
+// server.ts
+import { createServer } from "node:http"
+import { Bridger, Plugin } from "@bridger/core"
+import { Effect, Schema } from "effect"
+import { Mailer, mailer } from "./plugins.js"
+
+const web = Plugin.define({
+  id: "example/web",
+  requires: [Mailer],
+  config: Schema.Struct({ port: Schema.Number })
+}, ({ config }) => Effect.gen(function* () {
+  const { send } = yield* Mailer
+  const server = createServer((request, response) => {
+    Effect.runFork(Effect.map(send(request.url ?? "nobody"), (text) => { response.end(text) }))
+  })
+  yield* Effect.acquireRelease(
+    Effect.callback<void, Error>((resume) => {
+      server.once("error", (error) => { resume(Effect.fail(error)) })
+      server.listen(config.port, () => { resume(Effect.void) })
+    }),
+    // Takes no new requests, and waits for those that run
+    () => Effect.callback<void>((resume) => { server.close(() => { resume(Effect.void) }) })
+  )
+}))
+
+const app = Effect.scoped(Effect.gen(function* () {
+  const host = yield* Bridger.make({ shutdownTimeout: "20 seconds" })
+  const report = yield* host.reconcile([
+    { plugin: mailer, config: { host: "smtp.example", retries: 2 } },
+    { plugin: web, config: { port: 8080 } }
+  ])
+  yield* host.requireApplied(report) // else it ends here, and says why
+  yield* Effect.never
+}))
+
+const running = Effect.runFork(app)
+for (const signal of ["SIGINT", "SIGTERM"] as const) process.once(signal, () => { running.interruptUnsafe() })
+```
+
+- **`NodeRuntime.runMain(app)`** of `@effect/platform-node` does what the last two lines do, and also
+  ends the process with an error code when `app` fails. Take it if you have that package.
+- **With layers,** provide `Bridger.layer(…)` and start the program with `Layer.launch`.
+- **`shutdownTimeout` limits the whole end.** Set it below the time after which your platform kills the
+  process, often 30 seconds. `host.shutdown()` ends the host earlier, with a reason for the audit trail.
+- **A plugin that fails later does not end the application.** Follow `host.events`, or look at
+  `host.snapshot` where your platform asks whether the process is well.
+
 ## Attribution and audit
 
 Every change to a host can carry an `OperationContext`: an actor, and
 optionally a reason and a correlation id. With `attribution: { require: true }`
 a change without an actor fails with `Unattributed`. `CurrentActor` and
-`CurrentCorrelation` give both to a whole request at once.
+`CurrentCorrelation` give both to a whole request at once; what the context of a call says goes before them.
 
 With an `AuditSink`, the changes yield records in a sequence, so that gaps can
 be detected. With an `OperationGate`, the gate can refuse a change before it
@@ -466,4 +564,4 @@ anything, or make a system compliant. Those obligations stay with a companion
 and with you; the [compliance matrix](../../references/core/gxp/02-compliance-matrix.md)
 lists them clause by clause.
 
-Change log: 2026-12-30 — made from the second half of the plugin author guide.
+Change log: 2026-12-30 — what each call waits for, and an application that stays up (CCR-BR-157). 2026-12-30 — made from the second half of the plugin author guide.

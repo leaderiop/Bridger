@@ -1,8 +1,8 @@
 // What a helper outside the host, such as `Proposals`, can ask of the host whose code it runs in (references/core BEH-BR-245 and 250).
 import { Context, Effect, Option, Stream } from "effect"
-import type { Arrangement } from "./Arrangement.js"
+import type { Arrangement, DeclaredContribution } from "./Arrangement.js"
 import type { HostClosed, UnknownRealm } from "./Errors.js"
-import type { LazyTrigger, PluginManifest } from "./internal/manifest.js"
+import type { LazyTrigger } from "./internal/manifest.js"
 import type { Names } from "./internal/options.js"
 import type { PluginId } from "./Snapshot.js"
 
@@ -21,22 +21,14 @@ export interface LinkWakeOptions extends WakeOptions {
  */
 export const WAKE: Names<WakeOptions> = { correlationId: true }
 export const LINK_WAKE: Names<LinkWakeOptions> = { ...WAKE, realm: true }
-export const CONTRIBUTORS: Names<Pick<LinkWakeOptions, "realm">> = { realm: true }
+export interface ContributorsOptions extends Pick<LinkWakeOptions, "realm"> {
+  /** Only who declares this entry. Default: everybody. */
+  readonly id?: string
+}
+export const CONTRIBUTORS: Names<ContributorsOptions> = { realm: true, id: true }
 export interface WakeReport { readonly triggered: ReadonlyArray<PluginId> }
 /** Starts the plugins that are `dormant` and that the trigger names in that realm. It does not wait for them. */
 export type Wake = (trigger: LazyTrigger, options?: LinkWakeOptions) => Effect.Effect<WakeReport, UnknownRealm | HostClosed>
-
-type Declared = NonNullable<PluginManifest["contributions"]>[number]
-/** What the manifest of an installed plugin says that it adds to a registry. */
-export interface DeclaredContribution extends Declared {
-  readonly owner: PluginId
-  /**
-   * That of the plugin. "active": it runs, and has added this or not: the view of the registry tells. "waking": it waits or starts.
-   * "idling": it stops because nothing needed it, and is `dormant` next. "inactive": it is disabled, has failed after its code was
-   * loaded, or stops for any other reason.
-   */
-  readonly status: "active" | "dormant" | "waking" | "load-failed" | "idling" | "refused" | "inactive"
-}
 
 export interface HostLink {
   /** Absent on `HostLink.none`. */
@@ -52,7 +44,7 @@ export interface HostLink {
    * For a helper that is about to ask everybody who contributes to a registry: starts the lazy plugins that sleep and declare something for it, and waits until each
    * runs, or stays down. It waits for none that comes up only after the code that asks, and for nothing when none sleeps. `realm` as for `wake`.
    */
-  readonly awaitContributors: (registry: string, options?: Pick<LinkWakeOptions, "realm">) => Effect.Effect<void, HostClosed>
+  readonly awaitContributors: (registry: string, options?: ContributorsOptions) => Effect.Effect<void, HostClosed>
 }
 export const HostLink: {
   /**

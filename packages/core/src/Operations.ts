@@ -14,7 +14,7 @@ import type * as Plugin from "./Plugin.js"
 import { awaitBuild, become, canReturn, configOf, conflict, define, leakOf, nameOf, OFF, runOf, turnedOffBy, type Flight, type Leaked, type Outcome, type Owner, type Registration, type Replacing, type Request, type Status } from "./Registration.js"
 import type { Startable } from "./RefusalList.js"
 import { present } from "./internal/present.js"
-import { checkAgain, find, isClosing, isInstalled, stopEndsAfter, type Registry } from "./Resolver.js"
+import { checkAgain, isClosing, isInstalled, stopEndsAfter, type Registry } from "./Resolver.js"
 import type { Revisions, UnderLock, Why, Writer } from "./Revisions.js"
 import type { Scheduler } from "./Scheduler.js"
 import type { Failure, PluginId } from "./Snapshot.js"
@@ -25,7 +25,7 @@ export interface Operations {
   /** Has an operation approved, recorded and carried out, whatever has to stop or be waited for first. `find` is asked again after every wait: by then the plugin may be gone, or be another installation. */
   readonly operate: <R extends Given>(ask: Ask, request: R, find: () => Registration | undefined, target: PluginId, options?: StopOptions) => Effect.Effect<Registration, ErrorOf<R["operation"]>>
   /** Undoes a parked stop, of which nothing has closed yet. It decides and changes in one step, so it waits for nothing (BEH-BR-074). */
-  readonly abort: (ask: Ask, target: PluginId) => Effect.Effect<void, Refusal | UnknownPlugin | Conflict | HostClosed>
+  readonly abort: (ask: Ask, target: PluginId, find: () => Registration | undefined) => Effect.Effect<void, Refusal | UnknownPlugin | Conflict | HostClosed>
   /** For the end of a stop: does what the operation in flight comes to. The plugin is as the stop has left it. */
   readonly fulfil: (w: Writer, r: Registration, verdict: AtRest, unchecked?: Request) => Exit.Exit<void, OperationError>
 }
@@ -305,11 +305,11 @@ export const makeOperations = ({ configurations, drainTimeout, enter, land, lend
     if (message === undefined && r.def === asked.def) yield* followed
     return yield* new ReplaceRolledBack({ ...nameOf(r), failure, rollback: message === undefined ? { state: "restored" } : { state: "failed", message } })
   })
-  const abort: Operations["abort"] = (ask, target) => ask("abort", {
-    target, installed: installedAs(() => find(registry, target)), check: Effect.suspend(() => find(registry, target) ? Effect.void : Effect.fail(new UnknownPlugin(target)))
+  const abort: Operations["abort"] = (ask, target, find) => ask("abort", {
+    target, installed: installedAs(find), check: Effect.suspend(() => find() ? Effect.void : Effect.fail(new UnknownPlugin(target)))
   }, (call) => Effect.map(revisions.commit((w): Effect.Effect<void, UnknownPlugin | Conflict | HostClosed | OperationRejected> => {
     if (isClosing(registry)) return Effect.fail(new HostClosed())
-    const r = find(registry, target)
+    const r = find()
     if (r === undefined) return Effect.fail(new UnknownPlugin(target))
     const reason = outdated(call, r)
     if (reason) return Effect.fail(new OperationRejected({ operation: "abort", target: nameOf(r), refusal: { by: "host", reason } }))

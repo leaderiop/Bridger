@@ -191,7 +191,7 @@ interface Host {
     Effect.Effect<ReconcileReport, HostClosed>                       // see Desired-state reconciliation
   inspect(ref: PluginRef): Effect.Effect<PluginInspection, UnknownPlugin>   // see Inspection and diagnostics
   defineRealm(id: string, options: RealmOptions): Effect.Effect<void, DuplicateRealm | HostClosed>   // see Realms
-  awaitIdle(options?: { readonly timeout?: Duration.Input }): Effect.Effect<HostSnapshot, IdleTimeout | WouldDeadlock>
+  awaitIdle(options?: { readonly timeout?: Duration.Input }): Effect.Effect<HostSnapshot, SettleTimeout | WouldDeadlock>
   snapshot(): Effect.Effect<HostSnapshot>
   readonly changes: Stream.Stream<HostSnapshot>           // state feed
   readonly events: Stream.Stream<HostEvent>               // transition log (not coalesced; bounded, loss shows as a gap in `seq`)
@@ -331,7 +331,7 @@ type InstallError = DuplicatePlugin | DuplicateProvider | DependencyCycle | Inva
 | `CleanupError` | `id`, `message` |
 | `DrainTimeout` | `id` (plugin or generation name), `leases` |
 | `WouldDeadlock` | `id` |
-| `IdleTimeout` | `snapshot` |
+| `SettleTimeout` | `ids` |
 | `ServiceUnavailable` | `serviceId` |
 | `LeaseRevoked` | `serviceId` or `id` |
 | `LeaseTimeout` | `serviceId`, `timeout` |
@@ -541,7 +541,7 @@ interface PluginRuntime {
 - **Ready set.** A plugin is ready to build when its requirements have active providers and no operation is pending on it. Ready plugins are built in FIFO order of becoming ready, with at most `concurrency` builds at once (default 4). A plugin never builds before the providers it requires are `active`.
 - **Stops.** Stops always honor reverse dependency order; independent subtrees may stop concurrently up to `concurrency`.
 - **Build timeout.** A build longer than `buildTimeout` is interrupted and the plugin is `failed` with phase `build` and a timeout cause.
-- **Idle.** The host is idle when no transition is running and no plugin is ready to start. Plugins waiting for missing providers do not count. `awaitIdle({ timeout })` fails with `IdleTimeout { snapshot }` if the host does not become idle in time. Because idle depends on builds and drains finishing, both are bounded by their own timeouts.
+- **Idle.** The host is idle when no transition is running and no plugin is ready to start. Plugins waiting for missing providers do not count. `awaitIdle({ timeout })` fails with `SettleTimeout { ids }` if the host does not become idle in time. Because idle depends on builds and drains finishing, both are bounded by their own timeouts.
 - **Fairness.** FIFO ordering and finite per-step timeouts mean no operation starves another indefinitely; a plugin whose requirement never appears stays `waiting` without consuming a build slot.
 
 ## Configuration and metadata

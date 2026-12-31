@@ -30,6 +30,10 @@ export const HostControlsData = Schema.Struct({
   drainTimeout: Schema.Union([Schema.DurationFromMillis, Schema.Literal("forever")]),
   shutdownTimeout: Schema.DurationFromMillis,
   staleFailureLimit: Schema.Natural,
+  /** Whether a definition without a `meta.digest` is refused. */
+  requireDigest: Schema.Boolean,
+  /** The services that every realm shares unless it isolates them: all, or only those that `BridgerOptions.shared` lists. */
+  shared: Schema.Union([Schema.Literal("anything"), Schema.Array(Schema.String)]),
   /** Whether the application supplied an `IdGenerator`. */
   idGenerator: Schema.Literals(["default", "provided"]),
   /**

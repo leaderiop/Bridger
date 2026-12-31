@@ -3,7 +3,8 @@ import { Clock, Deferred, Duration, Effect, Option } from "effect"
 import { following, origin, type Origin } from "./Attribution.js"
 import type { Builds } from "./Builds.js"
 import { HostClosed, UnknownRealm } from "./Errors.js"
-import type { DeclaredContribution, Wake } from "./HostLink.js"
+import type { DeclaredContribution } from "./Arrangement.js"
+import type { Wake } from "./HostLink.js"
 import { byCodeUnit } from "./internal/byCodeUnit.js"
 import { only } from "./internal/only.js"
 import { onItsOwn } from "./internal/rescued.js"
@@ -52,9 +53,9 @@ const isComingUp = (r: Registration): boolean => {
     case "active": case "failed": case "disabled": return false
   }
 }
-/** The lazy plugins that do not run yet and declare something for that registry, for whoever asks it in that realm. */
-export const contributorsToCome = ({ plugins }: Registry, registry: string, realm: string): ReadonlyArray<Registration> => Array.from(plugins.values()).filter((r) =>
-  isComingUp(r) && hears(r.realm.id, realm) && (r.def.manifest?.contributions ?? []).some((x) => x.registry === registry))
+/** The lazy plugins that do not run yet and declare something for that registry, or this entry of it, for whoever asks it in that realm. */
+export const contributorsToCome = ({ plugins }: Registry, registry: string, realm: string, id?: string): ReadonlyArray<Registration> => Array.from(plugins.values()).filter((r) =>
+  isComingUp(r) && hears(r.realm.id, realm) && (r.def.manifest?.contributions ?? []).some((x) => x.registry === registry && (id === undefined || x.id === id)))
 
 const statusOf = (r: Registration): DeclaredContribution["status"] => {
   switch (r.status.state) {
@@ -173,7 +174,7 @@ export const makeLazies = ({ builds, clock, deliver, nextId, nextRecordId, regis
     const rest: Rest = { since: now(), isTiedUp: false }, limit = Duration.toNanosUnsafe(idle), left = () => rest.since + limit - now()
     rests.set(r, rest)
     running.freed = () => { rest.since = now() }
-    const isUsed = () => running.leases.size > 0 || isTied(r)
+    const isUsed = () => running.leases.size > 0 || running.background.some((x) => x.isAsked && x.state !== "over") || isTied(r)
     const returns = Effect.flatMap(nextId, (correlationId) => revisions.locked(({ commit }) => {
       const { status } = r
       // Between the look and the lock somebody may have come.

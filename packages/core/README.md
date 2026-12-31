@@ -18,7 +18,7 @@ const greeter = Plugin.define({ id: "example/greeter", provides: { greeter: Gree
 await Effect.runPromise(Effect.scoped(Effect.gen(function* () {
   const host = yield* Bridger.make()
   yield* host.install(greeter)
-  yield* host.awaitIdle() // `install` does not wait for the plugin to start
+  yield* host.requireActive(["example/greeter"]) // `install` does not wait for the plugin to start
   yield* Console.log(yield* host.use(Greeter, ({ greet }) => greet("Ada")))
 })))
 ```
@@ -30,5 +30,5 @@ await Effect.runPromise(Effect.scoped(Effect.gen(function* () {
 | build an application out of plugins | [Hosting plugins](https://github.com/leaderiop/Bridger/blob/main/docs/guides/hosting-guide.md) |
 | look up an error | [Error catalog](https://github.com/leaderiop/Bridger/blob/main/docs/guides/error-catalog.md) |
 
-`@bridger/core/testing` has `TestHost`, a host for tests that injects faults and, if you
-want, goes on one step at a time.
+`@bridger/core/testing` has `TestHost`, a host for tests that injects faults, and
+`SteppedHost`, which goes on one step at a time.

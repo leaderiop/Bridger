@@ -6,7 +6,8 @@ import type { Delivery } from "./Captures.js"
 import { only } from "./internal/only.js"
 import { present } from "./internal/present.js"
 import type { Get } from "./internal/servicesOf.js"
-import { KeyMismatch, LeaseRevoked, LeaseTimeout, ServiceUnavailable, type Leased, type LeaseError, type ResolutionRefused, type UseError } from "./Errors.js"
+import { isWork } from "./internal/work.js"
+import { HostClosed, KeyMismatch, LeaseRevoked, LeaseTimeout, ServiceUnavailable, type Leased, type LeaseError, type ResolutionRefused, type UseError } from "./Errors.js"
 import { HostLink } from "./HostLink.js"
 import { CalledIn } from "./internal/calledIn.js"
 import type * as Plugin from "./Plugin.js"
@@ -211,7 +212,10 @@ export const runWithin = <A, E, R>(run: RunLeased, work: Effect.Effect<A, E, R>,
   const { end, watched: inTime } = yield* run(work, (child) =>
     limit === undefined ? Effect.as(Fiber.await(child), true) : Effect.map(Effect.timeoutOption(Fiber.await(child), limit), Option.isSome))
   if (limit !== undefined && !inTime) return yield* expired(limit, end.state === "ended" ? ownFailure(end.exit) : undefined)
-  return yield* end.state === "ended" ? end.exit : Effect.fail(new LeaseRevoked({ of: end.of }))
+  if (end.state === "taken back") return yield* new LeaseRevoked({ of: end.of })
+  // The types cannot refuse it without refusing the wrappers that others write around `use`.
+  if (Exit.isSuccess(end.exit) && isWork(end.exit.value)) yield* Effect.logWarning(`Bridger: a use of ${first ? `${first.kind} ${first.id}` : "no service"} succeeds with an Effect that it did not run: whoever gets that has to run it, and by then what it uses may be gone`)
+  return yield* end.exit
 })
 
 /** What a call for services was granted. */
@@ -231,9 +235,9 @@ export const makeLeases = (
     const ids = [...new Set(keys.map((key) => key.key))].sort()
     const found = new Map<string, Provider>()
     const on = new Map<Activation, { readonly plugin: PluginId; readonly of: Leased }>()
+    // No provider is to blame: a closing host grants no lease.
+    if (isClosing(registry)) return Effect.fail(new HostClosed())
     for (const serviceId of ids) {
-      // No provider is to blame: a closing host grants no lease.
-      if (isClosing(registry)) return Effect.fail(new ServiceUnavailable({ serviceId }))
       const provider = resolve(registry, realm, serviceId)
       if (provider === undefined) return Effect.fail(new ServiceUnavailable({ serviceId, ...only("provider", absenteeOf(registry, realm, serviceId)) }))
       // A service may be asked for with several keys, each with a range of its own.

@@ -138,7 +138,7 @@ it.effect("BEH-BR-168: with a contract, an extension has to know the members tha
   const refused = (provided?: string, mismatchedMethods: ReadonlyArray<string> = []) => ({ _tag: "IncompatibleContract", serviceId: "test/Tax@1", dependent: { registry: "test/Tax@1" }, provider: "application", required: "1.2.0", ...(provided && { provided }), missingMethods: [], mismatchedMethods })
   // Older or newer: what a minor version may add for a caller is wrong for one who stands between.
   for (const version of ["1.1.0", "1.3.0"]) expect(yield* errorOf(Effect.scoped(registry.add("x", free, { extends: taxWithCountry(version) })))).toMatchObject(refused(version, ["of"]))
-  expect(yield* errorOf(Effect.scoped(registry.add("x", free, { extends: Contract.at(taxAt("1.2.0"), "1.0.0", { methods: ["rate"] }) })))).toMatchObject(refused("1.0.0", ["of"]))
+  expect(yield* errorOf(Effect.scoped(registry.add("x", free, { extends: untyped(Contract.at(taxAt("1.2.0"), "1.0.0", { methods: ["rate"] })) })))).toMatchObject(refused("1.0.0", ["of"]))
   expect(yield* errorOf(Effect.scoped(registry.add("x", free, untyped(undefined))))).toMatchObject(refused())
   expect((yield* registry.view).entries).toEqual([])
   // The other version matters only for what it changes.

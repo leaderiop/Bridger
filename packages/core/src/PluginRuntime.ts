@@ -2,7 +2,7 @@
 import { Cause, Context, Deferred, Duration, Effect, Exit, Fiber, Option, Schedule, type Scope, Stream } from "effect"
 import { CurrentCorrelation } from "./Attribution.js"
 import { runAs } from "./CodeContext.js"
-import { ResolutionRefused, ServiceUnavailable } from "./Errors.js"
+import { HostClosed, ResolutionRefused, ServiceUnavailable } from "./Errors.js"
 import { isPositiveFinite } from "./internal/duration.js"
 import { isCount } from "./internal/isCount.js"
 import { checkNames, type Names } from "./internal/options.js"
@@ -38,7 +38,7 @@ const optionalOf = <S>(leases: Leases, key: Context.Key<unknown, S>): Plugin.Opt
     // `run` may itself fail because it does not get some other service.
     let granted = false
     return Effect.catchIf(Effect.asSome(leases.useAll("optional", [key], (taking) => Effect.flatMap(taking, (get) => { granted = true; return run(get(key)) }), options)),
-      (error): error is ServiceUnavailable | ResolutionRefused => !granted && (error instanceof ServiceUnavailable || error instanceof ResolutionRefused), () => Effect.succeedNone)
+      (error): error is HostClosed | ServiceUnavailable | ResolutionRefused => !granted && (error instanceof HostClosed || error instanceof ServiceUnavailable || error instanceof ResolutionRefused), () => Effect.succeedNone)
   })
   return {
     key, isThere: leases.isThere(key), use,
@@ -91,10 +91,10 @@ export const makeRuntime = (registration: Registration, running: Activation, { f
   let registered = 0
 
   /** `run` says how long the work goes on at most. */
-  const backgroundWith = <R>(run: (work: Effect.Effect<void>, name: string) => Effect.Effect<Fiber.Fiber<void>, never, R>) => <A, E>(name: string, effect: Effect.Effect<A, E, unknown>, options: Plugin.BackgroundOptions = {}): Effect.Effect<void, never, R> => {
+  const backgroundWith = <R>(isAsked: boolean, run: (work: Effect.Effect<void>, name: string) => Effect.Effect<Fiber.Fiber<void>, never, R>) => <A, E>(name: string, effect: Effect.Effect<A, E, unknown>, options: Plugin.BackgroundOptions = {}): Effect.Effect<void, never, R> => {
     const { onFailure: policy = "fail-plugin", schedule = RESTARTS } = options
     checkNames(`plugin ${def.id}, background ${name}`, BACKGROUND, options)
-    const work: Background = { name, policy, restarts: 0, state: "running" }, what = `background ${name}`
+    const work: Background = { name, policy, restarts: 0, state: "running", isAsked }, what = `background ${name}`
     // Watches from outside: a revoked lease interrupts the fiber that runs `effect`, and nothing inside it could react to that.
     const supervise = Effect.gen(function* () {
       const handle = failedRun(what, policy, yield* Schedule.toStepWithSleep(schedule), () => work.restarts)
@@ -111,7 +111,10 @@ export const makeRuntime = (registration: Registration, running: Activation, { f
       // One that is over gives way to the next of its name, so that a plugin may start one for each piece of work.
       running.background = [...running.background.filter((x) => x.state !== "over" || x.name !== name), work]
       // Not a finalizer of the work: a scope that has ended already has it end before it begins. Uninterruptible, so that work which was started is always observed.
-      return Effect.uninterruptible(Effect.map(run(supervise, name), (fiber) => { fiber.addObserver(() => { work.state = "over" }) }))
+      return Effect.uninterruptible(Effect.map(run(supervise, name), (fiber) => { fiber.addObserver(() => {
+        work.state = "over"
+        running.freed?.()
+      }) }))
     })
   }
 
@@ -128,7 +131,7 @@ export const makeRuntime = (registration: Registration, running: Activation, { f
       if (running.healthCheck) throw new Error(`${what}: the plugin has a check already, which can look at several things`)
       running.healthCheck = { check: alone(check), every, failureThreshold, timeout }
     }),
-    background: backgroundWith((work, name) => Effect.flatMap(callingOwner, (owner) => beside(work, owner?.running === running ? Effect.void : lost(name)))), start: backgroundWith(besideUntilStop),
+    background: backgroundWith(false, (work, name) => Effect.flatMap(callingOwner, (owner) => beside(work, owner?.running === running ? Effect.void : lost(name)))), start: backgroundWith(true, besideUntilStop),
     whenAvailable: (given, run, options = {}) => Effect.gen(function* () {
       const { name, onFailure: policy = "fail-plugin" } = options
       checkNames(`plugin ${def.id}, whenAvailable`, WHEN_AVAILABLE, options)
@@ -160,7 +163,7 @@ export const makeRuntime = (registration: Registration, running: Activation, { f
             // It is there, and what the plugin wants to do with it cannot be done: as when `run` fails.
             KeyMismatch: (error) => Effect.succeed<RunEnd>({ state: "failed", cause: Cause.fail(error) }),
             // Never granted, or taken back at the limit of a stop: the service has left.
-            ServiceUnavailable: () => Effect.succeed(LEFT), LeaseRevoked: () => Effect.succeed(LEFT),
+            HostClosed: () => Effect.succeed(LEFT), ServiceUnavailable: () => Effect.succeed(LEFT), LeaseRevoked: () => Effect.succeed(LEFT),
             // Never: no timeout is given, and a refusal ends the run above.
             LeaseTimeout: () => Effect.succeed(LEFT), ResolutionRefused: () => Effect.succeed(REFUSED)
           }))

@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-BEH-04                                               |
-> | Revision       | 0.41                                                        |
+> | Revision       | 0.42                                                        |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.41 (2026-12-30): BEH-BR-027: a `starting` plugin has a `phase` (CCR-BR-156)<br>0.40 (2026-12-29): BEH-BR-026 and 027: at its drain limit a stop is undone, or is parked where the call asks for it or a provider or the parent stops too, all of a call in one revision; a parked stop that a cascade took up does not park again (CCR-BR-109, CCR-BR-110); BEH-BR-026 and 031: `retryCleanup` leaves a cleanup failure too<br>0.39 (2026-12-29): BEH-BR-028: the code "ResolutionRefused" (CCR-BR-108)<br>0.38 (2026-12-29): `dormant`, `loading`, `lazy` and the stop reason "idle" exist (CCR-BR-106)<br>0.37 (2026-12-29): BEH-BR-028: `audit` is one state with its counts (CCR-BR-081)<br>0.36 (2026-12-29): `unmount` belongs to the handle of a child (CCR-BR-078)<br>0.35 (2026-12-28): Source: the modules that hold a state and publish it (CCR-BR-070)<br>0.34 (2026-12-28): Source: `scope` exists (CCR-BR-069)<br>0.33 (2026-12-28): the code "InterceptionFailed" (CCR-BR-068)<br>0.32 (2026-12-28): Source: `realms` exists (CCR-BR-067)<br>0.31 (2026-12-28): `causes` belongs to the phase "cleanup" alone (CCR-BR-064)<br>0.30 (2026-12-28): Source: `parentId` exists (CCR-BR-063)<br>0.29 (2026-12-28): Source: `audit`, `auditDegraded` and `auditDropped` exist (CCR-BR-057)<br>0.28 (2026-12-28): Source: `health`, the reason "runtime-failure" and the destination "failed" exist (CCR-BR-053)<br>0.27 (2026-12-28): Source names the stop reasons that exist (CCR-BR-050)<br>0.26 (2026-12-28): Source names the stop reasons that exist (CCR-BR-049)<br>0.25 (2026-12-28): `requires`, `optional`, `provides` on every entry; `failure.code`; snapshots are defined by Schemas; `snapshot` is a value (CCR-BR-047)<br>0.24 (2026-12-27): Source exists in part (CCR-BR-046)<br>0.23 (2026-12-01): UI adapter references follow the Effect UI adapter (ADR-KT-006, CCR-KT-013)<br>0.22 (2026-11-22): the `failed` snapshot failure carries `causes` (improvement report 03, R2)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-04) |
+> | Change History | 0.42 (2026-12-30): the snapshot of an error is gone (CCR-BR-157)<br>0.41 (2026-12-30): BEH-BR-027: a `starting` plugin has a `phase` (CCR-BR-156)<br>0.40 (2026-12-29): BEH-BR-026 and 027: at its drain limit a stop is undone, or is parked where the call asks for it or a provider or the parent stops too, all of a call in one revision; a parked stop that a cascade took up does not park again (CCR-BR-109, CCR-BR-110); BEH-BR-026 and 031: `retryCleanup` leaves a cleanup failure too<br>0.39 (2026-12-29): BEH-BR-028: the code "ResolutionRefused" (CCR-BR-108)<br>0.38 (2026-12-29): `dormant`, `loading`, `lazy` and the stop reason "idle" exist (CCR-BR-106)<br>0.37 (2026-12-29): BEH-BR-028: `audit` is one state with its counts (CCR-BR-081)<br>0.36 (2026-12-29): `unmount` belongs to the handle of a child (CCR-BR-078)<br>0.35 (2026-12-28): Source: the modules that hold a state and publish it (CCR-BR-070)<br>0.34 (2026-12-28): Source: `scope` exists (CCR-BR-069)<br>0.33 (2026-12-28): the code "InterceptionFailed" (CCR-BR-068)<br>0.32 (2026-12-28): Source: `realms` exists (CCR-BR-067)<br>0.31 (2026-12-28): `causes` belongs to the phase "cleanup" alone (CCR-BR-064)<br>0.30 (2026-12-28): Source: `parentId` exists (CCR-BR-063)<br>0.29 (2026-12-28): Source: `audit`, `auditDegraded` and `auditDropped` exist (CCR-BR-057)<br>0.28 (2026-12-28): Source: `health`, the reason "runtime-failure" and the destination "failed" exist (CCR-BR-053)<br>0.27 (2026-12-28): Source names the stop reasons that exist (CCR-BR-050)<br>0.26 (2026-12-28): Source names the stop reasons that exist (CCR-BR-049)<br>0.25 (2026-12-28): `requires`, `optional`, `provides` on every entry; `failure.code`; snapshots are defined by Schemas; `snapshot` is a value (CCR-BR-047)<br>0.24 (2026-12-27): Source exists in part (CCR-BR-046)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-04) |
 
 ---
 
@@ -475,8 +475,8 @@ REQUIREMENT: `HostSnapshot`, `PluginSnapshot`, `PluginInspection` and
              Each value MUST survive encoding to JSON and decoding.
 ```
 
-**Settled here (CCR-BR-047).** The snapshot inside `IdleTimeout`, an error
-that must cross a process boundary, was checked by nothing. An inspector or a
+**Settled here (CCR-BR-047).** A snapshot that crosses a process
+boundary was checked by nothing. An inspector or a
 script that reads a printed snapshot needs the same schema.
 
 Adapters answer "is this service available?" by mapping a key to `key.key` and

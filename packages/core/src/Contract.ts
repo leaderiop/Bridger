@@ -53,14 +53,17 @@ export interface Contract<out Self, out Shape, out M extends Members = Members> 
    * For `requires` and `optional`: any version of that range will do. List in `sometimes` what its lowest version does not have: those
    * members are then optional, so that the compiler has you look whether they are there. Ask for the service with what this gives.
    */
-  readonly range: <const Sometimes extends ReadonlyArray<keyof Shape & string> = readonly []>(range: ContractRange, options?: { readonly sometimes: Sometimes }) => ContractRequirement<Self, WithSome<Shape, Sometimes[number]>>
+  readonly range: <const Sometimes extends ReadonlyArray<keyof Shape & string> = readonly []>(range: ContractRange, options?: { readonly sometimes: Sometimes }) => ContractRequirement<[Sometimes[number]] extends [never] ? Self : Partly<Self, Sometimes[number]>, WithSome<Shape, Sometimes[number]>>
 }
+declare const PartlyTypeId: unique symbol
+/** The identifier of a service `I` that may lack these members: another one than `I`, so that nobody gets it by the plain key, whose type has them all. */
+export interface Partly<out I, out Names extends string> { readonly [PartlyTypeId]: readonly [I, Names] }
 /** `Shape`, of which these members may be missing. */
 export type WithSome<Shape, Names extends PropertyKey> = [Names] extends [never] ? Shape : Omit<Shape, Names> & { readonly [K in keyof Shape & Names]?: Shape[K] }
 /** A contract at any version of a range. */
 export interface ContractRequirement<out Self, out Shape> extends Context.Key<Self, Shape> {
   readonly [REFERENCE]: "requirement"
-  readonly contract: Contract<Self, Shape>
+  readonly contract: Contract<unknown, unknown>
   readonly range: ContractRange
 }
 /** A contract at an earlier version than that of the copy at hand, or with fewer methods. */
@@ -167,6 +170,10 @@ const localKeys = new WeakSet<Context.Key<unknown, unknown>>()
 /** Whether the service that `key` means, with or without a version, has a local contract. */
 export const isLocal = (key: Context.Key<unknown, unknown>): boolean => isReference(key) ? contractOf(key).local : localKeys.has(key)
 
+/** The types tell apart who lists `sometimes`; the key is the same. */
+function rangeOf<Self, Shape>(make: (range: ContractRange) => ContractRequirement<Self, Shape>): Contract<Self, Shape>["range"]
+function rangeOf(make: unknown) { return make }
+
 type Kind = "remote" | "local" | "proposal"
 const isMethod = (spec: MethodSpec | LocalMember): spec is MethodSpec => !Predicate.hasProperty(spec, "local")
 const problemOf = (serviceId: string, version: string, methods: Members, kind: Kind): string | undefined => {
@@ -199,7 +206,7 @@ const build = <Self, Shape, const M extends Members>(serviceKey: Context.Key<Sel
   }
   const contract: Contract<Self, Shape, M> = keyed(serviceKey, {
     [REFERENCE]: "contract" as const, serviceKey, name, version, methods, local: kind === "local", descriptor, ...(invalid !== undefined && { invalid }),
-    range: (range: ContractRange): ContractRequirement<Self, Shape> => keyed(serviceKey, { [REFERENCE]: "requirement" as const, contract, range })
+    range: rangeOf<Self, Shape>((range) => keyed(serviceKey, { [REFERENCE]: "requirement" as const, contract, range }))
   })
   if (kind === "local") localKeys.add(serviceKey)
   return contract
@@ -241,8 +248,8 @@ export const proposal = <Self, Shape, const M extends Methods>(key: Context.Key<
 const descriptorAt = (contract: ContractDescriptor, version: ContractVersion, methods: ReadonlyArray<string>): ContractDescriptor => ({
   ...contract, version, methods: [...methods].sort(byCodeUnit), timeouts: contract.timeouts.filter(({ method }) => methods.includes(method)), schemas: contract.schemas.filter(({ method }) => methods.includes(method))
 })
-/** For `provides` and `implements`: what one has who speaks an earlier version than its copy of the contract. It may claim less, never more. */
-export const at = <Self, Shape>(contract: Contract<Self, Shape>, version: ContractVersion, { methods }: { readonly methods: ReadonlyArray<string> }): ContractProvision<Self, Shape> =>
+/** For `provides` and `implements`: what one has who speaks an earlier version than its copy of the contract. It may claim less, never more, and its service has to have what it claims. */
+export const at = <Self, Shape, const N extends keyof Shape & string>(contract: Contract<Self, Shape>, version: ContractVersion, { methods }: { readonly methods: ReadonlyArray<N> }): ContractProvision<Self, Pick<Shape, N>> =>
   keyed(contract.serviceKey, { [REFERENCE]: "provision" as const, contract, descriptor: descriptorAt(contract.descriptor, version, methods) })
 /** What is known of a contract by its name, version and methods alone, as a manifest gives them: of its schemas nothing. */
 export const described = (serviceId: string, version: ContractVersion, methods: ReadonlyArray<string>): Contract<unknown, unknown> =>

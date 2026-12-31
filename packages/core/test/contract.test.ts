@@ -50,7 +50,7 @@ it("BEH-BR-225, 227, 234: what is wrong with a contract, or with where it stands
   for (const range of ["^3", "~3.0", "3.0.0", "^1.9"]) for (const list of ["requires", "optional"] as const) expect(said({ [list]: [sound.range(range)] })).toContain("not of the major")
   for (const range of ["", "2", "2.3", "~2", "^2.x", ">=2", "^2 || ^3", "^02", "2.3.0 "]) expect(said({ requires: [sound.range(range)] })).toContain("is not a range")
   expect(said({ provides: [sound.range("^2")] })).toContain("a range stands in provides")
-  const at = (version: string, methods: ReadonlyArray<string> = ["append"]) => Contract.at(sound, version, { methods })
+  const at = (version: string, methods: ReadonlyArray<string> = ["append"]) => Contract.at(sound, version, { methods: untyped<never>(methods) })
   for (const list of ["requires", "optional"] as const) expect(said({ [list]: [at("2.1.0")] })).toContain(`stands in ${list}`)
   for (const [version, reason] of [["1.9.0", "not a version of its major"], ["3.0.0", "not a version of its major"], ["2.1", "not a version of its major"], ["2.3.1", "is above 2.3.0"], ["2.10.0", "is above 2.3.0"]] as const) expect(said({ provides: [at(version)] })).toContain(reason)
   for (const methods of [[], ["append", "write"]]) expect(said({ provides: [at("2.1.0", methods)] })).toContain("the methods at 2.1.0")
@@ -106,7 +106,7 @@ it("BEH-BR-228: a provider fits when its version is in range, no method is missi
   expect(fit(mine.range("^2.1"), audit("2.1.0", ["read"], other))).toEqual(["2.1.0", [], ["read"]])
   expect(fit(mine, audit("2.3.0", ["read", "find"], other))).toEqual(["2.3.0", [], ["find", "read"]])
   expect(fit(mine, Audit)).toEqual([undefined, [], []])
-  expect([requiredBy(Audit), requiredBy(Contract.at(mine, "2.0.0", { methods: ["read"] })), providedBy(mine.range("^2"))]).toEqual([undefined, undefined, undefined])
+  expect([requiredBy(Audit), requiredBy(Contract.at(mine, "2.0.0", { methods: untyped<never>(["read"]) })), providedBy(mine.range("^2"))]).toEqual([undefined, undefined, undefined])
 })
 
 // The table of BEH-BR-230. Each says what 2.3 has and what 2.4 has instead.
@@ -154,7 +154,7 @@ it("BEH-BR-228, 230: a later version may add an optional field to a payload and 
     if (fit) expect([name, fits(at("2.4.0", was), at("2.3.0", is)), fits(at("2.3.0", was), at("2.3.0", is)), fits(at("2.3.0", is), at("2.3.0", was))]).toEqual([name, false, false, false])
   }
   // What speaks an earlier version has the schemas of its own, later copy.
-  const later = Contract.at(at("2.4.0", { payload: more }), "2.1.0", { methods: ["append", "x"] })
+  const later = Contract.at(at("2.4.0", { payload: more }), "2.1.0", { methods: untyped<never>(["append", "x"]) })
   expect([fits(at("2.3.0", { payload: a }), later), fits(at("2.3.0", { payload: most }), later)]).toEqual([true, false])
 })
 

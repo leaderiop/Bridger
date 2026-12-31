@@ -23,6 +23,7 @@ import { configOf, isSameConfig, nameOf, OFF, pendingOf, turnedOffBy, type Own, 
 import { checkAgain, checkInstall, childrenOf, find, inactiveOf, isClosing, isRequiredBy, type Defined, type Registry, standing } from "./Resolver.js"
 import type { Revisions } from "./Revisions.js"
 import type { PluginId } from "./Snapshot.js"
+import { identified } from "./Telemetry.js"
 
 /** `drain` and `onDrainTimeout` are for each plugin that the list stops, whatever for, with all that has to stop with it. What the list has done before one runs out of time stays done. */
 export interface ReconcileOptions extends StopOptions {
@@ -98,6 +99,8 @@ const isSame = (a: Plugin.Installable, b: Plugin.Installable): boolean => {
   if (membersOf(a) || membersOf(b)) return hasSameMeta && isSameGroup(membersOf(a), membersOf(b))
   return hasSameMeta && a.meta?.version !== undefined && a.meta.digest !== undefined
 }
+/** Whether it counts as another one only because nothing tells that it is the same. */
+const isUnidentified = (a: Plugin.Installable, b: Plugin.Installable) => a.meta?.version === b.meta?.version && a.meta?.digest === b.meta?.digest && (a.meta?.version === undefined || a.meta.digest === undefined)
 const membersOf = (def: Plugin.Installable) => Plugin.isLazy(def) ? undefined : def.group
 /** A group has no code of its own, but settings for its members, which no version of it would tell of. */
 const isSameGroup = (a: ReadonlyArray<Plugin.Member> | undefined, b: ReadonlyArray<Plugin.Member> | undefined): boolean =>
@@ -284,13 +287,24 @@ const LISTS = { install: "installed", replace: "replaced", reconfigure: "reconfi
 const reportOf = ({ expectedActive, rejected, unchanged }: Diff): { readonly [K in keyof ReconcileReport]: Array<ReconcileReport[K][number]> } =>
   ({ installed: [], replaced: [], reconfigured: [], enabled: [], disabled: [], removed: [], retried: [], unchanged: [...unchanged], rejected: [...rejected], expectedActive: [...expectedActive] })
 /** It concerns the whole list, and no plugin of it. */
-const isOfList = (reason: { readonly _tag: string }): reason is ReconcileError | UnknownRealm => {
+export const isOfList = (reason: { readonly _tag: string }): reason is ReconcileError | UnknownRealm => {
   switch (reason._tag) {
     case "HostClosed": case "AuditUnavailable": case "Unattributed": case "ReasonRequired": case "UnknownRealm": return true
     default: return false
   }
 }
 const isFailureOf = <Atomic extends boolean>(atomic: Atomic | undefined, error: ReconcileError | ApplyError): error is ReconcileFailure<Atomic> => atomic === true || isOfList(error)
+/** The error of an operation, if it has one; whatever else ended it ends the caller too. */
+export const wrongWith = (operation: Effect.Effect<unknown, OperationError>) => Effect.gen(function* () {
+  const exit = yield* Effect.exit(operation)
+  if (Exit.isSuccess(exit)) return undefined
+  const error = Exit.findErrorOption(exit)
+  if (Option.isNone(error)) return yield* Effect.failCause(Cause.fromReasons<never>(exit.cause.reasons.filter((x) => !Cause.isFailReason(x))))
+  const { value: reason } = error
+  // Only a `replace` with something to fall back to, which a list never asks for.
+  if (reason._tag === "ReplaceRolledBack") return yield* Effect.die(reason)
+  return reason._tag === "ReplaceError" ? reason.cause : reason
+})
 /** Any other error is a fault of the host, not an answer that the caller could expect. */
 export const failingFor = <Atomic extends boolean>(atomic: Atomic | undefined) => (error: ReconcileError | ApplyError): Effect.Effect<never, ReconcileFailure<Atomic>> => isFailureOf(atomic, error) ? Effect.fail(error) : Effect.die(error)
 const whyNotIn = (registry: Registry) => (r: Registration): ActivationFailed | NotActive => {
@@ -320,17 +334,6 @@ export const makeReconcile = ({ between, byList, install, mayWait, operate, refu
       case "enable": case "retry": return operate(ask, { operation: action.do }, own, target)
     }
   }
-  /** The error of an operation, if it has one; whatever else ended it ends the caller too. */
-  const wrongWith = (operation: Effect.Effect<unknown, OperationError>) => Effect.gen(function* () {
-    const exit = yield* Effect.exit(operation)
-    if (Exit.isSuccess(exit)) return undefined
-    const error = Exit.findErrorOption(exit)
-    if (Option.isNone(error)) return yield* Effect.failCause(Cause.fromReasons<never>(exit.cause.reasons.filter((x) => !Cause.isFailReason(x))))
-    const { value: reason } = error
-    // Only a `replace` with something to fall back to, which a list never asks for.
-    if (reason._tag === "ReplaceRolledBack") return yield* Effect.die(reason)
-    return reason._tag === "ReplaceError" ? reason.cause : reason
-  })
   const carryOut = ({ ask, mayGoOn }: ListCall, found: Diff, domain: Domain, limits: StopOptions) => Effect.gen(function* () {
     const report = reportOf(found)
     /** What was done of one step, and what stopped it. */
@@ -353,6 +356,7 @@ export const makeReconcile = ({ between, byList, install, mayWait, operate, refu
       if (reason) report.rejected.push({ ...target, reason })
     }
     yield* mayGoOn
+    for (const { reason, ...plugin } of report.rejected) yield* identified(plugin)(Effect.logWarning(`Bridger: a list of realm ${plugin.realm} is not applied to plugin ${plugin.id}: ${reason.message}`))
     return report
   })
   /** Takes back what was made, the last one first. */
@@ -417,6 +421,10 @@ export const makeReconcile = ({ between, byList, install, mayWait, operate, refu
         yield* standing(registry, realm) // the wait for its turn may have been long
         const found = yield* between(() => Effect.sync(now))
         yield* list.reasonFor(operations(found))
+        for (const { actions, target } of found.steps) for (const action of actions) {
+          const r = find(registry, target)
+          if (r && action.do === "replace" && isUnidentified(r.def, action.def)) yield* identified(target)(Effect.logWarning(`Bridger: a list replaces plugin ${target.id}, as nothing tells whether it is the same: give it a meta.version and a meta.digest`))
+        }
         return done(yield* atomic ? applyWhole(list, found, domain, limits, desired.map((entry) => ({ id: idOf(entry), realm: realm.id }))) : carryOut(list, found, domain, limits))
       }), () => Semaphore.release(turn, 1))).pipe(Effect.catchTag("OperationRejected", Effect.die)) // no gate is asked about the list itself
       return atomic ? Effect.andThen(mayWait, call) : call

@@ -204,9 +204,8 @@ it.effect("BEH-BR-279: a closing host gives the log its time from the last entry
   expect([entries.length, closing.pollUnsafe() !== undefined]).toEqual([2, true])
   expect((yield* host.controls).callLog).toMatchObject({ dropped: 2, failed: 0 })
   expect(lines.filter((line) => line.includes("the host has closed"))).toHaveLength(2)
-  // Later calls find a closed log.
-  yield* stock.get("x")
-  expect((yield* host.controls).callLog).toMatchObject({ dropped: 3 })
+  // What is called later has ended.
+  expect(() => stock.get("x")).toThrow("test/Stock was called after plugin stock, which provided it, had stopped")
 }))
 
 it.effect("BEH-BR-279: a close that comes later gives no more time, and a call after it does not begin", () => Effect.gen(function* () {
