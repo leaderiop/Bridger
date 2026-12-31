@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-BEH-28                                               |
-> | Revision       | 0.37                                                        |
+> | Revision       | 0.38                                                        |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.37 (2026-12-31): BEH-BR-258: what a port registers belongs to no plugin (CCR-BR-179)<br>0.36 (2026-12-31): BEH-BR-260: `MandatoryInterception.make`, `every` and `replace` for `Interception.mandatory` (CCR-BR-177)<br>0.35 (2026-12-31): `mount` of `Plugin.Runtime` (CCR-BR-172)<br>0.34 (2026-12-30): BEH-BR-266: a port that only the caller has (CCR-BR-169)<br>0.33 (2026-12-31): the operations have their places (ADR-BR-059) (CCR-BR-167)<br>0.32 (2026-12-30): BEH-BR-268: a parent is held to `mounts` only when its manifest has that list (CCR-BR-159)<br>0.31 (2026-12-30): `DefinitionError` in place of `InstallError` (CCR-BR-154)<br>0.30 (2026-12-30): decisions with `Proposals.decide` in place of hook points (CCR-BR-148)<br>0.29 (2026-12-30): BEH-BR-265: a mandatory interception of a service that nobody provides is shown and told (CCR-BR-142)<br>0.28 (2026-12-29): `interceptions`, `mandatoryInterceptions`, `interceptionCatalog`, `mandatoryInterceptionIds` (CCR-BR-136)<br>0.27 (2026-12-29): `requires` can name `AccessPolicy` and `RefusalList` (CCR-BR-130)<br>0.26 (2026-12-29): BEH-BR-261: the interceptors of the host are in step 1 (CCR-BR-126)<br>0.25 (2026-12-29): BEH-BR-260: a mandatory interception under another key object fails with `KeyMismatch` (CCR-BR-113)<br>0.24 (2026-12-29): BEH-BR-264: the modes `check` and `ask`, and the style `observe` (CCR-BR-111)<br>0.23 (2026-12-29): The layers 6 and 7 exist (CCR-BR-108)<br>0.22 (2026-12-29): Implemented but for what 29 and 32 add; `Consumer`, `Host.controls`, the order of the checks of a mount, a principal while a cleanup runs again (CCR-BR-107)<br>0.21 (2026-12-29): the realm of a call is that of the `RealmHandle` it is made on (CCR-BR-086)<br>0.20 (2026-12-29): BEH-BR-267: the refusal says that the list refused (CCR-BR-081)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-28) |
+> | Change History | 0.38 (2026-12-31): BEH-BR-265: no warning once the host closes or retires the realm (CCR-BR-181)<br>0.37 (2026-12-31): BEH-BR-258: what a port registers belongs to no plugin (CCR-BR-179)<br>0.36 (2026-12-31): BEH-BR-260: `MandatoryInterception.make`, `every` and `replace` for `Interception.mandatory` (CCR-BR-177)<br>0.35 (2026-12-31): `mount` of `Plugin.Runtime` (CCR-BR-172)<br>0.34 (2026-12-30): BEH-BR-266: a port that only the caller has (CCR-BR-169)<br>0.33 (2026-12-31): the operations have their places (ADR-BR-059) (CCR-BR-167)<br>0.32 (2026-12-30): BEH-BR-268: a parent is held to `mounts` only when its manifest has that list (CCR-BR-159)<br>0.31 (2026-12-30): `DefinitionError` in place of `InstallError` (CCR-BR-154)<br>0.30 (2026-12-30): decisions with `Proposals.decide` in place of hook points (CCR-BR-148)<br>0.29 (2026-12-30): BEH-BR-265: a mandatory interception of a service that nobody provides is shown and told (CCR-BR-142)<br>0.28 (2026-12-29): `interceptions`, `mandatoryInterceptions`, `interceptionCatalog`, `mandatoryInterceptionIds` (CCR-BR-136)<br>0.27 (2026-12-29): `requires` can name `AccessPolicy` and `RefusalList` (CCR-BR-130)<br>0.26 (2026-12-29): BEH-BR-261: the interceptors of the host are in step 1 (CCR-BR-126)<br>0.25 (2026-12-29): BEH-BR-260: a mandatory interception under another key object fails with `KeyMismatch` (CCR-BR-113)<br>0.24 (2026-12-29): BEH-BR-264: the modes `check` and `ask`, and the style `observe` (CCR-BR-111)<br>0.23 (2026-12-29): The layers 6 and 7 exist (CCR-BR-108)<br>0.22 (2026-12-29): Implemented but for what 29 and 32 add; `Consumer`, `Host.controls`, the order of the checks of a mount, a principal while a cleanup runs again (CCR-BR-107)<br>0.21 (2026-12-29): the realm of a call is that of the `RealmHandle` it is made on (CCR-BR-086)<br>0.20 (2026-12-29): BEH-BR-267: the refusal says that the list refused (CCR-BR-081)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-28) |
 
 ---
 
@@ -879,7 +879,8 @@ REQUIREMENT: `unprovided` MUST list those of `serviceIds` that no base service
              in that realm, for the host in any. Unless `stallWarning` is
              "never", the host MUST look once, that long after it was made
              and after each `defineRealm`, and log a warning that names the
-             services of that list (CCR-BR-142).
+             services of that list (CCR-BR-142), unless it has begun to
+             close or to retire that realm by then (CCR-BR-181).
 ```
 
 ```

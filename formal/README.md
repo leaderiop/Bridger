@@ -71,7 +71,7 @@ audit and gates, and realms. Of the steps that die: that of a call before it has
 gives up on a cleanup that takes too long: here it ends. `disable` and
 `reconfigure` stop a plugin as `remove` and `restart` do. `reconcile` only makes ordinary calls.
 
-## Five smaller models
+## Six smaller models
 
 | Model | What it is about | Properties |
 | --- | --- | --- |
@@ -80,6 +80,7 @@ gives up on a cleanup that takes too long: here it ends. `disable` and
 | `RealmRetire.tla` | Calls that retire a realm (`retire` in `Realms.ts`) while others install into it, mount children there, use it, remove from it and open its name again (`installs` in `Host.ts`, `Children.ts`, `open` in `Realms.ts`), and while the host closes. `retire.cfg` has two such calls and two installs, two plugins with a child of one, a child of a plugin elsewhere, and a name that is used twice; `retire-closing.cfg` has one install, and nobody has to let a plugin go | `NothingNew`: once `retire` has begun nothing comes in but children of the realm's own plugins. `NeverOpensAgain`. `NothingMissed`: a call that could remove all that it found fails only for a child of a plugin elsewhere. `CallerSeenFirst`: a caller in its own way hears of it before anything has begun. `OwnRealmOnly`: an install meant for a realm that is gone does not reach the next one of that name. `RetiresEnd` (all BEH-BR-335). `GoneIsEmpty` (INV-BR-044). `ClosedStays`: no realm changes any more once the host has closed (BEH-BR-107). `ClosingEnds`: a host that closes ends each call, also with a holder that never ends (BEH-BR-107, 335) |
 | `PortCall.tla` | The host asks ports of the application that have to answer (`askPort` in `Port.ts`, `internal/detached.ts`, `ask` in `OperationGate.ts`), while callers leave and the host closes. A port may answer, die or never answer, and may not let itself be interrupted. `port-call.cfg` has one ask of the gate, with or without a limit, and one of another port | `Once`: an ask has one outcome, and a late answer is no other (BEH-BR-221, 274). `OnlyYes`: whatever is no yes refuses. `OnlyApproved`, `NoneOnceClosing`: nothing is changed without a yes, or once the host closes (BEH-BR-108, 218). `EndsInTime`, `LeavingEnds`: the limit and the caller each end the wait, whatever the port does (BEH-BR-188). `CloseEnds`: no gate keeps a host open. `PortsStop`: a port that nobody waits for is stopped, if it lets itself be |
 | `MemberCall.tla` | One fiber that calls listeners and contributions, which call each other, while one of them is removed (`internal/memberCall.ts`, `internal/blame.ts`; `blamed` and `invoke` in `EventBus.ts`). `member-call.cfg` has one call from outside with two inside it and one crash, `member-again.cfg` two with one inside and two crashes of the same value | `NoOneElse`: of a defect nobody hears twice, nor anybody but the one in whose work it arose, and nobody of one that was removed. `SomebodyHears`: that one does, once it has left the work (both BEH-BR-142, 168). `HeldWhileItRuns` (BEH-BR-166, 168). `CallsEnd`: also of one that only calls itself (BEH-BR-168) |
+| `LateWarning.tla` | What the host tells of once `stallWarning` has passed (`LateWarnings.ts`). `late-plugins.cfg` has one id that is installed twice, with three status objects each: it waits, runs, stops, and comes back from a stop. `late-realms.cfg` has the host, and a realm name that is used twice, while providers come and go | `ToldIsTrue`: a warning is about what is there now, in the very stay or run that it was armed for, and lacks it now (BEH-BR-120, 151, 250, 265). `ToldOnce`: for a stall, for an activation whose stops were undone, for a realm. `NothingOnceClosing`. `TimersEnd`. `LastingIsTold`, `RealmsLookedAt`: what lasts is told of |
 
 `ListTurns` takes for granted that a caller lets go once its call has ended. It leaves out what a list installs, builds that call `reconcile`, and a
 call that is interrupted: `packages/core/test/in-force.test.ts` has these. What needs a plugin that starts again is no plugin of its own there: a
@@ -101,6 +102,9 @@ the close of a plugin whose caller waits for a policy.
 `MemberCall` is one fiber: what is told follows from the order of the calls, so only the removal happens at the same time as something else. It takes for
 granted that a work which has seen a value, and meets an equal one again, sees the same defect: the code cannot tell them apart. It leaves out what
 `emit` and the later listeners of a `parallel` tell, which is all that they fail with, and plugins: each entry stands for its own.
+
+`LateWarning` takes for granted that a plugin which has added what its manifest declares does not lack it later: the code arms no timer then. A look is
+one step in it, as the code looks between two changes. It leaves out how long a timer runs, "never", and the warning that does not wait.
 
 ## What a pass means
 

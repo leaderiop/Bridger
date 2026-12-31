@@ -33,7 +33,7 @@ const made = (concurrency = Infinity) => Effect.gen(function* () {
   const builds: Builds = makeBuilds({
     deliveryTo: (owner) => deliveryTo(toPlugin(registry, owner)),
     registry, revisions, scheduler: atOnce, transitions, stops, activationScopes: yield* Effect.scope, concurrency, ...limits, config: () => Effect.undefined, injection: nothingInjected,
-    staleFailureLimit: 5, stallWarning: "never", refusalList: undefined, nextId: Effect.succeed("id"), nextRecordId: Effect.succeed("record"),
+    staleFailureLimit: 5, refusalList: undefined, nextId: Effect.succeed("id"), nextRecordId: Effect.succeed("record"),
     runtimeOf: ({ registration, running }, _cause, { fail }) => {
       failOf.set(registration.def.id, fail)
       return Context.make(Plugin.Runtime, { plugin: { id: registration.def.id, realm: "default" }, mount: () => Effect.never, reportFailure: () => Effect.void, background: () => Effect.void, checkHealth: () => Effect.void, start: () => Effect.void, whenAvailable: () => Effect.void, principal: running.principal, asSelf: (effect) => effect })

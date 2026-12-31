@@ -71,6 +71,11 @@ const baseKeyFor = ({ base }: Registry, realm: Realm, serviceId: string) => scop
 /** Whether anything that is there now, running or not, provides the service to `realm`. */
 export const isProvided = (registry: Registry, realm: Realm, serviceId: string): boolean =>
   baseKeyFor(registry, realm, serviceId) !== undefined || Array.from(registry.plugins.providing(realm, serviceId)).length > 0
+/** Those of the services that nothing provides in that realm, or in none at all. */
+export const unprovidedIn = (registry: Registry, serviceIds: ReadonlyArray<string>, realm?: Realm): ReadonlyArray<string> => {
+  const where = realm ? [realm] : [...registry.realms.values()]
+  return serviceIds.filter((serviceId) => !where.some((x) => isProvided(registry, x, serviceId)))
+}
 /** The active provider of a service for a plugin of `realm`. One that is still building does not count: its services are not published. */
 export const resolve = (registry: Registry, realm: Realm, serviceId: string): Provider | undefined => {
   const base = baseKeyFor(registry, realm, serviceId)

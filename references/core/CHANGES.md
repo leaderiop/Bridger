@@ -23,6 +23,8 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/README.md`
 
+- 0.137 (2026-12-30): CCR-BR-149 registered (CCR-BR-149)
+- 0.136 (2026-12-30): CCR-BR-148 registered (CCR-BR-148)
 - 0.135 (2026-12-30): CCR-BR-147 registered (CCR-BR-147)
 - 0.134 (2026-12-30): CCR-BR-146 registered (CCR-BR-146)
 - 0.133 (2026-12-30): CCR-BR-145 registered (CCR-BR-145)
@@ -281,6 +283,9 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/roadmap.md`
 
+- 0.128 (2026-12-30): CCR-BR-145 row (CCR-BR-145)
+- 0.127 (2026-12-30): CCR-BR-144 row (CCR-BR-144)
+- 0.126 (2026-12-30): CCR-BR-143 row (CCR-BR-143)
 - 0.125 (2026-12-30): CCR-BR-142 row (CCR-BR-142)
 - 0.124 (2026-12-30): CCR-BR-141 row (CCR-BR-141)
 - 0.123 (2026-12-30): CCR-BR-140 row (CCR-BR-140)
@@ -860,6 +865,8 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/behaviors/13-observability-and-diagnostics.md`
 
+- 0.26 (2026-12-28): Source: `children` of an inspection and the `stop-resumed` origins "sub-scope" and "unmount" exist; the trigger of a child's removal (CCR-BR-063)
+- 0.25 (2026-12-28): Source: the inspection's `whenAvailable` exists (CCR-BR-062)
 - 0.24 (2026-12-28): Source: `listener-failed`, `listener-overflow` and the inspection's `listeners` exist; the bus has no registries to silence (CCR-BR-061)
 - 0.23 (2026-12-28): Source: the events `audit-degraded` and `audit-acknowledged` exist (CCR-BR-057)
 - 0.22 (2026-12-28): Source: `pending` of an inspection carries its `correlationId` (CCR-BR-056)
@@ -954,6 +961,7 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/behaviors/17-realms-and-interception.md`
 
+- 0.30 (2026-12-29): `interceptions`, `mandatoryInterceptions`, `interceptionCatalog`, `mandatoryInterceptionIds` (CCR-BR-136)
 - 0.29 (2026-12-29): BEH-BR-147: a `RealmHandle` takes a `PluginRef` (CCR-BR-133)
 - 0.28 (2026-12-29): BEH-BR-147: `requireActive` acts in the realm it is called on (CCR-BR-128)
 - 0.27 (2026-12-29): BEH-BR-151: `BridgerOptions.interceptors`, the innermost (CCR-BR-126)
@@ -1214,6 +1222,7 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/behaviors/27-manifest-and-lazy-activation.md`
 
+- 0.22 (2026-12-29): BEH-BR-245 and 251: the modes `check` and `ask`, and an event that stays in its realm (CCR-BR-111); BEH-BR-252: a user of a contribution keeps the plugin from being idle (CCR-BR-116)
 - 0.21 (2026-12-29): The principal of a wake and the status "refused" exist (CCR-BR-107)
 - 0.20 (2026-12-29): Implemented but for BEH-BR-253; `DeclaredContribution.owner` is a `PluginId`; a held event and a `restart` (CCR-BR-106)
 - 0.19 (2026-12-29): an optional service is reached through `Plugin.Optional` (CCR-BR-080)
@@ -1338,6 +1347,8 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/traceability.md`
 
+- 0.58 (2026-12-29): `Configuration.ts` (CCR-BR-093)
+- 0.57 (2026-12-29): `Stops.ts` and `Transitions.ts` (CCR-BR-092)
 - 0.56 (2026-12-29): BEH-BR-097 to 104: `ConfigFingerprinter.ts` (CCR-BR-091)
 - 0.55 (2026-12-29): REQ-BR-057: `CloseTail.state` (CCR-BR-081)
 - 0.54 (2026-12-28): the modules that `Host.ts` and `Resolver.ts` were split into (CCR-BR-070)
