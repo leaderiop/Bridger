@@ -23,7 +23,7 @@ import * as Plugin from "./Plugin.js"
 import { policyWithin, UNBOUND, type Policy } from "./Policy.js"
 import { keyOf, type Realm } from "./Realm.js"
 import { configOf, isSameConfig, nameOf, OFF, pendingOf, turnedOffBy, type Own, type Registration } from "./Registration.js"
-import { checkAgain, checkInstall, childrenOf, closesAfter, find, inactiveOf, isClosing, isInstalled, isRequiredBy, missing, type Defined, type Registry, admitting } from "./Resolver.js"
+import { checkAgain, checkInstall, childrenOf, closesAfter, familyOf, find, inactiveOf, isClosing, isInstalled, isRequiredBy, missing, type Defined, type Registry, admitting } from "./Resolver.js"
 import type { Revisions } from "./Revisions.js"
 import type { PluginId } from "./Snapshot.js"
 import { identified } from "./Telemetry.js"
@@ -492,8 +492,10 @@ export const makeReconcile = ({ atRest, between, byList, fits, install, operate,
   const affectedBy = ({ steps }: Diff, listed: ReadonlyArray<PluginId>) => {
     const isListed = (r: Registration) => listed.some((x) => keyOf(x) === keyOf(nameOf(r))), present = steps.flatMap(({ leaves, target }) => { const r = find(registry, target); return r ? [{ leaves, r }] : [] })
     const all = runningWith(registry, present.map(({ r }) => r)), others = all.filter((r) => !isListed(r))
+    // Read now: once the list is carried out the children are gone.
+    const takenAway = present.flatMap(({ leaves, r }) => leaves === "nothing" || leaves.disabled ? familyOf(registry, r).map((x) => keyOf(nameOf(x))) : [])
     const broken = () => {
-      const off = new Set(present.flatMap(({ leaves, r }) => leaves === "nothing" || leaves.disabled ? [keyOf(nameOf(r))] : [])), left = new Set(brokenAmong(registry, others))
+      const off = new Set(takenAway), left = new Set(brokenAmong(registry, others))
       const hasLost = (r: Registration) => r.status.state === "waiting" && missing(registry, r.realm, r.def).some((id) => { const from = r.ranWith?.get(id); return from !== undefined && off.has(keyOf(from)) })
       // Each one that is found may be what another has lost.
       for (let found = [...left].filter(hasLost); found.length > 0; found = [...left].filter(hasLost)) for (const r of found) { left.delete(r); off.add(keyOf(nameOf(r))) }

@@ -99,6 +99,18 @@ describe("BEH-BR-322: a list that is undone", () => {
       expect(states(yield* host.snapshot)).toEqual({ ...(off.length > 0 && { a: "disabled" }), user: "waiting", last: "waiting" })
     }
   }))
+  it.effect("nor for what a member of a group gave that it has taken away, however deep", () => Effect.gen(function* () {
+    const group = Plugin.group({ id: "outer" }, [{ plugin: Plugin.group({ id: "inner" }, [{ plugin: provider("1") }]) }])
+    for (const onFailure of ["undo", "fail"] as const) for (const off of [[], [{ plugin: group, disabled: true }]]) {
+      const { host } = yield* installed([])
+      yield* host.reconcile("app", list(group))
+      yield* host.install(picky())
+      yield* host.install(service("last", C, [B]))
+      expect([yield* one(host, "user"), yield* one(host, "last")]).toEqual(["active", "active"])
+      yield* host.reconcile("app", off, { onFailure })
+      expect(states(yield* host.snapshot)).toEqual({ ...(off.length > 0 && { outer: "disabled" }), user: "waiting", last: "waiting" })
+    }
+  }))
 })
 
 describe("BEH-BR-141, 142: a rule that is not heard", () => {
