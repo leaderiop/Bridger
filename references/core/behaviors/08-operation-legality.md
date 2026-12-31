@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-BEH-08                                               |
-> | Revision       | 0.40                                                         |
+> | Revision       | 0.41                                                         |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.40 (2026-12-31): BEH-BR-068: a call also tells of what it has broken (CCR-BR-172)<br>0.39 (2026-12-31): BEH-BR-068: `install` waits too; it and `enable` succeed for a plugin that waits for a service (CCR-BR-171)<br>0.38 (2026-12-31): BEH-BR-068: a call after which the plugin is to run ends when it does, or fails; BEH-BR-074: "revoke" ends also with a holder that does not (CCR-BR-170)<br>0.37 (2026-12-30): BEH-BR-071, 077, 080: `ReplaceError` is gone (CCR-BR-158)<br>0.36 (2026-12-30): `DefinitionError` in place of `InstallError` (CCR-BR-154)<br>0.35 (2026-12-30): `requireActive` of a handle (CCR-BR-146)<br>0.34 (2026-12-30): `install` checks `config` (CCR-BR-144)<br>0.33 (2026-12-29): a stop goes in two phases, and a call that runs out of time undoes it unless it says otherwise: the terms, BEH-BR-072 to 075, 079 and 080; BEH-BR-074: "child-removed" is gone; BEH-BR-071, 073: what a child refuses whose parent stops (CCR-BR-109)<br>0.32 (2026-12-29): Source: `Operations.ts` (CCR-BR-094)<br>0.31 (2026-12-29): Source: `Stops.ts` (CCR-BR-092)<br>0.30 (2026-12-29): BEH-BR-065: the plugin that `install` and `replace` are about, with `RealmHandle` (CCR-BR-086)<br>0.29 (2026-12-29): `unmount` belongs to the handle of a child (CCR-BR-078)<br>0.28 (2026-12-29): `replace` with `config` is decoded where `reconfigure` is (CCR-BR-076)<br>0.27 (2026-12-28): Source: `Legality.ts`; the ledger says that a call waits for a stop of the host, as this file does (CCR-BR-070)<br>0.26 (2026-12-28): Source: children and audit records exist; BEH-BR-074 `abort` and the children of a dependent (CCR-BR-063)<br>0.25 (2026-12-28): Source: `reconfigure`; BEH-BR-065 a call waits while an earlier `reconfigure` reads its configuration; BEH-BR-072 an override goes with its operation (CCR-BR-052)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-08) |
+> | Change History | 0.41 (2026-12-31): BEH-BR-068: a call tells of what ran when it was decided, not when it began; Source: `Settling.ts` (CCR-BR-173)<br>0.40 (2026-12-31): BEH-BR-068: a call also tells of what it has broken (CCR-BR-172)<br>0.39 (2026-12-31): BEH-BR-068: `install` waits too; it and `enable` succeed for a plugin that waits for a service (CCR-BR-171)<br>0.38 (2026-12-31): BEH-BR-068: a call after which the plugin is to run ends when it does, or fails; BEH-BR-074: "revoke" ends also with a holder that does not (CCR-BR-170)<br>0.37 (2026-12-30): BEH-BR-071, 077, 080: `ReplaceError` is gone (CCR-BR-158)<br>0.36 (2026-12-30): `DefinitionError` in place of `InstallError` (CCR-BR-154)<br>0.35 (2026-12-30): `requireActive` of a handle (CCR-BR-146)<br>0.34 (2026-12-30): `install` checks `config` (CCR-BR-144)<br>0.33 (2026-12-29): a stop goes in two phases, and a call that runs out of time undoes it unless it says otherwise: the terms, BEH-BR-072 to 075, 079 and 080; BEH-BR-074: "child-removed" is gone; BEH-BR-071, 073: what a child refuses whose parent stops (CCR-BR-109)<br>0.32 (2026-12-29): Source: `Operations.ts` (CCR-BR-094)<br>0.31 (2026-12-29): Source: `Stops.ts` (CCR-BR-092)<br>0.30 (2026-12-29): BEH-BR-065: the plugin that `install` and `replace` are about, with `RealmHandle` (CCR-BR-086)<br>0.29 (2026-12-29): `unmount` belongs to the handle of a child (CCR-BR-078)<br>0.28 (2026-12-29): `replace` with `config` is decoded where `reconfigure` is (CCR-BR-076)<br>0.27 (2026-12-28): Source: `Legality.ts`; the ledger says that a call waits for a stop of the host, as this file does (CCR-BR-070)<br>0.26 (2026-12-28): Source: children and audit records exist; BEH-BR-074 `abort` and the children of a dependent (CCR-BR-063)<br>0.25 (2026-12-28): Source: `reconfigure`; BEH-BR-065 a call waits while an earlier `reconfigure` reads its configuration; BEH-BR-072 an override goes with its operation (CCR-BR-052)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-08) |
 
 ---
 
@@ -70,7 +70,8 @@ Source: `packages/core/src/Legality.ts` holds both tables and decides every call
 `abort` and `retryCleanup`; `packages/core/src/Host.ts` does for `install` and shutdown: their rows and columns of both tables, and
 BEH-BR-073, 074, 079 and 080. `packages/core/src/Stops.ts` has a stop drain and close, parks
 it, takes it up again, hands it to the operation that overtakes it, and undoes it;
-`packages/core/src/Resolver.ts` says what holds it up and what comes back with it.
+`packages/core/src/Resolver.ts` says what holds it up and what comes back with it, and
+`packages/core/src/Settling.ts` waits until nothing changes by itself any more (BEH-BR-068).
 `packages/core/src/internal/keepFinalizers.ts` keeps the finalizers that
 `retryCleanup` runs again. `packages/core/test/legality.test.ts` checks each cell
 as it is decided, and `packages/core/test/operations.test.ts` as a host carries it
@@ -363,10 +364,14 @@ REQUIREMENT: `install`, `replace` without `rollback`, `restart`, `reconfigure`, 
              MUST NOT wait and MUST NOT fail for the build (CCR-BR-170). When the
              named one runs, the call MUST also fail with `NotActive` for each
              plugin that needs it, was `active` or on its way back when
-             the call began, and is then `failed` or `waiting`. One that was
+             the change was decided, and is then `failed` or `waiting`. One that was
              removed or turned off meanwhile, or did not run before,
-             MUST NOT count (CCR-BR-172).
+             MUST NOT count (CCR-BR-172, CCR-BR-173).
 ```
+
+The change is decided at the linearization point (BEH-BR-066), after the gate has approved it. An approval may take days: a
+plugin that has started since the call began runs with what the change takes from it, so it counts, and one that has failed by itself since then does not.
+For `install` nothing needs the plugin before it is there; what has waited for it is on its way back as soon as it is.
 
 ```
 REQUIREMENT: Of `install` and `enable`, a plugin that is `waiting` once nothing

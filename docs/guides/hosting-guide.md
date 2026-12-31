@@ -43,7 +43,7 @@ plugin that can run does. Whether one does is told by `requireActive`, of the ho
 Each of these but `install`, `enable` and `retry` stops a plugin that ran, and what that had in memory is gone.
 
 **When the plugin does not run afterwards, the call fails**: a list with `ListNotApplied`, the others with `NotActive`, which
-names the plugin and says why. So it does when the plugin runs and another one, which ran before, cannot run with it. The change stays made. With `onFailure: "report"` the call ends as soon as the change is made
+names the plugin and says why. So it does when the plugin runs and another one, which ran just before the change was made (after any approval), cannot run with it. The change stays made. With `onFailure: "report"` the call ends as soon as the change is made
 and says nothing of the builds: for code that the plugin itself waits for, or that looks later.
 
 ```ts product
