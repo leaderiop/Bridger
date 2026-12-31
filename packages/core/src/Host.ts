@@ -2,7 +2,7 @@
 import { NO_CALLS, type CallLogWriter } from "./CallLogWriter.js"
 import type { CapabilityPolicyShape } from "./Capability.js"
 import { makeCaptures } from "./Captures.js"
-import { HashSet, Clock, Deferred, Duration, Effect, Equal, Exit, identity, Option, Scope, Stream, Context } from "effect"
+import { HashSet, Clock, Deferred, Duration, Effect, Equal, Exit, Option, Scope, Stream, Context } from "effect"
 import type { AccessPolicyShape } from "./AccessPolicy.js"
 import { type AuditUnavailable, type ConfigFingerprintUnavailable, ConfigInvalid, HostClosed, InvalidDefinition, NotActive, RealmInUse, RealmMismatch, RealmRetiring, type RuleMissing, ServiceUnavailable, SettleTimeout, UnknownPlugin, UnknownRealm, WouldDeadlock, type DefinitionError, type InstallError, InvalidRealm, type LeaseError, type Refusal, type UseError } from "./Errors.js"
 import { Annotation, withinDeadline } from "./Annotations.js"
@@ -40,7 +40,7 @@ import { onItsOwn } from "./internal/rescued.js"
 import type { OperationGate } from "./OperationGate.js"
 import { makeOfferCallEntry, type OfferCallEntry } from "./OfferCallEntry.js"
 import { makeOperations, type Operations } from "./Operations.js"
-import { DONE, done, makeOversight, NOOP, type Ask } from "./Oversight.js"
+import { DONE, done, finding, makeOversight, NOOP, type Ask, type Call } from "./Oversight.js"
 import type { Given } from "./Legality.js"
 import { awaitWithin } from "./Lifecycle.js"
 import { CurrentTransition, heldHere } from "./CodeContext.js"
@@ -337,15 +337,16 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
   /** Which plugin a call means. A handle stands for its installation, and never for a later plugin of the same id. */
   const meantBy = (ref: PluginRef, id: PluginId): (() => Registration | undefined) => typeof ref === "object" && isBound(ref) ? ref[INSTALLATION].find : () => find(registry, id)
   /** Has a call that starts the plugin wait for that, and tell when it does not come about, unless `report` is asked for. `isThere`: where the call can bring it. */
-  const comesUp = (onFailure: StartOptions["onFailure"], mine: () => Registration | undefined, plugin: PluginId, isThere = isAsListed) => <A, E>(call: Effect.Effect<A, E>): Effect.Effect<A, E | NotActive | HostClosed> => {
-    if (onFailure === "report") return call
-    return Effect.flatMap(revisions.between(() => Effect.sync(() => { const r = mine(); return r ? runningWith(registry, [r]) : [] })), (before) => {
+  const comesUp = (onFailure: StartOptions["onFailure"], mine: () => Registration | undefined, plugin: PluginId, isThere = isAsListed) => <A, E>(call: (finds?: Call["finds"]) => Effect.Effect<A, E>): Effect.Effect<A, E | NotActive | HostClosed> => {
+    if (onFailure === "report") return call()
+    return Effect.suspend(() => {
+      let before: ReadonlyArray<Registration> = []
       // Without its members, which count for themselves.
       const own = (): NotActive["plugins"] => { const r = mine(); return r ? withMembers(registry, r).flatMap((x) => isThere(x) ? [] : inactiveOf(registry, x) ?? []) : [{ ...plugin, state: "uninstalled" }] }
       /** What needs it is down because it is, unless it runs. */
       const amiss = () => { const down = own(); return down.length > 0 ? down : brokenAmong(registry, before).flatMap((x) => inactiveOf(registry, x) ?? []) }
       const rest = settling.rest(() => withThoseAfter(registry, [{ id: plugin, find: mine }]), Effect.sync(amiss))
-      return Effect.tap(call, () => Effect.flatMap(rest, ({ told: plugins, waited }) => plugins.length === 0 ? Effect.void : Effect.fail(new NotActive({ plugins, waited }))))
+      return Effect.tap(call((r) => { before = runningWith(registry, [r]) }), () => Effect.flatMap(rest, ({ told: plugins, waited }) => plugins.length === 0 ? Effect.void : Effect.fail(new NotActive({ plugins, waited }))))
     })
   }
   const handleOf = (r: Registration): PluginHandle => handleFor(nameOf(r), () => isInstalled(registry, r) ? r : undefined)
@@ -362,19 +363,19 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
         // Another id would leave the plugin under a name that is not its own.
         if (def.id !== plugin.id) return Effect.fail(new InvalidDefinition({ id: def.id, reason: `it is to replace plugin ${plugin.id}, and has another id` }))
         if (rollback) checkNames("replace with a rollback", STOP, { ...options, onFailure })
-        const waits = rollback ? identity : comesUp(onFailure, mine, plugin)
-        return Effect.andThen(lost, waits(doneTo({ operation: "replace", def, config, ...(rollback && { fallback: { def: rollback } }) }, mine, plugin, options)).pipe(
+        const replaced = (finds?: Call["finds"]) => doneTo({ operation: "replace", def, config, ...(rollback && { fallback: { def: rollback } }) }, mine, plugin, options, finds)
+        return Effect.andThen(lost, (rollback ? replaced() : comesUp(onFailure, mine, plugin)(replaced)).pipe(
           Effect.catch((error): Effect.Effect<never, Effect.Error<Replaced<Rollback>>> => isErrorWith(rollback, error) ? Effect.fail(error) : Effect.die(error)),
           Effect.map(handleOf)))
       },
-      restart: ({ onFailure, ...options } = {}) => comesUp(onFailure, mine, plugin)(on({ operation: "restart" }, mine, plugin, options)),
+      restart: ({ onFailure, ...options } = {}) => comesUp(onFailure, mine, plugin)((finds) => on({ operation: "restart" }, mine, plugin, options, finds)),
       reconfigure: ({ onFailure, ...given }) => {
         const { config: _, configFrom: __, ...options } = given
-        return comesUp(onFailure, mine, plugin)(on({ operation: "reconfigure", config: nextOf(given) }, mine, plugin, options))
+        return comesUp(onFailure, mine, plugin)((finds) => on({ operation: "reconfigure", config: nextOf(given) }, mine, plugin, options, finds))
       },
       disable: (options) => on({ operation: "disable" }, mine, plugin, options),
-      enable: ({ onFailure, ...options } = {}) => comesUp(onFailure, mine, plugin, isIn)(on({ operation: "enable" }, mine, plugin, options)),
-      retry: ({ onFailure, ...options } = {}) => comesUp(onFailure, mine, plugin)(on({ operation: "retry" }, mine, plugin, options)),
+      enable: ({ onFailure, ...options } = {}) => comesUp(onFailure, mine, plugin, isIn)((finds) => on({ operation: "enable" }, mine, plugin, options, finds)),
+      retry: ({ onFailure, ...options } = {}) => comesUp(onFailure, mine, plugin)((finds) => on({ operation: "retry" }, mine, plugin, options, finds)),
       abort: (options) => withNames("abort", OPERATION, options)(operations.abort(oversight.byCaller(options), plugin, mine)),
       retryCleanup: (options) => on({ operation: "retryCleanup" }, mine, plugin, options),
       inspect: inspected(plugin, mine)
@@ -490,8 +491,8 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
     })
   }
   /** Gives the installation that it was done to. */
-  const doneTo = <R extends Given>(request: R, find: () => Registration | undefined, target: PluginId, options?: StopOptions) =>
-    withNames(request.operation, namesOf(request.operation), options)(operations.operate(oversight.byCaller(options), request, find, target, options))
+  const doneTo = <R extends Given>(request: R, find: () => Registration | undefined, target: PluginId, options?: StopOptions, finds?: Call["finds"]) =>
+    withNames(request.operation, namesOf(request.operation), options)(operations.operate(finds ? finding(oversight.byCaller(options), finds) : oversight.byCaller(options), request, find, target, options))
   const on = <R extends Given>(...call: Parameters<typeof doneTo<R>>) => Effect.asVoid(doneTo(...call))
 
   /** Throws, inside the effect of a call, for a plugin that a handle must not reach. */
@@ -510,7 +511,11 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
     return {
       // What is approved and recorded is what the build reads, whatever becomes of the caller's object.
       install: (def, { config, onFailure, ...options } = {}) => withNames("install", INSTALL, options)(Effect.tap(installs(oversight.byCaller(options), into, def, ownOf(config), options),
-        (handle) => comesUp(onFailure, meantBy(handle, handle), handle, isIn)(Effect.void))),
+        (handle) => {
+          const mine = meantBy(handle, handle)
+          // Whatever has waited for it is on its way from here on.
+          return comesUp(onFailure, mine, handle, isIn)((finds) => revisions.between(() => Effect.sync(() => { const r = mine(); if (r) finds?.(r) })))
+        })),
       plugin: giving(GRANTABLE, <Raw>(ref: PluginRef) => {
         const plugin = idOf(ref), meant = meantBy(ref, plugin)
         return handleFor<Raw>(plugin, () => plugin.realm === into.id && !into.isThere() ? undefined : meant())

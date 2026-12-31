@@ -59,7 +59,7 @@ export interface StartOptions {
   /**
    * Of a call after which the plugin is to run. "fail": it waits until the plugin runs, and fails with `NotActive` when that does not come about: the build has failed, or it waits for a
    * service that nobody is about to bring. The change stays made, and the error says how the plugin is now. One that stays off, or sleeps until it is needed, is as it should be.
-   * It also fails for each plugin that ran before the call and needs this one, and that cannot run with it as it is now.
+   * It also fails for each plugin that needs this one, ran just before the change was made, after any approval, and cannot run with it as it is now.
    * `install` and `enable` bring a plugin in, and what it needs may come after it: they also succeed when it waits for a service that nobody is about to bring. So the order does not matter, and once
    * they have all ended, each plugin that can run does.
    * "report": it ends with the change, and whether the plugin runs is for `requireActive` or the snapshot to say. For code that the plugin itself waits for, such as a build that it needs. Default: "fail".

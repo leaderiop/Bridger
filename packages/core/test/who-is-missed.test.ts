@@ -2,7 +2,7 @@
 import { describe, expect } from "@effect/vitest"
 import { Context, Deferred, Effect, Fiber, Layer, Option, Result, Schema } from "effect"
 import { Bridger, Contract, ContributionRegistry, Event, MandatoryInterception, Manifest, Plugin, type DesiredPlugin } from "../src/index.js"
-import { A, B, C, audit, containing, errorOf, failureOf, id, installed, logged, next, pass, problemOf, service, settle, states, untyped } from "./support.js"
+import { A, B, C, audit, containing, errorOf, failureOf, gate, id, installed, logged, next, pass, problemOf, service, settle, states, untyped } from "./support.js"
 import { it } from "./watched.js"
 
 /** Provides `A`; what needs it can tell the versions apart. */
@@ -166,6 +166,51 @@ it("BEH-BR-003: the events of a definition are keys, each once, and those of its
   expect(said({ emits: ["test/told"] })).toBe("emits holds something that is not the key of an event")
   expect(said({ listens: [Told, Told] })).toBe("listens lists test/told twice")
   expect(said({ listens: [], manifest })).toContain("listens")
+})
+
+describe.each(["approval", "configuration"] as const)("BEH-BR-049, 068, 157: what ran before is read when the change is decided, after the wait for its %s", (slow) => {
+  const second: Plugin.Any = slow === "configuration" ? { ...provider("2"), config: Schema.Struct({}) } : provider("2")
+  /** Runs once, and fails by itself after that. */
+  const once = () => { let builds = 0; return Plugin.fromLayer({ id: "once", requires: [A], provides: [] }, () => Layer.effectDiscard(Effect.suspend(() => ++builds === 1 ? Effect.void : Effect.fail("only once")))) }
+  /** Whoever does not wait for its build finds it on its way. */
+  const slowly = (plugin: Plugin.Any): Plugin.Any => ({ ...plugin, build: Layer.unwrap(Effect.as(settle, untyped<Layer.Layer<never>>(plugin.build))) })
+  const listed = (plugin: Plugin.Any): ReadonlyArray<DesiredPlugin> => [{ plugin }]
+  const ways = {
+    "a call": (host: Bridger.Host) => host.plugin("a").replace(second, same),
+    "a call with a rollback": (host: Bridger.Host) => host.plugin("a").replace(second, { ...same, rollback: provider("1") }),
+    "a list": (host: Bridger.Host) => host.reconcile("app", listed(second)),
+    "a list that is undone": (host: Bridger.Host) => host.reconcile("app", listed(second), { onFailure: "undo" })
+  }
+  /** `meanwhile` happens while the call waits. */
+  const during = (way: keyof typeof ways, before: Plugin.Any | undefined, meanwhile: (host: Bridger.Host) => Effect.Effect<unknown, unknown>) => Effect.gen(function* () {
+    const go = yield* Deferred.make<void>(), waiting = yield* Deferred.make<void>(), held = Effect.andThen(Deferred.succeed(waiting, undefined), Deferred.await(go))
+    const { guarded } = gate(({ operation }) => slow === "approval" && operation === "replace" ? held : Effect.void)
+    return yield* Effect.gen(function* () {
+      const { host } = yield* installed([], { config: () => Effect.as(held, {}) })
+      yield* host.reconcile("app", listed(provider("1")))
+      if (before) yield* host.install(before)
+      const calling = yield* Effect.forkChild(Effect.result<unknown, unknown, never>(ways[way](host)))
+      yield* Deferred.await(waiting)
+      yield* meanwhile(host)
+      yield* Deferred.succeed(go, undefined)
+      return { end: yield* Fiber.join(calling), states: states(yield* host.snapshot) }
+    }).pipe(guarded)
+  })
+  it.effect.each([
+    ["a call", { _tag: "NotActive", plugins: [{ id: "user", state: "failed" }] }, "failed"],
+    ["a call with a rollback", { _tag: "ReplaceRolledBack", failure: { broke: [{ id: "user" }] }, rollback: { state: "restored" } }, "active"],
+    ["a list", { _tag: "ListNotApplied", inactive: [{ id: "user", state: "failed" }] }, "failed"],
+    ["a list that is undone", { _tag: "ApplyRolledBack", failed: [{ id: "user" }] }, "active"]
+  ] as const)("%s counts one that has started since it began", ([way, failure, user]) => Effect.gen(function* () {
+    const { end, states } = yield* during(way, undefined, (host) => host.install(slowly(picky())))
+    expect(end).toMatchObject({ _tag: "Failure", failure })
+    expect(states).toEqual({ a: "active", user })
+  }))
+  it.effect.each(["a call", "a call with a rollback", "a list", "a list that is undone"] as const)("%s leaves out one that has failed by itself since it began", (way) => Effect.gen(function* () {
+    const { end, states } = yield* during(way, once(), (host) => host.plugin("once").restart({ onFailure: "report" }).pipe(Effect.andThen(host.awaitIdle())))
+    expect(end).toMatchObject({ _tag: "Success" })
+    expect(states).toEqual({ a: "active", once: "failed" })
+  }))
 })
 
 describe("BEH-BR-138: an event with a version", () => {

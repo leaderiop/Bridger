@@ -12,7 +12,7 @@
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.46 (2026-12-31): BEH-BR-151: `Interception.make` names the members that it changes, `every` stands in front of all, `replace` gives another service (CCR-BR-174)<br>0.45 (2026-12-31): BEH-BR-151: the warning also for mandatory interceptions of an installation (CCR-BR-172)<br>0.44 (2026-12-31): BEH-BR-145: `realms.open` of a realm that is retiring (CCR-BR-170)<br>0.43 (2026-12-30): BEH-BR-145: `RealmMismatch` says what counts as the same (CCR-BR-168)<br>0.42 (2026-12-31): BEH-BR-145: `realms.open` gives the realm that is there, `RealmMismatch`; BEH-BR-147: `realms.get`, `plugin` (CCR-BR-167)<br>0.41 (2026-12-30): BEH-BR-147: `awaitSettled` is gone (CCR-BR-161)<br>0.40 (2026-12-30): BEH-BR-145: `CurrentRealm`; BEH-BR-151: a wrapper adds no member (CCR-BR-160)<br>0.39 (2026-12-30): BEH-BR-145: `arrange` of a realm (CCR-BR-159)<br>0.38 (2026-12-30): BEH-BR-147: `PluginRef` takes a definition (CCR-BR-158)<br>0.37 (2026-12-30): BEH-BR-146: refusals say what to do; BEH-BR-147: a handle ends with its realm; BEH-BR-151: a service cannot be changed (CCR-BR-157)<br>0.36 (2026-12-30): BEH-BR-149: the snapshot of one realm; BEH-BR-151: an interception that wraps nothing (CCR-BR-156)<br>0.35 (2026-12-30): BEH-BR-145: the id of a realm is a name, and each of the two options of `defineRealm` is checked by itself (CCR-BR-153)<br>0.34 (2026-12-30): BEH-BR-151: a copy of what `wrap` is given is complete (CCR-BR-151)<br>0.33 (2026-12-30): BEH-BR-147: `requireApplied` and `wake` act in the realm they are called on (CCR-BR-149)<br>0.32 (2026-12-30): BEH-BR-145: the host acts in the realm of whoever has it (CCR-BR-140)<br>0.31 (2026-12-29): BEH-BR-151: a plugin extends through `Extensible` (CCR-BR-137)<br>0.30 (2026-12-29): `interceptions`, `mandatoryInterceptions`, `interceptionCatalog`, `mandatoryInterceptionIds` (CCR-BR-136)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-17) |
+> | Change History | 0.46 (2026-12-31): BEH-BR-151: `Interception.make` names the members that it changes, `every` stands in front of all, `replace` gives another service (CCR-BR-175)<br>0.45 (2026-12-31): BEH-BR-151: the warning also for mandatory interceptions of an installation (CCR-BR-172)<br>0.44 (2026-12-31): BEH-BR-145: `realms.open` of a realm that is retiring (CCR-BR-170)<br>0.43 (2026-12-30): BEH-BR-145: `RealmMismatch` says what counts as the same (CCR-BR-168)<br>0.42 (2026-12-31): BEH-BR-145: `realms.open` gives the realm that is there, `RealmMismatch`; BEH-BR-147: `realms.get`, `plugin` (CCR-BR-167)<br>0.41 (2026-12-30): BEH-BR-147: `awaitSettled` is gone (CCR-BR-161)<br>0.40 (2026-12-30): BEH-BR-145: `CurrentRealm`; BEH-BR-151: a wrapper adds no member (CCR-BR-160)<br>0.39 (2026-12-30): BEH-BR-145: `arrange` of a realm (CCR-BR-159)<br>0.38 (2026-12-30): BEH-BR-147: `PluginRef` takes a definition (CCR-BR-158)<br>0.37 (2026-12-30): BEH-BR-146: refusals say what to do; BEH-BR-147: a handle ends with its realm; BEH-BR-151: a service cannot be changed (CCR-BR-157)<br>0.36 (2026-12-30): BEH-BR-149: the snapshot of one realm; BEH-BR-151: an interception that wraps nothing (CCR-BR-156)<br>0.35 (2026-12-30): BEH-BR-145: the id of a realm is a name, and each of the two options of `defineRealm` is checked by itself (CCR-BR-153)<br>0.34 (2026-12-30): BEH-BR-151: a copy of what `wrap` is given is complete (CCR-BR-151)<br>0.33 (2026-12-30): BEH-BR-147: `requireApplied` and `wake` act in the realm they are called on (CCR-BR-149)<br>0.32 (2026-12-30): BEH-BR-145: the host acts in the realm of whoever has it (CCR-BR-140)<br>0.31 (2026-12-29): BEH-BR-151: a plugin extends through `Extensible` (CCR-BR-137)<br>0.30 (2026-12-29): `interceptions`, `mandatoryInterceptions`, `interceptionCatalog`, `mandatoryInterceptionIds` (CCR-BR-136)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-17) |
 
 ---
 
@@ -575,7 +575,7 @@ REQUIREMENT: In this file `wrap` is what the host calls, whichever of the three
              once per `wrap`, so what it keeps is the consumer's own. A
              member of a group is changed under the name of the group, and a
              name for an optional member that is not there changes nothing
-             (CCR-BR-174).
+             (CCR-BR-175).
 ```
 
 ```
@@ -589,13 +589,13 @@ REQUIREMENT: `every` MUST put the middleware in front of each call of a method
              not tell, the call MUST throw, and `wrap` for such an object. For
              a `Stream`, `next` MUST be over before the first element.
              A middleware MUST NOT compile when it succeeds or fails with
-             anything but what `next` does (CCR-BR-174).
+             anything but what `next` does (CCR-BR-175).
 ```
 
 ```
 REQUIREMENT: `replace` MUST give the consumer what its function returns, also for
              a service that is a plain value. `make` and `every` of such a
-             service MUST NOT compile, and `wrap` MUST throw (CCR-BR-174).
+             service MUST NOT compile, and `wrap` MUST throw (CCR-BR-175).
 ```
 
 ```
@@ -604,7 +604,7 @@ REQUIREMENT: What `make` cannot change MUST NOT compile, and the message MUST be
              service, a value that nobody calls, or work that nobody would
              run. When the service is another object than its type says, so
              that a change would not be reached, `wrap` MUST throw
-             (CCR-BR-174).
+             (CCR-BR-175).
 ```
 
 ```
@@ -714,7 +714,7 @@ as it is not defined by anybody. So an application without realms had to
 repeat `interceptions` with every installation, or to use `mandatoryInterceptions`, which is
 outside everything else and also reaches `Host.use`. The option is of the
 host, and not of the "default" realm, because `config` and `mandatoryInterceptions` of the
-host reach every realm too. (8) Until CCR-BR-174 there was one function, whose `wrap` returned the
+host reach every realm too. (8) Until CCR-BR-175 there was one function, whose `wrap` returned the
 whole service. To change one member it returned `{ ...service, save }`, which reads each getter once: a plugin saw the
 size of a store as it was at its start. `make` leaves nothing to copy. A single function with a middleware
 would lose the types of the arguments, and one with named members does not cover a member that is added later, so both are there.
@@ -725,7 +725,7 @@ the compiler. (7) Until CCR-BR-151 `{ ...service, get }`
 lost what the class of the service gives it, as a copy takes only what an
 object has itself. The compiler does not see that when the service has an
 interface for its type, so the plugin found out at its first call. A getter is
-read once for a copy, as with any object, which concerns `replace` alone (CCR-BR-174).
+read once for a copy, as with any object, which concerns `replace` alone (CCR-BR-175).
 
 ```
 REQUIREMENT: When a plugin has been active for `stallWarning` and was given an
