@@ -10,7 +10,7 @@ Kinds: **error** — a typed error a caller can catch with `Effect.catchTag`; **
 Origin `event-delivery` is the companion package `@bridger/durable-bus` (its name is intent, not a claim).
 
 **If you use `@bridger/core`, these are all the errors that you can meet:**
-[`AccessDenied`](#accessdenied), [`AccessRefused`](#accessrefused), [`ActivationFailed`](#activationfailed), [`AdmissionClosed`](#admissionclosed), [`ApplyRolledBack`](#applyrolledback), [`AuditUnavailable`](#auditunavailable), [`AuditWriteFailed`](#auditwritefailed), [`CallLogUnavailable`](#calllogunavailable), [`CapabilityDenied`](#capabilitydenied), [`ChildNotAllowed`](#childnotallowed), [`CleanupError`](#cleanuperror), [`ConfigFingerprintFailed`](#configfingerprintfailed), [`ConfigFingerprintUnavailable`](#configfingerprintunavailable), [`ConfigInvalid`](#configinvalid), [`Conflict`](#conflict), [`ContributionUnavailable`](#contributionunavailable), [`DependencyCycle`](#dependencycycle), [`DigestRefused`](#digestrefused), [`DrainTimeout`](#draintimeout), [`DuplicateAnnotationKey`](#duplicateannotationkey), [`DuplicateContribution`](#duplicatecontribution), [`DuplicatePlugin`](#duplicateplugin), [`DuplicateProvider`](#duplicateprovider), [`DuplicateRealm`](#duplicaterealm), [`EntriesRejected`](#entriesrejected), [`GateRefused`](#gaterefused), [`GenerationDrainTimeout`](#generationdraintimeout), [`HostClosed`](#hostclosed), [`IncompatibleContract`](#incompatiblecontract), [`IncompatibleEngine`](#incompatibleengine), [`Interrupted`](#interrupted), [`InvalidCallEntry`](#invalidcallentry), [`InvalidDefinition`](#invaliddefinition), [`InvalidRealm`](#invalidrealm), [`KeyMismatch`](#keymismatch), [`LeaseRevoked`](#leaserevoked), [`LeaseTimeout`](#leasetimeout), [`LoadFailed`](#loadfailed), [`ManifestMismatch`](#manifestmismatch), [`MonotonicAnnotation`](#monotonicannotation), [`NoPluginPrincipal`](#nopluginprincipal), [`NotActive`](#notactive), [`NotOwned`](#notowned), [`OperationRejected`](#operationrejected), [`PartialApply`](#partialapply), [`PolicyMismatch`](#policymismatch), [`PrincipalForged, PrincipalRetired`](#principalforged-principalretired), [`ProposalsFailed`](#proposalsfailed), [`RealmInUse`](#realminuse), [`RemoveAllFailed`](#removeallfailed), [`ReasonRequired`](#reasonrequired), [`ReplaceRolledBack`](#replacerolledback), [`ResolutionRefused`](#resolutionrefused), [`RuleMissing`](#rulemissing), [`ServiceEnded`](#serviceended), [`ServiceUnavailable`](#serviceunavailable), [`SettleTimeout`](#settletimeout), [`Superseded`](#superseded), [`Unattributed`](#unattributed), [`UnknownPlugin`](#unknownplugin), [`UnknownRealm`](#unknownrealm), [`WouldDeadlock`](#woulddeadlock).
+[`AccessDenied`](#accessdenied), [`AccessRefused`](#accessrefused), [`ActivationFailed`](#activationfailed), [`AdmissionClosed`](#admissionclosed), [`ApplyRolledBack`](#applyrolledback), [`AuditUnavailable`](#auditunavailable), [`AuditWriteFailed`](#auditwritefailed), [`CallLogUnavailable`](#calllogunavailable), [`CapabilityDenied`](#capabilitydenied), [`ChildNotAllowed`](#childnotallowed), [`CleanupError`](#cleanuperror), [`ConfigFingerprintFailed`](#configfingerprintfailed), [`ConfigFingerprintUnavailable`](#configfingerprintunavailable), [`ConfigInvalid`](#configinvalid), [`Conflict`](#conflict), [`ContributionUnavailable`](#contributionunavailable), [`DependencyCycle`](#dependencycycle), [`DigestRefused`](#digestrefused), [`DrainTimeout`](#draintimeout), [`DuplicateAnnotationKey`](#duplicateannotationkey), [`DuplicateContribution`](#duplicatecontribution), [`DuplicatePlugin`](#duplicateplugin), [`DuplicateProvider`](#duplicateprovider), [`EntriesRejected`](#entriesrejected), [`GateRefused`](#gaterefused), [`GenerationDrainTimeout`](#generationdraintimeout), [`HostClosed`](#hostclosed), [`IncompatibleContract`](#incompatiblecontract), [`IncompatibleEngine`](#incompatibleengine), [`Interrupted`](#interrupted), [`InvalidCallEntry`](#invalidcallentry), [`InvalidDefinition`](#invaliddefinition), [`InvalidRealm`](#invalidrealm), [`KeyMismatch`](#keymismatch), [`LeaseRevoked`](#leaserevoked), [`LeaseTimeout`](#leasetimeout), [`LoadFailed`](#loadfailed), [`ManifestMismatch`](#manifestmismatch), [`MonotonicAnnotation`](#monotonicannotation), [`NoPluginPrincipal`](#nopluginprincipal), [`NotActive`](#notactive), [`NotOwned`](#notowned), [`OperationRejected`](#operationrejected), [`PartialApply`](#partialapply), [`PolicyMismatch`](#policymismatch), [`PrincipalForged, PrincipalRetired`](#principalforged-principalretired), [`ProposalsFailed`](#proposalsfailed), [`RealmInUse`](#realminuse), [`RealmMismatch`](#realmmismatch), [`ReasonRequired`](#reasonrequired), [`ReplaceRolledBack`](#replacerolledback), [`ResolutionRefused`](#resolutionrefused), [`RuleMissing`](#rulemissing), [`ServiceEnded`](#serviceended), [`ServiceUnavailable`](#serviceunavailable), [`SettleTimeout`](#settletimeout), [`Superseded`](#superseded), [`Unattributed`](#unattributed), [`UnknownPlugin`](#unknownplugin), [`UnknownRealm`](#unknownrealm), [`WouldDeadlock`](#woulddeadlock).
 
 An entry that is not in this list, and everything from [Companions](#companions) on, is specified and not released.
 
@@ -31,8 +31,8 @@ definition that was not taken.
 
 *error* · origin: core/18 · raised by: in `rejected` of the report of `reconcile`, and in `failed` of `ApplyRolledBack`
 
-- **Cause.** The list names a plugin that no list of its `scope` has installed: `owner` says whether `install`, a list of another scope or a parent brought it.
-- **Example.** `host.install(db)`, then `host.reconcile([{ plugin: db }])`: "plugin db is not for a list of scope default to change: a call of `install` brought it, so remove it first, or leave it out of the list".
+- **Cause.** The list names a plugin that no list of this name has installed: `owner` says whether `install`, another list or a parent brought it.
+- **Example.** `host.install(db)`, then `host.reconcile("app", [{ plugin: db }])`: "plugin db is not for the list app to change: a call of `install` brought it, so remove it first, or leave it out of the list".
 - **Fix.** Let one of them own the plugin: remove it and give it to the list, or leave it out of the list.
 
 ### DuplicateProvider
@@ -61,18 +61,18 @@ definition that was not taken.
 
 ### UnknownRealm
 
-*error* · origin: core · raised by: `Host.realm`, `wake`, `Plugin.Runtime.install`; `install`, `use`, `useAll`, `lease` of a `RealmHandle`
+*error* · origin: core · raised by: `realms.get`, `wake`, `Plugin.Runtime.install`; `install`, `use`, `useAll`, `lease` of a `RealmHandle`
 
 - **Cause.** The realm was never defined, or was retired.
-- **Example.** `host.realm("tenant-a")` before `defineRealm("tenant-a", …)`.
-- **Fix.** Call `defineRealm` first.
+- **Example.** `host.realms.get("tenant-a")` before `host.realms.open("tenant-a", …)`.
+- **Fix.** Call `realms.open` first; it gives the realm also when it is there.
 
 ### ReplaceRolledBack
 
 *error* · origin: core · raised by: `replace` with `rollback` (BEH-BR-049)
 
 - **Cause.** The new build failed, or the new version waits for a service that nobody is about to bring, and the rollback `replace` ran; the error carries `id`, `realm`, the `failure` and `rollback`: `restored` when the previous definition is running again, or `failed` with a `message`.
-- **Example.** `host.replace(broken, { rollback: working })` where `broken`'s build fails: the old plugin runs again and the call fails with this tag.
+- **Example.** `host.plugin("mail").replace(broken, { rollback: working })` where `broken`'s build fails: the old plugin runs again and the call fails with this tag.
 - **Fix.** Fix the new definition's build, or install what it waits for; read `rollback.state` to know whether the old one is serving.
 
 ### SettleTimeout
@@ -93,7 +93,7 @@ definition that was not taken.
 
 ### NotActive
 
-*error* · origin: core · raised by: `requireApplied`, and `requireActive` of the host (BEH-BR-040) and of a handle; in `failed` of `ApplyRolledBack` and `PartialApply`
+*error* · origin: core · raised by: `reconcile` (BEH-BR-157), and `requireActive` of the host (BEH-BR-040) and of a handle; in `failed` of `ApplyRolledBack` and `PartialApply`
 
 - **Cause.** Not all of the named plugins run. `plugins` holds each one that does not, with why.
 - **Example.** `host.requireActive(["tasks", "mail"])`: "plugin tasks waits for app/Store, whose provider plugin store failed: no disk; plugin mail is not installed".
@@ -101,18 +101,18 @@ definition that was not taken.
 
 ### EntriesRejected
 
-*error* · origin: core · raised by: `requireApplied` (BEH-BR-157)
+*error* · origin: core · raised by: `reconcile` (BEH-BR-157)
 
-- **Cause.** The report of `reconcile` has rejected entries. `rejected` holds each with its reason. Such a plugin may still run, as it was before the list.
+- **Cause.** Some entries of the list were refused; all other changes are made. `rejected` holds each with its reason. Such a plugin may still run, as it was before the list.
 - **Example.** An upgrade whose new definition is not valid: "the list was not applied as a whole: plugin mail: …", while the old mail plugin serves on.
-- **Fix.** Correct the entries and reconcile again. With `atomic: true` the call itself fails, and takes back what it changed.
+- **Fix.** Correct the entries and reconcile again. With `onFailure: "undo"` the call takes back what it changed, and with "report" it does not fail.
 
 ### UnknownPlugin
 
 *error* · origin: core · raised by: every operation on a ref; `bridger.host.inspect` (mcp/04)
 
 - **Cause.** No plugin with this id in this realm.
-- **Example.** `host.remove("example/loger")` (typo).
+- **Example.** `host.plugin("example/loger").remove()` (typo).
 - **Fix.** Check the id and realm (`"id"` means the default realm).
 
 ### Conflict
@@ -133,9 +133,9 @@ definition that was not taken.
 
 ### HostClosed
 
-*error* · origin: core · raised by: every operation once shutdown begins (`Realm.ephemeral` creation included); a `reconcile` without `atomic` cut by shutdown; `ChildHandle.unmount` once the host has closed
+*error* · origin: core · raised by: every operation once shutdown begins (`Realm.ephemeral` creation included); a `reconcile` without "undo" cut by shutdown; `ChildHandle.unmount` once the host has closed
 
-- **Cause.** The host is shutting down or closed. A `reconcile` without `atomic` that shutdown cuts issues no further action and fails with it; the entry actions already completed stay applied and recorded (BEH-BR-157). `ChildHandle.unmount` fails with it only once the host has closed; called during shutdown, it waits for the child's removal under shutdown's limits (BEH-BR-126).
+- **Cause.** The host is shutting down or closed. A `reconcile` without "undo" that shutdown cuts issues no further action and fails with it; the entry actions already completed stay applied and recorded (BEH-BR-157). `ChildHandle.unmount` fails with it only once the host has closed; called during shutdown, it waits for the child's removal under shutdown's limits (BEH-BR-126).
 - **Example.** A background fiber calls `host.install(...)` after the scope closed. `host.use` fails with it too.
 - **Fix.** Do not call the host after `shutdown`; in tests, check scope boundaries. After a cut `reconcile`, run it again on the next host.
 
@@ -161,7 +161,7 @@ definition that was not taken.
 
 - **Cause.** The plugin that `id` and `realm` name was still in use when the limit passed (`leases`; 0 while it was still building or closing for another call). `target`, the named plugin as `{ id, realm }`, is set when it is another one, such as a dependent. Nothing has closed. `stop` says what became of the stop. "undone": the plugin and everything that would have stopped with it run on as before. "parked": it stays closed to callers, and `because` says why: "asked" (`onDrainTimeout: "park"`), "provider-stopping", or "remove" (its parent removes it).
 - **Example.** `remove("example/db", { drain: "5 seconds" })` while a report query holds a lease for a minute.
-- **Fix.** Find the long call (`host.inspect`), then ask again with a longer `drain`, or with `onDrainTimeout: "revoke"`, which interrupts the callers. One that is parked waits for that too, or for an `abort`.
+- **Fix.** Find the long call (`inspect` of the plugin), then ask again with a longer `drain`, or with `onDrainTimeout: "revoke"`, which interrupts the callers. One that is parked waits for that too, or for an `abort`.
 
 ### GenerationDrainTimeout
 
@@ -176,7 +176,7 @@ definition that was not taken.
 *error* · origin: core · raised by: stopping operations, `retry`, `enable`, `awaitIdle`, `requireActive`; `shutdown` from a build, `load` or finalizer fiber (BEH-BR-105); `ChildHandle.unmount` (BEH-BR-126)
 
 - **Cause.** The call would wait for something its own lease or transition blocks (ADR-BR-016); the error names the plugin by `id` and `realm`. A `shutdown` called from a fiber running a plugin's `build` or `load`, or a finalizer of its activation scope (or a fiber such a fiber awaits), fails at once naming that plugin, begins nothing and writes no record (BEH-BR-105). `ChildHandle.unmount` fails at the call, before any wait and writing no record, whenever the calling fiber holds a lease — its own or inherited from the fiber that forked it — on the child or on a plugin the child's removal stops first (its dependents, transitively), or runs a build, `load` or finalizer step of such a plugin (`CurrentTransition`), whatever removal is under way; the child's removal is left to whatever began it (BEH-BR-126). A sub-scope finalizer never raises it: with such a lease it does not wait and logs a warning (BEH-BR-121).
-- **Example.** Inside `host.use(Logger, …)`, the callback calls `host.remove("example/logger")`.
+- **Example.** Inside `host.use(Logger, …)`, the callback calls `host.plugin("example/logger").remove()`.
 - **Fix.** Do not stop your own provider from inside a call to it; a fiber forked from the call carries its lease too (BEH-BR-088). Run the operation from a fiber that holds no lease on that plugin — the application's, or `Plugin.Runtime.background` of another plugin. Call `shutdown` from the application, never from a plugin's build, `load` or finalizer.
 
 ### ServiceUnavailable
@@ -192,16 +192,8 @@ definition that was not taken.
 *defect* · origin: core · raised by: a call of a service whose plugin has stopped (BEH-BR-081)
 
 - **Cause.** The service was kept, in a variable or in an effect that ran later, and the plugin that provided it (`provider`) has stopped or was replaced.
-- **Example.** `const { send } = yield* host.use(Mailer, Effect.succeed)`, and `send("ada")` after `host.restart("example/mailer")`.
+- **Example.** `const { send } = yield* host.use(Mailer, Effect.succeed)`, and `send("ada")` after `host.plugin("example/mailer").restart()`.
 - **Fix.** Call the service inside the callback of `use`, each time, or hold it with `lease`. A `Stream` that you read elsewhere holds the lease itself: `Stream.unwrap(Effect.map(host.lease({ orders: Orders }), ({ orders }) => orders.changes))`.
-
-### RemoveAllFailed
-
-*error* · origin: core · raised by: `removeAll` (BEH-BR-335)
-
-- **Cause.** Some plugins could not be removed. `failed` has each with its `reason`; all others are gone.
-- **Example.** A call that holds `example/db` for longer than the `drain` of the removal.
-- **Fix.** Do what each `reason` asks for, and call `removeAll` again: it goes on with those that are left.
 
 ### LeaseRevoked
 
@@ -240,7 +232,7 @@ definition that was not taken.
 *error* · origin: core · raised by: in `failed` of `ApplyRolledBack` and `PartialApply`; the record of a start that failed
 
 - **Cause.** The plugin ended `failed` (`failure`: `phase`, `code`, `message`).
-- **Example.** An atomic `reconcile` with a plugin whose build fails.
+- **Example.** A `reconcile` with `onFailure: "undo"` and a plugin whose build fails.
 - **Fix.** Read `message`; fix and `retry`.
 
 ### PluginRemoved
@@ -251,20 +243,28 @@ definition that was not taken.
 - **Example.** Awaiting activation of a plugin that another caller removed.
 - **Fix.** Expected if another caller removed it.
 
+### RealmMismatch
+
+*error* · origin: core · raised by: `realms.open`
+
+- **Cause.** The realm is there already, with other options. `differs` names them.
+- **Example.** `host.realms.open("tenant-a", { isolate: [Db] })`, and later the same with `isolate: [Db, Mail]`; or a `config` function that is written inside of the code that opens the realm, and so is another one each time.
+- **Fix.** Give the same options, with functions kept outside; or take the realm as it is with `realms.get`.
+
 ### DuplicateRealm
 
-*error* · origin: core · raised by: `defineRealm`
+*error* · origin: core · raised by: the prototype only; `@bridger/core` says `RealmMismatch`
 
 - **Cause.** The realm already exists.
-- **Example.** `defineRealm("tenant-a")` called twice.
+- **Example.** `defineRealm("tenant-a")` called twice on the prototype.
 - **Fix.** Define each realm once.
 
 ### InvalidRealm
 
-*error* · origin: core · raised by: `defineRealm`, and through it `Realm.ephemeral`; `Realm.ephemeral` itself
+*error* · origin: core · raised by: `realms.open`, and through it `Realm.ephemeral`; `Realm.ephemeral` itself
 
 - **Cause.** The id is empty or has whitespace around it, or the realm's `isolate` lists a host-owned key, `Bridger.Host` or `Bridger.Events`. `reason` says which. Nothing is registered. From `Realm.ephemeral` also, before any host call: the segment (given, or drawn from `IdGenerator`) is empty or contains "/", or the owner's actor is `Actor.system`, `Actor.unattributed` or has an id beginning with "bridger:", so `Actor.narrow` would refuse it (BEH-BR-336). `reason` names the rule broken; nothing is defined or recorded.
-- **Example.** `defineRealm("tenant-a", { isolate: [Bridger.Events] })`; `Realm.ephemeral(host, { segment: "a/b", ... })`.
+- **Example.** `host.realms.open("tenant-a", { isolate: [Bridger.Events] })`; `Realm.ephemeral(host, { segment: "a/b", ... })`.
 - **Fix.** Give the realm a name, or remove the host-owned key from `isolate`. Every realm resolves the one host and the one event bus. For an ephemeral realm, pass a segment without "/" (or provide an `IdGenerator` whose values contain none) and an attributed owner actor.
 
 ### DuplicateContribution
@@ -293,10 +293,10 @@ definition that was not taken.
 
 ### ReasonRequired
 
-*error* · origin: core · raised by: operations in `requireReason`; `acknowledgeAuditDegraded`
+*error* · origin: core · raised by: operations in `requireReason`; `audit.acknowledge`
 
 - **Cause.** A reason is required for this operation.
-- **Example.** `host.remove("x", { context: { actor } })` when `requireReason` includes `remove`.
+- **Example.** `host.plugin("x").remove({ context: { actor } })` when `requireReason` includes `remove`.
 - **Fix.** Pass `context.reason`.
 
 ### AuditUnavailable
@@ -305,7 +305,7 @@ definition that was not taken.
 
 - **Cause.** The `requested` record could not be written, or the audit latch is set.
 - **Example.** Any operation while the audit sink is down and the latch is set.
-- **Fix.** Restore the sink; an operator acknowledges with `acknowledgeAuditDegraded`.
+- **Fix.** Restore the sink; an operator acknowledges with `host.audit.acknowledge`.
 
 ### AuditWriteFailed
 
@@ -320,7 +320,7 @@ definition that was not taken.
 *error* · origin: core · raised by: every mutating operation except `shutdown` (per entry for `reconcile`)
 
 - **Cause.** `refusal` tells who refused, and why: the `gate`; the `host`, when the gate gave no usable answer ("gate-timeout", "gate-defect") or its approval was for another definition or configuration; or the `refusal-list`.
-- **Example.** `host.replace(newBatchModule)` without the approval the gate checks for.
+- **Example.** `host.plugin("batch").replace(newBatchModule)` without the approval the gate checks for.
 - **Fix.** By the gate: obtain the approval it requires. By the host: look at the gate, then ask again.
 
 ### GateRefused
@@ -352,7 +352,7 @@ definition that was not taken.
 *record-only* · origin: core · raised by: `AuditRecord.error` only
 
 - **Cause.** The caller was interrupted after its `requested` record and before its intent.
-- **Example.** An HTTP handler calling `host.remove` is cancelled just after the `requested` record was queued.
+- **Example.** An HTTP handler calling `remove` is cancelled just after the `requested` record was queued.
 - **Fix.** No action; the call changed nothing.
 
 ## Core seams (files 26–34)
@@ -479,7 +479,7 @@ definition that was not taken.
 
 ### PlanStale
 
-*error* · origin: core/32 · raised by: `reconcile(desired, { expect: plan })`
+*error* · origin: core/32 · raised by: `reconcile(list, desired, { expect: plan })`
 
 - **Cause.** The host or the desired list changed since `Host.plan` produced the plan (`mismatches`) — an entry's action, its `incoming` version or digest, its `consentDiff`, or a compared option, `cold` included (BEH-BR-319) — at the call or at its intent; nothing was applied.
 - **Example.** Another operator replaced a plugin between plan and approval; or the resolver now returns another digest for an entry.
@@ -487,11 +487,11 @@ definition that was not taken.
 
 ### RealmInUse
 
-*error* · origin: core/33 · raised by: `Host.retireRealm`
+*error* · origin: core/33 · raised by: `retire` of a `RealmHandle` (BEH-BR-335)
 
-- **Cause.** The realm still has plugins installed (`id`, `plugins`).
-- **Example.** Retiring a family member while one of its plugins is still `waiting`.
-- **Fix.** Remove the plugins first; retirement never removes them.
+- **Cause.** Some plugins could not be removed, or came meanwhile. The realm stays; `plugins` has each with its `reason`, and all others are gone. "default" can never be retired.
+- **Example.** A call that holds `example/db` for longer than the `drain` of the call.
+- **Fix.** Do what each `reason` asks for, and call `retire` again: it goes on with those that are left.
 
 ### FamilyMemberUnavailable
 
@@ -505,7 +505,7 @@ definition that was not taken.
 
 *error* · origin: core/33 · raised by: `family.evict`, `family.reset`
 
-- **Cause.** Eviction could not complete; carries the eviction's `outcome` ("incomplete" for a `DrainTimeout`, "realm-kept" for `RealmInUse`, "refused" for any other error), the `step` that stopped it (`reconcile` or `retireRealm`) and that step's `error` (a gate refusal, the audit latch, `HostClosed` among them).
+- **Cause.** Eviction could not complete; carries the eviction's `outcome` ("incomplete" for a `DrainTimeout`, "realm-kept" for `RealmInUse`, "refused" for any other error), the `step` that stopped it (`reconcile` or `retire`) and that step's `error` (a gate refusal, the audit latch, `HostClosed` among them).
 - **Example.** A long lease on a member's provider outlasts the drain limit; or a plugin the family does not own is installed in the member's realm.
 - **Fix.** Act on the carried error: wait for the lease to end, get the operation approved, or remove the foreign plugin, then evict again; eviction never forces and never bypasses the gate or the latch.
 
@@ -551,7 +551,7 @@ definition that was not taken.
 
 ### CallLogUnavailable
 
-*error* · origin: core/29 · raised by: service calls under the "refuse" call-log policy (a defect there), `Host.offerCallEntry`
+*error* · origin: core/29 · raised by: service calls under the "refuse" call-log policy (a defect there), `audit.offerCallEntry`
 
 - **Cause.** The call-log entry could not be delivered under "refuse": the queue was full, or `record` failed, died or timed out (`serviceId`, `member`, `why`); no value reached the consumer.
 - **Example.** A data-access log backend is down while a service is configured to refuse unlogged calls.
@@ -559,7 +559,7 @@ definition that was not taken.
 
 ### InvalidCallEntry
 
-*error* · origin: core/29 · raised by: `Host.offerCallEntry`
+*error* · origin: core/29 · raised by: `audit.offerCallEntry`
 
 - **Cause.** An offered call-log entry is malformed (`message`): empty `companion`, a missing or extra info field for its `kind`, an empty `dispatch.command`, or a dispatch whose outcome is "denied" or "refused".
 - **Example.** A companion offers a "crossing" entry without `crossing`
@@ -567,7 +567,7 @@ definition that was not taken.
 
 ### ApplyRolledBack
 
-*error* · origin: core/32 · raised by: `reconcile(desired, { atomic: true })`
+*error* · origin: core/32 · raised by: `reconcile` with `onFailure: "undo"`
 
 - **Cause.** An entry failed, or its plugin waits for a service that nobody provides (`failed`), and every applied entry was undone (`undone`); also when the apply stopped — for any cause, the latch, an unwritten `requested` record or shutdown included — before any action completed, with `undone` empty (BEH-BR-324).
 - **Example.** The third of four entries fails to activate; the first two are undone in reverse.
@@ -575,7 +575,7 @@ definition that was not taken.
 
 ### PartialApply
 
-*error* · origin: core/32 · raised by: `reconcile(desired, { atomic: true })`
+*error* · origin: core/32 · raised by: `reconcile` with `onFailure: "undo"`
 
 - **Cause.** An entry failed and some undo actions could not run (`notUndone`, never retried); `reconcile-partial` is published.
 - **Example.** An undo `replace` is refused by the gate.

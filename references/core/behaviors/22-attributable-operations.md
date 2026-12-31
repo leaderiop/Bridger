@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-BEH-22                                               |
-> | Revision       | 0.43                                                         |
+> | Revision       | 0.44                                                         |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.43 (2026-12-30): `awaitSettled` is gone (CCR-BR-161)<br>0.42 (2026-12-30): BEH-BR-185, 187: `actor` of a context may be left out (CCR-BR-157)<br>0.41 (2026-12-30): decisions with `Proposals.decide` in place of hook points (CCR-BR-148)<br>0.40 (2026-12-30): `install` checks `config` (CCR-BR-144)<br>0.39 (2026-12-29): `interceptions`, `mandatoryInterceptions`, `interceptionCatalog`, `mandatoryInterceptionIds` (CCR-BR-136)<br>0.38 (2026-12-29): `requireActive` is read-only (CCR-BR-128)<br>0.37 (2026-12-29): BEH-BR-186: `StopOptions`, `ReplaceOptions.rollback` and `NextConfig`; BEH-BR-188: what the source has is decoded at step 4 too, and a clear by `replace` asks no port (CCR-BR-110, CCR-BR-114); BEH-BR-190: the cause of an `intent-ended` record of an undone operation (CCR-BR-109)<br>0.36 (2026-12-29): Source: `Operations.ts` (CCR-BR-094)<br>0.35 (2026-12-29): Source: `Configuration.ts` (CCR-BR-093)<br>0.34 (2026-12-29): BEH-BR-188: the port has one method, `forChange` (CCR-BR-088)<br>0.33 (2026-12-29): BEH-BR-186: no `realm` in the options (CCR-BR-086)<br>0.32 (2026-12-29): BEH-BR-186: the type of `acknowledgeAuditDegraded` asks for a `reason` (CCR-BR-084)<br>0.31 (2026-12-29): BEH-BR-191: `CloseReport.audit` (CCR-BR-081)<br>0.30 (2026-12-29): `unmount` belongs to the handle of a child (CCR-BR-078)<br>0.29 (2026-12-29): BEH-BR-188: steps 4 and 4a cover `replace` with `config` (CCR-BR-076)<br>0.28 (2026-12-28): Source: `Oversight.ts` and `CodeContext.ts` (CCR-BR-070)<br>0.27 (2026-12-28): Source: the actions of a `reconcile` are attributed to its call (CCR-BR-069)<br>0.26 (2026-12-28): Source: child mounts and unmounts are recorded (CCR-BR-063)<br>0.25 (2026-12-28): Source: `annotations` exists; `background` work that a service starts for a caller sees no actor (CCR-BR-060)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-22) |
+> | Change History | 0.44 (2026-12-31): the operations have their places (ADR-BR-059) (CCR-BR-167)<br>0.43 (2026-12-30): `awaitSettled` is gone (CCR-BR-161)<br>0.42 (2026-12-30): BEH-BR-185, 187: `actor` of a context may be left out (CCR-BR-157)<br>0.41 (2026-12-30): decisions with `Proposals.decide` in place of hook points (CCR-BR-148)<br>0.40 (2026-12-30): `install` checks `config` (CCR-BR-144)<br>0.39 (2026-12-29): `interceptions`, `mandatoryInterceptions`, `interceptionCatalog`, `mandatoryInterceptionIds` (CCR-BR-136)<br>0.38 (2026-12-29): `requireActive` is read-only (CCR-BR-128)<br>0.37 (2026-12-29): BEH-BR-186: `StopOptions`, `ReplaceOptions.rollback` and `NextConfig`; BEH-BR-188: what the source has is decoded at step 4 too, and a clear by `replace` asks no port (CCR-BR-110, CCR-BR-114); BEH-BR-190: the cause of an `intent-ended` record of an undone operation (CCR-BR-109)<br>0.36 (2026-12-29): Source: `Operations.ts` (CCR-BR-094)<br>0.35 (2026-12-29): Source: `Configuration.ts` (CCR-BR-093)<br>0.34 (2026-12-29): BEH-BR-188: the port has one method, `forChange` (CCR-BR-088)<br>0.33 (2026-12-29): BEH-BR-186: no `realm` in the options (CCR-BR-086)<br>0.32 (2026-12-29): BEH-BR-186: the type of `acknowledgeAuditDegraded` asks for a `reason` (CCR-BR-084)<br>0.31 (2026-12-29): BEH-BR-191: `CloseReport.audit` (CCR-BR-081)<br>0.30 (2026-12-29): `unmount` belongs to the handle of a child (CCR-BR-078)<br>0.29 (2026-12-29): BEH-BR-188: steps 4 and 4a cover `replace` with `config` (CCR-BR-076)<br>0.28 (2026-12-28): Source: `Oversight.ts` and `CodeContext.ts` (CCR-BR-070)<br>0.27 (2026-12-28): Source: the actions of a `reconcile` are attributed to its call (CCR-BR-069)<br>0.26 (2026-12-28): Source: child mounts and unmounts are recorded (CCR-BR-063)<br>0.25 (2026-12-28): Source: `annotations` exists; `background` work that a service starts for a caller sees no actor (CCR-BR-060)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-22) |
 
 ---
 
@@ -202,7 +202,7 @@ interface ReconcileOptions extends StopOptions    { /* scope, prune */ }
 // defineRealm(id, options, operation?: OperationOptions)
 //                                                    G    (new OperationOptions parameter)
 // retireRealm(id, operation?: OperationOptions)      G    (33 — Realm Families, BEH-BR-335)
-// reconcile(desired, options?: ReconcileOptions)
+// reconcile(list, desired, options?: ReconcileOptions)
 //                                                    Unattributed | ReasonRequired | AuditUnavailable
 //                                                    (gate refusals are per entry; 18)
 // shutdown(options?: { timeout? } & OperationOptions)
@@ -271,11 +271,11 @@ context like any other call.
 
 ```ts
 // Context.Reference<Actor>, identifier "@bridger/core/CurrentActor", default Actor.unattributed
-const program = host.remove("billing/export").pipe(
+const program = host.plugin("billing/export").remove().pipe(
   Effect.provideService(CurrentActor, { id: "u-1042", kind: "user", display: "J. Rivera" })
 )
 // A per-call context wins over the reference:
-host.remove("billing/export", { context: { actor: qaReviewer, reason: "CAPA-0193" } })
+host.plugin("billing/export").remove({ context: { actor: qaReviewer, reason: "CAPA-0193" } })
 
 // Context.Reference<Option<string>>, identifier "@bridger/core/CurrentCorrelation", default Option.none()
 declare const CurrentCorrelation: {
@@ -284,7 +284,7 @@ declare const CurrentCorrelation: {
 }
 const handle = (request: Request) =>
   Effect.gen(function* () {
-    yield* host.restart("billing/export")           // records carry request.id as correlationId
+    yield* host.plugin("billing/export").restart()           // records carry request.id as correlationId
     yield* commands.dispatch("inventory.adjust")     // so do the gate requests, call entries and
   }).pipe(CurrentCorrelation.with(request.id))       // nested host calls it causes
 ```

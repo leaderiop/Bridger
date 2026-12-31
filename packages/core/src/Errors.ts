@@ -132,13 +132,9 @@ export class UnknownPlugin extends Schema.TaggedError<UnknownPlugin>()("UnknownP
 export class UnknownRealm extends Schema.TaggedError<UnknownRealm>()("UnknownRealm", { id: Schema.String }) {
   override get message() { return `realm ${this.id} is not defined` }
 }
-/** The name is taken; "default" always is. The realm that has it stays as it is. */
-export class DuplicateRealm extends Schema.TaggedError<DuplicateRealm>()("DuplicateRealm", { id: Schema.String }) {
-  override get message() { return `realm ${this.id} is already defined` }
-}
-/** The realm is not retired: these plugins are installed in it, in whatever state. Of "default", which every host keeps, it names none. */
-export class RealmInUse extends Schema.TaggedError<RealmInUse>()("RealmInUse", { id: Schema.String, plugins: Schema.Array(Schema.String) }) {
-  override get message() { return this.id === DEFAULT ? `realm ${this.id} cannot be retired: every host has it` : `realm ${this.id} is in use: remove ${this.plugins.join(", ")} first` }
+/** A realm of that name is there, and has other options: `differs` names those. It stays as it is. A function is the same only if it is the same object. */
+export class RealmMismatch extends Schema.TaggedError<RealmMismatch>()("RealmMismatch", { id: Schema.String, differs: Schema.Array(Schema.String).check(Schema.isMinLength(1)) }) {
+  override get message() { return `realm ${this.id} is there already, with another ${this.differs.join(", ")}: \`realms.get\` gives it as it is` }
 }
 /** The id is no name, or the realm would isolate a service of the host itself: `reason` says which. Nothing was defined. */
 export class InvalidRealm extends Schema.TaggedError<InvalidRealm>()("InvalidRealm", { id: Schema.String, reason: Schema.String }) {
@@ -322,17 +318,17 @@ export type OperationError = StopError | ReplaceRolledBack | ConfigInvalid | Con
 export class ChangedSinceApply extends Schema.TaggedError<ChangedSinceApply>()("ChangedSinceApply", Plugin) {
   override get message() { return `another call has changed ${named(this)} meanwhile` }
 }
-/** The plugin that the list names was not installed by a list of this scope, so it is not for this one to change. `list`: the scope of the list. */
+/** The plugin that the list names was not installed by this list, so it is not for that to change. `list`: its name; `scope`: that of the list which did. */
 export class NotOwned extends Schema.TaggedError<NotOwned>()("NotOwned", {
   ...Plugin, list: Schema.String,
   owner: Schema.Union([Schema.Struct({ by: Schema.Literal("install") }), Schema.Struct({ by: Schema.Literal("list"), scope: Schema.String }), Schema.Struct({ by: Schema.Literal("plugin"), id: Schema.String })])
 }) {
-  override get message() { return `${named(this)} is not for a list of scope ${this.list} to change: ${installedBy(this.owner)}` }
+  override get message() { return `${named(this)} is not for the list ${this.list} to change: ${installedBy(this.owner)}` }
 }
 const installedBy = (owner: NotOwned["owner"]) => {
   switch (owner.by) {
     case "install": return "a call of `install` brought it, so remove it first, or leave it out of the list"
-    case "list": return `a list of scope ${owner.scope} brought it, so name that scope, or leave it out`
+    case "list": return `the list ${owner.scope} brought it, so change that one, or leave it out of this`
     case "plugin": return `plugin ${owner.id} mounts it`
   }
 }
@@ -351,15 +347,15 @@ const OfApply = {
 const changeName = (x: typeof Applied.Type) => `${x.action} of ${named(x)}`
 const whatFailed = (failed: ReadonlyArray<PluginId & { readonly reason: { readonly message: string } }>, undone: ReadonlyArray<typeof Applied.Type>) =>
   `${failed.map((x) => `${named(x)}: ${x.reason.message}`).join("; ")}${undone.length === 0 ? "" : `; undone: ${undone.map(changeName).join(", ")}`}`
-/** `requireApplied` was given the report of a list that was not applied as a whole. `rejected`: what is not as the list wants it, and why. It may run all the same, as it was before. */
+/** A list was not applied as a whole. `rejected`: what is not as the list wants it, and why. It may run all the same, as it was before; the other changes stay. */
 export class EntriesRejected extends Schema.TaggedError<EntriesRejected>()("EntriesRejected", { rejected: Schema.Array(Schema.Struct({ ...Plugin, reason: EntryReason })).check(Schema.isMinLength(1)) }) {
   override get message() { return `the list was not applied as a whole: ${whatFailed(this.rejected, [])}` }
 }
-/** `removeAll` could not remove these, and why. All others are gone. */
-export class RemoveAllFailed extends Schema.TaggedError<RemoveAllFailed>()("RemoveAllFailed", { failed: Schema.Array(Schema.Struct({ ...Plugin, reason: EntryReason })).check(Schema.isMinLength(1)) }) {
-  override get message() { return `not all plugins were removed: ${whatFailed(this.failed, [])}` }
+/** The realm stays, as these plugins are still in it: each with why it could not be removed, or without a reason if somebody has installed it meanwhile, or mounts it from another realm. Of "default", which every host keeps, it names none. */
+export class RealmInUse extends Schema.TaggedError<RealmInUse>()("RealmInUse", { id: Schema.String, plugins: Schema.Array(Schema.Struct({ id: Schema.String, reason: Schema.optionalKey(EntryReason) })) }) {
+  override get message() { return this.id === DEFAULT ? `realm ${this.id} cannot be retired: every host has it` : `realm ${this.id} is still in use: ${this.plugins.map(({ id, reason }) => `plugin ${id}${reason ? `: ${reason.message}` : ""}`).join("; ")}` }
 }
-/** A `reconcile` with `atomic` did not get all that the list wants, and every plugin is again what it was before. Those that had stopped have started afresh by now, or cannot. */
+/** A `reconcile` with `onFailure: "undo"` did not get all that the list wants, and every plugin is again what it was before. Those that had stopped have started afresh by now, or cannot. */
 export class ApplyRolledBack extends Schema.TaggedError<ApplyRolledBack>()("ApplyRolledBack", OfApply) {
   override get message() { return `the list was not applied: ${whatFailed(this.failed, this.undone)}` }
 }

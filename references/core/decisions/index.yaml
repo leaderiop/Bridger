@@ -234,3 +234,7 @@ entries:
     file: "058-an-extension-point-is-a-versioned-key.md"
     title: "An extension point is a versioned key"
     status: "Proposed — amends ADR-BR-024, ADR-BR-052 and ADR-BR-056"
+  - id: "ADR-BR-059"
+    file: "059-one-place-per-operation.md"
+    title: "Each operation has one place, and a list that is not applied fails"
+    status: "Proposed — amends ADR-BR-019, ADR-BR-023, ADR-BR-044 and ADR-BR-048"

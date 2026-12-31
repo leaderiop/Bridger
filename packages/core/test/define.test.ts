@@ -63,7 +63,7 @@ describe("define", () => {
     const host = yield* Bridger.make()
     yield* host.install(reader, { config: { table: "orders", max: 1 } })
     yield* host.awaitIdle()
-    yield* host.reconfigure("reader", NextConfig.value({ table: "orders", max: 9 }))
+    yield* host.plugin("reader").reconfigure(NextConfig.value({ table: "orders", max: 9 }))
     yield* host.awaitIdle()
     expect(yield* host.use(Reader, ({ read }) => read)).toBe("orders 9 Some")
     expect([starts, given]).toStrictEqual([1, { table: "orders" }])
@@ -81,7 +81,7 @@ describe("define", () => {
     const host = yield* Bridger.make()
     yield* host.install(plugin)
     yield* host.awaitIdle()
-    yield* host.remove("p")
+    yield* host.plugin("p").remove()
     expect(log).toStrictEqual(["open", "work", "closed"])
   })))
 

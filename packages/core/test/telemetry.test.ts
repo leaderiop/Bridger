@@ -33,8 +33,8 @@ it.effect("BEH-BR-117: counts the plugins by state, for all hosts together, and 
   const one = yield* installed([service("a", A, []), service("leaks", B, [], [], Effect.die("busy"))]), two = yield* installed([service("a", A, [])])
   yield* two.host.install(service("off", B, []), { disabled: true })
   expect(yield* read).toMatchObject({ "bridger.plugins active": 3, "bridger.plugins disabled": 1, "bridger.plugins starting": 0 })
-  yield* one.host.remove("a")
-  yield* Effect.exit(one.host.disable("leaks"))
+  yield* one.host.plugin("a").remove()
+  yield* Effect.exit(one.host.plugin("leaks").disable())
   expect(yield* read).toMatchObject({ "bridger.plugins active": 1, "bridger.plugins failed": 1, "bridger.plugins stopping": 0 })
   yield* one.close
   expect(yield* read).toMatchObject({ "bridger.plugins active": 1, "bridger.plugins failed": 0, "bridger.plugins disabled": 1 })
@@ -48,11 +48,11 @@ it.effect("BEH-BR-117: counts transitions, builds and drain limits, and times le
   const gate = yield* Deferred.make<void>(), using = yield* holding(host, A, gate)
   yield* settle
   yield* pass("1 second")
-  const parked = yield* Effect.forkChild(Effect.exit(host.restart("a", { drain: "3 seconds", onDrainTimeout: "park" })))
+  const parked = yield* Effect.forkChild(Effect.exit(host.plugin("a").restart({ drain: "3 seconds", onDrainTimeout: "park" })))
   yield* settle
   yield* pass("3 seconds")
   yield* Fiber.join(parked)
-  const forced = yield* Effect.forkChild(host.restart("a", { drain: "5 seconds", onDrainTimeout: "revoke" }))
+  const forced = yield* Effect.forkChild(host.plugin("a").restart({ drain: "5 seconds", onDrainTimeout: "revoke" }))
   yield* settle
   yield* pass("5 seconds")
   yield* Fiber.join(forced)
@@ -75,7 +75,7 @@ it.effect("BEH-BR-117: a scoped lease is timed once, up to when it is given back
   const scope = yield* Scope.make()
   yield* Effect.forkChild(Effect.andThen(Scope.provide(host.lease({ A }), scope), Effect.never))
   yield* settle
-  const removing = yield* Effect.forkChild(host.remove("a", { drain: "3 seconds", onDrainTimeout: "revoke" }))
+  const removing = yield* Effect.forkChild(host.plugin("a").remove({ drain: "3 seconds", onDrainTimeout: "revoke" }))
   yield* settle
   yield* pass("3 seconds")
   yield* Fiber.join(removing)
@@ -89,7 +89,7 @@ it.effect("BEH-BR-117: a plugin's own metrics, and those of a host, go where the
   const counting = Plugin.fromLayer({ id: "a", requires: [], provides: [], build: Layer.effectDiscard(Metric.update(Metric.counter("own"), 1)) })
   yield* host.install(counting)
   yield* host.awaitIdle()
-  yield* Effect.provideService(host.remove("a"), Metric.MetricRegistry, new Map())
+  yield* Effect.provideService(host.plugin("a").remove(), Metric.MetricRegistry, new Map())
   expect(yield* read).toMatchObject({ own: 1, "bridger.plugins active": 0 })
 })))
 
@@ -110,8 +110,8 @@ it.effect("BEH-BR-116: builds, stops and leases are spans under the call that be
     yield* settle
     yield* Effect.withSpan(host.use(A, () => Effect.withSpan(Effect.void, "work")), "request")
     yield* Effect.scoped(host.lease({ A, B }))
-    yield* Effect.withSpan(host.remove("a"), "undo")
-    yield* host.remove("own")
+    yield* Effect.withSpan(host.plugin("a").remove(), "undo")
+    yield* host.plugin("own").remove()
     expect(paths()).toEqual([
       "boot", "boot / bridger.plugin.build a", "boot / bridger.plugin.build b",
       "bridger.plugin.build own", "bridger.plugin.build own / hello", "bridger.plugin.build own / sync",
@@ -132,7 +132,7 @@ it.effect("BEH-BR-116: a span shows how its step went", () => {
   return Effect.gen(function* () {
     const { host } = yield* installed([service("leaks", A, [], [], Effect.die("busy")), Plugin.fromLayer({ id: "bad", requires: [], provides: [], build: Layer.effectDiscard(Effect.fail("no")) })])
     yield* Effect.exit(host.use(A, () => Effect.fail("mine")))
-    yield* Effect.exit(host.remove("leaks"))
+    yield* Effect.exit(host.plugin("leaks").remove())
     const exitOf = (name: string, plugin?: string) => spans.filter((s) => s.name === name && s.attributes.get("plugin") === plugin).map(({ status }) => status._tag === "Ended" ? status.exit : undefined)
     expect(exitOf("bridger.plugin.build", "leaks").map((x) => x && Exit.isSuccess(x))).toEqual([true])
     expect(exitOf("bridger.plugin.build", "bad").map((x) => x && failureOf(x))).toMatchObject([{ message: "no" }])
@@ -161,7 +161,7 @@ it.effect("BEH-BR-116: every state change is logged, and every line of a plugin 
     yield* settle
     ill = true
     yield* pass("1 second")
-    yield* host.remove("a")
+    yield* host.plugin("a").remove()
     const own = lines.map(({ text }) => text).filter((text) => !text.includes("this host has no"))
     expect(own).toEqual([
       "Bridger: plugin a is installed, starting", "building", "Bridger: plugin a went from starting to active (system)", "syncing",
@@ -179,7 +179,7 @@ it.effect("BEH-BR-116: also the stop of a build that was discarded, and a failur
     let runtime!: Plugin.RuntimeShape
     yield* host.install(Plugin.fromLayer({ id: "a", requires: [], provides: [], build: Layer.effectDiscard(Effect.andThen(Effect.map(Plugin.Runtime, (x) => { runtime = x }), Deferred.await(gate))) }))
     yield* settle
-    const restarting = yield* Effect.forkChild(host.restart("a"))
+    const restarting = yield* Effect.forkChild(host.plugin("a").restart())
     yield* settle
     yield* Deferred.succeed(gate, undefined)
     yield* Fiber.join(restarting)
@@ -202,7 +202,7 @@ it.effect("BEH-BR-116, 103: the log has the full cause of a failure, but never w
     expect(errors()).toEqual([{ text: "Bridger: plugin bad did not start: no database", plugin: "bad", cause: "Error: no database" }])
     yield* host.install(service("leaks", A, [], [], Effect.die(new Error("busy"))))
     yield* host.awaitIdle()
-    yield* Effect.exit(host.disable("leaks"))
+    yield* Effect.exit(host.plugin("leaks").disable())
     expect(errors()).toEqual([{ text: "Bridger: plugin leaks: a finalizer failed", plugin: "leaks", cause: "Error: busy" }, { text: "Bridger: plugin leaks did not clean up: busy", plugin: "leaks", cause: "" }])
     yield* host.install(Plugin.fromLayer({ id: "secret", requires: [], provides: [], config: Schema.Struct({ token: Schema.String }), build: Layer.empty }))
     yield* host.awaitIdle()

@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-BEH-12                                               |
-> | Revision       | 0.39                                                         |
+> | Revision       | 0.40                                                         |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.39 (2026-12-31): BEH-BR-107: what uses a plugin, and its children, go first also when steps of the host die (CCR-BR-166)<br>0.38 (2026-12-31): BEH-BR-107: a stop that has died twice waits for every lease, also one that somebody else has taken back (CCR-BR-164)<br>0.37 (2026-12-30): BEH-BR-109: `awaitSettled` is gone (CCR-BR-161)<br>0.36 (2026-12-30): BEH-BR-105: what an interrupted build fails with is no failure of a cleanup (CCR-BR-160)<br>0.35 (2026-12-30): BEH-BR-105: a build is interrupted when the shutdown begins (CCR-BR-159)<br>0.34 (2026-12-30): BEH-BR-105, 107: `shutdownTimeout` bounds the whole shutdown (CCR-BR-158)<br>0.33 (2026-12-30): BEH-BR-105: a shutdown by code that holds a plugin says so (CCR-BR-156)<br>0.32 (2026-12-29): `requireActive` ends with `HostClosed` (CCR-BR-128)<br>0.31 (2026-12-29): BEH-BR-105: no stop is undone once shutdown has begun, and what is not in use closes at once; the base is a build (CCR-BR-113) (CCR-BR-109)<br>0.30 (2026-12-29): Source: `Close.ts` (CCR-BR-097)<br>0.29 (2026-12-29): Source: `Stops.ts` (CCR-BR-092)<br>0.28 (2026-12-29): BEH-BR-106, 108, 110: `audit` is one state with its last number (CCR-BR-081)<br>0.27 (2026-12-29): BEH-BR-107: a child whose repeated cleanup dies still goes (CCR-BR-075)<br>0.26 (2026-12-28): Source: `Oversight.ts`, `Revisions.ts` and `internal/rescued.ts` (CCR-BR-070)<br>0.25 (2026-12-28): Source: BEH-BR-108 a shutdown waits for a running `reconcile` (CCR-BR-069)<br>0.24 (2026-12-28): BEH-BR-107 a shutdown ends although a step of the host dies (CCR-BR-066)<br>0.23 (2026-12-28): `durationMs` and the one limit do not follow a wall clock that is set (CCR-BR-065)<br>0.22 (2026-12-28): Source: a closing host ends what a gate is deciding; BEH-BR-108 its record comes before the last one (CCR-BR-058)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-12) |
+> | Change History | 0.40 (2026-12-31): the operations have their places (ADR-BR-059) (CCR-BR-167)<br>0.39 (2026-12-31): BEH-BR-107: what uses a plugin, and its children, go first also when steps of the host die (CCR-BR-166)<br>0.38 (2026-12-31): BEH-BR-107: a stop that has died twice waits for every lease, also one that somebody else has taken back (CCR-BR-164)<br>0.37 (2026-12-30): BEH-BR-109: `awaitSettled` is gone (CCR-BR-161)<br>0.36 (2026-12-30): BEH-BR-105: what an interrupted build fails with is no failure of a cleanup (CCR-BR-160)<br>0.35 (2026-12-30): BEH-BR-105: a build is interrupted when the shutdown begins (CCR-BR-159)<br>0.34 (2026-12-30): BEH-BR-105, 107: `shutdownTimeout` bounds the whole shutdown (CCR-BR-158)<br>0.33 (2026-12-30): BEH-BR-105: a shutdown by code that holds a plugin says so (CCR-BR-156)<br>0.32 (2026-12-29): `requireActive` ends with `HostClosed` (CCR-BR-128)<br>0.31 (2026-12-29): BEH-BR-105: no stop is undone once shutdown has begun, and what is not in use closes at once; the base is a build (CCR-BR-113) (CCR-BR-109)<br>0.30 (2026-12-29): Source: `Close.ts` (CCR-BR-097)<br>0.29 (2026-12-29): Source: `Stops.ts` (CCR-BR-092)<br>0.28 (2026-12-29): BEH-BR-106, 108, 110: `audit` is one state with its last number (CCR-BR-081)<br>0.27 (2026-12-29): BEH-BR-107: a child whose repeated cleanup dies still goes (CCR-BR-075)<br>0.26 (2026-12-28): Source: `Oversight.ts`, `Revisions.ts` and `internal/rescued.ts` (CCR-BR-070)<br>0.25 (2026-12-28): Source: BEH-BR-108 a shutdown waits for a running `reconcile` (CCR-BR-069)<br>0.24 (2026-12-28): BEH-BR-107 a shutdown ends although a step of the host dies (CCR-BR-066)<br>0.23 (2026-12-28): `durationMs` and the one limit do not follow a wall clock that is set (CCR-BR-065)<br>0.22 (2026-12-28): Source: a closing host ends what a gate is deciding; BEH-BR-108 its record comes before the last one (CCR-BR-058)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-12) |
 
 ---
 
@@ -31,7 +31,7 @@ or by the end of the host's scope, with the audit trail of both
 BEH-BR-221); `packages/core/src/Stops.ts` has each plugin go with the host;
 `packages/core/src/Oversight.ts` writes the records of its
 callers, and `packages/core/src/internal/rescued.ts` with `packages/core/src/Revisions.ts`
-keeps a step that dies from leaving anybody waiting (BEH-BR-107). It waits for a running `reconcile`; what concerns `atomic` is not
+keeps a step that dies from leaving anybody waiting (BEH-BR-107). It waits for a running `reconcile`; what concerns `onFailure: "undo"` is not
 implemented.
 
 ## BEH-BR-105: Shutdown stops every plugin in reverse dependency order, bounded
@@ -394,7 +394,7 @@ keeps an overrun visible instead of folding it into success.
 the host closes. The prototype showed that the report is produced before the
 shutdown's terminal record is written (finding G34), so the field is defined
 as the position when the report is produced, not as the host's last number;
-`Host.controls` stays readable after close for the final one, and its
+`Host.audit.controls` stays readable after close for the final one, and its
 `closed` member resolves with it once the final flush has ended
 (CCR-BR-037).
 
@@ -514,7 +514,7 @@ REQUIREMENT: When an `AuditSink` is wired and a `reconcile` is running when
              shutdown begins, shutdown — by either path — MUST NOT produce its `CloseReport` or queue
              its own terminal record until that `reconcile`'s parent
              terminal record has been queued (18 — Reconciliation and
-             Confluence: `failed` with `HostClosed`; with `atomic`,
+             Confluence: `failed` with `HostClosed`; with `onFailure: "undo"`,
              `PartialApply` or `ApplyRolledBack`, 32 — Generic Gate and
              Plan, BEH-BR-326). The wait MUST end no later than when every
              stop under shutdown has settled and the overall shutdown limit

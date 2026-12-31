@@ -4,7 +4,7 @@ import { Deferred, Effect, Exit, Fiber, identity } from "effect"
 import { AuditUnavailable, HostClosed, InvalidDefinition, ReplaceRolledBack, UnknownPlugin, type DesiredPlugin, type Plugin } from "../src/index.js"
 import type { OperationError } from "../src/Errors.js"
 import { defaultRealm, realmOf } from "../src/Realm.js"
-import { makeReconcile, type Hosting } from "../src/Reconcile.js"
+import { makeReconcile, type Hosting, type ReconcileOptions } from "../src/Reconcile.js"
 import { become, incoming, OFF, type Request } from "../src/Registration.js"
 import type { Registry } from "../src/Resolver.js"
 import { A, B, C, D, errorOf, fork, id, service, settle } from "./support.js"
@@ -20,11 +20,11 @@ const making = (registry: Registry, becomes: (call: string) => Effect.Effect<unk
     registry, between: (read) => read(0),
     byList: (_, __, ___, change) => Effect.flatMap(change({ origin, waits: identity, ask: () => Effect.die("asked by the list itself"), undoing: () => () => Effect.die("nothing to take back"), mayGoOn, reasonFor: () => Effect.void }), ({ exit }) => exit),
     install: (_, { scope }, def, config, options) => call(`install ${def.id}`, { config, ...options, scope }),
-    mayWait: Effect.void, settled: () => Effect.void, refusal: () => undefined, tell: () => Effect.void,
+    mayWait: Effect.void, settled: () => Effect.void, running: () => Effect.void, refusal: () => undefined, tell: () => Effect.void,
     operate: (_, request, find, target, options) => Effect.suspend(() => find() ? call(`${request.operation} ${target.id}`, { request, options }) : Effect.fail(new UnknownPlugin(target)))
   }
   const reconcile = makeReconcile(hosting)
-  return { calls, given, reconcile: (...list: Parameters<typeof reconcile>) => reconcile(...list)(realm) }
+  return { calls, given, reconcile: (list: ReadonlyArray<DesiredPlugin>, options: ReconcileOptions<"report"> = {}) => reconcile("default", list, { onFailure: "report", ...options })(realm) }
 }
 /** What it asks for, and the ids that it leaves alone or refuses. */
 const planned = (registry: Registry, list: ReadonlyArray<DesiredPlugin>, realm = defaultRealm) => {

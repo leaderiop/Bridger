@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-ADR-019                                              |
-> | Revision       | 0.12                                                          |
+> | Revision       | 0.13                                                          |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Proposed — amended by ADR-BR-043 and ADR-BR-048 |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Architecture Decision Record                                 |
-> | Change History | 0.12 (2026-12-30): the host of a plugin acts in the realm of the plugin (CCR-BR-140)<br>0.11 (2026-12-29): `interceptions`, `mandatoryInterceptions`, `interceptionCatalog`, `mandatoryInterceptionIds` (CCR-BR-136)<br>0.10 (2026-12-29): Interception: also set by the host (CCR-BR-126)<br>0.9 (2026-12-29): The `consumer` of a `wrap` is a `PluginId` (CCR-BR-107)<br>0.8 (2026-12-29): amendment: `BridgerOptions.shared` (CCR-BR-087)<br>0.7 (2026-12-29): amendment: `RealmHandle` replaces the `realm` options (CCR-BR-086)<br>0.6 (2026-12-29): amendment: a realm refuses by default what it does not isolate (CCR-BR-085)<br>0.5 (2026-12-29): `Interception.make` (CCR-BR-076)<br>0.4 (2026-11-09): Resolution rule: an isolating realm may provide a base key; the host-owned keys cannot be isolated (`InvalidRealm`); amendment recorded (C-02) (CCR-BR-032)<br>0.3 (2026-11-08): Mandatory interceptions also apply to `Host.use`, `useAll` and `lease` and compose outside ordinary ones (CCR-BR-018); an empty realm may be retired (CCR-BR-019)<br>0.2 (2026-10-02): Consistency fixes from independent review (CCR-BR-002)<br>0.1 (2026-10-02): Initial draft (CCR-BR-001) |
+> | Change History | 0.13 (2026-12-31): amended by ADR-BR-059 (CCR-BR-167)<br>0.12 (2026-12-30): the host of a plugin acts in the realm of the plugin (CCR-BR-140)<br>0.11 (2026-12-29): `interceptions`, `mandatoryInterceptions`, `interceptionCatalog`, `mandatoryInterceptionIds` (CCR-BR-136)<br>0.10 (2026-12-29): Interception: also set by the host (CCR-BR-126)<br>0.9 (2026-12-29): The `consumer` of a `wrap` is a `PluginId` (CCR-BR-107)<br>0.8 (2026-12-29): amendment: `BridgerOptions.shared` (CCR-BR-087)<br>0.7 (2026-12-29): amendment: `RealmHandle` replaces the `realm` options (CCR-BR-086)<br>0.6 (2026-12-29): amendment: a realm refuses by default what it does not isolate (CCR-BR-085)<br>0.5 (2026-12-29): `Interception.make` (CCR-BR-076)<br>0.4 (2026-11-09): Resolution rule: an isolating realm may provide a base key; the host-owned keys cannot be isolated (`InvalidRealm`); amendment recorded (C-02) (CCR-BR-032)<br>0.3 (2026-11-08): Mandatory interceptions also apply to `Host.use`, `useAll` and `lease` and compose outside ordinary ones (CCR-BR-018); an empty realm may be retired (CCR-BR-019)<br>0.2 (2026-10-02): Consistency fixes from independent review (CCR-BR-002)<br>0.1 (2026-10-02): Initial draft (CCR-BR-001) |
 ---
 
 ## Context
@@ -69,7 +69,7 @@ The same mechanism invites a dangerous reading. A word like "realm" or "isolate"
 
 **Amendments (2026-12-29, CCR-BR-086)**:
 
-- **Addressing.** A realm is something one calls, not something each call names: `defineRealm` and `Host.realm(id)` give a `RealmHandle` with the operations on plugins and the leases, and `install`, `replace`, `use`, `useAll` and `lease` lose their `realm` option. A forgotten option acted on the default realm without a word. Whether an application has tenants is its own choice, so both kinds are served: one realm is `host.use(…)` as before, and code for one tenant is given that tenant's handle. The operations of `Host` stay those of the default realm.
+- **Addressing.** A realm is something one calls, not something each call names: `defineRealm` and `Host.realms.get(id)` give a `RealmHandle` with the operations on plugins and the leases, and `install`, `replace`, `use`, `useAll` and `lease` lose their `realm` option. A forgotten option acted on the default realm without a word. Whether an application has tenants is its own choice, so both kinds are served: one realm is `host.use(…)` as before, and code for one tenant is given that tenant's handle. The operations of `Host` stay those of the default realm.
 - Rejected: **no implied default**, `host.default.use(…)`. Nothing could then be meant for a tenant and reach the default realm, but every application without tenants would name a realm at each call for a mistake that it cannot make. Rejected too: **refusing at run time** a call without a realm once others are defined; defining a realm would break calls elsewhere that were right.
 - What remains: code that holds the host can still call it where it meant a tenant, and an entry of a `reconcile` without `realm` means "default". An application with tenants hands out handles, not the host, and keeps what belongs to a tenant out of the default realm.
 
@@ -81,6 +81,10 @@ The same mechanism invites a dangerous reading. A word like "realm" or "isolate"
 
 - **The host follows the plugin.** `Bridger.Host` is one service, but what a plugin of realm *R* gets acts in *R*, as every other service that it gets is that of *R*. This closes what CCR-BR-086 left open for plugins: they hold the host, not a handle, and an unnamed call reached the default realm. A definition now does the same in an application with tenants and in one without.
 - Rejected: **a handle beside the host**, on `Plugin.Runtime`; the host would still be there, and still be wrong for a tenant. Rejected too: **refusing a call without a realm** from a plugin of another realm than the default; one definition could then not be used in both kinds of application. And **going by the plugin that calls**: a shared service would act in the realm of each caller, which its author did not write.
+
+**Amendments (2026-12-31, CCR-BR-167)**:
+
+- `host.realms.open` defines a realm or gives the one that is there with the same options, and `host.realms.get` was `Host.realm` ([ADR-BR-059](./059-one-place-per-operation.md)).
 
 ## References
 

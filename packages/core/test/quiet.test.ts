@@ -76,8 +76,8 @@ describe("BEH-BR-163: what a realm makes of a registry", () => {
     const shell = Plugin.define({ id: "shell", provides: { menu: Menu } }, () => Effect.map(ContributionRegistry.make<string>({ name: "menu" }), (menu) => ({ menu })))
     const pages = Plugin.define({ id: "pages", requires: [Menu] }, () => Effect.flatMap(Menu, (menu) => Effect.all([menu.add("a", "A"), menu.add("b", "B"), menu.add("c", "C")], { discard: true })))
     const { host } = yield* installed([shell, pages])
-    const acme = yield* host.defineRealm("acme", { isolate: [], arrange: [ContributionRegistry.arrangement<string>("menu", (x) => x.id === "a" ? Option.none() : Option.some(x.id === "c" ? { ...x, value: "See", priority: -1 } : x))] })
-    const bolt = yield* host.defineRealm("bolt", { isolate: [] })
+    const acme = yield* host.realms.open("acme", { isolate: [], arrange: [ContributionRegistry.arrangement<string>("menu", (x) => x.id === "a" ? Option.none() : Option.some(x.id === "c" ? { ...x, value: "See", priority: -1 } : x))] })
+    const bolt = yield* host.realms.open("bolt", { isolate: [] })
     const seen = (from: Pick<Bridger.Host, "use">) => from.use(Menu, (menu) => Effect.map(menu.view, ({ entries }) => entries.map(({ value }) => value)))
     expect([yield* seen(host), yield* seen(acme), yield* seen(bolt)]).toEqual([["A", "B", "C"], ["See", "B"], ["A", "B", "C"]])
     expect(yield* acme.use(Menu, (menu) => Effect.all([menu.get("a"), menu.use("c", Effect.succeed)]))).toEqual([Option.none(), "See"])
@@ -100,7 +100,7 @@ it.effect("BEH-BR-168: a broker chooses by the realm of the caller", () => Effec
     Broker.make(ContributionRegistry.pointOf(contract), { unavailable: Effect.die, select: (_view, { realm }) => Effect.succeed(Option.some(realm === "acme" ? "stripe" : "adyen")) }),
     ({ registry, service }) => ({ pay: service, ways: registry })))
   const way = (id: string) => Plugin.define({ id, requires: [ContributionRegistry.pointOf(contract)] }, () => Effect.flatMap(ContributionRegistry.pointOf(contract), (ways) => ways.add(id, pays(id), { implements: contract })))
-  const { host } = yield* installed([broker, way("stripe"), way("adyen")]), acme = yield* host.defineRealm("acme", { isolate: [] })
+  const { host } = yield* installed([broker, way("stripe"), way("adyen")]), acme = yield* host.realms.open("acme", { isolate: [] })
   expect([yield* host.use(contract, (x) => x.pay(1)), yield* acme.use(contract, (x) => x.pay(1))]).toEqual(["adyen 1", "stripe 1"])
 }))
 

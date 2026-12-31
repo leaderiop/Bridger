@@ -25,8 +25,8 @@ it.effect("BEH-BR-217, 219: the gate is asked once for each change, in the words
   let shown: unknown, look: Effect.Effect<void> = Effect.void
   const { asked, host, records } = yield* guardedHost([digested("1"), service("b", B, [A])], () => look)
   look = Effect.map(host.snapshot, (s) => { shown = [states(s), records.length] })
-  expect(yield* host.controls).toMatchObject({ wired: { audit: true, gate: true } })
-  yield* host.replace(digested("2"), { config: NextConfig.source, ...by("1", "upgrade") })
+  expect(yield* host.audit.controls).toMatchObject({ wired: { audit: true, gate: true } })
+  yield* host.plugin("a").replace(digested("2"), { config: NextConfig.source, ...by("1", "upgrade") })
   expect(shown).toEqual([{ a: "active", b: "active" }, 0])
   const [request] = yield* next(asked), requested = the(records[0])
   expect(request).toEqual({ operation: "replace", target: id("a"), actor: ann, annotations: Annotations.empty, reason: "upgrade", correlationId: "1", configFrom: { before: "none", after: "none" }, definition: { version: "2", digest: "sha-2" }, ...unbound })
@@ -35,13 +35,13 @@ it.effect("BEH-BR-217, 219: the gate is asked once for each change, in the words
   expect(Object.isFrozen(request) && Object.isFrozen(the(request).actor)).toBe(true)
   look = Effect.void
   yield* host.awaitIdle()
-  yield* host.disable("b", by("2"))
-  yield* host.enable("b", by("3"))
-  yield* host.restart("a", by("4"))
+  yield* host.plugin("b").disable(by("2"))
+  yield* host.plugin("b").enable(by("3"))
+  yield* host.plugin("a").restart(by("4"))
   yield* host.awaitIdle()
   yield* (yield* host.install(Plugin.fromLayer({ id: "z", requires: [], provides: [], build: Layer.empty }), by("5"))).remove(by("6"))
-  yield* host.acknowledgeAuditDegraded(because("7", "checked"))
-  yield* host.remove("a", by("8"))
+  yield* host.audit.acknowledge(because("7", "checked"))
+  yield* host.plugin("a").remove(by("8"))
   expect((yield* next(asked)).map((r) => [r.operation, r.target?.id, r.correlationId, r.definition])).toEqual([
     ["disable", "b", "2", {}], ["enable", "b", "3", {}], ["restart", "a", "4", { version: "2", digest: "sha-2" }], ["install", "z", "5", {}], ["remove", "z", "6", {}],
     ["acknowledgeAuditDegraded", undefined, "7", undefined], ["remove", "a", "8", { version: "2", digest: "sha-2" }]])
@@ -52,14 +52,14 @@ it.effect("BEH-BR-217, 219: the gate is asked once for each change, in the words
 
 it.effect("BEH-BR-219: a request names the fields that would change, never their values", () => Effect.gen(function* () {
   const { asked, host } = yield* guardedHost([tunable()], () => Effect.void, { options: { config: () => Effect.succeed({ n: 1 }) } })
-  yield* host.reconfigure("a", NextConfig.value({ n: 2, secret: "hunter2" }), by("1"))
+  yield* host.plugin("a").reconfigure(NextConfig.value({ n: 2, secret: "hunter2" }), by("1"))
   expect(asked).toEqual([{ operation: "reconfigure", target: id("a"), actor: ann, annotations: Annotations.empty, correlationId: "1", definition: {}, configChange: { paths: ["n", "secret"] }, configFrom: { before: "source", after: "caller" }, ...unbound }])
 }))
 
 it.effect.each([true, false])("BEH-BR-218, 220, INV-BR-027: a refused change changes nothing, and is on record (sink: %o)", (sink) => Effect.gen(function* () {
   const { host, records } = yield* guardedHost(chain(), () => no("CC-7 is not signed"), { sink: sink && audit() })
   const before = yield* host.snapshot, seen = yield* recorder(host)
-  const calls = [host.install(service("z", A, [])), host.remove("a", by("1", "retired")), host.replace(service("a", A, []), { config: NextConfig.source }), host.restart("a"), host.disable("a")]
+  const calls = [host.install(service("z", A, [])), host.plugin("a").remove(by("1", "retired")), host.plugin("a").replace(service("a", A, []), { config: NextConfig.source }), host.plugin("a").restart(), host.plugin("a").disable()]
   for (const [i, call] of calls.entries()) {
     const failure = yield* errorOf(call)
     expect(failure).toMatchObject({ _tag: i === 0 ? "DuplicateProvider" : "OperationRejected" })
@@ -75,9 +75,9 @@ it.effect.each([true, false])("BEH-BR-218, 220, INV-BR-027: a refused change cha
 
 it.effect("BEH-BR-188: what cannot succeed never reaches the gate", () => Effect.gen(function* () {
   const { asked, host, records } = yield* guardedHost(chain(), () => Effect.void, { options: { attribution: { requireReason: ["remove"] } } })
-  for (const call of [host.remove("a"), host.remove("nobody", by("1", "x")), host.install(service("a", A, []))]) yield* errorOf(call)
+  for (const call of [host.plugin("a").remove(), host.plugin("nobody").remove(by("1", "x")), host.install(service("a", A, []))]) yield* errorOf(call)
   yield* host.shutdown()
-  expect(yield* Effect.flip(host.restart("a"))).toMatchObject({ _tag: "HostClosed" })
+  expect(yield* Effect.flip(host.plugin("a").restart())).toMatchObject({ _tag: "HostClosed" })
   expect(asked).toEqual([])
   expect(records.map((r) => r.phase)).not.toContain("rejected")
 }))
@@ -86,7 +86,7 @@ it.effect("BEH-BR-221: a gate that takes too long has refused, and is stopped; `
   let stopped = 0
   const slow = Effect.onInterrupt(Effect.sleep("5 minutes"), () => Effect.sync(() => { stopped++ }))
   const { host, records } = yield* guardedHost(chain(), () => slow)
-  const call = yield* Effect.forkChild(Effect.exit(host.remove("b")))
+  const call = yield* Effect.forkChild(Effect.exit(host.plugin("b").remove()))
   yield* pass("59 seconds")
   expect(call.pollUnsafe()).toBeUndefined()
   yield* pass("1 second")
@@ -94,7 +94,7 @@ it.effect("BEH-BR-221: a gate that takes too long has refused, and is stopped; `
   yield* settle
   expect([stopped, records.map((r) => r.error)]).toEqual([1, [{ _tag: "OperationRejected", message: "gate-timeout", refusedBy: "host" }]])
   const patient = yield* guardedHost(chain(), () => slow, { options: { timeouts: { gate: "forever" } } })
-  const waiting = yield* Effect.forkChild(patient.host.remove("b"))
+  const waiting = yield* Effect.forkChild(patient.host.plugin("b").remove())
   yield* pass("5 minutes")
   yield* Fiber.join(waiting)
   expect(states(yield* patient.host.snapshot)).toEqual({ a: "active" })
@@ -103,7 +103,7 @@ it.effect("BEH-BR-221: a gate that takes too long has refused, and is stopped; `
 it.effect("BEH-BR-221: a gate that does not let itself be interrupted holds up nobody", () => Effect.gen(function* () {
   yield* plants("fibers")
   const { host } = yield* guardedHost(chain(), () => Effect.uninterruptible(Effect.never), { options: { timeouts: { gate: "1 second" } } })
-  const call = yield* Effect.forkChild(Effect.exit(host.remove("b")))
+  const call = yield* Effect.forkChild(Effect.exit(host.plugin("b").remove()))
   yield* pass("1 second")
   expect(failureOf(yield* Fiber.join(call))).toMatchObject({ refusal: { by: "host", reason: "gate-timeout" } })
 }))
@@ -119,7 +119,7 @@ it.effect("BEH-BR-221: a gate that fails has refused, and the log says why", () 
   ]
   yield* Effect.gen(function* () {
     const { host, records } = yield* guardedHost(chain(), () => the(broken.shift())())
-    for (let i = 0; i < 4; i++) expect(yield* Effect.flip(host.remove("b"))).toMatchObject({ _tag: "OperationRejected", operation: "remove", target: id("b"), refusal: { by: "host", reason: "gate-defect" } })
+    for (let i = 0; i < 4; i++) expect(yield* Effect.flip(host.plugin("b").remove())).toMatchObject({ _tag: "OperationRejected", operation: "remove", target: id("b"), refusal: { by: "host", reason: "gate-defect" } })
     yield* settle
     expect(records.map((r) => r.error?.message)).toEqual(Array(4).fill("gate-defect"))
     expect(states(yield* host.snapshot)).toEqual({ a: "active", b: "active" })
@@ -134,7 +134,7 @@ it.effect("BEH-BR-221: a gate that fails has refused, and the log says why", () 
 it.effect("BEH-BR-066, 221: a caller that leaves while the gate decides changes nothing, and is on record", () => Effect.gen(function* () {
   let stopped = 0
   const { host, records } = yield* guardedHost(chain(), () => Effect.onInterrupt(Effect.never, () => Effect.sync(() => { stopped++ })))
-  const before = yield* host.snapshot, call = yield* Effect.forkChild(host.remove("b", by("1")))
+  const before = yield* host.snapshot, call = yield* Effect.forkChild(host.plugin("b").remove(by("1")))
   yield* settle
   yield* Fiber.interrupt(call)
   yield* settle
@@ -148,7 +148,7 @@ it.effect("BEH-BR-067: once approved, a caller that leaves cannot undo the appro
   for (let steps = 0; steps < 12; steps++) {
     const decided = yield* Deferred.make<void>()
     const { host, records } = yield* guardedHost(chain(), () => Deferred.succeed(decided, undefined).pipe(Effect.asVoid))
-    const call = yield* Effect.forkChild(host.remove("b"))
+    const call = yield* Effect.forkChild(host.plugin("b").remove())
     yield* Deferred.await(decided)
     for (let i = 0; i < steps; i++) yield* Effect.yieldNow
     yield* Fiber.interrupt(call)
@@ -161,7 +161,7 @@ it.effect("BEH-BR-067: once approved, a caller that leaves cannot undo the appro
 
 it.effect("BEH-BR-108: a closing host waits for no gate, and what it was asked is on record before the last record", () => Effect.gen(function* () {
   const { host, records } = yield* guardedHost(chain(), () => Effect.never, { options: { timeouts: { gate: "forever" } } })
-  const call = yield* Effect.forkChild(Effect.exit(host.remove("b")))
+  const call = yield* Effect.forkChild(Effect.exit(host.plugin("b").remove()))
   yield* settle
   yield* host.shutdown()
   expect(failureOf(yield* Fiber.join(call))).toMatchObject({ _tag: "HostClosed" })
@@ -184,7 +184,7 @@ it.effect.each([
     const { host, records } = yield* guardedHost(chain(), () => Effect.andThen(close, answer))
     close = Effect.forkDetach(Effect.andThen(Effect.forEach(Array.from({ length: late }), () => Effect.yieldNow, { discard: true }), host.shutdown()))
     for (let i = 0; i < delay; i++) close = Effect.andThen(close, Effect.yieldNow)
-    const exit = yield* Effect.exit(host.remove("b"))
+    const exit = yield* Effect.exit(host.plugin("b").remove())
     yield* host.shutdown()
     yield* settle
     const failure = field(failureOf(exit), "_tag"), own = records.filter((r) => r.operation === "remove").map((r) => `${r.phase}${r.error ? ` ${r.error.message}` : ""}`)
@@ -196,15 +196,15 @@ it.effect.each([
 it.effect.each(["restart", "abort"] as const)("BEH-BR-218: an approval holds for the definition the gate was told of (%s)", (operation) => Effect.gen(function* () {
   const open = yield* Deferred.make<void>(), lease = yield* Deferred.make<void>()
   const { host, records } = yield* guardedHost([digested("1")], (r) => r.operation === operation ? Deferred.await(open) : Effect.void, { options: { timeouts: { drain: "1 second" } } })
-  const call = yield* Effect.forkChild(Effect.exit<void, unknown, never>(host[operation]("a", by("1"))))
+  const call = yield* Effect.forkChild(Effect.exit<void, unknown, never>(host.plugin("a")[operation](by("1"))))
   yield* settle
-  yield* host.replace(digested("2"), { config: NextConfig.source })
+  yield* host.plugin("a").replace(digested("2"), { config: NextConfig.source })
   yield* host.awaitIdle()
   if (operation === "abort") {
     // There is something to abort by the time of the approval, but it is not what was approved.
     yield* holding(host, A, lease)
     yield* settle
-    yield* Effect.forkChild(Effect.exit(host.disable("a")))
+    yield* Effect.forkChild(Effect.exit(host.plugin("a").disable()))
     yield* pass("1 second")
   }
   const before = yield* host.snapshot
@@ -239,18 +239,18 @@ const raced = (slow: Slow, meanwhile: (host: Bridger.Host, source: { x: number }
   yield* settle
   return { exit, unchanged: (yield* host.snapshot) === then, records: sink.records.filter((r) => r.correlationId === (asks ? "slow" : "fast")) }
 })
-const sets = (config: unknown): Slow => (host, options) => host.reconfigure("a", NextConfig.value(config), options)
-const clears: Slow = (host, options) => host.reconfigure("a", NextConfig.source, options)
-const fast = (host: Bridger.Host) => host.reconfigure("a", NextConfig.value({ x: 1, y: 0 }), by("fast"))
+const sets = (config: unknown): Slow => (host, options) => host.plugin("a").reconfigure(NextConfig.value(config), options)
+const clears: Slow = (host, options) => host.plugin("a").reconfigure(NextConfig.source, options)
+const fast = (host: Bridger.Host) => host.plugin("a").reconfigure(NextConfig.value({ x: 1, y: 0 }), by("fast"))
 
 it.effect.each<readonly [string, Slow, Parameters<typeof raced>[1], ((host: Bridger.Host) => Effect.Effect<unknown, unknown, never>)?]>([
   ["a value", sets({ x: 0, y: 5 }), fast],
-  ["a clear", clears, fast, (host) => host.reconfigure("a", NextConfig.value({ x: 0, y: 7 }))],
+  ["a clear", clears, fast, (host) => host.plugin("a").reconfigure(NextConfig.value({ x: 0, y: 7 }))],
   ["a clear, with no override before", clears, fast],
-  ["a replace that brings a value", (host, options) => host.replace(tuned("2"), { config: NextConfig.value({ x: 0, y: 5 }), ...options }), fast],
-  ["a replace that leaves it to the source", (host, options) => host.replace(tuned("2"), { config: NextConfig.source, ...options }), fast],
-  ["a value, when a restart has read another source", sets({ x: 0, y: 5 }), (host, source) => { source.x = 3; return host.restart("a", by("fast")) }],
-  ["a value, of a plugin that does not run", sets({ x: 0, y: 5 }), fast, (host) => host.disable("a")]
+  ["a replace that brings a value", (host, options) => host.plugin("a").replace(tuned("2"), { config: NextConfig.value({ x: 0, y: 5 }), ...options }), fast],
+  ["a replace that leaves it to the source", (host, options) => host.plugin("a").replace(tuned("2"), { config: NextConfig.source, ...options }), fast],
+  ["a value, when a restart has read another source", sets({ x: 0, y: 5 }), (host, source) => { source.x = 3; return host.plugin("a").restart(by("fast")) }],
+  ["a value, of a plugin that does not run", sets({ x: 0, y: 5 }), fast, (host) => host.plugin("a").disable()]
 ])("BEH-BR-218: an approval holds for the configuration that the change was described against (%s)", ([, slow, meanwhile, before]) => Effect.gen(function* () {
   const { exit, records, unchanged } = yield* raced(slow, meanwhile, before && { before })
   expect(failureOf(exit)).toMatchObject({ _tag: "OperationRejected", target: id("a"), refusal: { by: "host", reason: "config-changed" } })
@@ -259,7 +259,7 @@ it.effect.each<readonly [string, Slow, Parameters<typeof raced>[1], ((host: Brid
   expect(the(records[1]).error).toEqual({ _tag: "OperationRejected", message: "config-changed", refusedBy: "host" })
 }))
 it.effect("BEH-BR-218: it still holds after a restart that read the same configuration", () => Effect.gen(function* () {
-  const { exit, records } = yield* raced(sets({ x: 0, y: 5 }), (host) => host.restart("a", by("fast")))
+  const { exit, records } = yield* raced(sets({ x: 0, y: 5 }), (host) => host.plugin("a").restart(by("fast")))
   expect(failureOf(exit)).toBeUndefined()
   expect(records.map((r) => [r.phase, r.configChange])).toEqual([["requested", { paths: ["y"] }], ["completed", { paths: ["y"] }]])
 }))
@@ -273,7 +273,7 @@ it.effect("BEH-BR-197: without a gate a change names the fields that differed wh
 it.effect.each([true, false])("BEH-BR-049, 325: the way back of a failed replace is a change that the gate is asked about too (sink: %o)", (sink) => Effect.gen(function* () {
   let allow = true
   const { asked, host, records } = yield* guardedHost([digested("1")], ({ undo }) => undo && !allow ? no("not that one") : Effect.void, { sink: sink && audit() })
-  const swap = () => host.replace(digested("2", Effect.fail("no luck")), { config: NextConfig.source, ...by("up", "upgrade"), rollback: digested("1") })
+  const swap = () => host.plugin("a").replace(digested("2", Effect.fail("no luck")), { config: NextConfig.source, ...by("up", "upgrade"), rollback: digested("1") })
   expect(yield* Effect.flip(swap())).toMatchObject({ _tag: "ReplaceRolledBack", rollback: { state: "restored" } })
   expect(yield* next(asked)).toEqual([
     { operation: "replace", target: id("a"), actor: ann, annotations: Annotations.empty, reason: "upgrade", correlationId: "up", configFrom: { before: "none", after: "none" }, definition: { version: "2", digest: "sha-2" }, ...unbound },
@@ -290,9 +290,9 @@ it.effect.each([true, false])("BEH-BR-049, 325: the way back of a failed replace
 it.effect("BEH-BR-218: a replace is approved for what it brings, whatever it finds", () => Effect.gen(function* () {
   const open = yield* Deferred.make<void>()
   const { host, records } = yield* guardedHost([digested("1")], (r) => r.correlationId === "1" ? Deferred.await(open) : Effect.void)
-  const call = yield* Effect.forkChild(host.replace(digested("3"), { config: NextConfig.source, ...by("1") }))
+  const call = yield* Effect.forkChild(host.plugin("a").replace(digested("3"), { config: NextConfig.source, ...by("1") }))
   yield* settle
-  yield* host.replace(digested("2"), { config: NextConfig.source })
+  yield* host.plugin("a").replace(digested("2"), { config: NextConfig.source })
   yield* host.awaitIdle()
   yield* Deferred.succeed(open, undefined)
   yield* Fiber.join(call)
@@ -303,9 +303,9 @@ it.effect("BEH-BR-218: a replace is approved for what it brings, whatever it fin
 it.effect("BEH-BR-049, 325: a way back that is no longer wanted when it is approved leaves the plugin alone", () => Effect.gen(function* () {
   const open = yield* Deferred.make<void>()
   const { host, records } = yield* guardedHost([digested("1")], ({ undo }) => undo ? Deferred.await(open) : Effect.void)
-  const call = yield* Effect.forkChild(Effect.exit(host.replace(digested("2", Effect.fail("no luck")), { config: NextConfig.source, ...by("up"), rollback: digested("1") })))
+  const call = yield* Effect.forkChild(Effect.exit(host.plugin("a").replace(digested("2", Effect.fail("no luck")), { config: NextConfig.source, ...by("up"), rollback: digested("1") })))
   yield* settle
-  yield* host.remove("a")
+  yield* host.plugin("a").remove()
   yield* Deferred.succeed(open, undefined)
   expect(failureOf(yield* Fiber.join(call))).toMatchObject({ _tag: "ReplaceRolledBack", rollback: { state: "failed", message: "another call changed the plugin first" } })
   yield* settle
@@ -318,7 +318,7 @@ it.effect("BEH-BR-325: a way back is asked for and recorded even if the trail go
   let down = false
   const failing = yield* Deferred.make<void>()
   const { host } = yield* guardedHost([digested("1")], () => Effect.void, { sink: audit(() => down ? Effect.fail(new AuditWriteFailed({ message: "store is down" })) : Effect.void) })
-  const call = yield* Effect.forkChild(Effect.exit(host.replace(digested("2", Effect.andThen(Deferred.await(failing), Effect.fail("no luck"))), { config: NextConfig.source, rollback: digested("1") })))
+  const call = yield* Effect.forkChild(Effect.exit(host.plugin("a").replace(digested("2", Effect.andThen(Deferred.await(failing), Effect.fail("no luck"))), { config: NextConfig.source, rollback: digested("1") })))
   yield* settle
   down = true
   // Its record finds the store down, and sets the latch.
@@ -336,7 +336,7 @@ it.effect("BEH-BR-325: a way back is asked for and recorded even if the trail go
 it.effect("BEH-BR-196, 220: the gate may use any words, also those of the host, and both the error and the record tell whose they are", () => Effect.gen(function* () {
   for (const words of ["host-closed", "gate-timeout"]) {
     const { host, records } = yield* guardedHost(chain(), () => no(words))
-    expect(yield* Effect.flip(host.remove("b"))).toMatchObject({ _tag: "OperationRejected", refusal: { by: "gate", reason: words } })
+    expect(yield* Effect.flip(host.plugin("b").remove())).toMatchObject({ _tag: "OperationRejected", refusal: { by: "gate", reason: words } })
     expect(the((yield* next(records))[0]).error).toEqual({ _tag: "OperationRejected", message: words, refusedBy: "gate" })
   }
 }))
@@ -345,27 +345,27 @@ it.effect("BEH-BR-220: a refusal that cannot be recorded stays one, and the gap 
   let down = false
   const { host } = yield* guardedHost(chain(), () => no("no"), { sink: audit(() => down ? Effect.fail(new AuditWriteFailed({ message: "store is down" })) : Effect.void) })
   down = true
-  const call = yield* Effect.forkChild(Effect.exit(host.remove("b")))
+  const call = yield* Effect.forkChild(Effect.exit(host.plugin("b").remove()))
   yield* pass("10 seconds")
   expect(failureOf(yield* Fiber.join(call))).toMatchObject({ _tag: "OperationRejected", refusal: { by: "gate", reason: "no" } })
   expect(yield* host.snapshot).toMatchObject({ audit: { state: "degraded" } })
-  expect(yield* Effect.flip(host.remove("b"))).toMatchObject({ _tag: "AuditUnavailable" })
+  expect(yield* Effect.flip(host.plugin("b").remove())).toMatchObject({ _tag: "AuditUnavailable" })
 }))
 
 it.effect("BEH-BR-217: an acknowledgement is asked about even while the latch is set", () => Effect.gen(function* () {
   let down = false, answer: Effect.Effect<void, GateRefused> = no("who are you")
   const { host } = yield* guardedHost(chain(), (r) => r.operation === "acknowledgeAuditDegraded" ? answer : Effect.void, { sink: audit(() => down ? Effect.fail(new AuditWriteFailed({ message: "store is down" })) : Effect.void) })
   down = true
-  const call = yield* Effect.forkChild(Effect.exit(host.remove("b")))
+  const call = yield* Effect.forkChild(Effect.exit(host.plugin("b").remove()))
   yield* pass("10 seconds")
   yield* Fiber.join(call)
   yield* pass("10 seconds")
   down = false
   yield* pass("10 seconds")
-  expect(yield* Effect.flip(host.acknowledgeAuditDegraded(because("1", "checked")))).toMatchObject({ _tag: "OperationRejected", operation: "acknowledgeAuditDegraded", refusal: { by: "gate", reason: "who are you" } })
+  expect(yield* Effect.flip(host.audit.acknowledge(because("1", "checked")))).toMatchObject({ _tag: "OperationRejected", operation: "acknowledgeAuditDegraded", refusal: { by: "gate", reason: "who are you" } })
   expect(yield* host.snapshot).toMatchObject({ audit: { state: "degraded" } })
   answer = Effect.void
-  yield* host.acknowledgeAuditDegraded(because("1", "checked"))
+  yield* host.audit.acknowledge(because("1", "checked"))
   expect(yield* host.snapshot).toMatchObject({ audit: { state: "recording" } })
 }))
 
@@ -374,5 +374,5 @@ it.effect("BEH-BR-222: each host asks the gate it was built with, and a host wit
   const { host } = yield* closable()
   yield* guarded(host.install(service("a", A, [])))
   expect(asked).toEqual([])
-  expect(yield* host.controls).toMatchObject({ wired: { gate: false } })
+  expect(yield* host.audit.controls).toMatchObject({ wired: { gate: false } })
 }))

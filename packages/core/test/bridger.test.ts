@@ -46,9 +46,9 @@ it.effect("BEH-BR-009: a base that fails to build fails both constructors with i
 it.effect("BEH-BR-212: controls report the setup, defaults applied, and encode to plain JSON", () => Effect.scoped(Effect.gen(function* () {
   const plain = yield* Bridger.make()
   const { hostId } = yield* plain.snapshot
-  expect(yield* plain.controls).toMatchObject({ hostId, idGenerator: "default", timeouts: { build: Duration.seconds(60) } })
+  expect(yield* plain.audit.controls).toMatchObject({ hostId, idGenerator: "default", timeouts: { build: Duration.seconds(60) } })
   const set = yield* Bridger.make({ attribution: { requireReason: ["remove"] }, timeouts: { build: "2 minutes", close: "forever", audit: "5 seconds" }, limits: { concurrency: "unbounded" } }).pipe(Effect.provide(counter()))
-  expect(yield* Schema.encodeEffect(HostControlsData)(yield* set.controls)).toEqual({ hostId: "test-1", requireDigest: false, shared: "anything", wired: { audit: false, gate: false, fingerprinter: false, accessPolicy: false, refusalList: false, capabilityPolicy: false, callLog: false }, mandatory: [], callLog: { failed: 0, dropped: 0, refused: 0, onFailure: "drop", queue: 0 }, attribution: { require: false, requireReason: ["remove"] }, idGenerator: "provided", timeouts: { audit: 5_000, gate: 60_000, fingerprint: 5_000, build: 120_000, close: "forever", drain: 30_000, shutdown: 60_000, capability: 5_000, callLog: 1_000 }, limits: { concurrency: "unbounded", staleFailureLimit: 3, emitDepthCap: 16, eventBuffer: 1024, listenerConcurrency: 64, stallWarning: 30_000 } })
+  expect(yield* Schema.encodeEffect(HostControlsData)(yield* set.audit.controls)).toEqual({ hostId: "test-1", requireDigest: false, shared: "anything", wired: { audit: false, gate: false, fingerprinter: false, accessPolicy: false, refusalList: false, capabilityPolicy: false, callLog: false }, mandatory: [], callLog: { failed: 0, dropped: 0, refused: 0, onFailure: "drop", queue: 0 }, attribution: { require: false, requireReason: ["remove"] }, idGenerator: "provided", timeouts: { audit: 5_000, gate: 60_000, fingerprint: 5_000, build: 120_000, close: "forever", drain: 30_000, shutdown: 60_000, capability: 5_000, callLog: 1_000 }, limits: { concurrency: "unbounded", staleFailureLimit: 3, emitDepthCap: 16, eventBuffer: 1024, listenerConcurrency: 64, stallWarning: 30_000 } })
 })))
 
 it.effect("BEH-BR-011, 038: the base says which services it gives, and under which key objects", () => Effect.gen(function* () {
@@ -71,7 +71,7 @@ it.effect("BEH-BR-212: closed waits for the plugins and the base, and controls s
   const host = yield* Scope.provide(Bridger.make({ base: Bridger.base({ provides: [Db], build: Layer.effect(Db, Effect.as(logged("base released"), "x")) }) }), scope)
   yield* host.install(Plugin.fromLayer({ id: "p", requires: [Db], provides: [], build: Layer.effectDiscard(logged("plugin closed")) }))
   yield* host.awaitIdle()
-  const { closed } = yield* host.controls
+  const { closed } = yield* host.audit.controls
   const waiting = yield* Effect.forkChild(Effect.tap(closed, () => Effect.sync(() => { log.push("closed") })))
   for (let i = 0; i < 20; i++) yield* Effect.yieldNow
   expect(log).toEqual([])
@@ -79,7 +79,7 @@ it.effect("BEH-BR-212: closed waits for the plugins and the base, and controls s
   const tail = { state: "unwired" }
   expect(yield* Fiber.join(waiting)).toEqual(tail)
   expect(log).toEqual(["plugin closed", "base released", "closed"])
-  expect(yield* (yield* host.controls).closed).toEqual(tail)
+  expect(yield* (yield* host.audit.controls).closed).toEqual(tail)
 }))
 
 it.effect.each<Bridger.BridgerOptions>([
@@ -104,7 +104,7 @@ it.effect.each<readonly [string, unknown]>([
 
 it.effect("BEH-BR-011: a host does not come up without a port that it requires", () => Effect.gen(function* () {
   const gate = Layer.succeed(OperationGate, { authorize: () => Effect.void }), requires = [OperationGate] as const
-  const wired = Effect.flatMap(Bridger.Host, (host) => Effect.map(host.controls, ({ wired }) => wired.gate))
+  const wired = Effect.flatMap(Bridger.Host, (host) => Effect.map(host.audit.controls, ({ wired }) => wired.gate))
   expect(yield* wired.pipe(Effect.provide(Bridger.layer({ requires }).pipe(Layer.provide(gate))))).toBe(true)
   // Side by side the gate does not reach the host. The compiler says so, unless somebody goes around it.
   const beside = Layer.mergeAll(Bridger.layer(), gate)

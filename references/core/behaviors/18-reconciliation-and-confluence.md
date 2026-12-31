@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-BEH-18                                               |
-> | Revision       | 0.37                                                         |
+> | Revision       | 0.38                                                         |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.37 (2026-12-30): BEH-BR-155: `NotOwned` in place of `DuplicatePlugin`; an empty list is told of (CCR-BR-159)<br>0.36 (2026-12-30): BEH-BR-154: a list that removes all that another left says so; `ReplaceError` is gone (CCR-BR-158)<br>0.35 (2026-12-30): BEH-BR-154, 157: words for a replacement without a version, and for a refused entry (CCR-BR-157)<br>0.34 (2026-12-30): BEH-BR-153, 154: `retryFailed`; BEH-BR-156: removals that need not wait for each other do not (CCR-BR-156)<br>0.33 (2026-12-30): `DefinitionError` in place of `InstallError` (CCR-BR-154)<br>0.32 (2026-12-30): BEH-BR-157: `requireApplied` (CCR-BR-149)<br>0.31 (2026-12-30): BEH-BR-155: when two groups are the same definition (CCR-BR-145)<br>0.30 (2026-12-30): BEH-BR-157: `expectedActive` (CCR-BR-139)<br>0.29 (2026-12-29): `interceptions`, `mandatoryInterceptions`, `interceptionCatalog`, `mandatoryInterceptionIds` (CCR-BR-136)<br>0.28 (2026-12-29): BEH-BR-153: an entry with an unknown field is rejected (CCR-BR-131)<br>0.27 (2026-12-29): `atomic` is implemented and waits for the listed plugins; `settle` is dropped (CCR-BR-122)<br>0.26 (2026-12-29): a list is that of one realm: BEH-BR-153 an entry that names a realm is refused, `Desired.overlay` tells which changes found no entry; BEH-BR-155 the limits of the call count for each step, which is undone as a whole; BEH-BR-156 lists are serialized per realm (CCR-BR-112)<br>0.25 (2026-12-29): `mandatoryCatalog`, `mandatoryInterceptions`, `allowChildren` and `PolicyMismatch` exist (CCR-BR-107)<br>0.24 (2026-12-29): Lazy definitions and contract ranges exist; BEH-BR-160: `dormant` is read as what the function of the installed set gives, `waiting` too (CCR-BR-106)<br>0.23 (2026-12-29): Source: `Operations.ts` (CCR-BR-094)<br>0.22 (2026-12-29): Source: `Reconcile.ts` holds the whole call (CCR-BR-091)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-18) |
+> | Change History | 0.38 (2026-12-31): BEH-BR-153, 155: a list has a name; BEH-BR-157: `onFailure`, and a list that is not applied fails; the two warnings are gone (CCR-BR-167)<br>0.37 (2026-12-30): BEH-BR-155: `NotOwned` in place of `DuplicatePlugin`; an empty list is told of (CCR-BR-159)<br>0.36 (2026-12-30): BEH-BR-154: a list that removes all that another left says so; `ReplaceError` is gone (CCR-BR-158)<br>0.35 (2026-12-30): BEH-BR-154, 157: words for a replacement without a version, and for a refused entry (CCR-BR-157)<br>0.34 (2026-12-30): BEH-BR-153, 154: `retryFailed`; BEH-BR-156: removals that need not wait for each other do not (CCR-BR-156)<br>0.33 (2026-12-30): `DefinitionError` in place of `InstallError` (CCR-BR-154)<br>0.32 (2026-12-30): BEH-BR-157: `requireApplied` (CCR-BR-149)<br>0.31 (2026-12-30): BEH-BR-155: when two groups are the same definition (CCR-BR-145)<br>0.30 (2026-12-30): BEH-BR-157: `expectedActive` (CCR-BR-139)<br>0.29 (2026-12-29): `interceptions`, `mandatoryInterceptions`, `interceptionCatalog`, `mandatoryInterceptionIds` (CCR-BR-136)<br>0.28 (2026-12-29): BEH-BR-153: an entry with an unknown field is rejected (CCR-BR-131)<br>0.27 (2026-12-29): `atomic` is implemented and waits for the listed plugins; `settle` is dropped (CCR-BR-122)<br>0.26 (2026-12-29): a list is that of one realm: BEH-BR-153 an entry that names a realm is refused, `Desired.overlay` tells which changes found no entry; BEH-BR-155 the limits of the call count for each step, which is undone as a whole; BEH-BR-156 lists are serialized per realm (CCR-BR-112)<br>0.25 (2026-12-29): `mandatoryCatalog`, `mandatoryInterceptions`, `allowChildren` and `PolicyMismatch` exist (CCR-BR-107)<br>0.24 (2026-12-29): Lazy definitions and contract ranges exist; BEH-BR-160: `dormant` is read as what the function of the installed set gives, `waiting` too (CCR-BR-106)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-18) |
 
 ---
 
@@ -73,15 +73,14 @@ class PolicyMismatch extends Schema.TaggedError<PolicyMismatch>()("PolicyMismatc
   fields: Schema.Array(Schema.Literal("mandatoryInterceptionIds", "allowChildren"))   // the fields that differ
 }) {}
 
-interface ReconcileOptions extends StopOptions {   // `drain`, `onDrainTimeout`: for each plugin the list stops, whatever for (09, BEH-BR-085)
-  readonly scope?: string                // ownership scope, default "default"
+interface ReconcileOptions<Mode extends "fail" | "report" | "undo" = "fail"> extends StopOptions {   // `drain`, `onDrainTimeout`: for each plugin the list stops, whatever for (09, BEH-BR-085)
+  readonly onFailure?: Mode              // what the call does about a plugin that is not as the list wants it; default "fail" (BEH-BR-157)
+  readonly timeout?: Mode extends "report" ? never : Duration.Input   // for the wait until the listed plugins run
   readonly prune?: boolean               // default true
   readonly retryFailed?: boolean         // also start those that have failed and are as the list wants them; default false
   readonly pruneAcknowledgeLeaks?: boolean   // a prune remove whose own target's cleanup fails ends in the
                                          // system acknowledgement (06, BEH-BR-047); default false
   readonly expect?: ReconcilePlan        // apply this plan or nothing (32, BEH-BR-319)
-  readonly atomic?: boolean              // all entries or none: waits until the listed plugins have started, and
-                                         // undoes when one does not (32, BEH-BR-322); default false
   readonly cold?: boolean                // skip a handoff in every replace and restarting reconfigure
                                          // the reconcile issues (34, BEH-BR-353); default false
 }
@@ -110,10 +109,12 @@ interface ReconcileReport {
 
 interface Host {
   // also on a RealmHandle, whose union adds UnknownRealm (17, BEH-BR-147)
-  reconcile(desired: readonly DesiredPlugin[], options?: ReconcileOptions):
+  // `list` is the name of the list (BEH-BR-155)
+  reconcile<Mode = "fail">(list: string, desired: readonly DesiredPlugin[], options?: ReconcileOptions<Mode>):
     Effect.Effect<ReconcileReport,
       | Unattributed | ReasonRequired | AuditUnavailable | HostClosed | PlanStale
-      | ApplyRolledBack | PartialApply | WouldDeadlock>   // the last three only with atomic: true (32, BEH-BR-322, BEH-BR-324)
+      | EntriesRejected | NotActive | WouldDeadlock          // the first two only with "fail" (BEH-BR-157)
+      | ApplyRolledBack | PartialApply>                      // only with "undo" (32, BEH-BR-322, BEH-BR-324)
 }
 
 declare const Desired: {
@@ -395,7 +396,7 @@ G40.
 ```
 REQUIREMENT: With `retryFailed`, an entry without an action whose plugin has failed
              otherwise than in its cleanup MUST have the action `retry`, which is
-             listed in `retried`. With `atomic`, nothing has to be undone for it (CCR-BR-156).
+             listed in `retried`. With `onFailure: "undo"`, nothing has to be undone for it (CCR-BR-156).
 ```
 
 Without it, a list that is applied every minute would repeat a failing build every
@@ -407,12 +408,6 @@ REQUIREMENT: When an entry is replaced only because its definition is another ob
              says so (CCR-BR-157).
 ```
 
-```
-REQUIREMENT: When a list without a `scope` prunes, and has nothing in common with what is
-             installed of that scope, the host MUST log one warning that names the
-             realm and `scope`: it may be another list (CCR-BR-158).
-```
-
 ## BEH-BR-155: A reconcile scope owns what it installed, and prunes only that
 
 > **Invariant:** [INV-BR-021](../invariants.md#inv-br-021-reconcile-is-idempotent)
@@ -422,17 +417,18 @@ REQUIREMENT: When a list without a `scope` prunes, and has nothing in common wit
 
 ```
 REQUIREMENT: A plugin installed by `reconcile` MUST be recorded as owned by
-             `options.scope` (default "default") in the realm of the list for
-             as long as it stays installed. A scope of the same name in
-             another realm is another scope. Ownership MUST end when the plugin is removed by any
+             the list of that name, the first argument of the call, in the
+             realm of the list for as long as it stays installed. A list of
+             the same name in another realm is another list. The name MUST
+             be given: there is no default (CCR-BR-167). Ownership MUST end when the plugin is removed by any
              means. The snapshot entry of an owned plugin MUST carry the
-             owning scope in `scope`, set in the revision that registers the
+             name of the list in `scope`, set in the revision that registers the
              plugin and gone with the entry (04 — States and Snapshots,
              BEH-BR-027; CCR-BR-039).
 ```
 
 ```
-REQUIREMENT: With `prune` (default true), every plugin owned by the scope
+REQUIREMENT: With `prune` (default true), every plugin owned by the list
              in the realm of the list and absent from `desired` MUST be removed. Without `prune`, such
              plugins MUST be left untouched.
 ```
@@ -482,13 +478,13 @@ REQUIREMENT: With `pruneAcknowledgeLeaks: true`, a prune `remove` — or an
 
 ```
 REQUIREMENT: `reconcile` MUST NOT issue any action against a plugin that it
-             does not own under `options.scope`: neither prune it, nor
+             does not own under the name of the list: neither prune it, nor
              replace, reconfigure, disable or enable it. An entry that names
              such a plugin MUST be rejected with `NotOwned { id, realm, list, owner }`, where
-             `owner` says whether `install`, a list of another scope or a parent
+             `owner` says whether `install`, another list or a parent
              brought it (CCR-BR-159).
              This MUST hold at each action, not only for the diff: a plugin
-             that has left the scope since, though another one has its
+             that has left the list since, though another one has its
              name, is not found (`UnknownPlugin`) (CCR-BR-069).
 ```
 
@@ -508,14 +504,14 @@ prevent.
 so a `replace` of the same list stopped its plugin under others. A plugin
 drains for the same reason whatever stops it, so one pair of options serves
 all. The list as a whole is not undone when one step runs out of time: its
-steps are independent operations, and only `atomic` undoes one for another
+steps are independent operations, and only `onFailure: "undo"` undoes one for another
 (32 — Generic Gate and Plan). Since undoing leaves the plugin at work, a list
 that has changed its mind by the next run finds nothing in its way.
 
-```
-REQUIREMENT: An empty list of the default `scope` that prunes something MUST be told of in one
-             warning: it may be a list that was not read (CCR-BR-159).
-```
+**Settled here (CCR-BR-167).** The name was the option `scope`, "default" when it was left out, so
+two parts of a program that each applied a list without one removed each other's plugins. Two warnings
+guessed at that: an empty list, and a list that had nothing in common with the last one. With a name in
+every call there is nothing left to guess, and both are gone.
 
 ## BEH-BR-156: Execution order, serialization and completion
 
@@ -550,7 +546,7 @@ REQUIREMENT: `reconcile` MUST compute its diff against the host state at the
              action would close a cycle MUST be a validation-stage
              rejection with `DependencyCycle { path }`: it MUST cause no
              action, and `Host.plan` MUST list it in `rejected`
-             (BEH-BR-318), so that with `atomic` the call applies nothing
+             (BEH-BR-318), so that with `onFailure: "undo"` the call applies nothing
              (BEH-BR-322). The other checks that an `install`, `replace`
              or `enable` would meet (03 — Installation) MUST be made in the
              same pass and against the same state: the first of two entries
@@ -602,8 +598,9 @@ REQUIREMENT: A `reconcile` call's parent `requested` record MUST be enqueued
 ```
 REQUIREMENT: `reconcile` MUST return its report only after every action it
              issued has completed or been rejected. It MUST NOT wait for
-             activations to settle: as for `install`, activation outcomes are
-             state, read from snapshots. With `atomic` it does (32, BEH-BR-322).
+             activations to settle with `onFailure: "report"`: there, as for
+             `install`, activation outcomes are state, read from snapshots.
+             Else it does (BEH-BR-157, and 32, BEH-BR-322).
 ```
 
 ```
@@ -640,7 +637,7 @@ hidden: a `replace` that *narrows* a provider — a lower minor, fewer methods �
 while a listed dependent's *current* definition still needs what is taken
 away. Providers first refuses the provider's `replace`; the dependent's
 replacement must be registered first, which is a separate run (or, with
-`atomic`, an undo of the whole apply, 32 — Generic Gate and Plan,
+`onFailure: "undo"`, an undo of the whole apply, 32 — Generic Gate and Plan,
 BEH-BR-322). Ordering against the final state as a whole, rather than step
 by step, would need every check to run against a staged set — the
 alternative [ADR-BR-051](../decisions/051-atomic-bundle-apply.md) rejects.
@@ -683,7 +680,7 @@ REQUIREMENT: An entry whose action fails validation, fails configuration
              passes step 6 of BEH-BR-188 and then fails MUST be reported
              in `rejected` with the error, MUST receive no further actions in
              this call, and MUST NOT stop the other entries — except as
-             stated below for audit unavailability, and with `atomic`, where
+             stated below for audit unavailability, and with `onFailure: "undo"`, where
              the first rejection stops the apply and undoes it
              ([32 — Generic Gate and Plan](./32-generic-gate-and-plan.md),
              BEH-BR-322–326).
@@ -706,23 +703,37 @@ REQUIREMENT: `expectedActive` MUST hold, once each, every plugin that the list
 ```
 
 ```
-REQUIREMENT: `requireApplied(report)` MUST fail at once with
-             `EntriesRejected { rejected }` when the report has a rejected
-             entry, and MUST else answer as `requireActive` of its
-             `expectedActive` does (05, BEH-BR-040). Documentation MUST name
-             it, and not `requireActive`, as the way to learn whether a list
-             has come up (CCR-BR-149).
+REQUIREMENT: With `onFailure: "fail"`, the default, `reconcile` MUST make every
+             change that is possible, and MUST then fail at once with
+             `EntriesRejected { rejected }` when an entry was rejected; else
+             it MUST answer for the plugins of `expectedActive` as
+             `requireActive` does (05, BEH-BR-040), with `NotActive` when one
+             does not run and with `WouldDeadlock` when the caller is in its
+             way. What was changed MUST stay. With "report" it MUST NOT wait
+             and MUST NOT fail for an entry or a plugin. With "undo", 32 —
+             Generic Gate and Plan, BEH-BR-322, applies (CCR-BR-167).
+```
+
+```
+REQUIREMENT: `timeout` MUST limit the wait of "fail" and of "undo", counted
+             from the end of the changes: a plugin that is still on its way
+             then counts as one that does not run, with `timedOut` in the
+             `NotActive`. "report" MUST refuse the option, in its type and
+             with a defect. The type of the call MUST name only the errors
+             that its `onFailure` can have (CCR-BR-167).
 ```
 
 A plugin whose upgrade was refused still runs, as the version it was. So
 `requireActive(report.expectedActive)` succeeded after a deployment that had
-not happened. The report knows better, and `requireApplied` reads all of it.
+not happened. Until CCR-BR-167 the call itself succeeded too, and the application
+had to hand its report to `requireApplied` to learn of it; one that did not was told nothing.
 
 ```
 REQUIREMENT: Activation failures after a completed `install`, `replace`,
              `reconfigure` or `enable` MUST NOT be reported as rejections
-             of a call without `atomic` (32, BEH-BR-322);
-             they are plugin state (`failed`), exactly as for a direct call.
+             in the report of a call without `onFailure: "undo"` (32, BEH-BR-322);
+             they are plugin state (`failed`), exactly as for a direct call,
+             and with "fail" the call fails with `NotActive`.
 ```
 
 ```
@@ -730,7 +741,7 @@ REQUIREMENT: When an entry action's `requested` record cannot be written,
              that action MUST change nothing, `reconcile` MUST issue no
              further action, and the call MUST fail with `AuditUnavailable`.
              Entry actions already completed MUST remain applied and
-             recorded; they are not rolled back. With `atomic`, the call
+             recorded; they are not rolled back. With `onFailure: "undo"`, the call
              MUST instead fail with `PartialApply` naming them
              (32 — Generic Gate and Plan, BEH-BR-326).
 ```
@@ -743,7 +754,7 @@ REQUIREMENT: When the audit-degraded latch becomes set while a `reconcile` is
 ```
 
 ```
-REQUIREMENT: When host shutdown begins while a `reconcile` without `atomic`
+REQUIREMENT: When host shutdown begins while a `reconcile` without `onFailure: "undo"`
              is running, `reconcile` MUST issue no further action and MUST
              fail with `HostClosed`. Entry actions already completed MUST
              remain applied and recorded; an action already issued ends as
@@ -751,7 +762,7 @@ REQUIREMENT: When host shutdown begins while a `reconcile` without `atomic`
              BEH-BR-075). With a sink wired, the parent terminal record
              MUST be `failed` with `HostClosed`, written before the audit
              writer closes (12 — Shutdown and Hosting, BEH-BR-108). With
-             `atomic`, 32 — Generic Gate and Plan, BEH-BR-326, applies.
+             `onFailure: "undo"`, 32 — Generic Gate and Plan, BEH-BR-326, applies.
 ```
 
 The call-level errors are those that make the whole call impossible: the host
@@ -766,7 +777,7 @@ change cannot be recorded, continuing would only produce a run of further
 refusals or, worse, a partially recorded batch. The completed actions are not
 undone, because each is an ordinary operation with its own pair of records,
 and an automatic reversal would itself be an unrequested change — which is
-why reversal happens only when the caller asks for it with `atomic`, and even
+why reversal happens only when the caller asks for it with `onFailure: "undo"`, and even
 then not once the trail can no longer record it (BEH-BR-326). A caller that
 fails with `AuditUnavailable` reads the snapshot (and, once the sink is back,
 the trail) to see how far the batch went. (2) The latch is checked once for
@@ -813,7 +824,7 @@ REQUIREMENT: The `reconcile` call MUST run steps 1–3 of BEH-BR-188 (host
 REQUIREMENT: The attribution check of the call (step 2 of BEH-BR-188) MUST
              apply `requireReason` to `reconcile` and to every operation of
              a provisional diff computed against the host state at the
-             call — with `atomic`, also to every operation the undo of that
+             call — with `onFailure: "undo"`, also to every operation the undo of that
              diff could issue (32 — Generic Gate and Plan, BEH-BR-323). When
              any of them requires a reason and the context has none, the
              call MUST fail with `ReasonRequired` and MUST write no record.
@@ -919,7 +930,7 @@ REQUIREMENT: Running `reconcile(D, o)` and, after it completes with no
 
 ```
 REQUIREMENT: After `reconcile(D, o)` completes and the host is idle, the set
-             of plugins owned by `o.scope`, their definitions, their
+             of plugins owned by the list, their definitions, their
              overrides and their enabled flags MUST depend only on D — not on
              the edit history that led there — except as stated for failed
              plugins and refused digests in BEH-BR-160.
@@ -1056,7 +1067,7 @@ scenario once code exists; none has run.
 
 | Scenario | Check | Behaviours |
 | --- | --- | --- |
-| REQ-BR-098 | A list that installs a dependent before the provider replacement it needs, in any list order, converges in one run; removals and disable-first entries run dependents first, other changes providers first, ties in list order; `Host.plan` lists the same order; no lazy `load` is called to compute it; an entry that would close a dependency cycle is a validation-stage rejection (`DependencyCycle`) in the plan's `rejected`, and with `atomic` nothing is applied | BEH-BR-156, BEH-BR-317 |
+| REQ-BR-098 | A list that installs a dependent before the provider replacement it needs, in any list order, converges in one run; removals and disable-first entries run dependents first, other changes providers first, ties in list order; `Host.plan` lists the same order; no lazy `load` is called to compute it; an entry that would close a dependency cycle is a validation-stage rejection (`DependencyCycle`) in the plan's `rejected`, and with `onFailure: "undo"` nothing is applied | BEH-BR-156, BEH-BR-317 |
 | REQ-BR-101 | An entry's `mandatoryInterceptionIds` reach `InstallOptions.mandatoryInterceptions` from `interceptionCatalog` in order, with `allowChildren`; unknown or repeated ids give `InvalidDefinition`; a policy difference on an installed entry gives `PolicyMismatch` and no action; a catalog with an empty or repeated id fails construction | BEH-BR-153, BEH-BR-154 |
 
 _Previous: [17 — Realms and Interception](./17-realms-and-interception.md)_ · _Next: [19 — Contribution Registry](./19-contribution-registry.md)_

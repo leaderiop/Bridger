@@ -12,29 +12,31 @@ const said = <A, E, R>(call: Effect.Effect<A, E, R>) => Effect.map(Effect.exit(c
 describe("an option that does not exist", () => {
   it.effect("in an entry of a list refuses the entry, and starts nothing", () => Effect.gen(function* () {
     const host = yield* Bridger.make(), entry = { plugin: service("a", A, []), disable: true }, list = [entry, { plugin: service("b", B, []) }]
-    const report = yield* host.reconcile(list)
+    const report = yield* host.reconcile("default", list, { onFailure: "report" })
     expect(report).toMatchObject({ installed: [id("b")], rejected: [{ ...id("a"), reason: { _tag: "InvalidDefinition", reason: 'in its entry "disable" is none of allowChildren, config, disabled, mandatoryInterceptionIds, plugin' } }] })
     expect(states(yield* host.awaitIdle())).toEqual({ b: "active" })
     const patch = { id: "b", disable: true }, { entries } = Desired.overlay([{ plugin: service("b", B, []) }], [patch])
-    expect((yield* host.reconcile(entries)).rejected).toMatchObject([id("b")])
+    expect((yield* host.reconcile("default", entries, { onFailure: "report" })).rejected).toMatchObject([id("b")])
     // Nothing is misspelt in one that is merely absent.
-    expect((yield* host.reconcile([Object.assign({ plugin: service("b", B, []) }, { disable: undefined })])).rejected).toEqual([])
+    expect((yield* host.reconcile("default", [Object.assign({ plugin: service("b", B, []) }, { disable: undefined })], { onFailure: "report" })).rejected).toEqual([])
   }))
   it.effect("fails every call that takes options, and nothing has happened", () => Effect.gen(function* () {
-    const host = yield* Bridger.make(), a = service("a", A, []), handle = yield* host.install(a)
+    const host = yield* Bridger.make(), a = service("a", A, []), handle = yield* host.install(a), tenant = yield* host.realms.open("tenant", { isolate: [] })
     const calls: Record<string, Effect.Effect<unknown, unknown, Scope.Scope>> = {
-      install: host.install(service("b", B, []), misspelt), remove: host.remove("a", misspelt), replace: host.replace(a, { config: NextConfig.source, ...misspelt }), reconfigure: host.reconfigure("a", NextConfig.source, misspelt),
-      restart: host.restart("a", misspelt), disable: host.disable("a", misspelt), enable: host.enable("a", misspelt), retry: host.retry("a", misspelt), retryCleanup: host.retryCleanup("a", misspelt), abort: host.abort("a", misspelt),
-      use: host.use(A, Effect.succeed, misspelt), useAll: host.useAll({ A }, Effect.succeed, misspelt), reconcile: host.reconcile([], misspelt), requireActive: host.requireActive(["a"], misspelt),
-      defineRealm: host.defineRealm("acme", { isolate: [], ...misspelt }), retireRealm: host.retireRealm("acme", misspelt), shutdown: host.shutdown(misspelt), awaitIdle: host.awaitIdle(misspelt), "requireActive of a handle": handle.requireActive(misspelt),
-      requireApplied: Effect.flatMap(host.reconcile([]), (report) => host.requireApplied(report, misspelt)),
+      install: host.install(service("b", B, []), misspelt), remove: host.plugin("a").remove(misspelt), replace: host.plugin(a).replace(a, { config: NextConfig.source, ...misspelt }), reconfigure: host.plugin("a").reconfigure(NextConfig.source, misspelt),
+      restart: host.plugin("a").restart(misspelt), disable: host.plugin("a").disable(misspelt), enable: host.plugin("a").enable(misspelt), retry: host.plugin("a").retry(misspelt), retryCleanup: host.plugin("a").retryCleanup(misspelt), abort: host.plugin("a").abort(misspelt),
+      use: host.use(A, Effect.succeed, misspelt), useAll: host.useAll({ A }, Effect.succeed, misspelt), reconcile: host.reconcile("default", [], { onFailure: "report", ...misspelt }), requireActive: host.requireActive(["a"], misspelt),
+      "realms.open": host.realms.open("acme", { isolate: [], ...misspelt }), retire: tenant.retire(misspelt), shutdown: host.shutdown(misspelt), awaitIdle: host.awaitIdle(misspelt), "requireActive of a handle": handle.requireActive(misspelt),
       wake: Effect.flatMap(HostLink.reference, () => host.wake({ _tag: "OnService", serviceId: A.key }, misspelt)),
       "ContributionRegistry.make": ContributionRegistry.make({ name: "registry", ...misspelt })
     }
     for (const [name, call] of Object.entries(calls)) expect(yield* said(call), name).toMatch(new RegExp(`^Error: ${name.replace(" of a handle", "")}: the option "tiemout" is none of `))
+    // It does not wait, so there is nothing to limit.
+    const limited: object = { timeout: "1 second" }
+    expect(yield* said(host.reconcile("shop", [], { onFailure: "report", ...limited }))).toContain('the option "timeout" is none of')
     // Those of a stop mean nothing to a call that stops nothing.
     const drain: object = { drain: 1 }
-    expect(yield* said(host.enable("a", drain))).toContain('the option "drain" is none of context')
+    expect(yield* said(host.plugin("a").enable(drain))).toContain('the option "drain" is none of context')
     expect(states(yield* host.awaitIdle({ everyRealm: true }))).toEqual({ a: "active" })
   }))
   it.effect("fails the making of a host, also where it would switch attribution off", () => Effect.gen(function* () {
@@ -53,7 +55,7 @@ describe("an option that does not exist", () => {
       const parent = Plugin.fromLayer({ id: "parent", requires: [], provides: [], build: Layer.effectDiscard(Effect.flatMap(Plugin.Runtime, (runtime) => Effect.map(said(Effect.suspend(() => run(runtime))), (text) => { seen.push(text) }))) })
       yield* host.install(parent)
       yield* host.awaitIdle()
-      yield* host.remove("parent")
+      yield* host.plugin("parent").remove()
       return seen[0]
     })
     expect(yield* inBuild(({ install }) => install(service("kid", B, []), misspelt))).toContain("plugin parent installs kid: the option")

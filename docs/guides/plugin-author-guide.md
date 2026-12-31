@@ -154,7 +154,7 @@ that is its own, such as a nightly clean-up, wrap that in `asSelf` of
 | the name of an optional member is misspelt | `"example/store: make returns reader with hnit, which example/Reader does not have, and without hint: correct the name, or give the value the type of the service"` |
 | `requires: Mailer`, without brackets | `is missing the following properties from type 'readonly Key<unknown, unknown>[]'`: write `requires: [Mailer]` |
 | a definition in a variable, with `volatile` | `Type 'string' is not assignable to type`, and the name of a field: write `volatile: ["retries"] as const`, or make the definition in a function |
-| `host.replace(mailer)` for a plugin with a `config` | `Expected 2 arguments, but got 1`: say where the configuration comes from, `{ config: NextConfig.current }` or another |
+| `host.plugin("mailer").replace(mailer)` for a plugin with a `config` | `Expected 2 arguments, but got 1`: say where the configuration comes from, `{ config: NextConfig.current }` or another |
 | `reconfigure({ host: "a" })` | `'host' does not exist in type 'NextConfig'`: write `NextConfig.value({ host: "a", retries: 1 })` |
 | no `provides` | `"example/mailer: make returns a value, but the definition has no provides"` |
 
@@ -285,7 +285,7 @@ export const digest = Plugin.define({
 When the work can fail, `onFailure` says what happens to the plugin, and the compiler asks for it: with `"fail-plugin"` it
 fails too, and with `"ignore"` the failure is only logged. With `"restart"` the work begins again after 1, 2, 4, 8 and 16 seconds, and the
 next failure is the plugin's; a run that has lasted a minute begins the count anew. `schedule` and `resetAfter` say otherwise.
-`whenAvailable` asks for the same, and `start` always, as any work can crash. One failed job among many is seldom the end of the plugin. `host.inspect` lists all
+`whenAvailable` asks for the same, and `start` always, as any work can crash. One failed job among many is seldom the end of the plugin. `host.plugin(id).inspect` lists all
 of it. A bare fork has none of this. Do not wrap `background` in
 `Effect.scoped` inside a method: that scope ends with the call, and the work
 with it. The log then says that it was cut short.
@@ -367,7 +367,7 @@ const program = Effect.scoped(Effect.gen(function* () {
   const host = yield* Bridger.make()
   yield* host.install(devices)
   yield* host.requireActive(["devices", "devices/lamp"])
-  yield* host.remove("devices")
+  yield* host.plugin("devices").remove()
 }))
 await Effect.runPromise(program.pipe(Effect.provideService(References.MinimumLogLevel, "Error")))
 ```
@@ -432,9 +432,8 @@ const wrongPay = Plugin.define({ id: "example/pay", provides: { pay: WrongPayCon
 
 await Effect.runPromise(Effect.scoped(Effect.gen(function* () {
   const host = yield* Bridger.make()
-  yield* host.reconcile([{ plugin: pay }, { plugin: shop }])
-  yield* host.requireActive(["example/pay", "example/shop"])
-  yield* Console.log((yield* Effect.flip(host.replace(wrongPay))).message)
+  yield* host.reconcile("app", [{ plugin: pay }, { plugin: shop }])
+  yield* Console.log((yield* Effect.flip(host.plugin("example/pay").replace(wrongPay))).message)
 })).pipe(Effect.provideService(References.MinimumLogLevel, "Warn")))
 ```
 
@@ -687,11 +686,10 @@ const discount = Plugin.define({ id: "example/discount", requires: [PricesExtens
 
 await Effect.runPromise(Effect.scoped(Effect.gen(function* () {
   const host = yield* Bridger.make()
-  yield* host.reconcile([{ plugin: prices }, { plugin: discount }])
-  yield* host.requireActive(["example/prices", "example/discount"])
+  yield* host.reconcile("shop", [{ plugin: prices }, { plugin: discount }])
   const price = host.use(Prices, (service) => service.priceOf("book"))
   console.log(yield* price)
-  yield* host.remove("example/discount")
+  yield* host.plugin("example/discount").remove()
   console.log(yield* price)
 })).pipe(Effect.provideService(References.MinimumLogLevel, "Warn")))
 ```

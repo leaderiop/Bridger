@@ -2,7 +2,9 @@
 import { Context, Schema, type Effect, type Stream } from "effect"
 import type { Annotations } from "./Annotations.js"
 import type { ResolutionRefused } from "./Errors.js"
+import type { PluginControl } from "./Handle.js"
 import type { Consumer } from "./Interception.js"
+import type { PluginId } from "./Snapshot.js"
 
 /** How a service is asked for: by `requires`, by `Plugin.Optional` or `whenAvailable`, or by `Host.use`, `useAll` or `lease`. */
 export const Route = Schema.Literals(["required", "optional", "whenAvailable", "use", "useAll", "lease"])
@@ -21,12 +23,17 @@ export interface ResolutionRequest {
   readonly annotations: Annotations
 }
 
-/** All of a service, or some of its members by name. */
+type Works = ((...args: never) => unknown) | Effect.Effect<unknown, unknown, unknown> | Stream.Stream<unknown, unknown, unknown>
+/** What a grant can name of a member: the parts of a group, and of a handle that the host gives. */
+type Parts<M> = M extends (...args: never) => infer Given ? (Given extends PluginControl ? Exclude<keyof Given, keyof PluginId> & string : never)
+  : M extends ReadonlyArray<unknown> ? never : M extends { readonly [K in keyof M]: Works } ? keyof M & string : never
+type MemberName<S> = { readonly [K in keyof S & string]: K | `${K}.${Parts<S[K]>}` }[keyof S & string]
+/** All of a service, or some of its members by name. "orders.list" is a part of the member `orders`, which has several under one name; and "plugin.restart" of the host is what can be done with a plugin that `plugin` gives. */
 export interface Grant { readonly serviceId: string; readonly members: "all" | ReadonlyArray<string> }
 export const Grant = {
   all: (key: Context.Key<unknown, unknown>): Grant => ({ serviceId: key.key, members: "all" }),
   /** The compiler checks the names against the service. */
-  of: <S>(key: Context.Key<unknown, S>, { methods }: { readonly methods: ReadonlyArray<keyof S & string> }): Grant => ({ serviceId: key.key, members: [...methods] })
+  of: <S>(key: Context.Key<unknown, S>, { methods }: { readonly methods: ReadonlyArray<MemberName<NoInfer<S>>> }): Grant => ({ serviceId: key.key, members: [...methods] })
 }
 
 /** As errors, events and `ResolveAgain` name a consumer. */

@@ -27,11 +27,10 @@ const counter = (version: string) => Plugin.define({
 await Effect.runPromise(Effect.scoped(Effect.gen(function* () {
   const host = yield* Bridger.make()
   const next = Effect.flatMap(host.use(Counter, (counter) => counter.next), Console.log)
-  yield* host.reconcile([{ plugin: count }, { plugin: counter("1.0.0") }])
-  yield* host.requireActive(["example/count", "example/counter"])
+  yield* host.reconcile("app", [{ plugin: count }, { plugin: counter("1.0.0") }])
   yield* next
   yield* next
-  yield* host.replace(counter("2.0.0"))
+  yield* host.plugin("example/counter").replace(counter("2.0.0"))
   yield* host.requireActive(["example/counter"])
   yield* next
 })).pipe(Effect.provideService(References.MinimumLogLevel, "Warn")))

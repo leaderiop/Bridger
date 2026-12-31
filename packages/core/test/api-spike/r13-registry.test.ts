@@ -20,10 +20,10 @@ it.effect("two authors, one list: order, the feed, and removal with the contribu
   yield* installed(host, [menu(), shell(screens), contributor("orders", { priority: 2 }), contributor("customers", { priority: 1 })])
   yield* settle
   expect(screens.at(-1)).toEqual(["customers", "orders"])
-  yield* host.remove("customers")
+  yield* host.plugin("customers").remove()
   yield* settle
   expect(screens.at(-1)).toEqual(["orders"])
-  expect((yield* host.inspect("orders")).contributions).toEqual([{ registry: "menu", id: "orders/open", policed: false }])
+  expect((yield* host.plugin("orders").inspect).contributions).toEqual([{ registry: "menu", id: "orders/open", policed: false }])
 }))
 
 it.effect(" a duplicate fails the second author, and the snapshot says of which entry", () => Effect.gen(function* () {
@@ -39,7 +39,7 @@ it.effect("problem 1: an entry that runs keeps the database of its contributor o
   yield* installed(host, [menu(), contributor("orders", { seen, work: Deferred.await(open) })])
   const clicked = yield* Effect.forkChild(click(host, "orders/open"))
   yield* settle
-  const removing = yield* Effect.forkChild(host.remove("orders"))
+  const removing = yield* Effect.forkChild(host.plugin("orders").remove())
   yield* settle
   expect([seen.isOpen, removing.pollUnsafe()]).toEqual([true, undefined])
   yield* Deferred.succeed(open, undefined)
@@ -53,7 +53,7 @@ it.effect("problem 1, still there for who runs what `view` gave", () => Effect.g
   const { entries } = yield* host.use(Menu, (items) => items.view)
   const clicked = yield* Effect.forkChild(Effect.exit(Effect.forEach(entries, (x) => x.value.run)))
   yield* settle
-  yield* host.remove("orders")
+  yield* host.plugin("orders").remove()
   yield* Deferred.succeed(open, undefined)
   expect(String(yield* Fiber.join(clicked))).toContain("the database is closed")
 }))
@@ -61,7 +61,7 @@ it.effect("problem 1, still there for who runs what `view` gave", () => Effect.g
 it.effect("problem 2: the renderer restarts, and no contributor does", () => Effect.gen(function* () {
   const seen = unseen(), screens: Array<ReadonlyArray<string>> = [], host = yield* Bridger.make()
   yield* installed(host, [menu(), shell(screens), contributor("orders", { seen })])
-  yield* host.restart("shell")
+  yield* host.plugin("shell").restart()
   yield* host.awaitIdle()
   yield* settle
   expect([seen.builds, screens.at(-1)]).toEqual([1, ["orders"]])
@@ -70,7 +70,7 @@ it.effect("problem 2: the renderer restarts, and no contributor does", () => Eff
 it.effect("problem 2, still there when the renderer provides the registry itself", () => Effect.gen(function* () {
   const seen = unseen(), host = yield* Bridger.make()
   yield* installed(host, [menu(), contributor("orders", { seen })])
-  yield* host.restart("menu")
+  yield* host.plugin("menu").restart()
   yield* host.awaitIdle()
   expect(seen.builds).toBe(2)
 }))
@@ -89,7 +89,7 @@ it.effect("problem 2, solved also there by a contributor that takes the menu as 
   expect(yield* states(host)).toEqual({ orders: "active" })
   yield* installed(host, [menu()])
   yield* settle
-  yield* host.restart("menu")
+  yield* host.plugin("menu").restart()
   yield* host.awaitIdle()
   yield* settle
   expect([builds, yield* click(host, "orders/open")]).toEqual([1, "saved"])
@@ -103,7 +103,7 @@ const removedWhile = (work: "20 seconds" | "40 seconds", options?: { readonly dr
   yield* installed(host, [menu(), contributor("orders", { work: Effect.sleep(work) })])
   const clicked = yield* Effect.forkChild(Effect.exit(click(host, "orders/open")))
   yield* settle
-  const removing = yield* Effect.forkChild(Effect.exit(host.remove("orders", options)))
+  const removing = yield* Effect.forkChild(Effect.exit(host.plugin("orders").remove(options)))
   yield* settle
   return { host, clicked, removing }
 })
@@ -137,7 +137,7 @@ const Uninstall = Event.parallel<void, string>("shell/uninstall")
 /** How `host.remove` ends when an entry, or a listener, of the plugin calls it. */
 const uninstalledBy = (use: (host: Bridger.Host) => Effect.Effect<unknown, unknown>) => Effect.gen(function* () {
   const host = yield* Bridger.make(), answers: Array<Exit.Exit<unknown, unknown>> = []
-  const work = Effect.exit(host.remove("orders")).pipe(Effect.map((exit) => { answers.push(exit); return "asked" }))
+  const work = Effect.exit(host.plugin("orders").remove()).pipe(Effect.map((exit) => { answers.push(exit); return "asked" }))
   yield* installed(host, [menu(), Plugin.fromLayer({
     id: "orders", requires: [Menu, Bridger.Events], provides: [],
     build: Layer.effectDiscard(Effect.gen(function* () {
@@ -161,22 +161,22 @@ it.effect("an entry that removes its own plugin is refused at once, as a listene
 // ---- tenants
 it.effect("a registry of the application serves all tenants, and each sees its own entries (it was gap 3)", () => Effect.gen(function* () {
   const host = yield* Bridger.make({ base: Bridger.base({ provides: [Menu], build: Layer.effect(Menu, ContributionRegistry.make<MenuItem>({ name: "menu" })) }) })
-  for (const name of ["acme", "globex"]) yield* (yield* host.defineRealm(name, { isolate: [] })).install(contributor("orders"))
+  for (const name of ["acme", "globex"]) yield* (yield* host.realms.open(name, { isolate: [] })).install(contributor("orders"))
   yield* host.awaitIdle({ everyRealm: true })
   expect(yield* states(host)).toEqual({ "acme:orders": "active", "globex:orders": "active" })
-  const seen = yield* (yield* host.realm("globex")).use(Menu, (items) => items.view)
+  const seen = yield* (yield* host.realms.get("globex")).use(Menu, (items) => items.view)
   expect(seen.entries.map((x) => x.owner?.realm)).toEqual(["globex"])
 }))
 it.effect("tenants, with the registry provided by a plugin in each realm: nothing is shared", () => Effect.gen(function* () {
   const host = yield* Bridger.make({ shared: [] })
   for (const name of ["acme", "globex"]) {
-    const realm = yield* host.defineRealm(name, { isolate: [Menu] })
+    const realm = yield* host.realms.open(name, { isolate: [Menu] })
     yield* realm.install(menu())
     yield* realm.install(contributor("orders"))
   }
   yield* host.awaitIdle({ everyRealm: true })
-  yield* (yield* host.realm("acme")).remove("orders")
-  const items = (name: string) => Effect.flatMap(host.realm(name), (realm) => realm.use(Menu, (m) => Effect.map(m.view, ({ entries }) => entries.map((x) => x.owner?.realm))))
+  yield* (yield* host.realms.get("acme")).plugin("orders").remove()
+  const items = (name: string) => Effect.flatMap(host.realms.get(name), (realm) => realm.use(Menu, (m) => Effect.map(m.view, ({ entries }) => entries.map((x) => x.owner?.realm))))
   expect([yield* items("acme"), yield* items("globex")]).toEqual([[], ["globex"]])
 }))
 

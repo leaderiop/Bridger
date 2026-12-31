@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-ADR-044                                              |
-> | Revision       | 0.3                                                          |
+> | Revision       | 0.4                                                          |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Proposed — amends ADR-BR-029; amended by ADR-BR-054          |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Architecture Decision Record                                 |
-> | Change History | 0.3 (2026-11-08): Amended by ADR-BR-054; bounded hand-off queue, CapabilityPolicy.changes, entry kinds (CCR-BR-026)<br>0.2 (2026-11-08): the port never receives an actor (stated with the route for companions); `contract` is `{ name, version }`; one member set for narrowing (CCR-BR-022)<br>0.1 (2026-11-08): Initial draft (CCR-BR-018) |
+> | Change History | 0.4 (2026-12-31): amended by ADR-BR-059 (CCR-BR-167)<br>0.3 (2026-11-08): Amended by ADR-BR-054; bounded hand-off queue, CapabilityPolicy.changes, entry kinds (CCR-BR-026)<br>0.2 (2026-11-08): the port never receives an actor (stated with the route for companions); `contract` is `{ name, version }`; one member set for narrowing (CCR-BR-022)<br>0.1 (2026-11-08): Initial draft (CCR-BR-018) |
 
 ---
 
@@ -51,6 +51,10 @@ Deployments want to narrow what each consumer can call on a service and to keep 
 - The call log sees only calls made through captured services.
 
 **Trade-off accepted**: two small ports with no default, in exchange for grants and logs that only become a boundary where the consumer runs out of process.
+
+**Amendments (2026-12-31, CCR-BR-167)**:
+
+- A grant can name a part of a member, one level deep ([ADR-BR-059](./059-one-place-per-operation.md)). With all that is done to one plugin on its handle, `plugin` alone would have been all or nothing.
 
 ## References
 

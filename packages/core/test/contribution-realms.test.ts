@@ -15,7 +15,7 @@ const adds = (name: string, ...items: ReadonlyArray<string>) => Plugin.define({ 
 /** Two tenants with a page of the same id each, and one page that is for all. */
 const tenants = Effect.gen(function* () {
   const menu = yield* ContributionRegistry.make<string>({ name: "menu" }), host = yield* Bridger.make({ base: based(Menu, menu) })
-  const [acme, beta] = [yield* host.defineRealm("acme", { isolate: [Look] }), yield* host.defineRealm("beta", { isolate: [Look] })]
+  const [acme, beta] = [yield* host.realms.open("acme", { isolate: [Look] }), yield* host.realms.open("beta", { isolate: [Look] })]
   yield* host.install(adds("shared", "home"))
   for (const realm of [acme, beta]) yield* realm.install(adds("pages", "settings"))
   yield* host.awaitIdle({ everyRealm: true })
@@ -35,7 +35,7 @@ it.effect("BEH-BR-163, 165: each realm sees its own contributions and those for 
   expect(yield* host.use(Menu, valuesOf)).toEqual(["home of default"])
   expect(yield* errorOf(menu.use("settings", Effect.succeed))).toMatchObject({ _tag: "ContributionUnavailable" })
   // One that goes takes nothing of the other with it.
-  yield* acme.remove("pages")
+  yield* acme.plugin("pages").remove()
   expect([yield* valuesOf(its), yield* valuesOf(menu.forRealm("beta"))]).toEqual([["home of default"], ["home of default", "settings of beta"]])
 }))
 
@@ -68,7 +68,7 @@ it.effect("BEH-BR-168: a broker sends a call to an implementation of the realm i
     const { plugin } = yield* Plugin.Runtime
     yield* registry.add("bank", { charge: () => Effect.succeed(`bank of ${plugin.realm}`) }, { implements: paying })
   }))
-  const [acme, beta] = [yield* host.defineRealm("acme", { isolate: [] }), yield* host.defineRealm("beta", { isolate: [] })]
+  const [acme, beta] = [yield* host.realms.open("acme", { isolate: [] }), yield* host.realms.open("beta", { isolate: [] })]
   for (const realm of [acme, beta]) yield* realm.install(pays)
   yield* host.awaitIdle({ everyRealm: true })
   const charge = ({ charge }: PayShape) => charge(1)
@@ -83,7 +83,7 @@ it.effect("BEH-BR-236: only the contributions of a realm, and those for all, are
     const { plugin } = yield* Plugin.Runtime
     yield* registry.add(id, { charge: () => Effect.succeed(`${id} of ${plugin.realm}`) }, { implements: proposing })
   }))
-  const [acme, beta] = [yield* host.defineRealm("acme", { isolate: [] }), yield* host.defineRealm("beta", { isolate: [] })]
+  const [acme, beta] = [yield* host.realms.open("acme", { isolate: [] }), yield* host.realms.open("beta", { isolate: [] })]
   yield* host.install(pays("all"))
   for (const realm of [acme, beta]) yield* realm.install(pays("bank"))
   yield* host.awaitIdle({ everyRealm: true })
@@ -106,7 +106,7 @@ it.effect("BEH-BR-163: `arrange` renames, moves and hides entries, wherever they
   expect((yield* menu.view).entries.map(({ id, priority, value }) => [id, priority, value])).toEqual([["home", 0, "home of default, by pages"], ["own", 0, "own, by us"], ["last", 9, "last of default"]])
   expect([yield* menu.get("secret"), yield* errorOf(menu.use("secret", Effect.succeed)), yield* menu.use("home", Effect.succeed)]).toMatchObject([Option.none(), { _tag: "ContributionUnavailable" }, "home of default, by pages"])
   expect(failureOf(yield* Effect.exit(menu.add("secret", "mine")))).toMatchObject({ _tag: "DuplicateContribution", owner: { id: "pages" } })
-  yield* host.remove("pages")
+  yield* host.plugin("pages").remove()
   yield* menu.add("secret", "mine")
   const odd = yield* ContributionRegistry.make<string>({ name: "odd", arrange: ({ value }) => Option.some({ value, priority: NaN }) })
   expect(failureOf(yield* Effect.exit(odd.add("x", "x")))).toMatchObject({ message: "registry odd: arrange of the registry gives x a priority that is no finite number" })
@@ -120,7 +120,7 @@ it.effect("BEH-BR-250: a list shows what sleeping plugins declare in the place t
       const code = { ...Plugin.define({ id, requires: [Menu] }, () => Effect.flatMap(Menu, (menu) => menu.add(id, `page ${id}`, { priority: 5 }))), meta: { version: "1.0.0" } }
       return Plugin.lazy({ manifest: Manifest.of(code, { ...(contributions && { contributions }) }), load: Effect.succeed(code) })
     }
-    const acme = yield* host.defineRealm("acme", { isolate: [] }), linked = Effect.provideService(HostLink.reference, Option.some(host.link))
+    const acme = yield* host.realms.open("acme", { isolate: [] }), linked = Effect.provideService(HostLink.reference, Option.some(host.link))
     const seen: Array<ReadonlyArray<string>> = []
     const told = (all: ReadonlyArray<ContributionRegistry.Listed<string, typeof Title.Type>>) => all.map((x) => x._tag === "Present" ? `${x.entry.id}: ${x.entry.value}` : `${x.id}: ${x.target.title}?`)
     const now = (from: ContributionRegistry.RegistryReader<string>) => Effect.map(Stream.runHead(ContributionRegistry.listing(from, Title)), (x) => told(Option.getOrThrow(x)))

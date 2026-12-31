@@ -59,8 +59,7 @@ await Effect.runPromise(Effect.scoped(Effect.gen(function* () {
   const host = yield* Bridger.make({
     base: Bridger.base({ provides: [Discounts, Rules], build: Layer.merge(Layer.effect(Discounts, Discounts.make()), Layer.effect(Rules, Rules.make())) })
   })
-  yield* host.reconcile([{ plugin: promotion }, { plugin: minimum }, { plugin: slow }])
-  yield* host.requireActive(["shop/promotion", "shop/minimum", "shop/slow"])
+  yield* host.reconcile("shop", [{ plugin: promotion }, { plugin: minimum }, { plugin: slow }])
   yield* Console.log(yield* checkout(host, 200))
   yield* Console.log(yield* checkout(host, 5))
   yield* Console.log(yield* checkout(host, 5000))

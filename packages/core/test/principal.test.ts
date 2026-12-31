@@ -27,7 +27,7 @@ it.effect("BEH-BR-257: each run has a principal of its own, frozen, with the rev
   yield* host.install(leaky(runtimes))
   yield* host.awaitIdle()
   const [first] = yield* started
-  yield* host.restart("leaky")
+  yield* host.plugin("leaky").restart()
   yield* host.awaitIdle()
   const [second] = yield* started, principals = runtimes.map(({ principal }) => principal)
   expect(principals).toEqual([{ ...REF, revision: first }, { ...REF, revision: second }])
@@ -48,7 +48,7 @@ it.effect("BEH-BR-257: a build that takes the place of another has a revision of
   })) })
   yield* host.install(slow)
   yield* settle
-  yield* fork(host.restart("slow"))
+  yield* fork(host.plugin("slow").restart())
   yield* Deferred.succeed(gate, undefined)
   yield* host.awaitIdle()
   expect(runs).toHaveLength(2)
@@ -77,7 +77,7 @@ it.effect("BEH-BR-257: a principal that no host has made is a defect of whoever 
     const forged = { _tag: "PrincipalForged", id: claim === "leaky" ? "unknown" : "leaky" }
     expect(failureOf(yield* Effect.exit(claiming(claim)(CurrentPlugin.get)))).toMatchObject(forged)
     expect(failureOf(yield* Effect.exit(claiming(claim)(CurrentPlugin.require)))).toMatchObject(forged)
-    expect(failureOf(yield* Effect.exit(claiming(claim)(host.remove("leaky"))))).toMatchObject(forged)
+    expect(failureOf(yield* Effect.exit(claiming(claim)(host.plugin("leaky").remove())))).toMatchObject(forged)
   }
   yield* Effect.exit(claiming("leaky")(CurrentPlugin.get)).pipe(Effect.provide(layer))
   expect(lines).toEqual([expect.stringMatching(/^Error Bridger: .*unknown/)])
@@ -88,13 +88,13 @@ it.effect("BEH-BR-257: nobody acts for a run that is over, though it can still b
   const { records, wired } = audit(), runtimes: Array<Plugin.RuntimeShape> = []
   let closing: Effect.Effect<unknown, unknown> = Effect.void
   const { host } = yield* wired(installed([service("a", A, []), leaky(runtimes, "leaky", Effect.suspend(() => closing))])), { asSelf, principal } = the(runtimes[0])
-  closing = host.disable("a", by("last"))
+  closing = host.plugin("a").disable(by("last"))
   yield* next(records)
-  yield* host.disable("leaky", by("1"))
+  yield* host.plugin("leaky").disable(by("1"))
   expect((yield* next(records)).filter(({ correlationId, phase }) => correlationId === "last" && phase !== "system")).toMatchObject([{ phase: "requested", onBehalfOf: REF }, { phase: "completed", onBehalfOf: REF }])
   const retired = { _tag: "PrincipalRetired", id: "leaky" }
   expect(failureOf(yield* Effect.exit(asSelf(Effect.void)))).toMatchObject(retired)
-  expect(failureOf(yield* Effect.exit(claiming(principal)(host.enable("a"))))).toMatchObject(retired)
+  expect(failureOf(yield* Effect.exit(claiming(principal)(host.plugin("a").enable())))).toMatchObject(retired)
   expect(yield* claiming(principal)(acting)).toBe("leaky")
   expect(yield* next(records)).toEqual([])
 }))
@@ -103,11 +103,11 @@ it.effect("BEH-BR-257: a cleanup that runs again acts for the run that it cleans
   const { records, wired } = audit(), runtimes: Array<Plugin.RuntimeShape> = [], seen: Array<string> = []
   let closing: Effect.Effect<unknown, unknown> = Effect.fail("stuck")
   const { host } = yield* wired(installed([service("a", A, []), leaky(runtimes, "leaky", Effect.suspend(() => closing))])), { asSelf } = the(runtimes[0])
-  expect(yield* errorOf(host.disable("leaky"))).toMatchObject({ _tag: "CleanupError" })
+  expect(yield* errorOf(host.plugin("leaky").disable())).toMatchObject({ _tag: "CleanupError" })
   expect(Exit.isFailure(yield* Effect.exit(asSelf(Effect.void)))).toBe(true)
   yield* next(records)
-  closing = Effect.andThen(Effect.map(acting, (who) => { seen.push(who) }), host.disable("a", by("again")))
-  yield* host.retryCleanup("leaky")
+  closing = Effect.andThen(Effect.map(acting, (who) => { seen.push(who) }), host.plugin("a").disable(by("again")))
+  yield* host.plugin("leaky").retryCleanup()
   expect(seen).toEqual(["leaky"])
   expect((yield* next(records)).find(({ correlationId }) => correlationId === "again")).toMatchObject({ onBehalfOf: REF })
   expect(failureOf(yield* Effect.exit(asSelf(Effect.void)))).toMatchObject({ _tag: "PrincipalRetired" })
@@ -119,21 +119,21 @@ it.effect("BEH-BR-259: the gate and every record of a change name the plugin tha
   const runtimes: Array<Plugin.RuntimeShape> = [], tuned = Plugin.fromLayer({ id: "tuned", requires: [], provides: [], config: Schema.Struct({ n: Schema.Number }), build: Layer.empty })
   const { host } = yield* stamped(wired(guarded(installed([leaky(runtimes), digested("1")])))), events: Array<HostEvent> = yield* recorder(host), { asSelf, principal } = the(runtimes[0])
   yield* Effect.all([next(asked), next(records)])
-  yield* host.disable("a", by("app"))
+  yield* host.plugin("a").disable(by("app"))
   expect([...(yield* next(asked)), ...(yield* next(records))].filter((x) => "onBehalfOf" in x)).toEqual([])
-  yield* asSelf(host.enable("a", because("1", "again")))
+  yield* asSelf(host.plugin("a").enable(because("1", "again")))
   const { revision } = principal, onBehalfOf = { ...REF, revision }
   expect(yield* next(asked)).toEqual([expect.objectContaining({ operation: "enable", onBehalfOf })])
   const all = yield* next(records)
   expect(all.filter(({ phase }) => phase !== "system").map((r) => [r.phase, r.onBehalfOf])).toEqual([["requested", onBehalfOf], ["completed", onBehalfOf]])
   expect(all.filter(({ phase, onBehalfOf }) => phase === "system" && onBehalfOf)).toEqual([])
   refuse = true
-  expect(yield* errorOf(asSelf(host.disable("a")))).toMatchObject({ _tag: "OperationRejected" })
+  expect(yield* errorOf(asSelf(host.plugin("a").disable()))).toMatchObject({ _tag: "OperationRejected" })
   expect(yield* next(records)).toMatchObject([{ phase: "rejected", onBehalfOf }])
   refuse = false
-  yield* asSelf(host.remove("a"))
+  yield* asSelf(host.plugin("a").remove())
   yield* next(records)
-  for (const version of ["2", "3"]) yield* asSelf(host.reconcile([{ plugin: digested(version) }, { plugin: tuned, config: { n: 1 } }], by(version)))
+  for (const version of ["2", "3"]) yield* asSelf(host.reconcile("default", [{ plugin: digested(version) }, { plugin: tuned, config: { n: 1 } }], { onFailure: "report", ...by(version) }))
   const listed = (yield* next(records)).filter(({ phase }) => phase !== "system")
   expect(listed.map((r) => r.operation)).toEqual(expect.arrayContaining(["reconcile", "replace", "install"]))
   expect(listed.filter((r) => r.onBehalfOf === undefined)).toEqual([])
@@ -144,7 +144,7 @@ it.effect("BEH-BR-259: a plugin is no actor", () => Effect.gen(function* () {
   const runtimes: Array<Plugin.RuntimeShape> = [], { host } = yield* closable({ attribution: { require: true } })
   yield* host.install(leaky(runtimes), by("1"))
   yield* host.awaitIdle()
-  expect(yield* errorOf(the(runtimes[0]).asSelf(host.disable("leaky")))).toMatchObject({ _tag: "Unattributed" })
+  expect(yield* errorOf(the(runtimes[0]).asSelf(host.plugin("leaky").disable()))).toMatchObject({ _tag: "Unattributed" })
 }))
 
 it.effect("BEH-BR-190, 223: a plugin that would close the host must have leave to, and the application need not", () => Effect.gen(function* () {
@@ -166,7 +166,7 @@ it.effect("BEH-BR-258: what the application has given the host runs for no plugi
   const { asSelf } = the(runtimes[0])
   yield* asSelf(host.install(tuned, { ...by("1"), config: { n: 1 } }))
   yield* host.awaitIdle()
-  yield* asSelf(host.reconfigure("tuned", NextConfig.value({ n: 2 }), by("2")))
+  yield* asSelf(host.plugin("tuned").reconfigure(NextConfig.value({ n: 2 }), by("2")))
   yield* settle
   yield* fork(asSelf(host.shutdown(by("3"))))
   yield* settle

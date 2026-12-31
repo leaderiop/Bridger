@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-BEH-24                                               |
-> | Revision       | 0.25                                                         |
+> | Revision       | 0.26                                                         |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.25 (2026-12-30): BEH-BR-212: `controls` shows `timeouts` and `limits` in groups, and all of them (CCR-BR-161)<br>0.24 (2026-12-30): BEH-BR-212: `controls` shows `concurrency` and the limits of a stop (CCR-BR-155)<br>0.23 (2026-12-30): BEH-BR-212: `mandatory` says what nobody provides (CCR-BR-142)<br>0.22 (2026-12-29): `callLog` and the ports of 29 exist (CCR-BR-108)<br>0.21 (2026-12-29): BEH-BR-212: the ports of 28 and 29 are in `wired`, and `mandatory` beside it (CCR-BR-107)<br>0.20 (2026-12-29): BEH-BR-212: `CloseTail` is one state with its numbers (CCR-BR-081)<br>0.19 (2026-12-28): BEH-BR-209 durations use monotonic time; BEH-BR-210 an `IdGenerator` that fails (CCR-BR-065)<br>0.18 (2026-12-28): Source: `wired.fingerprinter` and `fingerprintTimeout` exist (CCR-BR-059)<br>0.17 (2026-12-28): Source: `wired.gate` and `gateTimeout` exist (CCR-BR-058)<br>0.16 (2026-12-28): Source: `auditSeq`, `verifyAuditSequence` and the fields of `HostControls` that concern the sink and attribution exist (CCR-BR-057)<br>0.15 (2026-12-28): `HostControls.staleFailureLimit` exists (CCR-BR-049)<br>0.14 (2026-12-28): `controls` is a value; its first fields exist (CCR-BR-048)<br>0.13 (2026-12-27): `IdGenerator.ts` exists (CCR-BR-045)<br>0.13 (2026-11-22): `staleFailureLimit` in the controls (improvement report 01, R1)<br>0.12 (2026-11-11): BEH-BR-212 the prose of close-flush losses that set `CloseTail.auditDegraded` names `shutdown`'s own `requested` record, as BEH-BR-213 does (CL2) (SPEC-AUDIT-08) (CCR-BR-040)<br>0.11 (2026-11-11): BEH-BR-212 `HostControlsData` declared as the JSON encoding of `HostControls` without `closed`, durations in milliseconds and "forever" as the string, with a requirement (CL3); BEH-BR-213 `shutdown`'s own `requested` record unwritten at close is signalled by `CloseTail.auditDegraded` (CL1) (SPEC-AUDIT-07) (CCR-BR-039)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-24) |
+> | Change History | 0.26 (2026-12-31): the operations have their places (ADR-BR-059) (CCR-BR-167)<br>0.25 (2026-12-30): BEH-BR-212: `controls` shows `timeouts` and `limits` in groups, and all of them (CCR-BR-161)<br>0.24 (2026-12-30): BEH-BR-212: `controls` shows `concurrency` and the limits of a stop (CCR-BR-155)<br>0.23 (2026-12-30): BEH-BR-212: `mandatory` says what nobody provides (CCR-BR-142)<br>0.22 (2026-12-29): `callLog` and the ports of 29 exist (CCR-BR-108)<br>0.21 (2026-12-29): BEH-BR-212: the ports of 28 and 29 are in `wired`, and `mandatory` beside it (CCR-BR-107)<br>0.20 (2026-12-29): BEH-BR-212: `CloseTail` is one state with its numbers (CCR-BR-081)<br>0.19 (2026-12-28): BEH-BR-209 durations use monotonic time; BEH-BR-210 an `IdGenerator` that fails (CCR-BR-065)<br>0.18 (2026-12-28): Source: `wired.fingerprinter` and `fingerprintTimeout` exist (CCR-BR-059)<br>0.17 (2026-12-28): Source: `wired.gate` and `gateTimeout` exist (CCR-BR-058)<br>0.16 (2026-12-28): Source: `auditSeq`, `verifyAuditSequence` and the fields of `HostControls` that concern the sink and attribution exist (CCR-BR-057)<br>0.15 (2026-12-28): `HostControls.staleFailureLimit` exists (CCR-BR-049)<br>0.14 (2026-12-28): `controls` is a value; its first fields exist (CCR-BR-048)<br>0.13 (2026-12-27): `IdGenerator.ts` exists (CCR-BR-045)<br>0.13 (2026-11-22): `staleFailureLimit` in the controls (improvement report 01, R1)<br>0.12 (2026-11-11): BEH-BR-212 the prose of close-flush losses that set `CloseTail.auditDegraded` names `shutdown`'s own `requested` record, as BEH-BR-213 does (CL2) (SPEC-AUDIT-08) (CCR-BR-040)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-24) |
 
 ---
 
@@ -262,7 +262,7 @@ REQUIREMENT: `auditSeq` MUST be independent of the event `seq` of
 ```
 
 The host reports its audit position, together with its wiring and its GxP
-limits, through `Host.controls` (CCR-BR-014):
+limits, through `Host.audit.controls` (CCR-BR-014):
 
 ```ts
 // illustrative — not type-checked
@@ -317,7 +317,7 @@ type CloseTail =
 ```
 
 ```
-REQUIREMENT: `Host.controls` MUST return the host's `hostId`, which of
+REQUIREMENT: `Host.audit.controls` MUST return the host's `hostId`, which of
              `AuditSink`, `OperationGate` and `ConfigFingerprinter` were
              resolved at construction, the effective `attribution`,
              all of `timeouts` and `limits` after defaults are applied (02 — Host
@@ -366,7 +366,7 @@ REQUIREMENT: `closed` MUST resolve exactly once, never fail, and resolve
 ```
 
 ```
-REQUIREMENT: `Host.controls` MUST NOT require attribution, consult the
+REQUIREMENT: `Host.audit.controls` MUST NOT require attribution, consult the
              `OperationGate` or write a record, and MUST NOT fail. It MUST
              remain readable after the host has closed, and MUST then report
              the audit position as the writer leaves it once it has flushed
@@ -383,16 +383,16 @@ the sink never accepted: they were lost in the close flush; a lost terminal,
 `rejected` or system record, numbered or not, or `shutdown`'s own `requested`
 record, also leaves `CloseTail.state` "degraded" (23 — Audit Sink and
 Record, BEH-BR-205; 12 — Shutdown and Hosting, BEH-BR-110).
-`Host.controls`
+`Host.audit.controls`
 is also what makes the wiring and the limits of a host checkable from the
 host itself, rather than from its construction code.
 
 **Settled here.** (1) `HostControls` is not part of `HostSnapshot`: the audit
 position moves on every write, and a snapshot carrying it would take one
-revision per record. (2) `Host.controls` stays readable after close because
+revision per record. (2) `Host.audit.controls` stays readable after close because
 the `CloseReport` is produced before the shutdown's own terminal record is
 written, so the report's `audit.lastWritten` cannot include it (prototype finding
-G34); the final high-water mark is read from `Host.controls` once the writer
+G34); the final high-water mark is read from `Host.audit.controls` once the writer
 has flushed, which `closed` signals with the facts that arise after the
 report (CCR-BR-037). `closed` is a member rather than a field of the report
 because the report is handed over before the flush, and delaying it would

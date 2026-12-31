@@ -22,7 +22,7 @@ const mailer = Plugin.define({
 await Effect.runPromise(Effect.scoped(Effect.gen(function* () {
   const host = yield* Bridger.make()
   const show = Effect.flatMap(host.use(Mailer, ({ describe }) => describe), Console.log)
-  const change = (config: { readonly host: string; readonly retries: number }) => host.reconfigure("example/mailer", NextConfig.value(config))
+  const change = (config: { readonly host: string; readonly retries: number }) => host.plugin("example/mailer").reconfigure(NextConfig.value(config))
   yield* host.install(mailer, { config: { host: "a.example", retries: 2 } })
   yield* host.requireActive(["example/mailer"])
   yield* show

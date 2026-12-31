@@ -36,9 +36,9 @@ it.effect("BEH-BR-168: a plugin extends a service of another, with other argumen
   // An argument that the caller leaves out does not move the others.
   expect([yield* priceOf(host), yield* priceOf(host, "gift"), seen]).toEqual([201, 0, [["x", undefined]]])
   expect(yield* Effect.flip(priceOf(host, "none"))).toBe("no price")
-  yield* host.remove("twice")
+  yield* host.plugin("twice").remove()
   expect([yield* priceOf(host), starts]).toEqual([100, 1])
-  expect((yield* host.inspect("free")).contributions).toMatchObject([{ registry: "test/Prices/extensions", id: "free" }])
+  expect((yield* host.plugin("free").inspect).contributions).toMatchObject([{ registry: "test/Prices/extensions", id: "free" }])
 }))
 
 it.effect("BEH-BR-168: the lowest priority sees a call first", () => Effect.gen(function* () {
@@ -73,7 +73,7 @@ it.effect("BEH-BR-168: two members that are the same function, or the same effec
 }))
 
 it.effect("BEH-BR-168: one of a realm extends the calls of that realm, and one of the default realm all", () => Effect.gen(function* () {
-  const { host } = yield* installed([owner]), acme = yield* host.defineRealm("acme", { isolate: [] }), globex = yield* host.defineRealm("globex", { isolate: [] })
+  const { host } = yield* installed([owner]), acme = yield* host.realms.open("acme", { isolate: [] }), globex = yield* host.realms.open("globex", { isolate: [] })
   yield* acme.install(extender("vat", { of: (next, ...args) => Effect.map(next(...args), (x) => x + 20) }))
   yield* host.install(extender("fee", { of: (next, ...args) => Effect.map(next(...args), (x) => x + 1) }))
   yield* host.awaitIdle({ everyRealm: true })
@@ -87,8 +87,8 @@ it.effect("BEH-BR-168: a call keeps the plugin of an extension while that works,
   yield* host.awaitIdle()
   const price = yield* fork(priceOf(host)), listed = yield* fork(host.use(Prices, (prices) => Stream.runCollect(prices.list(1))))
   // Not reached yet, so nobody holds it.
-  yield* host.remove("second")
-  const removing = yield* fork(host.remove("first"))
+  yield* host.plugin("second").remove()
+  const removing = yield* fork(host.plugin("first").remove())
   expect(removing.pollUnsafe()).toBeUndefined()
   yield* Deferred.succeed(open, undefined)
   expect(yield* Fiber.join(price)).toEqual(Exit.succeed(100))

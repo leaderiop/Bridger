@@ -8,7 +8,7 @@ import { consumerName, type CapabilityPolicyShape, type Grant, type ResolutionRe
 import { ResolutionRefused } from "./Errors.js"
 import { providedBy } from "./Contract.js"
 import { detached } from "./internal/detached.js"
-import { membersOf } from "./internal/members.js"
+import { grantableOf } from "./internal/members.js"
 import { asApplication } from "./internal/principal.js"
 import { refOf } from "./Principal.js"
 import type { Provider } from "./Registration.js"
@@ -68,7 +68,7 @@ const ask = (policy: CapabilityPolicyShape, request: ResolutionRequest, bag: Ann
 })
 /** A grant of what the service does not have is none. */
 const fitting = (request: ResolutionRequest, members: Members, service: unknown): Effect.Effect<Members, ResolutionRefused> => {
-  const has = membersOf(service)
+  const has = grantableOf(service)
   return members === "all" || members.every((name) => has.has(name)) ? Effect.succeed(members) : Effect.fail(refusalOf(request, "malformed grant"))
 }
 const isMeant = ({ consumers, serviceIds }: ResolveAgain, { consumer, serviceId }: ResolutionRequest) =>

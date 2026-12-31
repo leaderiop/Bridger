@@ -334,7 +334,7 @@ it.effect("BEH-BR-236: who is asked speaks for no plugin", () => Effect.gen(func
 it.effect("BEH-BR-236: who is asked keeps what the caller holds, and has the caller's deadline", () => Effect.gen(function* () {
   const { host } = yield* closable(), registry = yield* reviewers, seen: Array<unknown> = []
   yield* registry.add("a", { review: () => Effect.gen(function* () {
-    seen.push(field(failureOf(yield* Effect.exit(host.remove("db"))), "_tag"))
+    seen.push(field(failureOf(yield* Effect.exit(host.plugin("db").remove())), "_tag"))
     return yield* Effect.never
   }) }, yes)
   yield* host.install(Plugin.fromLayer({ id: "db", requires: [], provides: [Db], build: Layer.succeed(Db, "db") }))
@@ -354,7 +354,7 @@ it.effect("BEH-BR-236: whoever sleeps and declares something for the registry is
     manifest: { manifestVersion: 1, id: name, version: "1.0.0", provides: [], requires: [], contributions: [{ registry: "rules", id: name, ...(role && { role }) }] },
     load: Effect.succeed(Plugin.fromLayer({ id: name, requires: [], provides: [], meta: { version: "1.0.0" }, build: Layer.effectDiscard(Effect.andThen(build, rules.add(name, { judge: (n) => Effect.succeed(`${name} ${n}`) }, { implements: judging }))) }))
   })
-  const [acme, beta] = [yield* host.defineRealm("acme", { isolate: [] }), yield* host.defineRealm("beta", { isolate: [] })]
+  const [acme, beta] = [yield* host.realms.open("acme", { isolate: [] }), yield* host.realms.open("beta", { isolate: [] })]
   yield* host.install(rule("limit", "veto"))
   yield* host.install(rule("hint"))
   yield* host.install(rule("plain"))
@@ -365,13 +365,13 @@ it.effect("BEH-BR-236: whoever sleeps and declares something for the registry is
   const there = yield* host.awaitIdle({ everyRealm: true })
   expect(Object.fromEntries(there.plugins.map((x) => [x.id, x.state]))).toEqual({ limit: "active", hint: "active", plain: "active", "acme-only": "dormant" })
   expect(yield* collected("acme")).toEqual(said("acme-only", "hint", "limit", "plain"))
-  yield* host.remove("hint")
-  yield* host.remove("plain")
+  yield* host.plugin("hint").remove()
+  yield* host.plugin("plain").remove()
   // Off or broken is not "allowed" either. The report leaves it to the caller, and removing the plugin ends it.
-  yield* host.disable("limit")
+  yield* host.plugin("limit").disable()
   const reported = yield* Proposals.collect(rules.forRealm("beta"), "judge", 1, { timeout: "1 second", onFailure: "report", required: ["limit"] }).pipe(Effect.provideService(HostLink.reference, Option.some(host.link)))
   expect(reported).toEqual({ failures: [{ id: "limit", reason: "absent" }], proposals: [] })
-  yield* host.remove("limit")
+  yield* host.plugin("limit").remove()
   expect(yield* collected("beta")).toEqual({ failures: [], proposals: [] })
   yield* beta.install(rule("broken", "veto", Effect.fail("no disk")))
   yield* beta.wake({ _tag: "OnContribution", registry: "rules", id: "broken" })

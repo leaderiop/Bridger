@@ -134,7 +134,7 @@ import { Greeter } from "./services.js"
 
 const program = Effect.scoped(Effect.gen(function* () {
   const host = yield* Bridger.make()
-  const state = Effect.map(host.inspect("example/greeter"), (greeter) => `greeter is ${greeter.state}`)
+  const state = Effect.map(host.plugin("example/greeter").inspect, (greeter) => `greeter is ${greeter.state}`)
 
   yield* host.install(greeter, { config: { greeting: "Hello" } })
   yield* host.awaitIdle()
@@ -144,7 +144,7 @@ const program = Effect.scoped(Effect.gen(function* () {
   yield* host.awaitIdle() // logger has started, and then greeter
   yield* Console.log(yield* host.use(Greeter, ({ greet }) => greet("Ada")))
 
-  yield* host.remove("example/logger") // greeter stops first, while its Logger still works
+  yield* host.plugin("example/logger").remove() // greeter stops first, while its Logger still works
   yield* Console.log(yield* state)
 }))
 

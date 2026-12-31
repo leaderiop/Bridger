@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-OVW                                                  |
-> | Revision       | 0.43                                                         |
+> | Revision       | 0.44                                                         |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification — Overview                          |
-> | Change History | 0.43 (2026-12-30): `awaitSettled` is gone; `timeouts` and `limits` (CCR-BR-161)<br>0.42 (2026-12-30): `ReplaceError` is gone (CCR-BR-158)<br>0.41 (2026-12-30): errors: `RemoveAllFailed` in place of `IdleTimeout` (CCR-BR-157)<br>0.40 (2026-12-30): `DefinitionError` in place of `InstallError` (CCR-BR-154)<br>0.39 (2026-12-30): `HeldPlugins` holds `Hold`s (CCR-BR-152)<br>0.38 (2026-12-30): `requireApplied`; what plugins declare, loaded or not (CCR-BR-149)<br>0.37 (2026-12-30): decisions with `Proposals.decide` in place of hook points (CCR-BR-148)<br>0.36 (2026-12-30): handles have no errors of their own (CCR-BR-146)<br>0.35 (2026-12-30): `ContractExtensions` (CCR-BR-143)<br>0.34 (2026-12-29): `Extensible` (CCR-BR-137)<br>0.33 (2026-12-29): `interceptions`, `mandatoryInterceptions`, `interceptionCatalog`, `mandatoryInterceptionIds` (CCR-BR-136)<br>0.32 (2026-12-29): `Plugin.define` takes a function, `Plugin.fromLayer` a layer; the example uses the first; `fromEffect` is withdrawn; the kit has no facade (CCR-BR-124)<br>0.31 (2026-12-29): what stops is undone at the drain limit; the exported names: `StopOptions`, `NextConfig`, `Bridger.base`, `Event.check` and `ask`, `Contract*`, `ConfigMove`, `ListScope`; `DrainTimeout.stop`, `GenerationDrainTimeout`; `@bridger/kit` exists (CCR-BR-109 to CCR-BR-116)<br>0.30 (2026-12-29): `@bridger/core/testing` exists (CCR-BR-102)<br>0.29 (2026-12-29): `RealmHandle`, `Host.realm` (CCR-BR-086)<br>0.28 (2026-12-29): `GateRefused`; `CloseReport.audit` (CCR-BR-081)<br>0.27 (2026-12-29): `Plugin.Optional` listed (CCR-BR-080)<br>0.26 (2026-12-29): `DesiredChange` and `DesiredPatch` listed (CCR-BR-079)<br>0.25 (2026-12-29): `ChildHandle` listed (CCR-BR-078)<br>0.24 (2026-12-29): One constructor of `Event` for each dispatch mode (CCR-BR-077)<br>0.23 (2026-12-29): `Interception.make` (CCR-BR-076)<br>Earlier revisions: [CHANGES.md](CHANGES.md#bridger-ovw) |
+> | Change History | 0.44 (2026-12-31): the operations have their places (ADR-BR-059) (CCR-BR-167)<br>0.43 (2026-12-30): `awaitSettled` is gone; `timeouts` and `limits` (CCR-BR-161)<br>0.42 (2026-12-30): `ReplaceError` is gone (CCR-BR-158)<br>0.41 (2026-12-30): errors: `RemoveAllFailed` in place of `IdleTimeout` (CCR-BR-157)<br>0.40 (2026-12-30): `DefinitionError` in place of `InstallError` (CCR-BR-154)<br>0.39 (2026-12-30): `HeldPlugins` holds `Hold`s (CCR-BR-152)<br>0.38 (2026-12-30): `requireApplied`; what plugins declare, loaded or not (CCR-BR-149)<br>0.37 (2026-12-30): decisions with `Proposals.decide` in place of hook points (CCR-BR-148)<br>0.36 (2026-12-30): handles have no errors of their own (CCR-BR-146)<br>0.35 (2026-12-30): `ContractExtensions` (CCR-BR-143)<br>0.34 (2026-12-29): `Extensible` (CCR-BR-137)<br>0.33 (2026-12-29): `interceptions`, `mandatoryInterceptions`, `interceptionCatalog`, `mandatoryInterceptionIds` (CCR-BR-136)<br>0.32 (2026-12-29): `Plugin.define` takes a function, `Plugin.fromLayer` a layer; the example uses the first; `fromEffect` is withdrawn; the kit has no facade (CCR-BR-124)<br>0.31 (2026-12-29): what stops is undone at the drain limit; the exported names: `StopOptions`, `NextConfig`, `Bridger.base`, `Event.check` and `ask`, `Contract*`, `ConfigMove`, `ListScope`; `DrainTimeout.stop`, `GenerationDrainTimeout`; `@bridger/kit` exists (CCR-BR-109 to CCR-BR-116)<br>0.30 (2026-12-29): `@bridger/core/testing` exists (CCR-BR-102)<br>0.29 (2026-12-29): `RealmHandle`, `Host.realm` (CCR-BR-086)<br>0.28 (2026-12-29): `GateRefused`; `CloseReport.audit` (CCR-BR-081)<br>0.27 (2026-12-29): `Plugin.Optional` listed (CCR-BR-080)<br>0.26 (2026-12-29): `DesiredChange` and `DesiredPatch` listed (CCR-BR-079)<br>0.25 (2026-12-29): `ChildHandle` listed (CCR-BR-078)<br>0.24 (2026-12-29): One constructor of `Event` for each dispatch mode (CCR-BR-077)<br>0.23 (2026-12-29): `Interception.make` (CCR-BR-076)<br>Earlier revisions: [CHANGES.md](CHANGES.md#bridger-ovw) |
 
 ---
 
@@ -123,7 +123,7 @@ All signatures are illustrative until code exists.
 | `Host.shutdown`, `acknowledgeAuditDegraded` | methods | Shutdown with `CloseReport`; leaving the audit latch |
 | `PluginHandle`, `PluginId`, `PluginRef`, `PluginState`, `PluginSnapshot`, `HostSnapshot`, `CloseReport`, `HostEvent`, `PluginInspection`, `HostControls`, `HostControlsData`, `CloseTail` | types | Handles, references, snapshots, reports (`CloseReport.audit.lastWritten` with a sink; `HostControls.closed` resolves with a `CloseTail` after the final audit flush; `HostControlsData` is `HostControls` without `closed`, for serialized reports) |
 | `BridgerOptions`, `InstallOptions`, `StopOptions`, `OnDrainTimeout`, `ReplaceOptions`, `ShutdownOptions`, `OperationOptions`, `ConfigSource` | types | Options (`BridgerOptions` includes `fingerprintTimeout`, default 5 seconds, `mandatoryInterceptions`, `interceptionCatalog`, `resolutionTimeout`, `callLogTimeout` and `handoffTimeout`) |
-| `Host.offerCallEntry`, `OfferedCallEntry`, `CallLogUnavailable`, `InvalidCallEntry`, `PrincipalRef.encode`/`decode` | member, types, errors | Companion call-log entries, fail-closed logging, principal encoding across hosts (29) |
+| `Host.audit.offerCallEntry`, `OfferedCallEntry`, `CallLogUnavailable`, `InvalidCallEntry`, `PrincipalRef.encode`/`decode` | member, types, errors | Companion call-log entries, fail-closed logging, principal encoding across hosts (29) |
 | `DispatchInfo`, entry kind "dispatch"; `CrossingInfo.epoch` / `RevocationInfo.epoch` as strings | type, value, fields | A companion dispatch that ran or replayed a stored outcome, offered to the call log; opaque session epochs (29, BEH-BR-280; CCR-BR-027) |
 | `NextConfig.value`, `NextConfig.source` | function, constant | The configuration that `replace` and `reconfigure` go on with: a value, or what the source has |
 | `HeldPlugins` | reference | `@bridger/core/HeldPlugins` (BEH-BR-088), exported so that companions that run work on another fiber on behalf of a lease holder can carry it; a list of `Hold`, each a `PluginId` and whether it is over (CCR-BR-047) |
@@ -195,7 +195,7 @@ All signatures are illustrative until code exists.
 | `Gate`, `Gate.run`, `Gate.all`, `GateContext`, `GateDecision`, `Draft`, `Draft.check`, `OperationGate.fromGate`, `OperationGate.asGate` | types, functions | Generic Allow/Refuse/Defer gate; drafts with expected versions; adapters to the host port |
 | `Host.plan`, `ReconcilePlan`, `ReconcileOptions.expect`, `ReconcileOptions.atomic` | method, types | Read-only dry run of `reconcile`; apply a plan or nothing; apply all entries or undo them |
 | `DesiredPlugin.mandatoryInterceptionIds`, `DesiredPlugin.allowChildren`, `NamedInterception` | fields, type | Mandatory policy in a desired list, by catalog id |
-| `Realm.family`, `Realm.ephemeral`, `Host.retireRealm`, `Actor.narrow`, `Actor.isWithin` | functions, method | Per-key and per-task realms created and retired through public operations; a narrowed actor label |
+| `Realm.family`, `Realm.ephemeral`, `RealmHandle.retire`, `Actor.narrow`, `Actor.isWithin` | functions, method | Per-key and per-task realms created and retired through public operations; a narrowed actor label |
 | `Handoff` (definition field, incl. `alsoOn`), `HandoffCallOptions.cold`, `ReplaceOptions.cold`, `ReconcileOptions.cold`, `BridgerOptions.handoffTimeout` | type, option | In-memory state handoff on replace, and on restart or a restarting reconfigure when declared, with an audited cold start |
 
 ### Testing — [behaviour 21](./behaviors/21-testing-host.md)
@@ -218,7 +218,7 @@ configuration values, keys, fibers or raw causes
 | ----- | ------ |
 | Definition (`DefinitionError`), and `UnknownRealm` | `DuplicatePlugin`, `DuplicateProvider`, `DependencyCycle`, `InvalidDefinition`, `IncompatibleContract`, `IncompatibleEngine` |
 | Loading (activation causes, phase "load") | `LoadFailed`, `ManifestMismatch`, `InvalidDefinition` (a loaded definition breaking BEH-BR-003) |
-| Operations | `UnknownPlugin`, `Conflict`, `Superseded`, `HostClosed`, `ConfigInvalid`, `CleanupError`, `RemoveAllFailed`, `SettleTimeout`, `DuplicateRealm`, `InvalidRealm` |
+| Operations | `UnknownPlugin`, `Conflict`, `Superseded`, `HostClosed`, `ConfigInvalid`, `CleanupError`, `SettleTimeout`, `RealmMismatch`, `InvalidRealm` |
 | Policy | `ResolutionRefused`, `ChildNotAllowed`, `NoPluginPrincipal`, `AccessRefused`, `CallLogUnavailable`, `InvalidCallEntry`; defects `PrincipalForged`, `PrincipalRetired`, `AccessDenied`, `CapabilityDenied`, `DuplicateAnnotationKey`, `MonotonicAnnotation` |
 | Decisions, plans, realms, handoff | `NoImplementation`, `PlanStale`, `PolicyMismatch`, `ApplyRolledBack`, `PartialApply`, `RealmInUse`, `FamilyMemberUnavailable`, `FamilyEvictionError`, `HandoffError` |
 | Leases | `ServiceUnavailable`, `LeaseRevoked`, `LeaseTimeout`, `DrainTimeout`, `GenerationDrainTimeout`, `WouldDeadlock`, `KeyMismatch`, `SettleTimeout` |
@@ -313,7 +313,7 @@ const program = Effect.scoped(Effect.gen(function* () {
 
   yield* host.use(Audit, (a) => a.record("started"))
 
-  yield* host.remove("example/logger", { context: { actor: operator, reason: "CR-1234" } })
+  yield* host.plugin("example/logger").remove({ context: { actor: operator, reason: "CR-1234" } })
   // Nobody uses either any more; Audit closes first (its finalizers may still use Logger), then Logger;
   // Audit remains installed and waits for Logger.
 }))

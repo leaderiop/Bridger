@@ -145,7 +145,7 @@ const program = Effect.scoped(Effect.gen(function* () {
   // The event wakes receipts, which then gets this same event
   yield* host.use(Bridger.Events, (events) => events.emit(OrderPlaced, { id: "a-1" }))
   yield* host.requireActive(["example/receipts"])
-  yield* host.remove("example/receipts") // waits for its listener to end
+  yield* host.plugin("example/receipts").remove() // waits for its listener to end
 }))
 
 // A host logs each step at the level "Info"
@@ -174,7 +174,7 @@ The last line comes from the end of the program, when the host closes.
 | `host.wake` names its service, its event or one of its `contributions` | Yes |
 | `host.use`, `host.useAll` or `host.lease` asks for its service | No: `ServiceUnavailable` |
 | A plugin lists its service in `optional` | No |
-| `host.restart` or `host.retry` | No: nothing runs yet |
+| `restart` or `retry` of its handle | No: nothing runs yet |
 
 - **One normal plugin that requires it is enough to load it at the start.** A
   lazy plugin that requires it does so only once it is woken itself. A chain of
@@ -231,7 +231,7 @@ import { Reports } from "./services.js"
 
 it.effect("reports matches its manifest, and goes when it is idle", () => Effect.scoped(Effect.gen(function* () {
   const host = yield* Bridger.make()
-  const state = Effect.map(host.inspect("example/reports"), ({ state }) => state)
+  const state = Effect.map(host.plugin("example/reports").inspect, ({ state }) => state)
   const { requireActive } = yield* host.install(lazyReports)
   expect(yield* state).toBe("dormant")
 
@@ -255,7 +255,7 @@ code came and then failed has the phase "build" or "activation", like any other.
 | `the load took longer than … ms` | It shares `timeouts.build` of the host with the build. Give it more time, or load less. |
 | `the loaded definition is not what its manifest says: version` | The last word names the field that differs. Correct the manifest, or the code. |
 
-`host.retry(id)` runs `load` again. `host.wake` does not, as the plugin is no
+`host.plugin(id).retry()` runs `load` again. `host.wake` does not, as the plugin is no
 longer dormant.
 
 **Configuration is checked late.** The compiler compares `host.install(lazyReports, { config })` with

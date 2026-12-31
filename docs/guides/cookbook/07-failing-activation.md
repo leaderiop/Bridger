@@ -20,12 +20,11 @@ await Effect.runPromise(Effect.scoped(Effect.gen(function* () {
   // The fault lasts as long as its scope
   yield* Effect.scoped(Effect.gen(function* () {
     yield* host.inject(Fault.buildFails("example/store"))
-    yield* host.reconcile([{ plugin: store }, { plugin: orders }])
-    yield* host.awaitIdle()
+    const failure = yield* Effect.flip(host.reconcile("app", [{ plugin: store }, { plugin: orders }]))
     yield* show
-    yield* Console.log((yield* Effect.flip(host.requireActive(["example/orders"]))).message)
+    yield* Console.log(failure.message)
   }))
-  yield* host.restart("example/store")
+  yield* host.plugin("example/store").restart()
   yield* host.requireActive(["example/orders"])
   yield* show
 })).pipe(Effect.provideService(References.MinimumLogLevel, "None")))
@@ -33,7 +32,7 @@ await Effect.runPromise(Effect.scoped(Effect.gen(function* () {
 
 ```text output of failing.ts
 example/store is failed, example/orders is waiting
-plugin example/orders waits for example/Store, whose provider plugin example/store failed: injected fault: buildFails
+plugin example/store failed: injected fault: buildFails; plugin example/orders waits for example/Store, whose provider plugin example/store failed: injected fault: buildFails
 example/store is active, example/orders is active
 ```
 

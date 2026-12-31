@@ -37,7 +37,7 @@ export interface InstallOptions<Raw = unknown> extends OperationOptions, Install
 /**
  * What a call does when `drain` has passed and leases are still held. "abort" and "park" fail with `DrainTimeout`, and nobody is interrupted.
  * By then nothing has closed: what stops for the call closes only once none of it is in use any more.
- * "abort": the stop is undone as `Host.abort` does it, in the same step, with all that stopped for it. Only where its provider or its
+ * "abort": the stop is undone as `PluginHandle.abort` does it, in the same step, with all that stopped for it. Only where its provider or its
  * parent stops too the plugin is parked, and the error says why.
  * "park": the plugin stays "stopping" and refuses new callers, so that the next call has less to wait for. "revoke": the call
  * goes on: it interrupts whoever still holds a lease. What they did outside the program is not undone.
@@ -57,33 +57,51 @@ export interface StopOptions extends OperationOptions {
 export const STOP: Names<StopOptions> = { ...OPERATION, drain: true, onDrainTimeout: true }
 export const INSTALL: Names<InstallOptions> = { ...OPERATION, config: true, disabled: true, interceptions: true, mandatoryInterceptions: true, allowChildren: true }
 
-/**
- * Bound to one installation: it never speaks for a later plugin with the same id. The operations of the host take it in place
- * of an id, and then mean this installation too: `host.requireActive([handle])`.
- */
-export interface PluginHandle<Raw = unknown> extends PluginId {
+/** What can be asked of one plugin and done with it, but to put another definition in its place. */
+export interface PluginControl<Raw = unknown> extends PluginId {
   readonly state: Effect.Effect<PluginState | "uninstalled">
-  /** `Host.requireActive` for this installation only: succeeds once the plugin runs, and fails as soon as it will not by itself. One that waits for a provider that nobody installs does not: install all first, then ask. */
-  readonly requireActive: (options?: ActiveOptions) => Effect.Effect<void, NotActive | HostClosed | WouldDeadlock>
-  /** `Host.remove` for this installation only; `UnknownPlugin` once it has ended. */
-  readonly remove: (options?: StopOptions) => Effect.Effect<void, RemoveError>
-  /** `Host.restart` for this installation only; `UnknownPlugin` once it has ended. */
-  readonly restart: (options?: StopOptions) => Effect.Effect<void, StopError>
-  /** `Host.disable`, `enable` and `retry` for this installation only; `UnknownPlugin` once it has ended. */
-  readonly disable: (options?: StopOptions) => Effect.Effect<void, StopError>
-  readonly enable: (options?: OperationOptions) => Effect.Effect<void, Refusal | UnknownPlugin | Conflict | DefinitionError | WouldDeadlock | HostClosed>
-  readonly retry: (options?: OperationOptions) => Effect.Effect<void, Refusal | UnknownPlugin | Conflict | WouldDeadlock | HostClosed>
-  /** `Host.abort` and `retryCleanup` for this installation only; `UnknownPlugin` once it has ended. */
-  readonly abort: (options?: OperationOptions) => Effect.Effect<void, Refusal | UnknownPlugin | Conflict | HostClosed>
-  readonly retryCleanup: (options?: OperationOptions) => Effect.Effect<void, Refusal | UnknownPlugin | Conflict | CleanupError | WouldDeadlock | HostClosed>
-  /** `Host.inspect` for this installation only; `UnknownPlugin` once it has ended. */
+  /** All there is to know of the plugin, in one revision; `configFrom` says whether it has a configuration of its own. */
   readonly inspect: Effect.Effect<PluginInspection, UnknownPlugin | HostClosed>
-  /** `Host.reconfigure` for this installation only, with a configuration that fits the plugin; `UnknownPlugin` once it has ended. A method, so that a list can hold the handles of different plugins. */
+  /** `Host.requireActive` for this plugin: succeeds once it runs, and fails as soon as it will not by itself. One that waits for a provider that nobody installs does not: install all first, then ask. */
+  readonly requireActive: (options?: ActiveOptions) => Effect.Effect<void, NotActive | HostClosed | WouldDeadlock>
+  /**
+   * Stops the plugin, after every plugin that uses it, and forgets it. Those others stay installed and wait for another
+   * provider. New calls are refused at once; running ones may finish. Interrupting the caller does not stop the removal.
+   * A plugin whose cleanup had failed is only forgotten: the call acknowledges the leak, `retryCleanup` may still close it.
+   * Removal does not unload code.
+   */
+  readonly remove: (options?: StopOptions) => Effect.Effect<void, RemoveError>
+  /**
+   * Gives the plugin a configuration of its own, in the encoded form, or returns it to the source of its realm. It is
+   * decoded before anything stops. A change in `volatile` fields alone reaches the running plugin through `Plugin.Config`;
+   * any other restarts it. After a `DrainTimeout` the change is dropped if the stop was undone. If that is parked the change waits
+   * with it: a `restart` with a longer `drain` completes it, `abort` drops it. A plugin that failed starts again; one that is
+   * disabled or waits gets the value when it next starts. A method, so that a list can hold the handles of different plugins.
+   */
   reconfigure(next: NextConfig<Raw>, options?: StopOptions): Effect.Effect<void, StopError | ConfigInvalid | ConfigFingerprintUnavailable>
+  /** Stops the plugin as `remove` does and starts it afresh, or starts one that failed. It does not wait for the build. */
+  readonly restart: (options?: StopOptions) => Effect.Effect<void, StopError>
+  /** Stops the plugin as `remove` does but keeps it, with its `config`. Until `enable`, others may provide its services. */
+  readonly disable: (options?: StopOptions) => Effect.Effect<void, StopError>
+  /** Lets a disabled plugin start again, once `install` would accept it now. Does nothing to any other, not even one that failed. */
+  readonly enable: (options?: OperationOptions) => Effect.Effect<void, Refusal | UnknownPlugin | Conflict | DefinitionError | WouldDeadlock | HostClosed>
+  /** Lets a plugin that failed start again. Does nothing to one that did not fail; never happens by itself. It does not wait for the build. */
+  readonly retry: (options?: OperationOptions) => Effect.Effect<void, Refusal | UnknownPlugin | Conflict | WouldDeadlock | HostClosed>
+  /**
+   * Takes back an operation that failed with `DrainTimeout` and has left the plugin parked: the plugin, and the dependents it had begun to stop, run on as
+   * they were, with their leases. It never waits.
+   */
+  readonly abort: (options?: OperationOptions) => Effect.Effect<void, Refusal | UnknownPlugin | Conflict | HostClosed>
+  /**
+   * For a plugin whose cleanup failed, once the cause is fixed: runs the finalizers that failed a second time, so they must
+   * allow that. When none is left the plugin is `disabled`; otherwise the call fails with those that are. It cannot reach
+   * what still runs, nor what a finalizer closes in a scope of its own (`Scope.make`, `Layer.fresh`): check the resource itself.
+   */
+  readonly retryCleanup: (options?: OperationOptions) => Effect.Effect<void, Refusal | UnknownPlugin | Conflict | CleanupError | WouldDeadlock | HostClosed>
 }
 
-/** What a plugin gets for a child that it has mounted. */
-export interface ChildHandle<Raw = unknown> extends PluginHandle<Raw> {
+/** What a plugin gets for a child that it has mounted. For another definition it unmounts the child and installs that: whether it may mount one is asked at each `install`. */
+export interface ChildHandle<Raw = unknown> extends PluginControl<Raw> {
   /** Removes the child as the end of its scope would, and waits for that; `UnknownPlugin` once it has ended. `context` says on whose behalf, for the audit trail. */
   readonly unmount: (options: { readonly context: OperationContext }) => Effect.Effect<void, UnknownPlugin | HostClosed | WouldDeadlock | CleanupError>
 }

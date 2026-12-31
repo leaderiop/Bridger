@@ -43,7 +43,7 @@ export interface HealthOptions {
 }
 /** A mount is part of the parent's own start, so it names nobody. */
 export interface MountOptions<Raw = unknown> extends Omit<InstallOptions<Raw>, "context"> {
-  /** The realm to install it into, which `Host.defineRealm` has defined. Default: that of the parent. */
+  /** The realm to install it into, which `Host.realms.open` has defined. Default: that of the parent. */
   readonly realm?: string
 }
 /** Nothing, for work that needs no more than a scope. Else it says what is wrong, in place of the type that the work should have. */
@@ -238,7 +238,7 @@ type Allowed<R extends Keys, O extends Keys, C, V extends string> = IdentifiersO
 // The messages below replace the type of `make` when it does not fit, so that the compiler's one line says what is wrong.
 type Named<I> = I extends { readonly key: infer K extends string } ? K : I extends Partly<infer J, infer N> ? `${Named<J>}, which may lack ${N},` : I extends HostLike ? "Bridger.Host" : "a service without a literal key"
 /** The host, whose key has no type of its own. */
-interface HostLike { readonly install: unknown; readonly defineRealm: unknown; readonly controls: unknown }
+interface HostLike { readonly install: unknown; readonly realms: unknown; readonly audit: unknown }
 /** Of a service that `optional` lists, `Uses` has the way to it. */
 type Undeclared<I, Uses> = I extends Optional<infer J> ? `Plugin.Optional(${Named<J>}), which optional does not list`
   : I extends Config<infer _C, infer _V> ? "a Plugin.Config of another type than config decodes to, or with other fields than volatile lists"

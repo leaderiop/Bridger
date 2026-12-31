@@ -41,7 +41,7 @@ it.effect("BEH-BR-163: the application arranges a registry that a plugin has mad
   ]
   const { host } = yield* installed([shell, page("a"), page("b", { after: ["a"] }), page("trial")], { arrange })
   expect(yield* host.use(Menu, ({ view }) => Effect.map(view, ({ entries }) => entries.map(({ value }) => value)))).toEqual(["PAGE B", "PAGE A"])
-  expect((yield* host.inspect("shell")).registries).toEqual(["shell/menu"])
+  expect((yield* host.plugin("shell").inspect).registries).toEqual(["shell/menu"])
 }))
 
 it.effect("BEH-BR-250: a plugin that has not added what its manifest declares is told of, once it has been active for a while", () => Effect.gen(function* () {
@@ -65,7 +65,7 @@ it.effect("BEH-BR-168: the application opens a service of a plugin that has not 
   const { host } = yield* installed([prices, tax], { base: Bridger.base({ provides: [PricesOpen], build: Layer.succeed(PricesOpen, registry) }), mandatoryInterceptions: [interception] })
   const priceOf = host.use(Prices, ({ of }) => of("x"))
   expect(yield* priceOf).toBe(120)
-  yield* host.remove("tax")
+  yield* host.plugin("tax").remove()
   expect(yield* priceOf).toBe(100)
 }))
 it.effect("BEH-BR-168: an extension of a member that an opened service turns out not to have is told of once", () => Effect.gen(function* () {
@@ -117,7 +117,7 @@ it.live("BEH-BR-178, 180: a TestHost goes on by itself, and still injects faults
     return yield* Effect.flip((yield* host.install(page("b"))).requireActive())
   }))
   expect(broken).toMatchObject({ _tag: "NotActive" })
-  yield* host.remove("shell").pipe(Effect.ignore)
+  yield* host.plugin("shell").remove().pipe(Effect.ignore)
 }))
 
 it("BEH-BR-226: a range that names what its lowest version lacks is still the same requirement", () => {
@@ -138,10 +138,10 @@ it.effect("BEH-BR-131: an attempt with an optional service gives none when that 
   yield* host.install(mail(() => Effect.succeed(1)))
   yield* host.awaitIdle()
   expect(yield* buy).toEqual(Option.some(1))
-  yield* host.replace(mail(() => Effect.fail("full")), {})
+  yield* host.plugin("mail").replace(mail(() => Effect.fail("full")), {})
   yield* host.awaitIdle()
   expect(yield* Effect.flip(buy)).toBe("full")
-  yield* host.replace(mail(() => Effect.never), {})
+  yield* host.plugin("mail").replace(mail(() => Effect.never), {})
   yield* host.awaitIdle()
   const slow = yield* Effect.forkChild(buy)
   yield* settle

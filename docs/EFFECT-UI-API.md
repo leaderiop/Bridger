@@ -173,7 +173,7 @@ A management screen's Commands capture the host in `toLayer`. `BridgerHost` carr
 ```ts
 export class RemoveLogger extends Command.Service<RemoveLogger>()("admin/RemoveLogger", { success: AdminMessage }) {
   static readonly layer = this.toLayer(Effect.map(Effect.service(BridgerHost), ({ host }) => () =>
-    host.remove("example/logger", { context: { actor: { id: "admin-ui", kind: "user" }, reason: "removed from the admin screen" } }).pipe(
+    host.plugin("example/logger").remove({ context: { actor: { id: "admin-ui", kind: "user" }, reason: "removed from the admin screen" } }).pipe(
       Effect.match({ onSuccess: () => AdminMessage.SucceededRemoveLogger(), onFailure: (e) => AdminMessage.FailedRemoveLogger({ reason: e._tag }) })
     )))
 }

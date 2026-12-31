@@ -16,4 +16,4 @@ the real one exists. No line here is a promise of a date.
 | `bridger create`, `bridger dev`, `bridger inspect`, `bridger check` and the other commands ([kit 04](../../references/kit/behaviors/04-cli.md)) | Prototype only, and there without `pack`, `publish` and `countersign`. |
 | The SDK for partners who do not use Effect ([partner SDK guide](./partner-sdk-guide.md), [kit 05](../../references/kit/behaviors/05-promise-sdk.md)) | Prototype only. The guide describes the prototype. |
 
-Change log: 2026-12-30 — `HookPoint` is no longer planned: [`Proposals.decide`](./cookbook/02-decision.md) takes a decision with several plugins. 2026-12-29 — `atomic` for `reconcile` is in `packages/core`. 2026-12-29 — lazy plugins, manifests, `host.wake` and `HostLink` are in `packages/core`, so they are no longer listed.
+Change log: 2026-12-30 — `HookPoint` is no longer planned: [`Proposals.decide`](./cookbook/02-decision.md) takes a decision with several plugins. 2026-12-29 — `atomic` for `reconcile`, since then `onFailure: "undo"`, is in `packages/core`. 2026-12-29 — lazy plugins, manifests, `host.wake` and `HostLink` are in `packages/core`, so they are no longer listed.
