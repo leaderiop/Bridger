@@ -405,7 +405,7 @@ it.effect("BEH-BR-141: emit starts every listener, waits for none and hears of n
     expect(yield* Schema.decodeUnknownEffect(Schema.Array(HostEvent))(JSON.parse(JSON.stringify(seen)))).toEqual(seen)
   }).pipe(Effect.provide(Logger.layer([Logger.make(({ fiber, logLevel }) => { if (logLevel === "Warn") of.push(fiber.getRef(References.CurrentLogAnnotations).plugin) })], { mergeWithExisting: true })), Effect.provide(layer))
   expect(of).toEqual([undefined, undefined, "p"])
-  expect(lines.filter((line) => line.startsWith("Warn")).map((line) => line.split(",")[0])).toEqual(["it was interrupted", "thrown", "bad"].map((m) => `Warn Bridger: a listener of test/told failed: ${m}`))
+  expect(lines.filter((line) => line.startsWith("Warn")).map((line) => /^(.* failed: [^,]*)/.exec(line)?.[1])).toEqual(["test/told failed: it was interrupted", "test/told failed: thrown", "test/told, from plugin p, failed: bad"].map((m) => `Warn Bridger: a listener of ${m}`))
 }))
 
 it.effect("BEH-BR-141: calls beyond the bound are dropped, and told once when that begins and once when it ends", () => Effect.gen(function* () {

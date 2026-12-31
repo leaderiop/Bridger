@@ -43,7 +43,7 @@ import { isStop, type Given } from "./Legality.js"
 import { awaitWithin } from "./Lifecycle.js"
 import { CurrentTransition, heldHere } from "./CodeContext.js"
 import type { DesiredPlugin } from "./Desired.js"
-import { inactiveIn, inspectionOf, isHeldUp, isAwaited, isUnsettled, snapshotOf, withMembers } from "./Observation.js"
+import { inactiveIn, inspectionOf, isComingBack, isHeldUp, isAwaited, isUnsettled, snapshotOf, withMembers } from "./Observation.js"
 import * as Plugin from "./Plugin.js"
 import { makeRuntime } from "./PluginRuntime.js"
 import { defaultRealm, hears, HOST_SERVICE, REALM, realmOf, type Realm, type RealmOptions } from "./Realm.js"
@@ -416,10 +416,11 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
     return Effect.andThen(wakes, Effect.catchTag(awaited, "WouldDeadlock", () => Effect.void))
   }
   const listenersUp = (eventId: string, realm: string | undefined) => Effect.suspend(() => {
-    const toCome = listenersToCome(registry, eventId, realm)
+    const isBack = isComingBack(registry), sleeping = listenersToCome(registry, eventId, realm)
+    const toCome = [...sleeping, ...Array.from(plugins.values()).filter((r) => r.asked?.has(eventId) && !sleeping.includes(r) && hears(r.realm.id, realm) && isBack(r))]
     if (toCome.length === 0) return Effect.void
     const passedOver = Effect.flatMap(heldHere, (held) => Effect.forEach(toCome.filter((r) => isInstalled(registry, r) && isHeldUp(registry, held)(r)), (r) =>
-      Effect.logWarning(`Bridger: plugin ${r.def.id} sleeps, and does not hear this dispatch of ${eventId}: it can start only once the caller has ended`).pipe(identified(nameOf(r))), { discard: true }))
+      Effect.logWarning(`Bridger: plugin ${r.def.id} does not hear this dispatch of ${eventId}: it can start only once the caller has ended`).pipe(identified(nameOf(r))), { discard: true }))
     return Effect.catchTag(Effect.andThen(broughtUp(toCome, () => [{ _tag: "OnEvent", eventId }]), passedOver), "HostClosed", () => Effect.void)
   })
 
@@ -494,8 +495,8 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
   }))
   /** For a call that found no provider: what is to come of waiting. `held`: what the caller keeps from ending. */
   const prospectOf = (realm: Realm, serviceId: string, held: HashSet.HashSet<PluginId>): "there" | "coming" | "nobody brings it" => {
-    // The next try says that the host closes.
-    if (isClosing(registry) || resolve(registry, realm, serviceId)) return "there"
+    // The next try says that the host closes, or that the realm has gone.
+    if (isClosing(registry) || !isDefined(realm) || resolve(registry, realm, serviceId)) return "there"
     const provider = absentProvider(registry, realm, serviceId)
     // One of another id may be on its way in, as in the middle of a list.
     if (!provider) return "coming"
@@ -514,7 +515,7 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
       const tried: Effect.Effect<A, F, R> = Effect.suspend(() => {
         let isGranted = false
         return Effect.catch(call(() => { isGranted = true }), (error) => !isGranted && error instanceof ServiceUnavailable && error.provider?.state !== "other-version"
-          ? Effect.flatMap(hasCome(error.serviceId), (isThere) => isThere ? tried : Effect.fail(error)) : Effect.fail(error))
+          ? Effect.flatMap(hasCome(error.serviceId), (isThere) => isThere ? tried : call(() => {})) : Effect.fail(error))
       })
       return yield* tried
     })
@@ -551,7 +552,9 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
       }))),
       replace: <Rollback extends Fallback = undefined>(def: Plugin.Installable, { config = NextConfig.source, rollback, ...options }: StopOptions & { readonly config?: NextConfig | KeptConfig; readonly rollback?: Rollback } = {}) => {
         const target = idOf(def.id)
-        return Effect.andThen(into.realm, doneTo({ operation: "replace", def, config: config.from === "current" ? "current" : ownFrom(config), ...(rollback && { fallback: { def: rollback } }) }, () => find(registry, target), target, options).pipe(
+        const lost = Effect.suspend(() => find(registry, target)?.override && !Plugin.isLazy(def) && !def.config && rollback === undefined
+          ? Effect.logWarning(`Bridger: plugin ${target.id} had a configuration of its own, which is gone with a version that takes none`).pipe(identified(target)) : Effect.void)
+        return Effect.andThen(Effect.andThen(into.realm, lost), doneTo({ operation: "replace", def, config: config.from === "current" ? "current" : ownFrom(config), ...(rollback && { fallback: { def: rollback } }) }, () => find(registry, target), target, options).pipe(
           Effect.catch((error): Effect.Effect<never, Effect.Error<Replaced<Rollback>>> => isErrorWith(rollback, error) ? Effect.fail(error) : Effect.die(error)),
           Effect.map(handleOf)))
       },

@@ -250,6 +250,8 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/roadmap.md`
 
+- 0.107 (2026-12-29): CCR-BR-124; the kit has no facade (CCR-BR-124)
+- 0.106 (2026-12-29): CCR-BR-122 row (CCR-BR-122)
 - 0.105 (2026-12-29): CCR-BR-121 row (CCR-BR-121)
 - 0.104 (2026-12-29): CCR-BR-120 row (CCR-BR-120)
 - 0.103 (2026-12-29): CCR-BR-119 row (CCR-BR-119)
@@ -440,6 +442,8 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/decisions/008-error-taxonomy.md`
 
+- 0.28 (2026-12-29): `LeaseRevoked` and `LeaseTimeout`: `id` of a contribution (CCR-BR-103)
+- 0.27 (2026-12-29): `WouldDeadlock`: also from `awaitActive` (CCR-BR-101)
 - 0.26 (2026-12-29): `ConfigFingerprintUnavailable`: no selection outside the changed paths (CCR-BR-088)
 - 0.25 (2026-12-29): `UnknownRealm`: who raises it (CCR-BR-086)
 - 0.24 (2026-12-29): an audit record tells who refused (CCR-BR-083)
@@ -663,6 +667,8 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/behaviors/09-leases.md`
 
+- 0.26 (2026-12-28): BEH-BR-088 what work holds that was started from inside a `use` (CCR-BR-070)
+- 0.25 (2026-12-28): Source: `use`, `useAll` and `lease` take `realm` (CCR-BR-067)
 - 0.24 (2026-12-28): BEH-BR-084 a callback's own failure counts under a timeout too; BEH-BR-087 `LeaseTimeout` without a service (CCR-BR-064)
 - 0.23 (2026-12-28): Source: children and sub-scopes exist (CCR-BR-063)
 - 0.22 (2026-12-28): Source: `whenAvailable` exists; BEH-BR-086 a lease taken back before its callback has begun (CCR-BR-062)
@@ -1061,6 +1067,7 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/behaviors/26-versioned-contracts.md`
 
+- 0.15 (2026-12-27): BEH-BR-235 (proposal contracts) and BEH-BR-236 (`Proposals.collect`), check 118 (CCR-BR-042)
 - 0.14 (2026-11-22): BEH-BR-225 `Contract.local` is implemented: `descriptor.local`, members without codecs, no schema digests, a repeated member is invalid, an omitted member is a compile error (improvement report 05 follow-up 3)
 - 0.13 (2026-11-22): BEH-BR-225 the shape check of `Contract.make` is implemented per method (a method the service lacks, a payload, success or error that does not fit, are compile errors; an erased `Schema.Top` is not compared), and `Contract.makeUnchecked` is the same contract without that check, for tooling that builds a contract from data (improvement report 05 R7, DX-09)
 - 0.12 (2026-11-22): BEH-BR-228 clause 3b: a method both sides name must have equal schema digests, `IncompatibleContract.mismatchedMethods`; `descriptor.schemas` and `MethodSpec.digest`; BEH-BR-233 `implements` may be a `Contract.at` provision; the "core never compares schemas" requirement now limits core to opaque digests (report 02 R1, D-01)
@@ -1080,6 +1087,7 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/behaviors/27-manifest-and-lazy-activation.md`
 
+- 0.18 (2026-12-27): BEH-BR-250 reports every registration that is not active, eager or lazy; status "inactive" (URS gap G64) (CCR-BR-043)
 - 0.17 (2026-11-22): BEH-BR-241 the manifest fields `emits`, `mounts` and `hostOps`; BEH-BR-243 `consentDiff` classifies them as sets (improvement report 06, R2)
 - 0.16 (2026-11-22): BEH-BR-241 the manifest is one schema from which the type, the decoder and the JSON Schema derive; the author-written type is closed, the decoded form open (improvement report 05 R5, DX-06)
 - 0.15 (2026-11-22): BEH-BR-241 `internal` on a plain-key reference: the package declares the key never crosses its boundary; core only decodes it (report 02 R2, D-02)

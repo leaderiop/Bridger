@@ -35,6 +35,8 @@ whose configuration is checked by the compiler, as the host knows only the id.
 | `reconfigure` | the new value has reached the plugin, for `volatile` fields; else as `restart` |
 | `remove`, `disable` | the plugin has stopped, and those that need it |
 
+Each of these but `install` stops a plugin that ran, and what that had in memory is gone.
+
 So after a change that starts something again, wait before you use it, **also for the plugins
 that need it**, which start after it:
 
@@ -260,6 +262,9 @@ be taken back. Plugins that had stopped start afresh, and what one has done
 outside the program, such as a migration, stays done.
 
 ## Replacing a plugin, with a way back
+
+**A replacement starts empty, and so does the old version when it comes back.** What a plugin keeps in memory goes with each stop:
+[keep it in a plugin of its own](./cookbook/06-keep-state.md).
 
 `replace` stops the old version before it starts the new one, and does not wait
 for the new one. Should that fail, the plugin is `failed` and the old version

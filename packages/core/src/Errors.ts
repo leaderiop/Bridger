@@ -195,13 +195,16 @@ export type OtherVersion = typeof OtherVersion.Type
  * is active, or a base service, but not in a version that the key accepts.
  */
 export class ServiceUnavailable extends Schema.TaggedError<ServiceUnavailable>()("ServiceUnavailable", {
-  ...Service, provider: Schema.optionalKey(Schema.Union([InactivePlugin, OtherVersion]))
+  ...Service, provider: Schema.optionalKey(Schema.Union([InactivePlugin, OtherVersion])),
+  /** That of the call, unless it is "default". */
+  realm: Schema.optionalKey(Schema.String)
 }) {
   override get message() {
-    const { provider, serviceId } = this
-    if (!provider) return `${serviceId} is not available`
-    if (provider.state === "other-version") return `${serviceId} ${provider.required} is not available: ${providerName(provider.of)} provides ${provider.provided ?? "it without a version"}`
-    return `${serviceId} is not available: ${named(provider)}, which provides it, ${whyInactive(provider)}${provider.state === "starting" ? ": give the call `waitFor`, or call `requireActive` first" : ""}`
+    const { provider, realm, serviceId } = this
+    const missing = `${serviceId} is not available${realm === undefined || realm === "default" ? "" : ` in realm ${realm}`}`
+    if (!provider) return `${missing}: nobody provides it`
+    if (provider.state === "other-version") return `${serviceId} ${provider.required} is not available${realm === undefined || realm === "default" ? "" : ` in realm ${realm}`}: ${providerName(provider.of)} provides ${provider.provided ?? "it without a version"}`
+    return `${missing}: ${named(provider)}, which provides it, ${whyInactive(provider)}${provider.state === "starting" ? ": give the call `waitFor`, or call `requireActive` first" : ""}`
   }
 }
 /**
@@ -244,8 +247,12 @@ export class AdmissionClosed extends Schema.TaggedError<AdmissionClosed>()("Admi
   override get message() { return `generation ${this.name} takes no callers now` }
 }
 /** The registry has no contribution with this id now. */
-export class ContributionUnavailable extends Schema.TaggedError<ContributionUnavailable>()("ContributionUnavailable", { id: Schema.String }) {
-  override get message() { return `there is no contribution ${this.id} now` }
+export class ContributionUnavailable extends Schema.TaggedError<ContributionUnavailable>()("ContributionUnavailable", {
+  id: Schema.String,
+  /** Of a `Broker`, whose name `id` is then: the implementation that its `select` chose. */
+  chosen: Schema.optionalKey(Schema.String)
+}) {
+  override get message() { return this.chosen === undefined ? `there is no contribution ${this.id} now` : `there is no implementation ${this.chosen} of ${this.id} now` }
 }
 
 /** Why there is no lease. */

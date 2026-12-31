@@ -17,7 +17,7 @@ interface DesiredFields<Raw = unknown> {
 }
 /** `Raw` is the encoded form of the plugin's configuration. An entry has the id of its plugin. One kept elsewhere, as in a row of a table, is for the reader of that table to compare. */
 export interface DesiredPlugin<Raw = unknown> extends DesiredFields<NoInfer<Raw>> {
-  readonly plugin: Plugin.Configured<Raw> | Plugin.Lazy
+  readonly plugin: Plugin.Configured<Raw> | Plugin.Lazy<Raw>
   readonly id?: never
 }
 /** What an entry can have. */
@@ -45,7 +45,7 @@ type Partially<T> = T extends ReadonlyArray<unknown> ? T : T extends object ? { 
 
 export const Desired: {
   /** A `DesiredChange` for that plugin whose `config` the compiler compares with its schema. One written by hand, or read from a file, is only compared by `reconcile`. */
-  readonly change: <Raw>(plugin: Plugin.Configured<Raw> | Plugin.Lazy, fields: DesiredFields<Partially<NoInfer<Raw>>>) => DesiredChange
+  readonly change: <Raw>(plugin: Plugin.Configured<Raw> | Plugin.Lazy<Raw>, fields: DesiredFields<Partially<NoInfer<Raw>>>) => DesiredChange
   /**
    * Applies the patches in order, each to the entry with its id: a field that it has takes the place of the entry's,
    * and `config` is merged object by object, where a list counts as one value. Where there is no such entry, a `DesiredPlugin`

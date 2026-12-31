@@ -106,7 +106,7 @@ const loadedOf = (def: Plugin.Lazy, load: Plugin.Lazy["load"], limit: Duration.D
   if (Option.isNone(inTime)) return yield* fail("LoadFailed", `the load took longer than ${Duration.toMillis(limit)} ms`)
   if (Exit.isFailure(inTime.value)) {
     const { cause } = inTime.value
-    return yield* fail("LoadFailed", cause.reasons.some(Cause.isFailReason) ? "the load failed" : Cause.hasInterruptsOnly(cause) ? "the load was interrupted" : "the load died", cause)
+    return yield* fail("LoadFailed", cause.reasons.some(Cause.isFailReason) ? "the load failed: the log has the reason" : Cause.hasInterruptsOnly(cause) ? "the load was interrupted" : "the load died: the log has the reason", cause)
   }
   const code = inTime.value.value, wrong = checkLoaded(code, def)
   if (!wrong) return code
@@ -164,7 +164,8 @@ export const build = (
     yield* clear
     const end = yield* endOfCleanup(registration, fiber, options.cleanup)
     if ("late" in end) return leaksOf([end.late], running)
-    const messages = messagesOf(end)
+    // What the build itself failed with, once it was interrupted, is no failure of its cleanup: that can only die.
+    const messages = Exit.isFailure(end) ? messagesOf(Exit.failCause(Cause.fromReasons(end.cause.reasons.filter(Cause.isDieReason)))) : []
     if (Exit.isFailure(end) && messages.length > 0) yield* identified(nameOf(registration))(Effect.logError(`Bridger: plugin ${def.id}: a finalizer failed`, end.cause))
     return leaksOf(messages, running)
   }))

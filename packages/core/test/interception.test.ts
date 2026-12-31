@@ -38,7 +38,7 @@ it.effect("BEH-BR-151: `{ ...service }` keeps the methods of a class, whoever pr
   }
   /** One that an interception makes, with methods of its class again. */
   class Doubling implements CounterShape {
-    constructor(readonly inner: CounterShape) {}
+    constructor(private readonly inner: CounterShape) {}
     get name() { return `twice ${this.inner.name}` }
     get total() { return this.inner.total }
     add(n: number) { return this.inner.add(2 * n) }

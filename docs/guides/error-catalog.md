@@ -184,7 +184,7 @@ definition that was not taken.
 *error* · origin: core · raised by: `use`, `useAll`, `lease`
 
 - **Cause.** No active provider for the key. `provider` is the plugin that would provide it, when one is installed, and why it is not active: its `state`, its `failure`, or what it `waitsFor` in the end. With `state: "other-version"` one is active, in a version (`provided`) that the key does not accept (`required`).
-- **Example.** `host.use(Greeter, …)`: "example/Greeter is not available: plugin example/greeter, which provides it, waits for example/Logger, which nobody provides".
+- **Example.** `host.use(Greeter, …)`: "example/Greeter is not available: plugin example/greeter, which provides it, waits for example/Logger, which nobody provides". For a tenant it says "in realm acme".
 - **Fix.** Do what the message asks for: install, enable or repair the plugin that it names last. One that "is starting" is on its way: give the call `waitFor`, or call `requireActive` first.
 
 ### ServiceEnded

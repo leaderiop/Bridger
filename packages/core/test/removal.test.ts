@@ -195,7 +195,7 @@ it.effect("BEH-BR-042, 081: a running callback keeps its provider open, and what
 it.effect("BEH-BR-081: a service that is not there names the plugin that would provide it, and what that does instead", () => Effect.gen(function* () {
   const { close, host } = yield* closable({ drainTimeout: "1 second" }), gate = yield* Deferred.make<void>()
   const why = Effect.map(Effect.flip(host.use(B, Effect.succeed)), (error) => [error._tag === "ServiceUnavailable" && error.provider, error.message])
-  const nobody = [undefined, "test/B is not available"], b = (state: string) => [{ ...id("b"), state }, `test/B is not available: plugin b, which provides it, is ${state}`]
+  const nobody = [undefined, "test/B is not available: nobody provides it"], b = (state: string) => [{ ...id("b"), state }, `test/B is not available: plugin b, which provides it, is ${state}`]
   const needsA = "test/B is not available: plugin b, which provides it, waits for test/A, "
   expect(yield* why).toEqual(nobody)
   yield* host.install(service("b", B, [A]))

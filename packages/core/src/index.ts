@@ -33,7 +33,7 @@ export { GateRefused, OperationGate, type OperationRequest } from "./OperationGa
 export type { OfferOptions } from "./OfferCallEntry.js"
 export * as Manifest from "./Manifest.js"
 export * as Proposals from "./Proposals.js"
-export { CurrentPlugin, type PluginPrincipal } from "./Principal.js"
+export { CurrentPlugin, CurrentRealm, type PluginPrincipal } from "./Principal.js"
 export * as Plugin from "./Plugin.js"
 export type { RealmOptions } from "./Realm.js"
 export type { ApplyError, EntryError, ReconcileError, ReconcileFailure, ReconcileOptions, ReconcileReport } from "./Reconcile.js"

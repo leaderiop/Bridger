@@ -227,7 +227,9 @@ export const ContractDescriptor = Schema.Struct({
   /** Of `Contract.proposal` alone: its `participants`. */
   proposal: Schema.optionalKey(Schema.Literals(["closed", "open"])),
   /** Of an extension point alone: the versions that a plugin which adds to it may have been built with. */
-  accepts: Schema.optionalKey(Schema.String)
+  accepts: Schema.optionalKey(Schema.String),
+  /** Of the extension point of a service: who extends a method answers for it, so its schemas have to be the same on both sides. */
+  exact: Schema.optionalKey(Schema.Literal(true))
 })
 export type ContractDescriptor = typeof ContractDescriptor.Type
 

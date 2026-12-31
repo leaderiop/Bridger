@@ -258,9 +258,12 @@ code came and then failed has the phase "build" or "activation", like any other.
 `host.retry(id)` runs `load` again. `host.wake` does not, as the plugin is no
 longer dormant.
 
-**Configuration is checked late.** `host.install(lazyReports, { config })`
-accepts any value, because the schema is in the code. A wrong one makes the
-plugin `failed` when it wakes.
+**Configuration is checked late.** The compiler compares `host.install(lazyReports, { config })` with
+what `load` gives. The host cannot, because the schema is in the code: a value that is wrong all the same, as one
+from a file, makes the plugin `failed` when it wakes.
+
+**Say in the manifest what the code takes part in.** A rule or an entry that it leaves out is passed over while the
+plugin sleeps. The log names each such event and entry when the plugin has started.
 
 **The host does not check where code comes from.** Loaded code runs with all the
 rights of the process. If it is not your own, check it in `load` before you

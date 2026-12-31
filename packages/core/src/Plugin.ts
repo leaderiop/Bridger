@@ -222,11 +222,11 @@ type ListOf<P> = [keyof P] extends [never] ? readonly [] : ReadonlyArray<P[keyof
 /** What `make` is given: `Config`, without a way to read a volatile field that is out of date. */
 export interface MakeContext<C, V extends string = never> {
   /** Decoded at the start of the activation. It lacks the volatile fields: they are read from `current` or `changes`. */
-  readonly config: ConfigShape<C, V>["config"]
+  readonly config: NoInfer<Fixed<C, V>>
   /** The latest configuration, all of it. */
-  readonly current: Effect.Effect<C>
+  readonly current: Effect.Effect<NoInfer<C>>
   /** The current value first, then every change, latest-wins. */
-  readonly changes: Stream.Stream<C>
+  readonly changes: Stream.Stream<NoInfer<C>>
 }
 type Make<A, E, R, C, V extends string> = (context: MakeContext<C, V>) => Effect.Effect<A, E, R>
 
@@ -340,7 +340,7 @@ export interface PluginSpec<Id extends string, Requires extends Keys, P extends 
  */
 export function define<const Id extends string, E, M, const P extends ServicesByName = {}, const Requires extends Keys = readonly [], const Optionals extends Keys = readonly [], C = void, Raw = never, const V extends FieldOf<C> = never>(
   definition: PluginSpec<Id, Requires, P, C, Raw, Optionals, V> & Versioned,
-  make: Checked<Id, M, NoInfer<P>, Allowed<NoInfer<Requires>, NoInfer<Optionals>, NoInfer<C>, NoInfer<V>>, Make<Implementation<NoInfer<P>>, E, Allowed<NoInfer<Requires>, NoInfer<Optionals>, NoInfer<C>, NoInfer<V>>, NoInfer<C>, V>>
+  make: Checked<Id, M, NoInfer<P>, Allowed<NoInfer<Requires>, NoInfer<Optionals>, NoInfer<C>, NoInfer<V>>, Make<Implementation<NoInfer<P>>, E, Allowed<NoInfer<Requires>, NoInfer<Optionals>, NoInfer<C>, NoInfer<V>>, C, V>>
 ): Plugin<Given<Requires>, ListOf<P>, E, Given<C>, Raw, Given<Optionals>, Given<V>>
 // The types of the fields are lost from here on, which takes no assertion: this overload is not visible to callers.
 export function define({ provides = {}, requires = [], volatile, ...rest }: PluginSpec<string, Keys, ServicesByName, Fields, unknown, Keys, string>, make: Make<unknown, unknown, unknown, Fields, never>): Any {

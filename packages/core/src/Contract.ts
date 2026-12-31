@@ -177,7 +177,7 @@ function rangeOf(make: unknown) { return make }
 
 /** See `ProposalOptions`. */
 export type Participants = "closed" | "open"
-type Kind = "remote" | "local" | "proposal" | "point"
+type Kind = "remote" | "local" | "proposal" | "point" | "extension"
 const isMethod = (spec: MethodSpec | LocalMember): spec is MethodSpec => !Predicate.hasProperty(spec, "local")
 const problemOf = (serviceId: string, version: string, methods: Members, kind: Kind): string | undefined => {
   const major = /^.+@(0|[1-9]\d*)$/s.exec(serviceId)?.[1], parts = partsOf(version)
@@ -200,7 +200,7 @@ const build = <Self, Shape, const M extends Members>(serviceKey: Context.Key<Sel
   const twice = listed.find((member, i) => listed.indexOf(member) < i)
   const invalid = problemOf(serviceId, version, methods, kind) ?? (twice === undefined ? undefined : `it lists ${twice} twice`) ?? (accepts === undefined ? undefined : rangeProblem({ key: serviceId, version }, accepts))
   const descriptor: ContractDescriptor = {
-    serviceId, name, version, schemaVersion: version, methods: specs.map(([method]) => method), local: kind === "local" || kind === "point", ...(participants && { proposal: participants }), ...(accepts !== undefined && { accepts }),
+    serviceId, name, version, schemaVersion: version, methods: specs.map(([method]) => method), local: kind === "local" || kind === "point" || kind === "extension", ...(kind === "extension" && { exact: true as const }), ...(participants && { proposal: participants }), ...(accepts !== undefined && { accepts }),
     timeouts: remote.flatMap(({ method, spec: { timeout } }) => timeout !== undefined && isPositiveFinite(timeout) ? [{ method, millis: Duration.toMillis(Duration.fromInputUnsafe(timeout)) }] : []),
     schemas: remote.flatMap(({ method, spec }) => {
       const schemas = schemasOf(method, spec)
@@ -277,6 +277,11 @@ export const compatibleWith = (version: ContractVersion): ContractRange => {
  */
 export const pointed = <Self, Shape, const M extends Members>(id: string, version: ContractVersion, methods: M, accepts: ContractRange = compatibleWith(version)): Contract<Self, Shape, M> =>
   build(Context.Service<Self, Shape>(id), version, methods, "point", { accepts })
+/** The same for who extends the methods of a service, each of which has to be the same for both. */
+export const extended = <Self, Shape>(id: string, contract: Contract<unknown, unknown>, members: ReadonlyArray<string>): Contract<Self, Shape> => {
+  const methods: Members = contract.methods
+  return build<Self, Shape, Members>(Context.Service<Self, Shape>(id), contract.version, Object.fromEntries(Object.entries(methods).filter(([name]) => members.includes(name))), "extension", { accepts: compatibleWith(contract.version) })
+}
 /** Whether a key is that of an extension point. */
 export const isPoint = (key: Context.Key<unknown, unknown>): boolean => isReference(key) && contractOf(key).descriptor.accepts !== undefined
 /** How everybody who decodes what a contract describes must do it: what they do not know is dropped, and never an error. The host itself decodes nothing. */
@@ -361,6 +366,7 @@ export const mismatchOf = ({ contract, range, sometimes }: Required, provided: C
   const { version } = provided
   if (!satisfies(version, range)) return { ...undeclared, provided: version }
   if (provided.accepts !== undefined && !satisfies(contract.version, provided.accepts)) return { ...undeclared, provided: version, accepts: provided.accepts }
+  if (contract.exact) return extensionMismatch(contract, provided, contract.methods)
   const missingMethods = contract.methods.filter((name) => !provided.methods.includes(name) && !sometimes.includes(name))
   if (missingMethods.length > 0) return { ...undeclared, provided: version, missingMethods }
   const versions = { mine: contract.schemaVersion, theirs: provided.schemaVersion }

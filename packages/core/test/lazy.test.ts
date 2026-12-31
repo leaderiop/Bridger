@@ -183,9 +183,9 @@ describe("BEH-BR-246: the load", () => {
   }))
   const other = service("a", B, [])
   const cases: ReadonlyArray<readonly [string, NonNullable<Parameters<typeof lazily>[1]>, string]> = [
-    ["fails", { load: () => Effect.fail("secret") }, "load LoadFailed: the load failed"],
-    ["dies", { load: () => Effect.die("secret") }, "load LoadFailed: the load died"],
-    ["throws", { load: () => { throw new Error("secret") } }, "load LoadFailed: the load died"],
+    ["fails", { load: () => Effect.fail("secret") }, "load LoadFailed: the load failed: the log has the reason"],
+    ["dies", { load: () => Effect.die("secret") }, "load LoadFailed: the load died: the log has the reason"],
+    ["throws", { load: () => { throw new Error("secret") } }, "load LoadFailed: the load died: the log has the reason"],
     ["is interrupted", { load: () => Effect.interrupt }, "load LoadFailed: the load was interrupted"],
     ["gives nothing, as a module without such an export does", { load: () => Effect.promise(async () => untyped<{ readonly plugin: Plugin.Any }>({}).plugin) }, "load InvalidDefinition: load gave undefined, not a plugin: is the name of the export right?"],
     ["gives another plugin", { load: (code) => Effect.succeed({ ...code, id: "b" }) }, "load ManifestMismatch: the loaded definition is not what its manifest says: id"],
@@ -452,7 +452,7 @@ describe("BEH-BR-251: the event that wakes a plugin", () => {
     // The rule waits for the service whose build asks.
     yield* host.install(Plugin.fromLayer({ id: "a", requires: [Bridger.Events], provides: [A], build: Layer.effect(A, Effect.flatMap(Bridger.Events, (events) => Effect.as(Effect.provide(Effect.orDie(events.check(May, 1)), layer), "a"))) }))
     yield* host.requireActive(["a", "rule"])
-    expect(lines.join()).toContain("plugin rule sleeps, and does not hear this dispatch of test/may")
+    expect(lines.join()).toContain("plugin rule does not hear this dispatch of test/may")
     expect(yield* Effect.flip(bus.check(May, 1))).toBe("no")
   }))
   const drops: ReadonlyArray<readonly [string, Parameters<typeof lazily>[1], (host: Bridger.Host) => Effect.Effect<unknown, unknown>]> = [

@@ -713,7 +713,17 @@ If the plugins come from packages of their own, give `Extensible.make` the
 extension point then has the version of the contract. An extension then says what it was
 written for, with `add(id, extension, { extends: PricesContract })`, and is
 refused with `IncompatibleContract` if a method that it changes has other
-schemas now.
+schemas now. Name these methods in the key too, `Extensible.pointOf(PricesContract, { members: ["priceOf"] })`: the host then
+compares them before anything stops, when the owner is replaced by a newer version.
+
+An extension that must not be missing, such as a tax, is named by the owner: `Extensible.make(Prices, own, { required: ["tax"] })`.
+While it is not there, every call is a defect that says so.
+
+## For which tenant
+
+A service that serves several [tenants](./hosting-guide.md#tenants) asks for whom it is called: `yield* CurrentRealm.get`
+inside the method. That is the realm of the plugin that calls, or the one that the application has called on: "acme" for
+`acme.use(Orders, …)`. Without tenants it is "default". `CurrentPlugin.get` says which plugin calls, and nothing for the application.
 
 ## Adding to a list
 
@@ -727,8 +737,8 @@ How an application installs, configures, replaces and watches plugins is in
 
 ## Testing
 
-Test a plugin in a host of its own, beside small plugins that provide what it
-requires. [Bridger in 5 minutes](./bridger-in-5-minutes.md#4-test-one-plugin)
+Test a plugin in a host of its own, with a `base` that provides what it
+requires; write a small plugin for that only when it has to come and go in the test. [Bridger in 5 minutes](./bridger-in-5-minutes.md#4-test-one-plugin)
 has an example that runs. Under `it.effect` time stands still: move it with
 `TestClock.adjust` when the plugin sleeps, retries or has a timeout.
 

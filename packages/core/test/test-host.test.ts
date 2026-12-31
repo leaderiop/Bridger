@@ -470,7 +470,7 @@ it.effect("BEH-BR-180: the next load of a lazy plugin fails, and only that one; 
   expect(yield* entry(host, "a")).toMatchObject({ state: "dormant", meta: { version: "1.0.0", digest: "sha" } })
   yield* host.wake({ _tag: "OnService", serviceId: "test/A" })
   yield* host.runUntilIdle
-  expect([yield* message(host, "a"), loads]).toEqual(["load: the load failed", 0])
+  expect([yield* message(host, "a"), loads]).toEqual(["load: the load failed: the log has the reason", 0])
   yield* fork(host.retry("a"))
   yield* host.runUntilIdle
   expect([yield* message(host, "a"), loads]).toEqual(["active", 1])
