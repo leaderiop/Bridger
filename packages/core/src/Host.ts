@@ -398,13 +398,19 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
     return Effect.catchTag(Effect.andThen(broughtUp(toCome, () => [{ _tag: "OnEvent", eventId }]), passedOver), "HostClosed", () => Effect.void)
   })
 
-  const activeOnceSettled = (named: ReadonlyArray<Named>, { dependents = false, timeout }: ActiveOptions) =>
-    Effect.flatMap(settling.rest(() => withThoseAfter(registry, named), Effect.sync(() => inactiveAmong(registry, named, dependents)), { timeout }), (rest): Effect.Effect<void, NotActive | WouldDeadlock> => {
+  const activeOnceSettled = (named: ReadonlyArray<Named>, { dependents = false, timeout }: ActiveOptions) => Effect.flatMap(heldHere, (held) => {
+    /** One that nobody asked for and that waits for the caller is not waited for: only what was asked for can be refused for that. */
+    const awaited = () => {
+      const own = new Set(named.flatMap(({ find }) => { const r = find(); return r ? withMembers(registry, r) : [] }))
+      return withThoseAfter(registry, named).filter((r) => dependents || own.has(r) || !isHeldUp(registry, held)(r))
+    }
+    return Effect.flatMap(settling.rest(awaited, Effect.sync(() => inactiveAmong(registry, named, dependents)), { timeout }), (rest): Effect.Effect<void, NotActive | WouldDeadlock> => {
       switch (rest.waited) {
         case "deadlock": return Effect.fail(new WouldDeadlock(rest.stuck))
         case "settled": case "timeout": return rest.told.length === 0 ? Effect.void : Effect.fail(new NotActive({ plugins: rest.told, waited: rest.waited }))
       }
     })
+  })
 
   const realmNamed = (id: string): Effect.Effect<Realm, UnknownRealm> => Effect.suspend(() => {
     const realm = realms.get(id)

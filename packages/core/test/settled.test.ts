@@ -1,6 +1,6 @@
 // What became of chosen plugins, once they have come to rest (references/core BEH-BR-040).
-import { expect } from "@effect/vitest"
-import { type Context, Deferred, Effect, Fiber, Layer } from "effect"
+import { describe, expect } from "@effect/vitest"
+import { type Context, Deferred, Effect, Exit, Fiber, Layer } from "effect"
 import { Bridger, HostClosed, Plugin, SettleTimeout } from "../src/index.js"
 import { A, B, broken, C, closable, D, errorOf, failureOf, fork, id, installed, pass, rising, service, settle, settledIn, states } from "./support.js"
 import { it } from "./watched.js"
@@ -116,6 +116,43 @@ it.effect("BEH-BR-040, 088: refused when it could end only after its caller, at 
   yield* pass("1 second")
   expect(failureOf(yield* Fiber.join(holder))).toMatchObject(deadlock("user"))
 }))
+
+describe("BEH-BR-040: `requireActive` while one that needs the named plugin waits for the caller", () => {
+  /** `user` needs a and p. The caller holds p, which stops; a starts again, and is up once `until` is done, unless it fails then. */
+  const holdingP = (ask: (host: Bridger.Host) => Effect.Effect<void, unknown>, until: Effect.Effect<unknown, string> = Effect.void) => Effect.gen(function* () {
+    let builds = 0
+    const a = Plugin.fromLayer({ id: "a", requires: [], provides: [A] }, () => Layer.effect(A, Effect.suspend(() => builds++ === 0 ? Effect.succeed("a") : Effect.as(until, "a"))))
+    const { host } = yield* installed([a, service("p", B, []), service("user", C, [A, B]), service("alone", D, [A])]), go = yield* Deferred.make<void>()
+    const calling = yield* fork(host.use(B, () => Effect.andThen(Deferred.await(go), ask(host))))
+    yield* fork(host.plugin("p").restart({ drain: "forever", onFailure: "report" }))
+    yield* host.plugin("a").restart({ onFailure: "report" })
+    yield* settle
+    yield* Deferred.succeed(go, undefined)
+    return { calling, host }
+  })
+  it.effect("does not fail for that one, and waits for the named one and for the others that need it", () => Effect.gen(function* () {
+    const until = yield* Deferred.make<void>(), { calling, host } = yield* holdingP((inside) => inside.requireActive(["a"]), Deferred.await(until))
+    yield* settle
+    expect(calling.pollUnsafe()).toBeUndefined()
+    yield* Deferred.succeed(until, undefined)
+    expect(yield* Fiber.join(calling)).toEqual(Exit.void)
+    expect(states(yield* host.snapshot)).toMatchObject({ a: "active", alone: "active", user: "waiting" })
+  }))
+  it.effect("tells how the named one has failed", () => Effect.gen(function* () {
+    const { calling } = yield* holdingP((inside) => inside.requireActive(["a"]), Effect.andThen(settle, Effect.fail("boom")))
+    expect(failureOf(yield* Fiber.join(calling))).toMatchObject({ _tag: "NotActive", plugins: [{ id: "a", state: "failed" }] })
+  }))
+  it.effect("is refused at once when it asks for that one, by its name or with `dependents`", () => Effect.gen(function* () {
+    for (const ask of [(inside: Bridger.Host) => inside.requireActive(["a", "user"]), (inside: Bridger.Host) => inside.requireActive(["a"], { dependents: true })]) {
+      const { calling } = yield* holdingP(ask, Effect.never)
+      expect(failureOf(yield* Fiber.join(calling))).toMatchObject(deadlock("user"))
+    }
+  }))
+  it.effect("a plugin can ask in its own build for one that it needs", () => Effect.gen(function* () {
+    const { host } = yield* installed([service("a", A, []), Plugin.fromLayer({ id: "app", requires: [A, Bridger.Host], provides: [] }, () => Layer.effectDiscard(Effect.flatMap(Bridger.Host, (inside) => inside.requireActive(["a"]))))])
+    expect(shown(yield* settledIn(host, ["app"]))).toEqual(["app active"])
+  }))
+})
 
 it.effect("BEH-BR-040, 124: a build that waits gives its place back", () => Effect.gen(function* () {
   const { host } = yield* closable({ limits: { concurrency: 1 } })

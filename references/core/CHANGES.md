@@ -23,6 +23,8 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/README.md`
 
+- 0.133 (2026-12-30): CCR-BR-145 registered (CCR-BR-145)
+- 0.132 (2026-12-30): CCR-BR-144 registered (CCR-BR-144)
 - 0.131 (2026-12-30): CCR-BR-143 registered (CCR-BR-143)
 - 0.130 (2026-12-30): CCR-BR-142 registered (CCR-BR-142)
 - 0.129 (2026-12-30): CCR-BR-141 registered (CCR-BR-141)
@@ -632,6 +634,8 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/behaviors/05-activation.md`
 
+- 0.26 (2026-12-28): BEH-BR-037 a failed interception fails the activation (CCR-BR-068)
+- 0.25 (2026-12-28): BEH-BR-036 which of Effect's References survive (CCR-BR-065)
 - 0.24 (2026-12-28): Source: children exist (CCR-BR-063)
 - 0.23 (2026-12-28): BEH-BR-036 the current span survives too (CCR-BR-055)
 - 0.22 (2026-12-28): Any operation makes a build stale (CCR-BR-050)
