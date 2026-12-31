@@ -1448,6 +1448,8 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/behaviors/03-installation.md`
 
+- 0.19 (2026-12-29): BEH-BR-024: `awaitActive` fails with `WouldDeadlock` (CCR-BR-101)
+- 0.18 (2026-12-29): Source: `Transitions.ts` (CCR-BR-100)
 - 0.17 (2026-12-29): BEH-BR-017, 019, 022: the realm is that of the `RealmHandle`, not an option (CCR-BR-086)
 - 0.16 (2026-12-29): BEH-BR-022: `ActivationFailed` carries the `failure` (CCR-BR-081)
 - 0.15 (2026-12-29): BEH-BR-022: `config` has the type of the plugin's schema (CCR-BR-076)

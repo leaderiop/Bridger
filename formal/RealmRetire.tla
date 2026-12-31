@@ -2,8 +2,8 @@
 (***************************************************************************)
 (* Calls that retire one realm while others install into it, mount there,  *)
 (* use it and open it again, and while the host closes (packages/core/src: *)
-(* `retire` and `open` in Realms.ts; `installs` in Host.ts; the mount of a *)
-(* child in Children.ts; `standing` and `whenOpen` in Realm.ts;            *)
+(* `retire` and `open` in Realms.ts; `install`, and the `mount` of a      *)
+(* child, in Installing.ts; `standing` and `whenOpen` in Realm.ts;         *)
 (* `shutdown` in Close.ts).                                                *)
 (* A name can be opened again once its realm is gone: `Lives` numbers the  *)
 (* realms that have it, one after another. A handle is for one of them.    *)
@@ -14,6 +14,7 @@
    Realm.ts: realmNamed, isDefined, isOpen, standing, whenOpen, admitting
    Host.ts: installs
    Children.ts: mount
+   Installing.ts: placeOf, enter, check, install, mount, installation, mounting
    Close.ts: shutdown *)
 EXTENDS Naturals, FiniteSets
 CONSTANTS

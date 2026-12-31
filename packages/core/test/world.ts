@@ -40,7 +40,7 @@ export const world = () => {
     plugins.set(keyOf({ id: name, realm: realm.id }), r)
     return r
   }
-  return { registry, plugins, add }
+  return { registry, plugins, realms, add }
 }
 /** Without a host there is no lock to hold. */
 export const unlocked: Locked = { assertLocked: () => {} }

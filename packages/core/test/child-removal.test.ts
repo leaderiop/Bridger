@@ -6,6 +6,7 @@ import { CurrentOrigin } from "../src/Attribution.js"
 import { makeChildren } from "../src/Children.js"
 import { leasing } from "../src/Lease.js"
 import { HostLink } from "../src/HostLink.js"
+import { makeInstalling } from "../src/Installing.js"
 import { keyOf } from "../src/Realm.js"
 import { nameOf, runOf, type Registration } from "../src/Registration.js"
 import { isInstalled } from "../src/Resolver.js"
@@ -19,12 +20,16 @@ const made = Effect.gen(function* () {
   /** The record that each change followed from. */
   const causes: Array<string | undefined> = []
   const { add, log, plugins, registry, revisions, stops, transitions } = yield* wired({ complete: () => Effect.map(CurrentOrigin, ({ recordId }) => { causes.push(recordId) }) })
+  const installing = makeInstalling({
+    access: undefined, refusalList: undefined, link: HostLink.none, registry, revisions, transitions,
+    configurations: { fits: () => Effect.void, ofInstall: () => Effect.succeed({}) },
+    // It is up at once.
+    builds: { firstStatus: () => world().add("kid", B).status }
+  })
   const { mount } = makeChildren({
-    access: undefined, refusalList: undefined,
-    link: HostLink.none, registry, revisions, scheduler: atOnce, transitions, stops, nextId: Effect.succeed("x"), nextRecordId: Effect.succeed("record"),
-    configurations: { fits: () => Effect.void },
-    // It is up at once, and no build has a place to lend.
-    builds: { firstStatus: () => world().add("kid", B).status, lend: () => identity, leave: () => identity },
+    installing, registry, revisions, scheduler: atOnce, transitions, stops, nextId: Effect.succeed("x"), nextRecordId: Effect.succeed("record"),
+    // No build has a place to lend.
+    builds: { lend: () => identity, leave: () => identity },
     handleOf: (r): PluginHandle => ({ ...nameOf(r), state: Effect.succeed("active"), requireActive: () => Effect.void, remove: () => Effect.void, replace: () => Effect.die("not asked"), reconfigure: () => Effect.void, restart: () => Effect.void, disable: () => Effect.void, enable: () => Effect.void, retry: () => Effect.void, abort: () => Effect.void, retryCleanup: () => Effect.void, inspect: Effect.die("not asked") })
   })
   const parent = add("app", A), scope = yield* Scope.make(), mounted = Scope.provide(mount({ registration: parent, running: the(runOf(parent)) }, origin)(service("kid", B, [])), scope)

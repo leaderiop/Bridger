@@ -16,12 +16,12 @@ export const wired = ({ complete = () => Effect.void, follows = () => {}, fulfil
   readonly follows?: (w: Writer, r: Registration, status: Status) => void
   readonly fulfil?: (transitions: Transitions, log: Array<string>, ...end: Parameters<Parameters<typeof makeStops>[0]["fulfil"]>) => ReturnType<Parameters<typeof makeStops>[0]["fulfil"]>
 } = {}) => Effect.gen(function* () {
-  const { add, plugins, registry } = world(), log: Array<string> = []
+  const { add, plugins, realms, registry } = world(), log: Array<string> = []
   const revisions = yield* makeRevisions({
     hostId: "h", eventBuffer: 16, audit: undefined, complete, observe: (event) => Effect.sync(() => { log.push(brief(event)) }),
     snapshotAt: (revision): HostSnapshot => ({ hostId: "h", revision, plugins: [], availableServiceIds: [], realms: [], audit: { state: "unwired" } })
   })
   const transitions = makeTransitions({ registry, plugins, revision: revisions.current, redacted: (_tag, message) => ({ _tag, message }), follows })
   const stops = makeStops({ registry, revisions, scheduler: atOnce, transitions, telemetry: { time: () => () => {} }, nextRecordId: Effect.undefined, ...limits, fulfil: (...end) => fulfil(transitions, log, ...end) })
-  return { add, log, plugins, registry, revisions, stops, transitions }
+  return { add, log, plugins, realms, registry, revisions, stops, transitions }
 })
