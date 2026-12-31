@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-BEH-27                                               |
-> | Revision       | 0.36                                                         |
+> | Revision       | 0.37                                                         |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.36 (2026-12-31): BEH-BR-241: `schemas` of a reference; `listens` and `emits` are those of the definition; BEH-BR-245: `listens` wakes too (CCR-BR-172)<br>0.35 (2026-12-30): BEH-BR-241, 244: `asks`, and a manifest that does not say what it adds to an extension point (CCR-BR-168)<br>0.34 (2026-12-30): BEH-BR-241: the roles that nobody read are gone (CCR-BR-161)<br>0.33 (2026-12-30): BEH-BR-246: what the code takes part in and the manifest does not say (CCR-BR-160)<br>0.32 (2026-12-30): BEH-BR-245: a dispatch that waits, waits for the plugin too; BEH-BR-244: unread fields are told of (CCR-BR-159)<br>0.31 (2026-12-30): BEH-BR-245: `wake` takes a `context`; BEH-BR-250: `declaredContributions` is on `link` alone (CCR-BR-158)<br>0.30 (2026-12-30): BEH-BR-241: `declares` and `Manifest.of`; BEH-BR-252: work of `start` is use (CCR-BR-157)<br>0.29 (2026-12-30): BEH-BR-241: `Manifest.of` has the configuration; BEH-BR-244: a lazy plugin that nothing can start; BEH-BR-250: `awaitContributors` and `contributions-missing` (CCR-BR-156)<br>0.28 (2026-12-30): BEH-BR-241: `Manifest.of`; BEH-BR-250: `declaredChanges` and `ContributionRegistry.listing` (CCR-BR-155)<br>0.27 (2026-12-30): BEH-BR-245: `wake` acts in one realm; BEH-BR-250: active plugins are listed (CCR-BR-149)<br>0.26 (2026-12-30): decisions with `Proposals.decide` in place of hook points (CCR-BR-148)<br>0.25 (2026-12-30): `requireActive` of a handle (CCR-BR-146)<br>0.24 (2026-12-29): BEH-BR-251: a stop that begins once the plugin is active waits for the delivery (CCR-BR-125)<br>0.23 (2026-12-29): BEH-BR-251: a held event does not reach a listener under another key object (CCR-BR-118)<br>0.22 (2026-12-29): BEH-BR-245 and 251: the modes `check` and `ask`, and an event that stays in its realm (CCR-BR-111); BEH-BR-252: a user of a contribution keeps the plugin from being idle (CCR-BR-116)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-27) |
+> | Change History | 0.37 (2026-12-31): BEH-BR-250: an activation whose stop is undone is not told of again (CCR-BR-181)<br>0.36 (2026-12-31): BEH-BR-241: `schemas` of a reference; `listens` and `emits` are those of the definition; BEH-BR-245: `listens` wakes too (CCR-BR-172)<br>0.35 (2026-12-30): BEH-BR-241, 244: `asks`, and a manifest that does not say what it adds to an extension point (CCR-BR-168)<br>0.34 (2026-12-30): BEH-BR-241: the roles that nobody read are gone (CCR-BR-161)<br>0.33 (2026-12-30): BEH-BR-246: what the code takes part in and the manifest does not say (CCR-BR-160)<br>0.32 (2026-12-30): BEH-BR-245: a dispatch that waits, waits for the plugin too; BEH-BR-244: unread fields are told of (CCR-BR-159)<br>0.31 (2026-12-30): BEH-BR-245: `wake` takes a `context`; BEH-BR-250: `declaredContributions` is on `link` alone (CCR-BR-158)<br>0.30 (2026-12-30): BEH-BR-241: `declares` and `Manifest.of`; BEH-BR-252: work of `start` is use (CCR-BR-157)<br>0.29 (2026-12-30): BEH-BR-241: `Manifest.of` has the configuration; BEH-BR-244: a lazy plugin that nothing can start; BEH-BR-250: `awaitContributors` and `contributions-missing` (CCR-BR-156)<br>0.28 (2026-12-30): BEH-BR-241: `Manifest.of`; BEH-BR-250: `declaredChanges` and `ContributionRegistry.listing` (CCR-BR-155)<br>0.27 (2026-12-30): BEH-BR-245: `wake` acts in one realm; BEH-BR-250: active plugins are listed (CCR-BR-149)<br>0.26 (2026-12-30): decisions with `Proposals.decide` in place of hook points (CCR-BR-148)<br>0.25 (2026-12-30): `requireActive` of a handle (CCR-BR-146)<br>0.24 (2026-12-29): BEH-BR-251: a stop that begins once the plugin is active waits for the delivery (CCR-BR-125)<br>0.23 (2026-12-29): BEH-BR-251: a held event does not reach a listener under another key object (CCR-BR-118)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-27) |
 
 ---
 
@@ -61,7 +61,7 @@ Source: `packages/core/src/Manifest.ts` (`consentDiff`),
 manifest alone), `packages/core/src/internal/definition.ts` (the checks),
 `packages/core/src/Lazy.ts` (triggers, held events, the idle return, declared
 contributions), `packages/core/src/Lifecycle.ts` (the load) and
-`packages/core/src/HostLink.ts`. Not implemented, as what they concern does
+`packages/core/src/HostLink.ts`, and `packages/core/src/LateWarnings.ts` (what a manifest says and the code does not do). Not implemented, as what they concern does
 not exist: handoffs (34). The required acceptance checks are
 62–66, 92, 96 and 97 of BEH-BR-184 ([21 — Testing Host](./21-testing-host.md)).
 
@@ -1146,7 +1146,7 @@ residual of RSK-BR-057 (R1-06).
 REQUIREMENT: A plugin that has been `active` for `stallWarning` (13, BEH-BR-120) and
              has not added a contribution that its manifest declares MUST produce one
              `contributions-missing` event for that activation that lists them, and one warning in
-             the log (CCR-BR-156).
+             the log (CCR-BR-156), and no other when a stop of it is undone (CCR-BR-181).
 ```
 
 A registry name or an id that is spelt in two ways, in the manifest and in the code,

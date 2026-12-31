@@ -4,7 +4,6 @@ import { correlated, correlation, following, origin, type Origin } from "./Attri
 import type { ConfigSource } from "./ConfigSource.js"
 import { unwantedOf, verdictOnBuild, type Unwanted } from "./Ending.js"
 import { wholeMillis } from "./internal/duration.js"
-import { warnLater } from "./internal/later.js"
 import { only } from "./internal/only.js"
 import { present } from "./internal/present.js"
 import { onItsOwn, rescued } from "./internal/rescued.js"
@@ -14,10 +13,9 @@ import * as Plugin from "./Plugin.js"
 import { mint, principalFor } from "./Principal.js"
 import { watchHealth, type Watch } from "./PluginRuntime.js"
 import type { Realm } from "./Realm.js"
-import { madeRegistries } from "./internal/contributors.js"
 import { become, buildOf, codeOf, isBuilding, isQueued, isUnderway, isUp, load, nameOf, OFF, pendingOf, type Activation, type Active, type Building, type Built, type Course, type Drive, type Owner, type Registration, type Status } from "./Registration.js"
 import { refusalOf, type RefusalListShape } from "./RefusalList.js"
-import { blockersOf, familyOf, find, isClosing, isInstalled, isReady, isRequiredBy, missing, resolve, verdictOnSignal, type Registry, isOffered, untilClosing } from "./Resolver.js"
+import { find, isClosing, isReady, isRequiredBy, missing, resolve, verdictOnSignal, type Registry, isOffered, untilClosing } from "./Resolver.js"
 import type { Revisions, UnderLock, Why, Writer } from "./Revisions.js"
 import type { Injection } from "./Injection.js"
 import type { Scheduler } from "./Scheduler.js"
@@ -50,7 +48,7 @@ export interface Builds {
   /** The same as `Places.leave` does: it goes on only with a place. */
   readonly leave: (owner: Owner) => <A, E>(wait: Effect.Effect<A, E>) => Effect.Effect<A, E>
 }
-export const makeBuilds = ({ activationScopes, buildTimeout, cleanup, concurrency, config, deliveryTo, injection, nextId, nextRecordId, refusalList, registry, revisions, runtimeOf, scheduler, staleFailureLimit, stallWarning, stops: { alone, beginStop, endUnborn, joinStop }, transitions: { failed, letGo, move, note, turnAway } }: {
+export const makeBuilds = ({ activationScopes, buildTimeout, cleanup, concurrency, config, deliveryTo, injection, nextId, nextRecordId, refusalList, registry, revisions, runtimeOf, scheduler, staleFailureLimit, stops: { alone, beginStop, endUnborn, joinStop }, transitions: { failed, letGo, move, note, turnAway } }: {
   readonly registry: Registry
   readonly revisions: Revisions
   readonly transitions: Transitions
@@ -68,7 +66,6 @@ export const makeBuilds = ({ activationScopes, buildTimeout, cleanup, concurrenc
   readonly buildTimeout: Duration.Duration
   readonly cleanup: CleanupLimits
   readonly staleFailureLimit: number
-  readonly stallWarning: Duration.Input | "never"
   readonly nextId: Effect.Effect<string>
   /** Nothing when nobody records. */
   readonly nextRecordId: Effect.Effect<string | undefined>
@@ -76,7 +73,6 @@ export const makeBuilds = ({ activationScopes, buildTimeout, cleanup, concurrenc
 }): Builds => {
   const { plugins } = registry
   let activations = 0
-  const later = warnLater(stallWarning, activationScopes)
   /** A change that is only what completes it. */
   const nothing = () => Effect.void
   const places = makePlaces({
@@ -108,60 +104,11 @@ export const makeBuilds = ({ activationScopes, buildTimeout, cleanup, concurrenc
     w.event({ type: "build-finished", ...about(r), outcome, durationMs, ...(stale && { stale }), ...(discarded && { discardedFailures: r.discardedFailures }) })
     if (discarded && !isClosing(registry) && r.discardedFailures >= staleFailureLimit) w.event({ type: "build-flapping", ...about(r), discardedFailures: r.discardedFailures })
   }
-  /** Reports a plugin that still waits, uninterrupted, once `stallWarning` has passed. Ends with the host at the latest. */
-  const watchForStall = (r: Registration, wait = r.status) => later(revisions.report((w) => {
-    if (isInstalled(registry, r) && r.status === wait) w.event({ type: "plugin-stalled", ...about(r), missingServiceIds: missing(registry, r.realm, r.def), waitsFor: blockersOf(registry, r) })
-  }))
-  /** What its manifest says that it adds, and it has not: such as one for a registry whose name is misspelt, which nobody would hear of. */
-  const contributionsMissing = (r: Registration, { contributions }: Activation) =>
-    (r.def.manifest?.contributions ?? []).filter((declared) => !Array.from(contributions).some(({ id, registry }) => id === declared.id && registry === declared.registry)).map(({ id, registry }) => ({ registry, id }))
-  /** What the code of a lazy plugin takes part in and its manifest does not say: while the plugin sleeps nobody would know, and a rule of it be passed over. */
-  const undeclaredBy = ({ def }: Registration, { contributions, listeners }: Activation): ReadonlyArray<string> => {
-    if (!Plugin.isLazy(def)) return []
-    const { activation = [], contributions: declared = [] } = def.manifest
-    return [
-      ...[...listeners].filter(({ key }) => key.mode !== "emit" && !activation.some((x) => x._tag === "OnEvent" && x.eventId === key.id)).map(({ key }) => `an OnEvent for ${key.id} in activation`),
-      ...[...contributions].filter(({ id, registry }) => !declared.some((x) => x.id === id && x.registry === registry)).map(({ id, registry }) => `${id} of registry ${registry} in contributions`)
-    ]
-  }
-  const tellUndeclared = (r: Registration, status: Active) => Effect.suspend(() => {
-    const undeclared = [...new Set(undeclaredBy(r, status.running))]
-    return undeclared.length === 0 ? Effect.void : identified(nameOf(r))(Effect.logWarning(`Bridger: the manifest of plugin ${r.def.id} lacks ${undeclared.join(", ")}: while the plugin sleeps it is passed over there`))
-  })
-  const watchContributions = (r: Registration, status: Active) => contributionsMissing(r, status.running).length === 0 ? Effect.void : later(revisions.report((w) => {
-    const missing = r.status === status ? contributionsMissing(r, status.running) : []
-    if (missing.length > 0) w.event({ type: "contributions-missing", ...about(r), contributions: missing })
-  }))
-  /** A plugin that sleeps, and declares something for a registry that nobody has made: it shows nowhere, and nothing that needs the entry starts it. */
-  const watchRegistries = (r: Registration, status: Status) => {
-    const unmade = () => [...new Set((r.def.manifest?.contributions ?? []).map(({ registry }) => registry))].filter((name) => !madeRegistries.has(name))
-    return unmade().length === 0 ? Effect.void : later(Effect.suspend(() => {
-      const names = isInstalled(registry, r) && r.status === status ? unmade() : []
-      return names.length === 0 ? Effect.void : identified(nameOf(r))(Effect.logWarning(`Bridger: plugin ${r.def.id} sleeps, and its manifest declares contributions to ${names.join(", ")}, which nobody has made so far: is the name the right one?`))
-    }))
-  }
-  /** What was given with its installation to wrap services that neither it nor a child of it uses: a name that is not the right one protects nothing. */
-  const wrapsNothing = (r: Registration): ReadonlyArray<string> => {
-    const used = new Set(familyOf(registry, r).flatMap(({ def }) => [...def.requires, ...def.optional ?? []]).map(({ key }) => key))
-    // Those that its parent passes on may be for another child.
-    const passedOn = r.parent?.registration.policy.mandatoryInterceptions ?? []
-    const given = [...(r.interceptions.source === "install" ? r.interceptions.list : []), ...r.policy.mandatoryInterceptions.filter((x) => !passedOn.includes(x))]
-    return [...new Set(given.map(({ key }) => key.key))].filter((key) => !used.has(key))
-  }
-  const watchForUnused = (r: Registration, status: Active) => wrapsNothing(r).length === 0 ? Effect.void : later(Effect.suspend(() => {
-    const unused = r.status === status ? wrapsNothing(r) : []
-    return unused.length === 0 ? Effect.void : identified(nameOf(r))(Effect.logWarning(`Bridger: plugin ${r.def.id} was installed with an interception for ${unused.join(", ")}, which neither it nor a child of it uses: is the key the right one?`))
-  }))
   const follows: Builds["follows"] = (w, r, status) => {
-    if (status.state === "waiting") w.after(watchForStall(r))
-    if (status.state === "dormant") w.after(watchRegistries(r, status))
     if (status.state === "active") {
       const { running } = status, { refused, signal } = running
       // Either came during its build, or while a stop ran that was then aborted.
       if (signal) return w.after(revisions.locked((under) => breakDown(under, r, running, () => signal)))
-      w.after(watchContributions(r, status))
-      w.after(tellUndeclared(r, status))
-      w.after(watchForUnused(r, status))
       w.after(refused === undefined ? checkingHealth(r, status) : revisions.locked((under) => endRefused(under, r, running, refused)))
     }
   }

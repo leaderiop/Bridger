@@ -19,6 +19,7 @@ import type { Arrangement } from "./Arrangement.js"
 import { CONTRIBUTORS, LINK_WAKE, WAKE, type HostLink, type WakeOptions, type WakeReport } from "./HostLink.js"
 import { CurrentInjection } from "./Injection.js"
 import { Plugins } from "./Installed.js"
+import { makeLateWarnings } from "./LateWarnings.js"
 import { contributorsToCome, declaredIn, listenersToCome, makeLazies, type Lazies } from "./Lazy.js"
 import { HeldPlugins, makeLeases, stillHeld, type LeaseOptions, type ServiceOptions } from "./Lease.js"
 import { CurrentCorrelation, type AttributionPolicy, type OperationContext, type OperationOptions } from "./Attribution.js"
@@ -31,10 +32,8 @@ import { only } from "./internal/only.js"
 import type { ErrorOf } from "./internal/operationErrors.js"
 import { checkNames, withNames, type Names } from "./internal/options.js"
 import { giving } from "./internal/members.js"
-import { warnLater } from "./internal/later.js"
 import { present } from "./internal/present.js"
 import { servicesOf } from "./internal/servicesOf.js"
-import { madeRegistries } from "./internal/contributors.js"
 import { onItsOwn } from "./internal/rescued.js"
 import type { OperationGate } from "./OperationGate.js"
 import { makeOfferCallEntry, type OfferCallEntry } from "./OfferCallEntry.js"
@@ -47,7 +46,7 @@ import type { DesiredPlugin } from "./Desired.js"
 import { brokenAmong, inactiveAmong, inspectionOf, isAsListed, isComingBack, isIn, isHeldUp, isUnsettled, listensTo, owesRule, runningWith, snapshotOf, standingOf, withMembers, withThoseAfter, type Named } from "./Observation.js"
 import * as Plugin from "./Plugin.js"
 import { makeRuntime } from "./PluginRuntime.js"
-import { defaultRealm, hears, isDefined, isOpen, REALM, realmNamed, standing, whenOpen, type Realm, type RealmOptions } from "./Realm.js"
+import { defaultRealm, hears, isDefined, REALM, realmNamed, standing, whenOpen, type Realm, type RealmOptions } from "./Realm.js"
 import { makeRealms, type Realms } from "./Realms.js"
 import { failingFor, makeReconcile, RECONCILE, type OnListFailure, type ReconcileFailure, type ReconcileOptions, type ReconcileReport } from "./Reconcile.js"
 import { policyWithin, UNBOUND } from "./Policy.js"
@@ -55,7 +54,7 @@ import type { Wired } from "./Port.js"
 import { callingRealm, callingOwner } from "./Principal.js"
 import { ActivePlugin, nameOf, type Outcome, type Own, type Owner, type Registration } from "./Registration.js"
 import { refusalOf, type RefusalListShape } from "./RefusalList.js"
-import { absentProvider, available, checkInstall, find, inactiveOf, isClosing, isInstalled, isProvided, type BaseServices, type Life, type Registry, resolve, untilLimit, withService } from "./Resolver.js"
+import { absentProvider, available, checkInstall, find, inactiveOf, isClosing, isInstalled, type BaseServices, type Life, type Registry, resolve, unprovidedIn, untilLimit, withService } from "./Resolver.js"
 import { makeRevisions, type Revisions, type Writer } from "./Revisions.js"
 import { CurrentScheduler } from "./Scheduler.js"
 import { makeSettling } from "./Settling.js"
@@ -556,33 +555,11 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
     ...operationsIn({ id: realm.id, reaches: "itself", realm: standing(registry, realm), isThere: () => isDefined(registry, realm), gone: Effect.fail })
   })
 
-  const unprovidedIn = (serviceIds: ReadonlyArray<string>, realm?: Realm) => {
-    const where = realm ? [realm] : [...realms.values()]
-    return serviceIds.filter((serviceId) => !where.some((x) => isProvided(registry, x, serviceId)))
-  }
   /** The services with a mandatory interception, for the whole host or for one realm, and those of them that nothing provides there. */
   const mandatoryIn = (realm?: Realm): HostControls["mandatory"][number] => {
     const serviceIds = serviceIdsOf((realm ?? options).mandatoryInterceptions)
-    return { ...(realm && { realm: realm.id }), serviceIds, unprovided: unprovidedIn(serviceIds, realm) }
+    return { ...(realm && { realm: realm.id }), serviceIds, unprovided: unprovidedIn(registry, serviceIds, realm) }
   }
-  const interceptedIn = (realm?: Realm) => {
-    const serviceIds = serviceIdsOf((realm ?? options).interceptions)
-    return [{ kind: "a mandatory interception", ...mandatoryIn(realm) }, { kind: "an interception", serviceIds, unprovided: unprovidedIn(serviceIds, realm) }]
-  }
-  /** For what was given for a realm, or for the whole host. A realm that is being retired needs none of it any more, and never opens again. */
-  const laterIn = (realm: Realm | undefined, tell: Effect.Effect<void>) => later(Effect.suspend(() => realm === undefined || isOpen(realm) ? tell : Effect.void))
-  /** One for a misspelt registry arranges nothing. */
-  const watchArrangements = (realm?: Realm) => (realm ?? options).arrange.length === 0 ? Effect.void : laterIn(realm, Effect.suspend(() => {
-    const { arrange } = realm ?? options
-    const unmade = [...new Set(arrange.map(({ registry }) => registry))].filter((name) => !madeRegistries.has(name))
-    return unmade.length === 0 ? Effect.void : Effect.logWarning(`Bridger: \`arrange\` names ${unmade.join(", ")}, a registry that nobody has made so far: is the name the right one?`)
-  }))
-  /** One for a misspelt service changes or protects nothing, and nobody would hear of it. */
-  const watchForUnprovided = (realm?: Realm) => interceptedIn(realm).every(({ serviceIds }) => serviceIds.length === 0) ? Effect.void : laterIn(realm, Effect.suspend(() => {
-    const whose = realm ? `of realm ${realm.id}` : "of the host"
-    return Effect.forEach(interceptedIn(realm), ({ kind, unprovided }) => unprovided.length === 0 ? Effect.void
-      : Effect.logWarning(`Bridger: ${kind} ${whose} is for ${unprovided.join(", ")}, which nobody provides: is the key the right one?`), { discard: true })
-  }))
 
   /** It is not refused, as nothing may keep a host from closing (ADR-BR-016). */
   const warnOfOwnHold = Effect.flatMap(heldHere, (held) => HashSet.isEmpty(held) ? Effect.void
@@ -641,11 +618,11 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
   // Everything above uses it only once the host runs.
   const revisions: Revisions = yield* makeRevisions({ hostId: options.hostId, eventBuffer: options.eventBuffer, audit, complete, snapshotAt, observe: telemetry.record })
   const settling = makeSettling({ registry, revisions, lending: lendingHere })
-  const transitions = makeTransitions({ registry, plugins, revision: revisions.current, redacted, follows: (w, r, status) => { injection.isHere(nameOf(r)); builds.follows(w, r, status); lazies.follows(w, r, status) } }), { installedAs }: Transitions = transitions
+  const transitions = makeTransitions({ registry, plugins, revision: revisions.current, redacted, follows: (w, r, status) => { injection.isHere(nameOf(r)); warnings.follows(w, r, status); builds.follows(w, r, status); lazies.follows(w, r, status) } }), { installedAs }: Transitions = transitions
   const cleanup = { each: options.closeTimeout, share: untilLimit(registry, "share") }
   const lives: Realms = makeRealms({
     registry, revisions, byCaller: oversight.byCaller, remove: (r, options) => handleOf(r).remove(options),
-    onDefined: (realm) => Effect.andThen(watchForUnprovided(realm), watchArrangements(realm))
+    onDefined: (realm) => warnings.opened(realm)
   })
   const stops: Stops = makeStops({
     registry, revisions, scheduler, transitions, telemetry, drainTimeout: options.drainTimeout, cleanup, nextRecordId,
@@ -654,11 +631,11 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
   })
   const close: Close = makeClose({ registry, revisions, stops, audit, endLists: oversight.endLists, onClose: options.onClose })
   // Forked before the shutdown finalizer is added: scopes close last-in first-out, so every plugin has stopped before this closes.
-  const activationScopes = yield* Scope.fork(yield* Effect.scope, "sequential"), later = warnLater(options.stallWarning, activationScopes)
+  const activationScopes = yield* Scope.fork(yield* Effect.scope, "sequential")
   const deliveryTo = (owner: Owner) => captures.deliveryTo(toPlugin(registry, owner))
   yield* Effect.forkIn(captures.followPolicy, activationScopes)
-  yield* watchForUnprovided()
-  yield* watchArrangements()
+  const warnings = makeLateWarnings({ after: options.stallWarning, arrange: options.arrange, registry, revisions, scope: activationScopes })
+  yield* warnings.opened()
   const builds: Builds = makeBuilds({
     ...options, registry, revisions, scheduler, transitions, stops, activationScopes, cleanup, nextRecordId, deliveryTo, injection,
     // Without an end: whoever waits for a service there would else ask again and again once the host has closed.

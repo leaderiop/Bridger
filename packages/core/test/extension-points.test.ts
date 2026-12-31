@@ -1,10 +1,10 @@
 // What makes an extension point open to packages that do not know each other: order, a checked form, the application's last word, and events and services that say their version (references/core behaviours 16, 19 and 26).
 import { expect } from "@effect/vitest"
 import { Bridger, Contract, ContributionRegistry, Event, Extensible, Interception, Manifest, Plugin, type EventKey } from "../src/index.js"
-import { Context, Effect, Exit, Fiber, Layer, Option, Schema, Stream } from "effect"
+import { Context, Deferred, Effect, Exit, Fiber, Layer, Option, Schema, Stream } from "effect"
 import { TestClock } from "effect/testing"
 import { TestHost } from "../src/testing/TestHost.js"
-import { containing, failureOf, installed, logged, matching, pass, settle, untyped } from "./support.js"
+import { A, containing, failureOf, fork, holding, installed, logged, matching, pass, settle, untyped } from "./support.js"
 import { it } from "./watched.js"
 
 type Registry = ContributionRegistry.Registry<string>
@@ -53,6 +53,23 @@ it.effect("BEH-BR-250: a plugin that has not added what its manifest declares is
   const told = yield* host.events.pipe(Stream.filter((event) => event.type === "contributions-missing"), Stream.take(1), Stream.runCollect)
   expect([...told]).toMatchObject([{ plugin: { id: "orders" }, contributions: [{ registry: "shell/menuu", id: "orders" }] }])
   expect(lines.join("\n")).toContain("orders to shell/menuu")
+}))
+
+it.effect("BEH-BR-250, 151: a restart that is undone does not have the same activation told of again", () => Effect.gen(function* () {
+  const { layer, lines } = logged(), gate = yield* Deferred.make<void>(), declares = { contributions: [{ registry: "shell/menuu", id: "orders" }] }
+  yield* Effect.gen(function* () {
+    const { host } = yield* installed([])
+    yield* host.install(Plugin.define({ id: "orders", provides: { a: A }, meta: { version: "1.0.0" }, declares }, () => Effect.succeed({ a: "a" })), { interceptions: [Interception.replace(Mail, (mail) => mail)] })
+    yield* holding(host, A, gate)
+    yield* pass("30 seconds")
+    const told = [...lines], restarting = yield* fork(host.plugin("orders").restart({ drain: "1 second" }))
+    expect(told).toHaveLength(2)
+    yield* pass("1 second")
+    expect(failureOf(yield* Fiber.join(restarting))).toMatchObject({ stop: { state: "undone" } })
+    yield* pass("30 seconds")
+    expect(lines).toEqual(told)
+    yield* Deferred.succeed(gate, undefined)
+  }).pipe(Effect.provide(layer))
 }))
 
 // ---- a service that its own plugin has not opened

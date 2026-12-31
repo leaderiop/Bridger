@@ -199,6 +199,18 @@ it.effect("BEH-BR-212, 250: what was given for a realm is not told of once that 
   }).pipe(Effect.provide(layer))
 }))
 
+it.effect("BEH-BR-265: a host that closes does not ask whether the key is right, though what it has taken away was provided", () => Effect.gen(function* () {
+  const { layer, lines } = logged()
+  yield* Effect.gen(function* () {
+    const { host } = yield* closable({ interceptions: [Interception.replace(A, (x) => x)], limits: { stallWarning: "30 seconds" } })
+    yield* host.realms.open("acme", { isolate: [B], interceptions: [Interception.replace(B, (x) => x)] })
+    yield* host.install(service("a", A, []))
+    yield* host.shutdown()
+    yield* pass("31 seconds")
+    expect(lines).toEqual([])
+  }).pipe(Effect.provide(layer))
+}))
+
 it.effect("BEH-BR-135: two plugins that use each other without an end are told so, when one does so through `optional`", () => Effect.gen(function* () {
   interface Step { readonly go: () => Effect.Effect<unknown> }
   class Log extends Context.Service<Log, Step>()("test/Log") {}

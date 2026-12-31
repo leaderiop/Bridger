@@ -90,6 +90,9 @@ if has smaller; then
     done <<< $'no-port-limit EndsInTime\nawaits-port EndsInTime\ndeaf LeavingEnds\nclose-unseen CloseEnds\nleaves-port PortsStop'
     module=MemberCall; tlc member-call member-call.cfg 1 -coverage 1; tlc member-again member-again.cfg 1
     for m in separate for-ever keeps-it lays-next blames-removed lets-go-early stream-unguarded; do mutant "$m" member-again.cfg; tlc "$m" "$out/$m.cfg" 1; done
+    module=LateWarning; tlc late-plugins late-plugins.cfg 1 -coverage 1; tlc late-realms late-realms.cfg 1 -coverage 1
+    for m in by-state by-id left-behind no-second-look each-stay stopping-too first-only outlives; do mutant "$m" late-plugins.cfg; tlc "$m" "$out/$m.cfg" 1; done
+    for m in no-realm-check realm-by-name while-closing host-only; do mutant "$m" late-realms.cfg; tlc "$m" "$out/$m.cfg" 1; done
   ) &
 fi
 wait
@@ -117,10 +120,10 @@ if has stop-protocol; then
   breaks patient-revoke "Temporal properties were violated"
 fi
 if has smaller; then
-  for case in turns turns-two turns-limited build-work retire retire-closing port-call member-call member-again; do passes "$case"; done
+  for case in turns turns-two turns-limited build-work retire retire-closing port-call member-call member-again late-plugins late-realms; do passes "$case"; done
   never="$(comm -12 <(idle turns-two) <(idle turns-limited))"
   [ -z "$never" ] || bad turns-two "actions that never happen: $never"
-  for case in build-work retire port-call member-call; do [ -z "$(idle "$case")" ] || bad "$case" "actions that never happen: $(idle "$case")"; done
+  for case in build-work retire port-call member-call late-plugins late-realms; do [ -z "$(idle "$case")" ] || bad "$case" "actions that never happen: $(idle "$case")"; done
   breaks blind-queue "Temporal properties were violated"
   breaks no-refusal "Temporal properties were violated"
   breaks no-look-ahead "Invariant WholeSeesItself is violated"
@@ -152,6 +155,18 @@ if has smaller; then
   breaks blames-removed "Invariant NoOneElse is violated"
   breaks lets-go-early "Invariant HeldWhileItRuns is violated"
   breaks stream-unguarded "Temporal properties were violated"
+  breaks by-state "Action property ToldIsTrue is violated"
+  breaks by-id "Action property ToldIsTrue is violated"
+  breaks left-behind "Action property ToldIsTrue is violated"
+  breaks no-second-look "Action property ToldIsTrue is violated"
+  breaks stopping-too "Action property ToldIsTrue is violated"
+  breaks no-realm-check "Action property ToldIsTrue is violated"
+  breaks realm-by-name "Action property ToldIsTrue is violated"
+  breaks each-stay "Invariant ToldOnce is violated"
+  breaks outlives "Invariant TimersEnd is violated"
+  breaks while-closing "Action property NothingOnceClosing is violated"
+  breaks first-only "Temporal properties were violated"
+  breaks host-only "Temporal properties were violated"
 fi
 echo "formal: $fail failure(s)"
 exit $((fail > 0))
