@@ -19,7 +19,7 @@ const greeter = Plugin.define({
 const welcome = Plugin.define({
   id: "example/welcome",
   requires: [Greeter]
-}, () => Effect.gen(function* () {
+}, Effect.fnUntraced(function* () {
   const { greet } = yield* Greeter
   yield* Console.log(yield* greet("plugin"))
 }))

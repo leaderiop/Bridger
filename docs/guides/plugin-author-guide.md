@@ -52,7 +52,7 @@ export const store = Plugin.define({
   id: "example/store",
   requires: [Database],
   provides: { reader: Reader, writer: Writer }
-}, () => Effect.gen(function* () {
+}, Effect.fnUntraced(function* () {
   const { rows } = yield* Database
   return {
     reader: { read: (id) => Effect.sync(() => rows.get(id)) },
@@ -65,7 +65,7 @@ export const OrderPlaced = Event.parallel<{ readonly id: string }>("example/orde
 export const audit = Plugin.define({
   id: "example/order-audit",
   requires: [Bridger.Events, Logger]
-}, () => Effect.gen(function* () {
+}, Effect.fnUntraced(function* () {
   const events = yield* Bridger.Events
   const { log } = yield* Logger
   yield* events.on(OrderPlaced, (order) => log(`order ${order.id}`)) // goes with the plugin
@@ -95,9 +95,11 @@ keys. A host cannot tell the two apart. Rules worth remembering:
   with a `yield* Key` of its own does not compile, and `requires` does not help.
   Where the type of the service admits such a need, it compiles, and the call
   fails with `Service not found`.
-- **Write `make` as `() => Effect.gen(…)`.** With `Effect.fnUntraced` around the generator, TypeScript
-  no longer knows the parameters of your methods, such as `message` above, and you
-  would have to write their types again.
+- **Write `make` with `Effect.fnUntraced(function* …)`**, or with `Effect.fn("name")(function* …)` if it should have a span of its own.
+  Both know the type of `config` and of the parameters of your methods, such as `message` above, and so does every function that Bridger
+  takes, such as a listener. For a single expression an arrow is enough: `() => Effect.succeed({ … })`. Handle errors inside the generator:
+  with a second argument, as in `Effect.fnUntraced(function* () { … }, Effect.orDie)`, TypeScript no longer knows those parameters.
+  Nor does it for a method made by `Effect.fn` when `Contract.at(…)` or `range(…, { sometimes })` stands in the definition itself: give that a name first.
 - **Do not change a service that you use.** It is the same object for everybody, so
   assigning to a member of it throws. Make a copy: `{ ...service, send: … }`.
 - **One shape per definition.** If `provides` would depend on a run-time flag,
@@ -215,7 +217,7 @@ import { Mailer } from "./services.js"
 export const notifier = Plugin.define({
   id: "example/notifier",
   optional: [Mailer]
-}, () => Effect.gen(function* () {
+}, Effect.fnUntraced(function* () {
   const { whenAvailable } = yield* Plugin.Runtime
   yield* whenAvailable({ mailer: Mailer }, ({ mailer }) => Effect.andThen(
     Effect.addFinalizer(() => Console.log("mail is off")),
@@ -251,7 +253,7 @@ export const inviter = Plugin.define({
   id: "example/inviter",
   provides: { inviter: Inviter },
   optional: [Mailer]
-}, () => Effect.gen(function* () {
+}, Effect.fnUntraced(function* () {
   const mailer = yield* Plugin.Optional(Mailer)
   return {
     inviter: {
@@ -283,7 +285,7 @@ export class Digest extends Context.Service<Digest, {
 export const digest = Plugin.define({
   id: "example/digest",
   provides: { digest: Digest }
-}, () => Effect.gen(function* () {
+}, Effect.fnUntraced(function* () {
   const { background, start } = yield* Plugin.Runtime
   yield* background("clean up", Effect.forever(Effect.andThen(Effect.sleep("1 hour"), Console.log("old digests are gone"))))
   return {
@@ -319,7 +321,7 @@ class Link extends Context.Service<Link, {
 const link = Plugin.define({
   id: "example/link",
   provides: { link: Link }
-}, () => Effect.gen(function* () {
+}, Effect.fnUntraced(function* () {
   const { checkHealth, reportFailure } = yield* Plugin.Runtime
   let pings = 0
   const ping = Effect.suspend(() => ++pings < 3 ? Effect.void : Effect.fail("no answer"))
@@ -369,7 +371,7 @@ import { Console, Effect, References } from "effect"
 const device = (name: string) => Plugin.define({ id: name }, () =>
   Effect.acquireRelease(Console.log(`${name} is on`), () => Console.log(`${name} is off`)))
 
-const devices = Plugin.define({ id: "devices" }, () => Effect.gen(function* () {
+const devices = Plugin.define({ id: "devices" }, Effect.fnUntraced(function* () {
   const { mount } = yield* Plugin.Runtime
   yield* mount(device("lamp"))
 }))
@@ -412,7 +414,7 @@ const PayContract = Contract.make(Pay, {
   version: "2.0.0",
   methods: { charge: Contract.method({ payload: Schema.Struct({ cents: Schema.Number }), success: Schema.String }) }
 })
-const shop = Plugin.define({ id: "example/shop", requires: [PayContract.range("^2.0")] }, () => Effect.gen(function* () {
+const shop = Plugin.define({ id: "example/shop", requires: [PayContract.range("^2.0")] }, Effect.fnUntraced(function* () {
   const { charge } = yield* Pay
   yield* Console.log(yield* charge({ cents: 500 }))
 }))
@@ -495,7 +497,7 @@ import { Console, Effect, References, Schema } from "effect"
 
 // As the package that listens has it
 const Paid = Event.parallel("example/paid", { version: "1.0.0", payload: Schema.Struct({ id: Schema.String }) })
-const ledger = Plugin.define({ id: "example/ledger", requires: [Bridger.Events] }, () => Effect.gen(function* () {
+const ledger = Plugin.define({ id: "example/ledger", requires: [Bridger.Events] }, Effect.fnUntraced(function* () {
   const events = yield* Bridger.Events
   yield* events.on(Paid, ({ id }) => Console.log(`${id} is paid`))
 }))
@@ -553,7 +555,7 @@ const DueIn = Event.ask<Invoice, number>("example/due-in")
 const Links = Event.parallel<Invoice, string>("example/invoice-links")
 const Post = Event.waterfall<Invoice, string>("example/post-invoice")
 
-const listener = Plugin.define({ id: "example/listener", requires: [Bridger.Events], listens: [MayPost] }, () => Effect.gen(function* () {
+const listener = Plugin.define({ id: "example/listener", requires: [Bridger.Events], listens: [MayPost] }, Effect.fnUntraced(function* () {
   const events = yield* Bridger.Events
   yield* events.on(MayPost, ({ total }) => total > 250 ? Effect.fail("over 250") : Effect.void)
   yield* events.on(DueIn, ({ customer }) => Effect.succeed(customer === "ada" ? Option.some(60) : Option.none()))
@@ -563,7 +565,7 @@ const listener = Plugin.define({ id: "example/listener", requires: [Bridger.Even
   yield* events.on(Posted, ({ customer }) => Effect.andThen(Effect.sleep("20 millis"), Console.log(`mail to ${customer}`)))
 }))
 
-const post = (host: Bridger.Host, invoice: Invoice) => host.use(Bridger.Events, (events) => Effect.gen(function* () {
+const post = (host: Bridger.Host, invoice: Invoice) => host.use(Bridger.Events, Effect.fnUntraced(function* (events) {
   yield* events.check(MayPost, invoice)
   const days = Option.getOrElse(yield* events.ask(DueIn, invoice), () => 30) // the default when nobody answers
   const number = yield* Effect.succeed("0001").pipe(events.waterfall(Post, invoice))
@@ -691,17 +693,15 @@ class Prices extends Context.Service<Prices, PricesShape>()("example/Prices") {}
 // The key of the extension point follows from that of the service
 const PricesExtensions = Extensible.pointOf(Prices)
 
-const prices = Plugin.define({ id: "example/prices", provides: { prices: Prices, extensions: PricesExtensions } }, () =>
-  Effect.gen(function* () {
-    const { registry, service } = yield* Extensible.make(Prices, () => ({ priceOf: () => Effect.succeed(100) }))
-    return { prices: service, extensions: registry }
-  }))
+const prices = Plugin.define({ id: "example/prices", provides: { prices: Prices, extensions: PricesExtensions } }, Effect.fnUntraced(function* () {
+  const { registry, service } = yield* Extensible.make(Prices, () => ({ priceOf: () => Effect.succeed(100) }))
+  return { prices: service, extensions: registry }
+}))
 
-const discount = Plugin.define({ id: "example/discount", requires: [PricesExtensions] }, () =>
-  Effect.gen(function* () {
-    const extensions = yield* PricesExtensions
-    yield* extensions.add("discount", { priceOf: (next, item) => Effect.map(next(item), (price) => price * 0.9) })
-  }))
+const discount = Plugin.define({ id: "example/discount", requires: [PricesExtensions] }, Effect.fnUntraced(function* () {
+  const extensions = yield* PricesExtensions
+  yield* extensions.add("discount", { priceOf: (next, item) => Effect.map(next(item), (price) => price * 0.9) })
+}))
 
 await Effect.runPromise(Effect.scoped(Effect.gen(function* () {
   const host = yield* Bridger.make()

@@ -177,6 +177,8 @@ interface OnOptions { readonly emit: ListenerOptions; readonly parallel: Awaited
 type SuccessOf<X> = X extends Effect.Effect<infer A, unknown, unknown> ? A : never
 /** Compared by the success alone: an `Effect` of anything is assignable to an `Effect<void>`. */
 type Ruling<Mode, Returned> = [Mode] extends ["check"] ? [SuccessOf<Returned>] extends [void] ? unknown : [unknown] extends [SuccessOf<Returned>] ? unknown /* it is the error that does not fit */ : "a rule returns nothing: it refuses by failing" : unknown
+/** The payload and what follows it. A condition, so that the compiler has the payload from the event and never from the listener. */
+type Before<Args extends EventArgs, Last extends readonly [unknown]> = Args extends unknown ? [...Args, ...Last] : never
 /** An event whose result is an `Effect` may have one. */
 type Running<Result, Returned> = IsWork<Result> extends true ? unknown : Whole<SuccessOf<Returned>>
 
@@ -194,14 +196,14 @@ export interface EventBus {
   ) => Effect.Effect<void, never, Scope.Scope>
   /** Takes part in the outcome. `next`, after the payload, runs the rest of the chain, at most once; without it the listener answers in place of the rest. */
   readonly around: <Args extends EventArgs, Result, E, Returned extends Effect.Effect<NoInfer<Result>, NoInfer<E>>>(
-    event: EventKey<Args, Result, E, "waterfall">, listener: (...args: [...Args, next: Effect.Effect<NoInfer<Result>, NoInfer<E>>]) => Returned & Running<Result, Returned>, options?: AwaitedOptions
+    event: EventKey<Args, Result, E, "waterfall">, listener: (...args: Before<Args, [next: Effect.Effect<NoInfer<Result>, NoInfer<E>>]>) => Returned & Running<Result, Returned>, options?: AwaitedOptions
   ) => Effect.Effect<void, never, Scope.Scope>
   /**
    * Is told, after the payload, how each dispatch has ended for whoever asked, be it by an interruption. Nobody waits for it and nothing
    * it does changes the outcome: like a listener of `emit` it may fail with anything, which is reported, and is dropped under overload.
    */
   readonly observe: <Args extends EventArgs, Result, E, Returned extends Effect.Effect<unknown, unknown>>(
-    event: EventKey<Args, Result, E, "waterfall">, listener: (...args: [...Args, exit: Exit.Exit<NoInfer<Result>, NoInfer<E>>]) => Returned & Running<unknown, Returned>, options?: ListenerOptions
+    event: EventKey<Args, Result, E, "waterfall">, listener: (...args: Before<Args, [exit: Exit.Exit<NoInfer<Result>, NoInfer<E>>]>) => Returned & Running<unknown, Returned>, options?: ListenerOptions
   ) => Effect.Effect<void, never, Scope.Scope>
   /** Starts every listener and waits for none. A failure is reported as `listener-failed`; under overload calls are dropped. */
   readonly emit: <Args extends EventArgs>(event: EventKey<Args, unknown, unknown, "emit">, ...args: NoInfer<Args>) => Effect.Effect<void>
@@ -460,13 +462,21 @@ export const makeBus = ({ dispatched, drainTimeout, emitDepthCap, isRealm, link,
     return holdingNothing(Effect.all(calls, { discard: true }))
   }
 
+  // Overloads, as what follows the payload is a condition on `Args`, which the compiler does not work out while `Args` is generic.
+  function around<Args extends EventArgs, Result, E, Returned extends Effect.Effect<NoInfer<Result>, NoInfer<E>>>(event: EventKey<Args, Result, E, "waterfall">, listener: (...args: Before<Args, [next: Effect.Effect<NoInfer<Result>, NoInfer<E>>]>) => Returned, options?: AwaitedOptions): Effect.Effect<void, never, Scope.Scope>
+  function around<Result, E>(event: EventKey<EventArgs, Result, E, "waterfall">, listener: (...args: Before<EventArgs, [next: Effect.Effect<Result, E>]>) => Effect.Effect<Result, E>, options?: AwaitedOptions) {
+    return register(event, "around", (registered) => ({ ...registered, by: "around", run: (args: EventArgs, next: Effect.Effect<Result, E>) => listener(...args, next) }), options)
+  }
+  function observe<Args extends EventArgs, Result, E>(event: EventKey<Args, Result, E, "waterfall">, listener: (...args: Before<Args, [exit: Exit.Exit<NoInfer<Result>, NoInfer<E>>]>) => Effect.Effect<unknown, unknown>, options?: ListenerOptions): Effect.Effect<void, never, Scope.Scope>
+  function observe<Result, E>(event: EventKey<EventArgs, Result, E, "waterfall">, listener: (...args: Before<EventArgs, [exit: Exit.Exit<Result, E>]>) => Effect.Effect<unknown, unknown>, options?: ListenerOptions) {
+    return register(event, "observe", (registered) => ({ ...registered, by: "observe", run: (args: EventArgs, exit: Exit.Exit<Result, E>) => listener(...args, exit) }), options)
+  }
+
   const bus: EventBus = {
     on: <Args extends EventArgs, Result, E, Mode extends Exclude<EventMode, "waterfall">>(event: EventKey<Args, Result, E, Mode>, listener: (...args: NoInfer<Args>) => Effect.Effect<NoInfer<Result>, NoInfer<E>>, options?: OnOptions[Mode]) =>
       register(event, "on", (registered) => ({ ...registered, by: "on", run: (args: Args) => listener(...args) }), options),
-    around: <Args extends EventArgs, Result, E>(event: EventKey<Args, Result, E, "waterfall">, listener: NoInfer<(...args: [...Args, next: Effect.Effect<Result, E>]) => Effect.Effect<Result, E>>, options?: AwaitedOptions) =>
-      register(event, "around", (registered) => ({ ...registered, by: "around", run: (args: Args, next: Effect.Effect<Result, E>) => listener(...args, next) }), options),
-    observe: <Args extends EventArgs, Result, E>(event: EventKey<Args, Result, E, "waterfall">, listener: NoInfer<(...args: [...Args, exit: Exit.Exit<Result, E>]) => Effect.Effect<unknown, unknown>>, options?: ListenerOptions) =>
-      register(event, "observe", (registered) => ({ ...registered, by: "observe", run: (args: Args, exit: Exit.Exit<Result, E>) => listener(...args, exit) }), options),
+    around,
+    observe,
     emit: (event, ...args) => Effect.flatMap(begin(event, "emit", args), ({ dispatch, listeners }) => Effect.andThen(
       Effect.forEach(listeners.filter((x) => !isSameKey(x.key, event)), (listener) => failedWith(listener, Cause.die(heardUnderOtherKey(listener, event))), { discard: true }),
       Effect.forEach(listeners.filter(isOn(event)), (listener) => start(dispatch, listener, () => listener.run(args)), { discard: true }))),

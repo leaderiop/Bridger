@@ -5,6 +5,11 @@ export type IsWork<A> = true extends HasWork<A> ? true : false
 type IsOneWork<A> = 0 extends 1 & A ? false : A extends Error | Exit.Exit<unknown, unknown> ? false : A extends Work | PromiseLike<unknown> ? true : false
 /** One level deep, as a type may be a list of itself. */
 type HasWork<A> = 0 extends 1 & A ? false : A extends ReadonlyArray<infer X> ? IsOneWork<X> : IsOneWork<A>
+/**
+ * `S`, member by member. Beside a generic `S` it tells the compiler the parameters of a method that a call makes, such as `Effect.fn("send")(function* (to) …)`:
+ * from `S` alone it would take them for `any`, as it looks into such a call before it knows what `S` is.
+ */
+export type ByMember<S> = { readonly [N in keyof S]: S[N] }
 /** Nothing, unless the work gives another one, such as with `Effect.sync(() => save)`: TypeScript lets that pass for one that gives nothing. */
 export type Whole<A> = IsWork<A> extends true ? "it succeeds with an Effect, a Stream or a Promise that nobody waits for" : unknown
 type SuccessesOf<X> = X extends Effect.Effect<infer A, unknown, unknown> ? A : X extends Stream.Stream<infer A, unknown, unknown> ? A : never

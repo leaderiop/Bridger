@@ -301,10 +301,15 @@ type Made<M> = M extends (...args: never) => infer X ? X : "no function"
 /** Compared by itself: an `Effect` of anything is assignable to an `Effect<void>`. */
 type SuccessOf<M> = M extends Effect.Effect<infer A, unknown, unknown> ? A : never
 /**
- * `M` is the type of `make` as written, and `Fits` what it has to be. While `M` is still unknown, `Fits` types the parameters
- * inside `make`. The check has this form, one conditional and no `infer`, so that it also holds for a `provides` or `requires` that is generic.
+ * While the compiler infers a call that stands in the place of `make`, such as `Effect.fnUntraced(function* …)`, what `define` has not inferred yet is `never` for it.
+ * Without another type in its place, it infers nothing from it, and what the generator is given would be `any`.
  */
-type Checked<Id extends string, M, P, Uses, Fits> = [unknown] extends [M] ? Fits
+type Known<T, Otherwise> = [T] extends [never] ? Otherwise : T
+/**
+ * `M` is the type of `make` as written, and `Fits` what it has to be. While `M` is still unknown, `Fits` types the parameters
+ * inside `make`, and `Inner` does so inside a call that makes it (see `Known`). The check has this form, one conditional and no `infer`, so that it also holds for a `provides` or `requires` that is generic.
+ */
+type Checked<Id extends string, M, P, Uses, Fits, Inner> = [M] extends [never] ? Inner : [unknown] extends [M] ? Fits
   : [Made<M>, SuccessOf<Made<M>>, Unnamed<SuccessOf<Made<M>>, P>, MisspeltIn<SuccessOf<Made<M>>, P>, WorkIn<SuccessOf<Made<M>>, Implementation<P>>] extends [Effect.Effect<unknown, unknown, Uses>, Implementation<P>, never, never, WorkIn<Implementation<P>, Implementation<P>>] ? Fits & M : Explained<Problem<Id, Made<M>, P, Uses>, M, Fits>
 /** Where only the types differ, the compiler shows best where: it compares `M` with `Fits`. */
 type Explained<Why, M, Fits> = [Why] extends [`${string} ${"returns another type" | "succeeds with another type" | "has another type"}`] ? M extends Fits ? Why : Fits : Why
@@ -326,8 +331,8 @@ interface Declares {
    */
   readonly declares?: OwnDetails
 }
-export interface PluginSpec<Id extends string, Requires extends Keys, P extends ServicesByName, C, Raw, Optionals extends Keys, V extends string>
-  extends Omit<PluginDefinition<Requires, ListOf<P>, unknown, C, Raw, Optionals>, "id" | "requires" | "provides" | "volatile" | "manifest" | "build">, Declares {
+interface SpecOf<Id extends string, Requires extends Keys, P extends ServicesByName, C, Raw, Optionals extends Keys, V extends string>
+  extends Omit<PluginDefinition<Requires, ListOf<P>, unknown, C, Raw, Optionals>, "id" | "requires" | "provides" | "config" | "volatile" | "manifest" | "build">, Declares {
   /** Names the plugin in its realm, where no other may have it: such as "acme/orders". No blank before or after it. A plugin that another mounts is "<parent>/<id>" there. */
   readonly id: Id
   /** The plugin starts once all of these are there, and stops before one of them leaves. Default: none. */
@@ -337,11 +342,23 @@ export interface PluginSpec<Id extends string, Requires extends Keys, P extends 
   /** Top-level `config` fields that may change without a restart. */
   readonly volatile?: ReadonlyArray<V>
 }
+interface WithConfig<C, Raw> {
+  /** Decoded before each build. */
+  readonly config?: Schema.Codec<C, Raw>
+}
+/** The definition that `define` takes. */
+export interface PluginSpec<Id extends string, Requires extends Keys, P extends ServicesByName, C, Raw, Optionals extends Keys, V extends string> extends SpecOf<Id, Requires, P, C, Raw, Optionals, V>, WithConfig<C, Raw> {}
+/**
+ * `T`, but a call that is written there gets no type to expect. As soon as the compiler meets a generic call that does, such as `config: Schema.Struct({ … })`, it settles for all calls in `make`
+ * what `define` has inferred until then, which is nothing: the parameters of a method that `Effect.fn` makes would be `any`. It sees through a condition, but not to a branch that may be `unknown`.
+ */
+type Unprompted<T, C> = C extends unknown ? T : unknown
 
 /**
  * The way to write a plugin: what it is, and `make`, which returns the services that it provides under the names that `provides`
  * gives them. Nothing runs, and nothing is registered or allocated, before a host starts the plugin; a module that exports one must
  * do nothing else when it is imported. For a `Layer` that you have already, there is `fromLayer`.
+ * With several steps, `make` is `Effect.fnUntraced(function* ({ config }) { … })`, or `Effect.fn("name")(…)` for a span of its own.
  * `make` stands beside the definition and not in it, as only then the compiler knows the types of the parameters of the methods that it returns.
  * For work beside the plugin there is `Plugin.Runtime.background`: nobody sees a fork of your own fail.
  * What `make` acquires closes with the plugin, but `Effect.provide(PoolLive)` inside it closes the layer as soon as what it is given to has ended, and leaves a service that is closed:
@@ -357,8 +374,10 @@ export interface PluginSpec<Id extends string, Requires extends Keys, P extends 
  * ```
  */
 export function define<const Id extends string, E, M, const P extends ServicesByName = {}, const Requires extends Keys = readonly [], const Optionals extends Keys = readonly [], C = void, Raw = never, const V extends FieldOf<C> = never>(
-  definition: PluginSpec<Id, Requires, P, C, Raw, Optionals, V> & Versioned,
-  make: Checked<Id, M, NoInfer<P>, Allowed<NoInfer<Requires>, NoInfer<Optionals>, NoInfer<C>, NoInfer<V>>, Make<Implementation<NoInfer<P>>, E, Allowed<NoInfer<Requires>, NoInfer<Optionals>, NoInfer<C>, NoInfer<V>>, C, V>>
+  definition: SpecOf<Id, Requires, P, C, Raw, Optionals, V> & Unprompted<WithConfig<C, Raw>, C> & Versioned,
+  make: Checked<Id, M, NoInfer<P>, Allowed<NoInfer<Requires>, NoInfer<Optionals>, NoInfer<C>, NoInfer<V>>,
+    Make<Implementation<NoInfer<P>>, E, Allowed<NoInfer<Requires>, NoInfer<Optionals>, NoInfer<C>, NoInfer<V>>, C, V>,
+    Make<Implementation<NoInfer<P>>, E, Allowed<NoInfer<Requires>, NoInfer<Optionals>, NoInfer<C>, NoInfer<V>>, Known<C, void>, Known<V, never>>>
 ): Plugin<Given<Requires>, ListOf<P>, E, Given<C>, Raw, Given<Optionals>, Given<V>>
 // The types of the fields are lost from here on, which takes no assertion: this overload is not visible to callers.
 export function define({ provides = {}, requires = [], volatile, ...rest }: PluginSpec<string, Keys, ServicesByName, Fields, unknown, Keys, string>, make: Make<unknown, unknown, unknown, Fields, never>): Any {
