@@ -5,7 +5,7 @@ import { CurrentTransition, HeldPlugins, ReplaceRolledBack } from "../src/index.
 import type { Builds } from "../src/Builds.js"
 import { makeConfigurations } from "../src/Configuration.js"
 import { makeOperations, type Operations } from "../src/Operations.js"
-import type { Ask } from "../src/Oversight.js"
+import { finding, type Ask } from "../src/Oversight.js"
 import { define, type Registration, type Status } from "../src/Registration.js"
 import { find } from "../src/Resolver.js"
 import { atOnce } from "../src/Scheduler.js"
@@ -34,7 +34,8 @@ it.effect("BEH-BR-072: a later call waits until an earlier one has read its conf
   define(unlocked, a, { ...a.def, config: Schema.String })
   const first = yield* Effect.forkScoped(operations.operate(ask, { operation: "reconfigure", config: { override: undefined } }, there, id("a")))
   yield* settle
-  const second = yield* Effect.forkScoped(operations.operate(ask, { operation: "restart" }, there, id("a")))
+  const found: Array<unknown> = []
+  const second = yield* Effect.forkScoped(operations.operate(finding(ask, (r) => { found.push([r === a, r.status.state]) }), { operation: "restart" }, there, id("a")))
   yield* settle
   expect([a.status.state, log]).toEqual(["active", []])
   yield* Deferred.succeed(gate, "new")
@@ -43,6 +44,8 @@ it.effect("BEH-BR-072: a later call waits until an earlier one has read its conf
   // One stop for both.
   expect(log).toEqual(["active>stopping a operator", "stopping>starting a system"])
   expect(a.configuring).toBeUndefined()
+  // It looks again after the wait, and tells of that too.
+  expect(found).toEqual([[true, "active"], [true, "stopping"]])
 }).pipe(Effect.scoped))
 
 it.effect("BEH-BR-072, 088: only the source that is read for a plugin cannot wait until that is done; a lease on the plugin does not hold it up, nor does the build of another", () => Effect.gen(function* () {

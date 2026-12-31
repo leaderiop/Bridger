@@ -214,6 +214,7 @@ export const makeOperations = ({ configurations, drainTimeout, enter, land, lend
       if (isClosing(registry)) return Effect.fail(new HostClosed())
       const r = find()
       if (r === undefined) return notThere(asking, asked)
+      call.finds?.(r)
       // What a rollback brings back keeps what was recorded of it when it was stored.
       const request = by === "system" ? askedOf(r, given) : asFound(r, given, call), now: AskingOf = Object.assign(asking, { found: r, request, before: request.operation === "replace" && request.fallback ? runningWith(registry, [r]) : [] })
       /** For what an earlier call does with the plugin, or a stop or a cleanup that has to end first. */

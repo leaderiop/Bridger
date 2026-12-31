@@ -42,6 +42,8 @@ export interface Call extends Found {
   readonly approved?: Approval | undefined
   /** Around every wait of which the call may still be interrupted: nothing is decided yet. */
   readonly waits: <A, E>(wait: Effect.Effect<A, E>) => Effect.Effect<A, E>
+  /** Told of the plugin just before it is decided what the call does with it: of a call that has to wait and look again, the last time counts. */
+  readonly finds?: (r: Registration) => void
 }
 /** One that is refused may as well just fail: there is nothing more to tell. */
 export type Changing<A, E> = (call: Call) => Effect.Effect<Outcome<A, E>, E>
@@ -65,6 +67,8 @@ export interface Subject<E> {
 type Overseen<A, E> = Effect.Effect<A, E | HostClosed | Refusal>
 /** Has a change attributed, approved and recorded, and answers with what became of it. */
 export type Ask = <A, E>(operation: Mutation, subject: Subject<E>, change: Changing<A, E>) => Overseen<A, E>
+/** The same, for whoever has to know how things were when the change was made: the approval may have taken long, and others go on meanwhile. */
+export const finding = (ask: Ask, finds: NonNullable<Call["finds"]>): Ask => (operation, subject, change) => ask(operation, subject, (call) => change({ ...call, finds }))
 /** The call of a `reconcile`, whose changes are calls of their own. */
 export interface ListCall extends Call {
   /** For each of them: whoever answers for the list answers for it, and that was checked once. */
