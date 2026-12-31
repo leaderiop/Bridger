@@ -2,6 +2,19 @@
 (* How plugins stop while they are in use (behaviours 06, 08 and 09; ADR-BR-038): INV-BR-005, 006, 017 and 030.        *)
 (* What it leaves out, and what it takes for granted, is in README.md beside this. It evidences no requirement. *)
 (* One change under the lock of `Revisions` is one action. The name after each action is where packages/core/src has it. *)
+(* Code in packages/core/src, as scripts/check-formal-drift.ts reads it:
+   Registration.ts: runOf, canReturn, isOver, verdictOnClose
+   Resolver.ts: dependentsOf, lossOf, childrenOf, goingWith, fateOf
+   Builds.ts: startReady, publishBuilt, clearFailed, breakDown, stopItself
+   Ending.ts: unwantedOf, verdictOnBuild, verdictOnEnd
+   Children.ts: mount, unmount, unmounted, dismiss
+   Lease.ts: admit, take, leasing, noLeases, revoke
+   Operations.ts: decide, byVerdict, abort, fulfil
+   Legality.ts: verdictOn, verdictOnReturn, verdictOnAbort
+   Stops.ts: cascade, joinStop, isDraining, drained, endDrained, endAll, takeAlong, drain, within, park, afterDrain, giveUp, leftToTake, awaitDependent
+   Stops.ts: awaitChild, alongside, clear, stopOnce, ended, stop, giveUpOn, endUnborn, seeOff, undo, closeDown
+   Close.ts: stopAll
+   internal/rescued.ts: rescued *)
 EXTENDS Naturals, FiniteSets
 
 CONSTANTS

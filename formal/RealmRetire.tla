@@ -7,6 +7,10 @@
 (* realms that have it, one after another. A handle is for one of them.    *)
 (* Mutant leaves out one guard; "none" is what the code does.              *)
 (***************************************************************************)
+(* Code in packages/core/src, as scripts/check-formal-drift.ts reads it:
+   Host.ts: retires, installs, opens
+   Children.ts: mount
+   Resolver.ts: whenOpen *)
 EXTENDS Naturals, FiniteSets
 CONSTANTS
   Lives,       \* 1..n
