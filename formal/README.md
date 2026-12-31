@@ -6,7 +6,8 @@ plugins and calls.
 
     pnpm formal:check
 
-This needs Java 11 or later, and the first run downloads TLC. It is not part of `pnpm check`; CI runs it as a job of its own.
+This needs Java 11 or later, and the first run downloads TLC. It is not part of `pnpm check`; CI runs it as two
+jobs of its own: `bash formal/check.sh stop-protocol`, and `smaller` for the three models below.
 
 ## What it checks
 
