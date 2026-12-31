@@ -57,21 +57,28 @@ tlc pair pair.cfg 1 &
 ) &
 (
   module=ListTurns; tlc turns turns.cfg 1; tlc turns-two turns-two.cfg 1 -coverage 1
-  for m in blind-queue no-refusal no-look-ahead; do mutant "$m" turns-two.cfg; tlc "$m" "$out/$m.cfg" 1; done
+  # Two callers and one plugin are enough for these.
+  for m in blind-queue no-refusal no-look-ahead waits-for-own; do mutant "$m" turns.cfg; sed -i.bak 's/c1, c2, c3/c1, c2/' "$out/$m.cfg"; tlc "$m" "$out/$m.cfg" 1; done
+  mutant first-stuck turns-two.cfg; sed -i.bak 's/^PROPERTIES.*/PROPERTIES ToldAtRest/' "$out/first-stuck.cfg"; tlc first-stuck "$out/first-stuck.cfg" 1
+  # No mutant: the code does this.
+  sed -e 's/^INVARIANTS.*/INVARIANTS NoListInCircle/' -e '/^PROPERTIES/d' turns-two.cfg >"$out/circle.cfg"; tlc circle "$out/circle.cfg" 1
   module=BuildWork; tlc build-work build-work.cfg 1 -coverage 1
   for m in unknown-jobs forgets-inner; do mutant "$m" build-work.cfg; tlc "$m" "$out/$m.cfg" 1; done
   module=RealmRetire; tlc retire retire.cfg 1 -coverage 1
   for m in one-look from-outside early-find unseen-caller blind-end by-name reopens still-lent; do mutant "$m" retire.cfg; tlc "$m" "$out/$m.cfg" 1; done
 ) &
+( module=ListTurns; tlc turns-limited turns-limited.cfg 1 -coverage 1 ) &
 wait
 
-for case in pair chain diamond liveness family used nested family-liveness deaths family-deaths deaths-liveness endless turns turns-two build-work retire; do passes "$case"; done
+for case in pair chain diamond liveness family used nested family-liveness deaths family-deaths deaths-liveness endless turns turns-two turns-limited build-work retire; do passes "$case"; done
 # In neither of the two that count them.
 idle() { grep -E '^<[A-Za-z]+ line .*>: 0:0$' "$out/$1.log" | cut -d' ' -f1 | sort -u; }
 never="$(comm -12 <(idle used) <(idle family-deaths))"
 for case in used family-deaths; do grep -qE '^<Take line .*>: [0-9]+:[1-9]' "$out/$case.log" || bad "$case" "TLC did not say which actions were taken"; done
 [ -z "$never" ] || bad used "actions that never happen: $never"
-for case in turns-two build-work retire; do [ -z "$(idle "$case")" ] || bad "$case" "actions that never happen: $(idle "$case")"; done
+never="$(comm -12 <(idle turns-two) <(idle turns-limited))"
+[ -z "$never" ] || bad turns-two "actions that never happen: $never"
+for case in build-work retire; do [ -z "$(idle "$case")" ] || bad "$case" "actions that never happen: $(idle "$case")"; done
 breaks no-leases "Invariant NoCloseUnderLease is violated"
 breaks early-release "Invariant NoCloseUnderLease is violated"
 breaks no-dependents "Invariant DependentsCloseFirst is violated"
@@ -88,6 +95,9 @@ breaks patient-revoke "Temporal properties were violated"
 breaks blind-queue "Temporal properties were violated"
 breaks no-refusal "Temporal properties were violated"
 breaks no-look-ahead "Invariant WholeSeesItself is violated"
+breaks waits-for-own "Temporal properties were violated"
+breaks first-stuck "Action property ToldAtRest is violated"
+if grep -q "Invariant NoListInCircle is violated" "$out/circle.log"; then echo "ok   circle: callers can wait for each other when a drain has no limit"; else bad circle "TLC should have found one: README.md says so"; fi
 breaks unknown-jobs "Invariant JobsHaveWhatTheyUse is violated"
 breaks forgets-inner "Invariant JobsHaveWhatTheyUse is violated"
 breaks one-look "Action property NothingNew is violated"

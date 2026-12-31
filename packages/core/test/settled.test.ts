@@ -2,7 +2,7 @@
 import { describe, expect } from "@effect/vitest"
 import { type Context, Deferred, Effect, Exit, Fiber, Layer } from "effect"
 import { Bridger, HostClosed, Plugin, SettleTimeout } from "../src/index.js"
-import { A, B, broken, C, closable, D, errorOf, failureOf, fork, id, installed, pass, rising, service, settle, settledIn, states } from "./support.js"
+import { A, B, broken, C, closable, D, errorOf, failureOf, fork, id, installed, pass, rising, service, settle, settledIn, states, untyped } from "./support.js"
 import { it } from "./watched.js"
 
 const shown = (plugins: ReadonlyArray<{ readonly id: string; readonly state: string }>) => plugins.map((p) => `${p.id} ${p.state}`)
@@ -153,6 +153,32 @@ describe("BEH-BR-040: `requireActive` while one that needs the named plugin wait
     expect(shown(yield* settledIn(host, ["app"]))).toEqual(["app active"])
   }))
 })
+
+it.effect("BEH-BR-068, 157, 322: callers that wait for each other go on once the limit of a drain has passed", () => Effect.gen(function* () {
+  const needs = (name: string, key: Context.Key<never, string>): Plugin.Any => Plugin.fromLayer({ id: name, requires: [C, key], provides: [] }, () => Layer.empty)
+  const limits = { drain: "10 seconds", onFailure: "report" } as const
+  const list = [{ plugin: { ...service("c", C, []), meta: { version: "2.0.0" } } }], changes: ReadonlyArray<(host: Bridger.Host) => Effect.Effect<unknown, unknown>> = [
+    (host) => host.plugin("c").restart(), (host) => host.reconcile("app", list), (host) => host.reconcile("app", list, { onFailure: "undo" })
+  ]
+  for (const change of changes) {
+    const { host } = yield* installed([service("x", A, []), service("y", B, [])]), go = yield* Deferred.make<void>()
+    yield* host.reconcile("app", [{ plugin: service("c", C, []) }])
+    yield* host.install(needs("one", untyped(A)))
+    yield* host.install(needs("two", untyped(B)))
+    // The first holds x and waits for `two`, so for y; the second holds y and waits for x.
+    const first = yield* fork(host.use(A, () => Effect.andThen(Deferred.await(go), change(host)))), second = yield* fork(host.use(B, () => host.plugin("x").restart(limits)))
+    yield* settle
+    yield* fork(host.plugin("y").restart(limits))
+    yield* settle
+    yield* Deferred.succeed(go, undefined)
+    yield* pass("9 seconds")
+    expect([first.pollUnsafe(), second.pollUnsafe()]).toEqual([undefined, undefined])
+    yield* pass("2 seconds")
+    expect([first.pollUnsafe(), second.pollUnsafe()]).not.toContain(undefined)
+    yield* host.awaitIdle()
+    expect(states(yield* host.snapshot)).toEqual({ x: "active", y: "active", c: "active", one: "active", two: "active" })
+  }
+}))
 
 it.effect("BEH-BR-040, 124: a build that waits gives its place back", () => Effect.gen(function* () {
   const { host } = yield* closable({ limits: { concurrency: 1 } })
