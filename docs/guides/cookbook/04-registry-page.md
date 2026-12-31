@@ -33,14 +33,24 @@ no pages
 ```
 
 The application makes the registry and gives it to all plugins as a base
-service. An entry goes with the plugin that added it. The lowest `priority` comes
+service. A plugin can make one too, and provide it. An entry goes with the plugin that added it. The lowest `priority` comes
 first, then the order of the ids. Two entries with one id are refused with
 `DuplicateContribution`. `host.inspect` lists the ids that a plugin has added,
 never the values.
 
-- **To rename, move or hide an entry of a plugin that you did not write,** give
-  `make` an `arrange`. The application decides, and the plugin stays as it is:
-  `arrange: ({ id, priority, value }) => id === "billing/settings" ? Option.none() : Option.some({ priority, value })`.
+- **To stand next to an entry that you know,** say so instead of guessing at a
+  number: `{ after: ["billing/settings"] }` or `{ before: [...] }`. It goes before the
+  priorities. An entry that is not there counts for nothing.
+- **To rename, move or hide an entry of a plugin that you did not write,** give the host
+  an arrangement. The application decides, and the plugin stays as it is, also when
+  another plugin has made the registry:
+  `Bridger.make({ arrange: [ContributionRegistry.arrangement<Page>("pages", (entry) => entry.id === "billing/settings" ? Option.none() : Option.some(entry))] })`.
+- **When the plugins are packages of their own,** give `make` a `schema` of the
+  entries. An entry that does not fit is then refused where it is added, and
+  the error says why.
+- **When an entry does not appear,** look at `host.inspect`: `contributions` of the plugin that adds
+  it, and `registries` of the one that made the list. A plugin that has declared entries in its
+  manifest and not added them is named in the log after 30 seconds.
 - **To show the pages of [lazy plugins](../lazy-plugins.md) before they are loaded,**
   read `ContributionRegistry.listing(pages, Target)` in place of `pages.changes`.
   Each manifest says in `contributions` what stands there: `{ registry: "pages",

@@ -19,6 +19,11 @@ Which call do you need?
 | give each customer plugins of their own | [`defineRealm`](#tenants) |
 | see what is there, and why | [`snapshot`, `inspect`](#inspecting-a-host) |
 
+**`install` does not wait for the plugin to start.** It fails when the plugin cannot be
+installed, as when its id is taken. Whether it starts is told by `requireActive`, of
+the host or of the handle that `install` gives. The handle also has `reconfigure`,
+whose configuration is checked by the compiler, as the host knows only the id.
+
 ## The plugins of the example
 
 ```ts product
@@ -136,10 +141,12 @@ database closed
 
 `install` takes the configuration itself, and refuses one that does not fit.
 Without one the plugin gets what the configuration source has, or its defaults
-if it can do without any setting. `replace` and `reconfigure` take a `NextConfig`,
+if it can do without any setting. `reconfigure`, and `config` of `replace`, take a `NextConfig`,
 because there the plugin may already have a configuration of its own, and must
 not lose it unnoticed: `NextConfig.value({ … })` gives it a new one, and
-`NextConfig.source` goes back to the source.
+`NextConfig.source` goes back to the source. For `replace`, `NextConfig.current` keeps
+what the plugin has; when that does not fit the new version the call fails before
+anything stops. `configFrom` of `inspect` says whether a plugin has one of its own.
 
 `reconcile` brings the host to a list: it installs what is missing, replaces
 what changed, and removes only what this `scope` installed earlier. The order
@@ -155,6 +162,9 @@ It fails with `NotActive` when a plugin does not run, and the message says why,
 as in "plugin example/mailer failed: no route to host". It fails with
 `EntriesRejected` when an entry was refused. Do not ask `requireActive` instead:
 **after a refused upgrade the old version still runs**, so that succeeds.
+
+The same list again does not start a plugin that has failed: a loop that applies it
+every minute would repeat the same failing build. With `retryFailed: true` it does.
 
 With `atomic: true` the list is applied as a whole or not at all. Use it when
 one plugin takes over from another, as when `sqlite-db` leaves the list and
@@ -173,14 +183,15 @@ stays gone. Name what to go back to in `rollback`:
 ```ts product
 // replacing.ts
 import { Bridger, NextConfig, Plugin } from "@bridger/core"
-import { Console, Effect, References } from "effect"
+import { Console, Effect, References, Schema } from "effect"
 import { Database, Mailer } from "./plugins.js"
 
 const mailer = (version: string, connect: Effect.Effect<void, Error>) => Plugin.define({
   id: "example/mailer",
   provides: { mailer: Mailer },
+  config: Schema.Struct({ host: Schema.String }),
   meta: { version }
-}, () => Effect.as(connect, { mailer: { send: (to) => Effect.succeed(`${version} writes to ${to}`) } }))
+}, ({ config }) => Effect.as(connect, { mailer: { send: (to) => Effect.succeed(`${version} writes to ${to} by ${config.host}`) } }))
 
 const old = mailer("1.0.0", Effect.void)
 const broken = mailer("2.0.0", Effect.fail(new Error("no route to host")))
@@ -194,30 +205,30 @@ const unmet = Plugin.define({
 await Effect.runPromise(Effect.scoped(Effect.gen(function* () {
   const host = yield* Bridger.make()
   const state = Effect.map(host.inspect("example/mailer"), (mailer) => `the mailer is ${mailer.state}`)
-  yield* host.install(old)
+  yield* host.install(old, { config: { host: "smtp.example" } })
   yield* host.requireActive(["example/mailer"])
 
-  // Waits for the new version, and puts the old one back when that fails
-  yield* host.replace(broken, NextConfig.source, { rollback: old }).pipe(
+  // The new version keeps the configuration. Waits for it, and puts the old one back when it fails
+  yield* host.replace(broken, { config: NextConfig.current, rollback: old }).pipe(
     Effect.catchTag("ReplaceRolledBack", ({ message, rollback }) => Console.log(`${rollback.state}: ${message}`)))
   yield* Console.log(yield* host.use(Mailer, ({ send }) => send("ada")))
 
   // Without rollback the call succeeds, and the plugin fails afterwards
-  yield* host.replace(broken)
+  yield* host.replace(broken, { config: NextConfig.current })
   yield* host.awaitIdle()
   yield* Console.log(yield* state)
 
   // A version that waits has not failed, so nothing is rolled back
-  yield* host.replace(old)
+  yield* host.replace(old, { config: NextConfig.current })
   yield* host.requireActive(["example/mailer"])
-  yield* host.replace(unmet, NextConfig.source, { rollback: old })
+  yield* host.replace(unmet, { rollback: old })
   yield* Console.log(yield* state)
 })).pipe(Effect.provideService(References.MinimumLogLevel, "None")))
 ```
 
 ```text output of replacing.ts
 restored: plugin example/mailer failed and was rolled back: no route to host
-1.0.0 writes to ada
+1.0.0 writes to ada by smtp.example
 the mailer is failed
 the mailer is waiting
 ```
@@ -309,8 +320,13 @@ default,globex
 database closed
 ```
 
-`removeAll` removes the plugins one after the other, the latest first. When one
-cannot be removed the call fails and says which; call it again to go on.
+`removeAll` removes all plugins at the same time, but each only after those that need
+it. When one cannot be removed the call fails and says which; call it again to go on.
+
+A handle also has the `snapshot` of its realm and the `changes` of that, for a page that
+shows one tenant. A tenant whose plugins hang while they start does not keep those of
+another from starting: at most four build at once, and one realm never takes the
+last place while it holds another.
 
 ### One list for several tenants
 
@@ -400,7 +416,8 @@ the others, also when the service is an instance of a class. A getter is read on
 for such a copy: write one of your own if its value changes.
 
 `defineRealm` takes `interceptions` too, for the plugins of one tenant, and
-`install` for one plugin. The host's are closest to the service, then
+`install` for one plugin. One given to `install` that turns out to wrap nothing is
+named in the log. The host's are closest to the service, then
 those of the realm, then those of the installation. The application's own
 `host.use` gets the service without them. For a rule that nobody may go around,
 use `Interception.mandatory` in `mandatoryInterceptions`: it is outside all of these and
@@ -409,9 +426,10 @@ reaches `host.use` too.
 ## Inspecting a host
 
 - `host.snapshot` has every plugin with its state. A `waiting` one has
-  `missingServiceIds`, and a `failed` one has `failure`.
+  `missingServiceIds`, a `failed` one has `failure`, and a `starting` one a `phase`:
+  `queued` waits for one of the places of the builds.
 - `host.inspect(id)` has the details of one plugin: its leases, background
-  work, children and listeners.
+  work, children and listeners, and where its configuration is from.
 - `host.changes` streams snapshots, and `host.events` what happens. The events
   are a diagnostic feed, not an audit trail.
 

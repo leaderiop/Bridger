@@ -1,9 +1,11 @@
-// One service that other plugins extend, because its owner lets them (references/core BEH-BR-345; ADR-BR-056).
+// One service that other plugins extend, because its owner lets them (references/core BEH-BR-168; ADR-BR-056).
 import { Cause, type Context, Effect, Exit, Option, type Scope, Stream } from "effect"
 import { extensionMismatch, providedBy, referenceProblem, type Contract, type ContractClaim, type Members } from "./Contract.js"
 import * as ContributionRegistry from "./ContributionRegistry.js"
 import { IncompatibleContract, type DuplicateContribution } from "./Errors.js"
 import { extendableOf, isService, runningAs, viewOf, type Method, type Work } from "./internal/members.js"
+import { Interception, type MandatoryInterception } from "./Interception.js"
+import { contributorsUp } from "./internal/contributorsUp.js"
 import { messagesOf } from "./Lifecycle.js"
 import { ActivePlugin, nameOf } from "./Registration.js"
 import { identified } from "./Telemetry.js"
@@ -37,7 +39,7 @@ export interface Extensible<S, Registry = Extensions<S>> {
   readonly registry: Registry
   /**
    * The service to provide. Each call goes through the extensions that there are for its realm when it begins, and keeps the plugin of
-   * each while that one works. One that is gone by then is passed over. A call fails with what the service declares and nothing else: when an
+   * each while that one works. A lazy plugin whose manifest declares an extension is started first; one that is gone by then is passed over. A call fails with what the service declares and nothing else: when an
    * extension had to go in the middle of it, `LeaseRevoked` is a defect. The owner's own methods call each other without extensions.
    */
   readonly service: S
@@ -47,10 +49,15 @@ type Extending = Pick<ContributionRegistry.RegistryEntry<unknown>, "id" | "owner
 type Run<Made> = (...args: ReadonlyArray<unknown>) => Made
 const isStep = (value: unknown): value is Method => typeof value === "function"
 
-const opened = <I, S>(key: Context.Key<I, S>, inner: S, options: ContributionRegistry.RegistryOptions): Effect.Effect<Extensible<S> | Extensible<S, ContractExtensions<S>>, never, Scope.Scope> => Effect.gen(function* () {
-  const { name = key.key } = options, members = extendableOf(inner)
-  if (!isService(inner)) throw new Error(`extensible ${name}: a plain value has nothing to extend`)
-  const contract = providedBy(key), wrong = referenceProblem(key, "provides")
+interface Point<S> {
+  readonly registry: Extensions<S> | ContractExtensions<S>
+  /** The service with all that extends it. */
+  readonly extend: (inner: S) => S
+}
+const pointOf = <I, S>(key: Context.Key<I, S>, options: ContributionRegistry.RegistryOptions): Effect.Effect<Point<S>, never, Scope.Scope> => Effect.gen(function* () {
+  const { name = key.key } = options, contract = providedBy(key), wrong = referenceProblem(key, "provides")
+  /** What can be extended, once that is known: a service without a contract has to be there for that. */
+  let members: ReadonlySet<string> | undefined = contract && new Set(contract.methods)
   if (wrong !== undefined) throw new Error(`extensible ${name}: ${wrong}`)
   const registry = yield* ContributionRegistry.make<Extension<S>>({ ...options, name })
 
@@ -58,8 +65,21 @@ const opened = <I, S>(key: Context.Key<I, S>, inner: S, options: ContributionReg
     const step: unknown = Object.hasOwn(extension, member) ? Reflect.get(extension, member) : undefined
     return isStep(step) ? step : undefined
   }
-  /** Those that extend it for the realm of the call. */
-  const extending = (member: string) => Effect.map(registry.view, ({ entries }) => entries.filter(({ value }) => stepOf(value, member) !== undefined))
+  const notAMember = (id: string, member: string) => `extensible ${name}: ${id} extends ${member}, which is none of ${[...members ?? []].sort().join(", ")}, or not by a function`
+  /** The entries of which it has been said that they extend what the service does not have. */
+  const told = new WeakSet<object>()
+  /** Those that extend it for the realm of the call, with those whose plugin sleeps until then. */
+  const extending = (member: string) => Effect.gen(function* () {
+    yield* contributorsUp(name)
+    const { entries } = yield* registry.view
+    for (const entry of entries) {
+      const unknown = Object.keys(entry.value).find((name) => members && !members.has(name))
+      if (unknown === undefined || told.has(entry)) continue
+      told.add(entry)
+      yield* Effect.logWarning(`Bridger: ${notAMember(entry.id, unknown)}`)
+    }
+    return entries.filter(({ value }) => stepOf(value, member) !== undefined)
+  })
   /** The caller gets a defect of an extension as if it were one of the service: the log says whose it is. */
   const watched = ({ id, owner }: Extending, member: string) => {
     const passedOn = new Set<unknown>(), defectsOf = (cause: Cause.Cause<unknown>) => cause.reasons.filter(Cause.isDieReason)
@@ -115,21 +135,25 @@ const opened = <I, S>(key: Context.Key<I, S>, inner: S, options: ContributionReg
     }))
   }
 
-  const service = viewOf(inner, {
-    method: (member, method) => (args) => {
-      const call: Method = (...given) => Reflect.apply(method, inner, given), made = call(...args)
-      if (Effect.isEffect(made)) return runningAs(made, Effect.flatMap(extending(member), (found) =>
-        found.length === 0 ? made : effects(member, found, (...given) => effect(call(...given), member), (run) => run)(...args)))
-      if (Stream.isStream(made)) return Stream.unwrap(Effect.map(extending(member), (found) =>
-        found.length === 0 ? made : streams(member, found, (...given) => stream(call(...given), member))(...args)))
-      return made
-    },
-    work: (work, member) => Effect.flatMap(extending(member), (found) => effects(member, found, () => work, (run) => run())())
-  })
+  const extend = (inner: S): S => {
+    if (!isService(inner)) throw new Error(`extensible ${name}: a plain value has nothing to extend`)
+    members = extendableOf(inner)
+    return viewOf(inner, {
+      method: (member, method) => (args) => {
+        const call: Method = (...given) => Reflect.apply(method, inner, given), made = call(...args)
+        if (Effect.isEffect(made)) return runningAs(made, Effect.flatMap(extending(member), (found) =>
+          found.length === 0 ? made : effects(member, found, (...given) => effect(call(...given), member), (run) => run)(...args)))
+        if (Stream.isStream(made)) return Stream.unwrap(Effect.map(extending(member), (found) =>
+          found.length === 0 ? made : streams(member, found, (...given) => stream(call(...given), member))(...args)))
+        return made
+      },
+      work: (work, member) => Effect.flatMap(extending(member), (found) => effects(member, found, () => work, (run) => run())())
+    })
+  }
   /** The members that it changes. */
   const extendedBy = (id: string, extension: Extension<S>) => {
-    const names = Object.keys(extension), unknown = names.find((member) => !members.has(member) || !stepOf(extension, member))
-    if (unknown !== undefined) throw new Error(`extensible ${name}: ${id} extends ${unknown}, which is none of ${[...members].sort().join(", ")}, or not by a function`)
+    const names = Object.keys(extension), unknown = names.find((member) => members?.has(member) === false || !stepOf(extension, member))
+    if (unknown !== undefined) throw new Error(notAMember(id, unknown))
     if (names.length === 0) throw new Error(`extensible ${name}: ${id} extends nothing`)
     return names
   }
@@ -137,7 +161,7 @@ const opened = <I, S>(key: Context.Key<I, S>, inner: S, options: ContributionReg
     extendedBy(id, extension)
     return registry.add(id, extension, options)
   })
-  if (!contract) return { service, registry: { ...registry, add: unchecked } }
+  if (!contract) return { extend, registry: { ...registry, add: unchecked } }
   /** Untyped code may leave the claim out. */
   const checked = (id: string, extension: Extension<S>, { extends: claim, ...options }: Partial<ExtendOptions<S>> = {}) => Effect.gen(function* () {
     const extended = extendedBy(id, extension)
@@ -147,7 +171,7 @@ const opened = <I, S>(key: Context.Key<I, S>, inner: S, options: ContributionReg
     if (mismatch) return yield* new IncompatibleContract({ serviceId: contract.serviceId, dependent: { registry: name }, provider: plugin ? nameOf(plugin.registration) : "application", required: contract.version, ...mismatch })
     return yield* registry.add(id, extension, options)
   })
-  return { service, registry: { ...registry, add: checked } }
+  return { extend, registry: { ...registry, add: checked } }
 })
 
 /**
@@ -157,5 +181,22 @@ const opened = <I, S>(key: Context.Key<I, S>, inner: S, options: ContributionReg
 export function make<Self, S, M extends Members>(contract: Contract<Self, S, M>, inner: NoInfer<S>, options?: ContributionRegistry.RegistryOptions): Effect.Effect<Extensible<S, ContractExtensions<S>>, never, Scope.Scope>
 export function make<I, S>(key: Context.Key<I, S>, inner: NoInfer<S>, options?: ContributionRegistry.RegistryOptions): Effect.Effect<Extensible<S>, never, Scope.Scope>
 export function make<I, S>(key: Context.Key<I, S>, inner: S, options: ContributionRegistry.RegistryOptions = {}): Effect.Effect<Extensible<S> | Extensible<S, ContractExtensions<S>>, never, Scope.Scope> {
-  return opened(key, inner, options)
+  return Effect.map(pointOf(key, options), ({ extend, registry }) => ({ registry, service: extend(inner) }))
+}
+
+export interface Opening<S, Registry = Extensions<S>> {
+  /** For `mandatoryInterceptions` of the host, or of a realm: it puts the extensions around the service, whichever plugin provides that. */
+  readonly interception: MandatoryInterception<S>
+  /** For the plugins that extend it: provide it in the `base`, under a key of its own. */
+  readonly registry: Registry
+}
+/**
+ * Opens a service that its own plugin has not opened, for an application that wants others to extend it. It is `make` without the service, which may come and go:
+ * whoever gets it from the host gets it with the extensions, but for the plugin that provides it. Until the service is there, nobody can tell whether an extension names a member
+ * that it does not have; then a warning does.
+ */
+export function opening<Self, S, M extends Members>(contract: Contract<Self, S, M>, options?: ContributionRegistry.RegistryOptions): Effect.Effect<Opening<S, ContractExtensions<S>>, never, Scope.Scope>
+export function opening<I, S>(key: Context.Key<I, S>, options?: ContributionRegistry.RegistryOptions): Effect.Effect<Opening<S>, never, Scope.Scope>
+export function opening<I, S>(key: Context.Key<I, S>, options: ContributionRegistry.RegistryOptions = {}): Effect.Effect<Opening<S> | Opening<S, ContractExtensions<S>>, never, Scope.Scope> {
+  return Effect.map(pointOf(key, options), ({ extend, registry }) => ({ registry, interception: Interception.mandatory({ id: `extensible ${options.name ?? key.key}`, key, wrap: (service) => extend(service) }) }))
 }

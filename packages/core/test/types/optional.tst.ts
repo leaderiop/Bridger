@@ -39,3 +39,7 @@ test("whenAvailable gives each run the services it names and a scope, and nothin
   expect(runtime.whenAvailable).type.not.toBeCallableWith({ db }, () => Mail)
   expect(runtime.whenAvailable).type.not.toBeCallableWith({ db }, () => Effect.void, { onFailure: "retry" })
 })
+
+test("an attempt has none of the errors of a lease", () => {
+  expect(db.attempt((x) => Effect.andThen(x.query, Effect.fail("no" as const)), { timeout: "1 second" })).type.toBe<Effect.Effect<Option.Option<never>, "no">>()
+})

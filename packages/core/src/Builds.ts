@@ -15,7 +15,7 @@ import { watchHealth, type Watch } from "./PluginRuntime.js"
 import type { Realm } from "./Realm.js"
 import { become, buildOf, codeOf, isBuilding, isQueued, isUnderway, isUp, load, nameOf, OFF, pendingOf, type Activation, type Active, type Building, type Built, type Course, type Drive, type Owner, type Registration, type Status } from "./Registration.js"
 import { refusalOf, type RefusalListShape } from "./RefusalList.js"
-import { blockersOf, find, isClosing, isInstalled, isReady, isRequiredBy, missing, resolve, verdictOnSignal, type Registry, isOffered } from "./Resolver.js"
+import { blockersOf, childrenOf, find, isClosing, isInstalled, isReady, isRequiredBy, missing, resolve, verdictOnSignal, type Registry, isOffered } from "./Resolver.js"
 import type { Revisions, UnderLock, Why, Writer } from "./Revisions.js"
 import type { Injection } from "./Injection.js"
 import type { Scheduler } from "./Scheduler.js"
@@ -78,8 +78,9 @@ export const makeBuilds = ({ activationScopes, buildTimeout, closeTimeout, concu
   const nothing = () => Effect.void
   const places = makePlaces({
     limit: concurrency,
-    builds: () => Array.from(plugins.values(), ({ status }) => status).filter(isBuilding),
-    isAnyQueued: () => Array.from(plugins.values()).some(({ status }) => isQueued(status)),
+    builds: () => Array.from(plugins.values()).flatMap(({ realm, status }) => isBuilding(status) ? [{ realm, place: status.place }] : []),
+    queue: () => Array.from(plugins.values()).filter(({ status }) => isQueued(status)),
+    isShared: () => registry.realms.size > 1,
     // Nothing that a snapshot shows changes, unless another build can begin.
     change: (isNeeded) => Effect.suspend(() => revisions.locked(({ commit }) => isNeeded() ? commit(nothing) : Effect.void))
   })
@@ -108,12 +109,31 @@ export const makeBuilds = ({ activationScopes, buildTimeout, closeTimeout, concu
   const watchForStall = (r: Registration, wait = r.status) => stallWarning === "never" ? Effect.void : revisions.report((w) => {
     if (isInstalled(registry, r) && r.status === wait) w.event({ type: "plugin-stalled", ...about(r), missingServiceIds: missing(registry, r.realm, r.def), waitsFor: blockersOf(registry, r) })
   }).pipe(Effect.delay(stallWarning), Effect.forkIn(activationScopes), Effect.asVoid)
+  /** What its manifest says that it adds, and it has not: such as one for a registry whose name is misspelt, which nobody would hear of. */
+  const contributionsMissing = (r: Registration, { contributions }: Activation) =>
+    (r.def.manifest?.contributions ?? []).filter((declared) => !Array.from(contributions).some(({ id, registry }) => id === declared.id && registry === declared.registry)).map(({ id, registry }) => ({ registry, id }))
+  const watchContributions = (r: Registration, status: Active) => stallWarning === "never" || contributionsMissing(r, status.running).length === 0 ? Effect.void : revisions.report((w) => {
+    const missing = r.status === status ? contributionsMissing(r, status.running) : []
+    if (missing.length > 0) w.event({ type: "contributions-missing", ...about(r), contributions: missing })
+  }).pipe(Effect.delay(stallWarning), Effect.forkIn(activationScopes), Effect.asVoid)
+  /** What was given with its installation to wrap services that neither it nor a child of it uses: a name that is not the right one protects nothing. */
+  const wrapsNothing = (r: Registration): ReadonlyArray<string> => {
+    const family = (of: Registration): ReadonlyArray<Registration> => [of, ...childrenOf(registry, of).flatMap(family)]
+    const used = new Set(family(r).flatMap(({ def }) => [...def.requires, ...def.optional ?? []]).map(({ key }) => key))
+    return r.interceptions.source === "install" ? r.interceptions.list.map(({ key }) => key.key).filter((key) => !used.has(key)) : []
+  }
+  const watchInterceptions = (r: Registration, status: Active) => stallWarning === "never" || wrapsNothing(r).length === 0 ? Effect.void : Effect.suspend(() => {
+    const unused = r.status === status ? wrapsNothing(r) : []
+    return unused.length === 0 ? Effect.void : identified(nameOf(r))(Effect.logWarning(`Bridger: plugin ${r.def.id} was installed with an interception for ${unused.join(", ")}, which neither it nor a child of it uses: is the key the right one?`))
+  }).pipe(Effect.delay(stallWarning), Effect.forkIn(activationScopes), Effect.asVoid)
   const follows: Builds["follows"] = (w, r, status) => {
     if (status.state === "waiting") w.after(watchForStall(r))
     if (status.state === "active") {
       const { running } = status, { refused, signal } = running
       // Either came during its build, or while a stop ran that was then aborted.
       if (signal) return w.after(revisions.locked((under) => breakDown(under, r, running, () => signal)))
+      w.after(watchContributions(r, status))
+      w.after(watchInterceptions(r, status))
       w.after(refused === undefined ? checkingHealth(r, status) : revisions.locked((under) => endRefused(under, r, running, refused)))
     }
   }
@@ -159,13 +179,13 @@ export const makeBuilds = ({ activationScopes, buildTimeout, closeTimeout, concu
     for (const r of plugins.values()) if (r.status.state === "waiting" && isReady(registry, r) && !turnsAway(w, r, r.status.since ?? w.origin()))
       move(w, r, queued(r.status.since && (yield* contextAfter(r.status.since))), { trigger: "provider-return", ...only("causeSeq", causeOf(r)?.seq) })
     const here = yield* Effect.context<never>()
-    const queue = Array.from(plugins.values()).flatMap((r) => isQueued(r.status) ? [{ r, status: r.status }] : [])
+    const queue = Array.from(plugins.values()).flatMap((r) => isQueued(r.status) ? [{ r, realm: r.realm, status: r.status }] : [])
     // Also for those that find no place yet: each belongs to the change that made it ready.
     for (const { status } of queue) status.madeReadyIn ??= here
     queue.sort((a, b) => a.status.activation - b.status.activation)
     yield* places.admit(queue, ({ r, status: { activation: number, madeReadyIn = here, revision } }) => Effect.gen(function* () {
       const providers = new Map(r.def.requires.map(({ key }) => [key, present(resolve(registry, r.realm, key), `the provider of ${key}`)]))
-      const running: Activation = { number, principal: principalFor(r, revision), providers, ...keeping(yield* Scope.fork(activationScopes, "sequential")), ended: yield* Deferred.make<void>(), leases: new Set(), listeners: new Set(), contributions: new Set(), reactive: [], background: [], health: "unknown", failedChecks: 0 }
+      const running: Activation = { number, principal: principalFor(r, revision), providers, ...keeping(yield* Scope.fork(activationScopes, "sequential")), ended: yield* Deferred.make<void>(), leases: new Set(), listeners: new Set(), contributions: new Set(), registries: new Set(), reactive: [], background: [], health: "unknown", failedChecks: 0 }
       const building: Building = { state: "starting", phase: "building", activation: number, running, config: undefined, place: { state: "held" } }
       mint({ registration: r, running })
       become(w, r, building)

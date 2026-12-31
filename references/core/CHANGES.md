@@ -243,6 +243,8 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/roadmap.md`
 
+- 0.103 (2026-12-29): CCR-BR-119 row (CCR-BR-119)
+- 0.102 (2026-12-29): CCR-BR-118 row (CCR-BR-118)
 - 0.101 (2026-12-29): CCR-BR-117 row (CCR-BR-117)
 - 0.100 (2026-12-29): CCR-BR-109 to 116 rows (CCR-BR-116)
 - 0.99 (2026-12-29): CCR-BR-108 row (CCR-BR-108)
@@ -483,6 +485,8 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/behaviors/02-host-construction.md`
 
+- 0.33 (2026-12-29): BEH-BR-013: the type of `acknowledgeAuditDegraded` asks for a `reason` (CCR-BR-084)
+- 0.32 (2026-12-29): BEH-BR-015: `HostSnapshot.audit.state` (CCR-BR-081)
 - 0.31 (2026-12-29): BEH-BR-013: `config` typed by the plugin; `replace` takes one; `reconfigure` names where the configuration comes from (CCR-BR-076)
 - 0.30 (2026-12-28): the types of `useAll` and `lease` (CCR-BR-072)
 - 0.29 (2026-12-28): Source: `reconcile` exists (CCR-BR-069)
@@ -548,6 +552,7 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/behaviors/05-activation.md`
 
+- 0.17 (2026-11-22): BEH-BR-037 emissions during build are not withheld, `Plugin.Runtime.afterPublish`; BEH-BR-039 `superseded` and `whenSuperseded` (improvement report 03, R5, R6)
 - 0.16 (2026-11-22): BEH-BR-039 `build-flapping` and snapshot `flapping` at `staleFailureLimit` (improvement report 01, R1)
 - 0.15 (2026-11-21): BEH-BR-034 a build awaiting a child does not occupy its slot (improvement report 01, R9)
 - 0.14 (2026-11-21): BEH-BR-040 `awaitSettled` (improvement report 01, R6)
@@ -685,6 +690,7 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/behaviors/11-configuration.md`
 
+- 0.13 (2026-12-27): Source exists in part; a source is bounded and may fail; an author's message is not repeated (CCR-BR-046)
 - 0.12 (2026-11-11): BEH-BR-101 a child's sub-scope close or unmount ends a parked intent only before the parent's stop has begun (C1) (SPEC-AUDIT-08) (CCR-BR-040)
 - 0.11 (2026-11-11): BEH-BR-101 a parked intent's override is also reverted when a child's sub-scope close or unmount ends it (CL2) (SPEC-AUDIT-05) (CCR-BR-037)
 - 0.10 (2026-11-10): BEH-BR-101 `reconfigure` with a value does not decode it on a registration not yet loaded, as without one; BEH-BR-102 such a value is not compared field by field (C8) (CCR-BR-036)
@@ -724,6 +730,7 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/behaviors/13-observability-and-diagnostics.md`
 
+- 0.24 (2026-12-28): Source: `listener-failed`, `listener-overflow` and the inspection's `listeners` exist; the bus has no registries to silence (CCR-BR-061)
 - 0.23 (2026-12-28): Source: the events `audit-degraded` and `audit-acknowledged` exist (CCR-BR-057)
 - 0.22 (2026-12-28): Source: `pending` of an inspection carries its `correlationId` (CCR-BR-056)
 - 0.21 (2026-12-28): Source: spans, metrics and identified logs exist; BEH-BR-116 what each span covers, whose span is above it, and what is logged; BEH-BR-117 the metrics by name, and "lease wait" is a stop's wait (CCR-BR-055)
@@ -785,6 +792,7 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/behaviors/16-event-bus.md`
 
+- 0.23 (2026-12-28): Source: exists without access policies, `OnEvent` triggers and `CurrentPlugin`; the bus keeps its own lists and a running listener is a lease on its plugin, not a use of a `ContributionRegistry`; a plugin hears events exactly while it is starting or active; a listener that ends itself; the interface shows modes, roles and options; `final` runs as the dispatcher (CCR-BR-061)
 - 0.22 (2026-12-28): `listener-failed` and `listener-overflow` name the owner by `plugin` (CCR-BR-047)
 - 0.21 (2026-11-22): BEH-BR-141 `inspect` lists the cumulative drops of each listener (improvement report 04, R4)
 - 0.20 (2026-11-22): a decision table for choosing between `emit`, `serial`, `waterfall`, a hook point and the `OperationGate`; the failure policy of a listener stated in one place; BEH-BR-140 priority and `prepend` precedence and why there is no global option, the bus being shared by all realms (improvement report 04, R5, EV-11)
@@ -812,6 +820,7 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/behaviors/17-realms-and-interception.md`
 
+- 0.19 (2026-12-29): BEH-BR-146: `BridgerOptions.shared` limits what the default realm may hold (CCR-BR-087)
 - 0.18 (2026-12-29): BEH-BR-145, 147: `defineRealm` and `Host.realm` give a `RealmHandle`, which replaces the `realm` options (CCR-BR-086)
 - 0.17 (2026-12-29): BEH-BR-145, 146: a realm refuses by default what it does not isolate, and names it (CCR-BR-085)
 - 0.16 (2026-12-29): an optional service is reached through `Plugin.Optional` (CCR-BR-080)
@@ -877,6 +886,7 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/behaviors/21-testing-host.md`
 
+- 0.36 (2026-12-29): checks 55 and 56 follow the new form of the port (CCR-BR-088)
 - 0.35 (2026-12-29): BEH-BR-179, check 57, and `scriptedGate`: `GateRefused` and one `audit` state (CCR-BR-081)
 - 0.34 (2026-12-29): BEH-BR-179, checks 24 and 26: an undeclared optional key does not compile (CCR-BR-080)
 - 0.33 (2026-12-29): `unmount` belongs to the handle of a child (CCR-BR-078)
@@ -1024,6 +1034,7 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/behaviors/27-manifest-and-lazy-activation.md`
 
+- 0.15 (2026-11-22): BEH-BR-241 `internal` on a plain-key reference: the package declares the key never crosses its boundary; core only decodes it (report 02 R2, D-02)
 - 0.14 (2026-11-11): BEH-BR-244 the snapshot copy's `providerIds` name plugins as `{ id, realm }` (C2) (SPEC-AUDIT-05) (CCR-BR-037)
 - 0.13 (2026-11-10): BEH-BR-246 `enable` from phase "load" is a no-op, as from any `failed` phase; `retry`, `restart` and `reconfigure` run `load` again (C7) (CCR-BR-036)
 - 0.12 (2026-11-10): BEH-BR-251 a held event's listeners run with no `CurrentTransition` (H1); BEH-BR-250 settled note: a registration the `RefusalList` disabled may have been loaded before a refused start or background restart (audit round 3, Low) (CCR-BR-035)

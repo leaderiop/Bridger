@@ -28,7 +28,7 @@ it.effect("BEH-BR-074: a call that runs out of time leaves the plugin at work, w
   const brings = Plugin.fromLayer({ id: "a", requires: [], provides: [A], config: Schema.Number, build: Layer.effect(A, Effect.map(Plugin.Config<number>(), ({ value }) => `a${value}`)) })
   for (const call of [
     (host: Bridger.Host) => host.restart("a", abort), (host: Bridger.Host) => host.remove("a", abort), (host: Bridger.Host) => host.disable("a", abort),
-    (host: Bridger.Host) => host.replace(service("a", B, []), NextConfig.source, abort), (host: Bridger.Host) => host.reconfigure("a", NextConfig.value(2), abort)
+    (host: Bridger.Host) => host.replace(service("a", B, []), { config: NextConfig.source, ...abort }), (host: Bridger.Host) => host.reconfigure("a", NextConfig.value(2), abort)
   ]) {
     const { host } = yield* installed([brings], { config: () => Effect.succeed(1) }), gate = yield* Deferred.make<void>()
     const using = yield* holding(host, A, gate), before = yield* entry(host, "a")
@@ -109,7 +109,7 @@ it.effect("BEH-BR-039, 074: a build that ends while what it needs, or its parent
 it.effect("BEH-BR-049: a replace that names a fallback is told that the new definition came up, also when that comes up into a parked stop", () => Effect.gen(function* () {
   const { host } = yield* installed([service("a", A, []), service("b", B, [A])]), built = yield* Deferred.make<void>()
   const next: Plugin.Any = Plugin.fromLayer({ id: "b", requires: [A], provides: [B], build: Layer.effect(B, Effect.as(Deferred.await(built), "next")) })
-  const replacing = yield* fork(host.replace(next, NextConfig.source, { rollback: service("b", B, [A]) }))
+  const replacing = yield* fork(host.replace(next, { config: NextConfig.source, rollback: service("b", B, [A]) }))
   yield* settle
   expect(yield* timedOut(host.restart("a", { ...abort, onDrainTimeout: "park" }))).toMatchObject({ ...id("b"), leases: 0, stop: { state: "parked" } })
   yield* Deferred.succeed(built, undefined)

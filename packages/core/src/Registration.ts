@@ -5,6 +5,7 @@ import type { Origin } from "./Attribution.js"
 import type { ConfigChange, ConfigMove } from "./Audit.js"
 import { CleanupError, Conflict, type Leased, type OperationError } from "./Errors.js"
 import type { OnDrainTimeout } from "./Handle.js"
+import type { EventIdentity } from "./Contract.js"
 import type { HostLink } from "./HostLink.js"
 import type { Interceptions } from "./Interception.js"
 import type { KeptFinalizers } from "./internal/keepFinalizers.js"
@@ -149,6 +150,8 @@ export interface Activation extends Held {
   readonly listeners: Set<{ readonly key: { readonly id: string }; readonly id: string; readonly priority: number; readonly dropped: number }>
   /** What it has added to registries, until that is removed. A registry shows it while the run lasts, and is told by `refresh` when that begins or ends. */
   readonly contributions: Set<{ readonly registry: string; readonly id: string; readonly policed: boolean; readonly refresh: Effect.Effect<void> }>
+  /** The registries that it has made, by name, while they last. */
+  readonly registries: Set<string>
   background: ReadonlyArray<Background>
   health: Health
   /** What the build has given to `Plugin.Runtime.checkHealth`. */
@@ -280,7 +283,7 @@ export type Bond =
 /** The event that woke a plugin, until its listeners are there. Its content is for them alone: nothing that the host tells may show it. */
 export interface HeldEvent {
   /** The key it was dispatched with: a listener under another one of the same id may expect another payload. */
-  readonly key: { readonly id: string }
+  readonly key: EventIdentity
   readonly args: ReadonlyArray<unknown>
   /** The one that it concerns, if it says so. */
   readonly realm: string | undefined

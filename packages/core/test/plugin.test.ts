@@ -13,10 +13,10 @@ const valid = { id: "p", requires: [A], provides: [B], build: Layer.succeed(B, 1
 /** As an untyped loader would hand it over. */
 const reasonOf = (change: object) => problemOf(loaded({ ...valid, ...change })) ?? "valid"
 
-it("BEH-BR-001: define returns the same object and builds nothing", () => {
+it("BEH-BR-001: fromLayer keeps what it was given and builds nothing", () => {
   let builds = 0
   const definition = { id: "p", requires: [], provides: [A], build: Layer.effect(A, Effect.sync(() => ++builds)) } as const
-  expect(Plugin.fromLayer(definition)).toBe(definition)
+  expect(Plugin.fromLayer(definition)).toEqual(definition)
   expect(Reflect.ownKeys(definition)).toEqual(["id", "requires", "provides", "build"])
   expect(builds).toBe(0)
 })

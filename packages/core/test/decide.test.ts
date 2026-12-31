@@ -1,7 +1,7 @@
 // BEH-BR-237: one decision that several plugins take.
 import { expect } from "@effect/vitest"
-import { Context, Deferred, Effect, Fiber, Option, Schema } from "effect"
-import { Annotation, Bridger, Contract, ContributionRegistry, HostLink, Plugin, Proposals } from "../src/index.js"
+import { Context, Deferred, Effect, Fiber, Schema } from "effect"
+import { Annotation, Bridger, Contract, ContributionRegistry, Plugin, Proposals } from "../src/index.js"
 import { closable, failureOf, fork, pass, untyped } from "./support.js"
 import { it } from "./watched.js"
 
@@ -84,16 +84,14 @@ it.effect("BEH-BR-236: one that does not let go keeps the caller for a second af
   yield* Deferred.succeed(open, undefined)
 }))
 
-it.effect("INV-BR-046: the veto of a plugin that sleeps refuses, and has its say once the plugin is awake", () => Effect.gen(function* () {
+it.effect("INV-BR-046: the veto of a plugin that sleeps has its say: the plugin is started first", () => Effect.gen(function* () {
   const rules = yield* makeRules, { host } = yield* closable()
   yield* host.install(Plugin.lazy({
     manifest: { manifestVersion: 1, id: "limit", version: "1.0.0", provides: [], requires: [], contributions: [{ registry: "rules", id: "limit", role: "veto" }] },
     load: Effect.succeed(Plugin.define({ id: "limit", meta: { version: "1.0.0" } }, () => rules.add("limit", refuses(tooHigh), yes)))
   }))
   const decide = Proposals.decide(rules, "judge", sale, { timeout: "1 second" })
-  expect(yield* host.use(Bridger.Events, () => decide)).toEqual({ _tag: "Refused", refusals: [{ _tag: "NoAnswer", by: "limit", reason: "absent" }] })
-  yield* host.awaitIdle()
-  expect(yield* decide.pipe(Effect.provideService(HostLink.reference, Option.some(host.link)))).toEqual({ _tag: "Refused", refusals: [{ _tag: "Refused", by: "limit", code: "too-high", details: { most: 20 } }] })
+  expect(yield* host.use(Bridger.Events, () => decide)).toEqual({ _tag: "Refused", refusals: [{ _tag: "Refused", by: "limit", code: "too-high", details: { most: 20 } }] })
 }))
 
 it.effect("INV-BR-046: a veto that its running plugin has not added refuses, and is there once it is added", () => Effect.gen(function* () {

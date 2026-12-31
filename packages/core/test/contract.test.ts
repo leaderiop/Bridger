@@ -217,7 +217,7 @@ it.effect("BEH-BR-228: a definition that a replace may still go back to counts t
   const { host } = yield* closable(), never = Plugin.fromLayer({ ...provider(audit("2.5.0")), build: Layer.effect(Audit, Effect.never) })
   yield* host.install(provider(audit("2.1.0")))
   yield* host.awaitIdle()
-  yield* Effect.forkChild(Effect.exit(host.replace(never, NextConfig.source, { rollback: provider(audit("2.1.0")) })))
+  yield* Effect.forkChild(Effect.exit(host.replace(never, { config: NextConfig.source, rollback: provider(audit("2.1.0")) })))
   yield* settle
   expect(yield* refused(host.install(consumer(audit("2.3.0"))))).toMatchObject({ _tag: "IncompatibleContract", provided: "2.1.0" })
   expect((yield* refused(host.install(consumer(audit("2.6.0").range("^2.6")))))).toMatchObject({ _tag: "IncompatibleContract", provided: "2.5.0" })
@@ -253,7 +253,7 @@ it.effect("BEH-BR-229: an optional service of the wrong version is as good as ab
   expect([yield* service.isThere, yield* service.use(({ append }) => append("four")), seen]).toEqual([true, Option.some(4), ["there"]])
   // From outside a contract asks the same.
   expect(yield* host.use(wants, ({ append }) => append("four"))).toBe(4)
-  expect(yield* refused(host.use(audit("2.4.0"), () => Effect.void))).toMatchObject({ _tag: "ServiceUnavailable" })
+  expect(yield* refused(host.use(audit("2.4.0"), () => Effect.void))).toMatchObject({ _tag: "ServiceUnavailable", provider: { state: "other-version", required: "^2.4.0" } })
   expect(yield* refused(host.useAll({ a: wants, b: wants.range("~2.4") }, () => Effect.void))).toMatchObject({ _tag: "ServiceUnavailable" })
 }))
 

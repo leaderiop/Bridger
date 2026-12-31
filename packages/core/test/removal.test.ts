@@ -861,8 +861,8 @@ for (let first = FROM; first < FROM + RUNS; first += PART) it.effect(`INV-BR-005
     const steps = Array.from({ length: 40 }, (_, step) => labelled(step)(Effect.suspend((): Effect.Effect<unknown, unknown> => {
       const n = pick(4), one = n + 4 * pick(3), name = `p${n}${["", "", "/k", "/s"][pick(4)]}`
       return the([() => host.install(plugin(n)), () => use(n), () => use(one), () => use(one), () => host.install(plugin(n)), () => host.remove(name), () => host.remove(name, { drain: pick(100), onDrainTimeout: "revoke" }), () => Effect.timeoutOption(host.remove(name), pick(100)),
-        () => host.replace(plugin(n), NextConfig.source, limits()), () => host.restart(name, limits()), () => host.disable(name, limits()), () => host.enable(name), () => host.retry(name),
-        () => host.reconfigure(`p${n}`, pick(3) === 0 ? NextConfig.source : NextConfig.value({ a: pick(2), b: pick(2) })), () => host.replace(plugin(n), NextConfig.source, { ...limits(), rollback: plugin(n) }),
+        () => host.replace(plugin(n), { config: NextConfig.source, ...limits() }), () => host.restart(name, limits()), () => host.disable(name, limits()), () => host.enable(name), () => host.retry(name),
+        () => host.reconfigure(`p${n}`, pick(3) === 0 ? NextConfig.source : NextConfig.value({ a: pick(2), b: pick(2) })), () => host.replace(plugin(n), { config: NextConfig.source, ...limits(), rollback: plugin(n) }),
         // Each with what it recovers from: by chance alone they would hardly ever meet it.
         () => Effect.andThen(Effect.exit(host.restart(name, { drain: pick(20), onDrainTimeout: "park" })), Effect.andThen(pause, host.abort(name))),
         () => Effect.andThen(Effect.exit(host.disable(name)), Effect.andThen(host.retryCleanup(name), host.enable(name))),

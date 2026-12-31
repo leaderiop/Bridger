@@ -42,7 +42,7 @@ it.effect("BEH-BR-322: when a provider of another id does not start, the one bef
 it.effect("BEH-BR-322: a list that works is reported as any other, once its plugins have started", () => Effect.gen(function* () {
   const { host } = yield* closable()
   const report = yield* host.reconcile([listing(b), listing(a), listing(service("c", C, [B]), { disabled: true })], whole)
-  expect(report).toEqual({ installed: [id("a"), id("b"), id("c")], replaced: [], reconfigured: [], enabled: [], disabled: [], removed: [], unchanged: [], rejected: [], expectedActive: [id("b"), id("a")] })
+  expect(report).toEqual({ installed: [id("a"), id("b"), id("c")], replaced: [], reconfigured: [], enabled: [], disabled: [], removed: [], retried: [], unchanged: [], rejected: [], expectedActive: [id("b"), id("a")] })
   expect(states(yield* host.snapshot)).toEqual({ a: "active", b: "active", c: "disabled" })
 }))
 

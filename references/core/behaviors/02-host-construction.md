@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-BEH-02                                               |
-> | Revision       | 0.49                                                         |
+> | Revision       | 0.50                                                         |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.49 (2026-12-30): BEH-BR-013: `removeAll` (CCR-BR-155)<br>0.48 (2026-12-30): BEH-BR-013: `replace` gives a handle; `InstallError` is all that `install` fails with (CCR-BR-154)<br>0.47 (2026-12-30): BEH-BR-010: `HeldPlugins` holds `Hold`s (CCR-BR-152)<br>0.46 (2026-12-30): BEH-BR-013: what `rollback` waits for (CCR-BR-150)<br>0.45 (2026-12-30): BEH-BR-013: `requireApplied`; `wake` acts in one realm (CCR-BR-149)<br>0.44 (2026-12-29): `interceptions`, `mandatoryInterceptions`, `interceptionCatalog`, `mandatoryInterceptionIds` (CCR-BR-136)<br>0.43 (2026-12-29): BEH-BR-013: a `RealmHandle` takes a `PluginRef` (CCR-BR-133)<br>0.42 (2026-12-29): BEH-BR-011, BEH-BR-014: an unknown option is refused (CCR-BR-131)<br>0.41 (2026-12-29): BEH-BR-009, BEH-BR-011: `requires` (CCR-BR-130)<br>0.40 (2026-12-29): `requireActive` (CCR-BR-128)<br>0.39 (2026-12-29): BEH-BR-011: `interceptors` (CCR-BR-126)<br>0.38 (2026-12-29): BEH-BR-011: `ConfigSource` is told the realm (CCR-BR-117)<br>0.37 (2026-12-29): BEH-BR-011 and 012: `Bridger.base({ provides, build })` in place of a context or layer and of `baseContracts`; BEH-BR-013: `StopOptions`, `NextConfig`, `rollback`, `awaitSettled`, `abort` and `retryCleanup`, `KeyMismatch` on `use`, `useAll` and `lease`; `reconcile` and `awaitSettled` on a realm (CCR-BR-110, CCR-BR-112, CCR-BR-113)<br>0.36 (2026-12-29): `resolutionTimeout`, `callLogTimeout` and `offerCallEntry` exist (CCR-BR-108)<br>0.35 (2026-12-29): BEH-BR-011: `BridgerOptions.shared` (CCR-BR-087)<br>0.34 (2026-12-29): BEH-BR-013: `RealmHandle` and `Host.realm`; `defineRealm` gives the handle; no `realm` option on `install`, `replace`, `use`, `useAll`, `lease` (CCR-BR-086)<br>0.33 (2026-12-29): BEH-BR-013: the type of `acknowledgeAuditDegraded` asks for a `reason` (CCR-BR-084)<br>0.32 (2026-12-29): BEH-BR-015: `HostSnapshot.audit.state` (CCR-BR-081)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-02) |
+> | Change History | 0.50 (2026-12-30): BEH-BR-011: `arrange`; BEH-BR-013: `config` is an option of `replace`, a `RealmHandle` has a snapshot (CCR-BR-156)<br>0.49 (2026-12-30): BEH-BR-013: `removeAll` (CCR-BR-155)<br>0.48 (2026-12-30): BEH-BR-013: `replace` gives a handle; `InstallError` is all that `install` fails with (CCR-BR-154)<br>0.47 (2026-12-30): BEH-BR-010: `HeldPlugins` holds `Hold`s (CCR-BR-152)<br>0.46 (2026-12-30): BEH-BR-013: what `rollback` waits for (CCR-BR-150)<br>0.45 (2026-12-30): BEH-BR-013: `requireApplied`; `wake` acts in one realm (CCR-BR-149)<br>0.44 (2026-12-29): `interceptions`, `mandatoryInterceptions`, `interceptionCatalog`, `mandatoryInterceptionIds` (CCR-BR-136)<br>0.43 (2026-12-29): BEH-BR-013: a `RealmHandle` takes a `PluginRef` (CCR-BR-133)<br>0.42 (2026-12-29): BEH-BR-011, BEH-BR-014: an unknown option is refused (CCR-BR-131)<br>0.41 (2026-12-29): BEH-BR-009, BEH-BR-011: `requires` (CCR-BR-130)<br>0.40 (2026-12-29): `requireActive` (CCR-BR-128)<br>0.39 (2026-12-29): BEH-BR-011: `interceptors` (CCR-BR-126)<br>0.38 (2026-12-29): BEH-BR-011: `ConfigSource` is told the realm (CCR-BR-117)<br>0.37 (2026-12-29): BEH-BR-011 and 012: `Bridger.base({ provides, build })` in place of a context or layer and of `baseContracts`; BEH-BR-013: `StopOptions`, `NextConfig`, `rollback`, `awaitSettled`, `abort` and `retryCleanup`, `KeyMismatch` on `use`, `useAll` and `lease`; `reconcile` and `awaitSettled` on a realm (CCR-BR-110, CCR-BR-112, CCR-BR-113)<br>0.36 (2026-12-29): `resolutionTimeout`, `callLogTimeout` and `offerCallEntry` exist (CCR-BR-108)<br>0.35 (2026-12-29): BEH-BR-011: `BridgerOptions.shared` (CCR-BR-087)<br>0.34 (2026-12-29): BEH-BR-013: `RealmHandle` and `Host.realm`; `defineRealm` gives the handle; no `realm` option on `install`, `replace`, `use`, `useAll`, `lease` (CCR-BR-086)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-02) |
 
 ---
 
@@ -155,6 +155,7 @@ interface BridgerOptions<EBase = never, Requires extends readonly Port[] = reado
   readonly shutdownTimeout?: Duration.Input            // host close; default 60 seconds (12)
   readonly eventBuffer?: number                        // events PubSub capacity; default 1024 (13)
   readonly stallWarning?: Duration.Input | "never"     // waiting-too-long report; default 30 seconds (13)
+  readonly arrange?: readonly Arrangement[]            // what the application makes of the entries of registries (19, BEH-BR-163)
   readonly onClose?: (report: CloseReport) => Effect.Effect<void>   // (12)
   readonly attribution?: {                             // (22)
     readonly require?: boolean                         // default false
@@ -374,10 +375,10 @@ interface Host {
     Effect.Effect<PluginHandle, InstallError>     // 01, 27
   remove(ref: PluginRef, options?: StopOptions):
     Effect.Effect<void, UnknownPlugin | CleanupError | DrainTimeout | WouldDeadlock | HostClosed | G>   // 06
-  replace(plugin: Plugin.Configured<never>, next?: typeof NextConfig.source, options?: ReplaceOptions):
+  replace(plugin: Plugin.Configured<never>, options?: ReplaceOptions & { readonly config?: typeof NextConfig.source | typeof NextConfig.current }):
     Effect.Effect<PluginHandle, ReplaceError | ReplaceRolledBack | ConfigInvalid | ConfigFingerprintUnavailable | UnknownPlugin | Conflict
       | Superseded | CleanupError | DrainTimeout | WouldDeadlock | HostClosed | G>               // 07; for a plugin without a schema
-  replace<Raw>(plugin: Plugin.Configured<Raw>, next: NextConfig<NoInfer<Raw>>, options?: ReplaceOptions):
+  replace<Raw>(plugin: Plugin.Configured<Raw>, options: ReplaceOptions & { readonly config: NextConfig<NoInfer<Raw>> | typeof NextConfig.current }):
     Effect.Effect<PluginHandle, ReplaceError | ReplaceRolledBack | ConfigInvalid | ConfigFingerprintUnavailable | UnknownPlugin | Conflict
       | Superseded | CleanupError | DrainTimeout | WouldDeadlock | HostClosed | G>               // 07; also takes a LazyPluginDefinition (01, 27)
   retry(ref: PluginRef, options?: OperationOptions):
@@ -458,6 +459,8 @@ interface Host {
 interface RealmHandle extends Pick<Host, "install" | "remove" | "replace" | "reconfigure" | "restart" | "disable"
     | "enable" | "retry" | "abort" | "retryCleanup" | "reconcile" | "awaitSettled" | "requireActive" | "use" | "useAll" | "lease" | "inspect"> {
   readonly id: string
+  readonly snapshot: Effect.Effect<RealmSnapshot, UnknownRealm>   // 17, BEH-BR-149
+  readonly changes: Stream.Stream<RealmSnapshot>
 }
 
 // The one name of a plugin (17, BEH-BR-147). A Schema.

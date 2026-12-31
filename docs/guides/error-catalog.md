@@ -61,7 +61,7 @@ Everything from [Companions](#companions) on belongs to packages that are specif
 *error* · origin: core · raised by: `replace` with `rollback` (BEH-BR-049)
 
 - **Cause.** The new build failed and the rollback `replace` ran; the error carries `id`, `realm`, the `failure` and `rollback`: `restored` when the previous definition is running again, or `failed` with a `message`.
-- **Example.** `host.replace(broken, NextConfig.source, { rollback: working })` where `broken`'s build fails: the old plugin runs again and the call fails with this tag.
+- **Example.** `host.replace(broken, { rollback: working })` where `broken`'s build fails: the old plugin runs again and the call fails with this tag.
 - **Fix.** Fix the new definition's build; read `rollback.state` to know whether the old one is serving.
 
 ### SettleTimeout
@@ -140,8 +140,8 @@ Everything from [Companions](#companions) on belongs to packages that are specif
 
 *error* · origin: core · raised by: `install` with config, also of a child; `reconfigure`; `replace` with config; activation failure cause
 
-- **Cause.** The configuration did not decode, or the definition of `rollback` does not take the one that the plugin has; `message` names paths and expected forms.
-- **Example.** `reconfigure("example/mailer", NextConfig.value({ retries: "three" }))`; message: `retries: expected number`.
+- **Cause.** The configuration did not decode, or the definition of `rollback` does not take the one that the plugin has; `reason` names paths and expected forms.
+- **Example.** `reconfigure("example/mailer", NextConfig.value({ retries: "three" }))`; message: `the configuration of plugin example/mailer is refused: retries: Expected number`.
 - **Fix.** Correct the paths named; values are never shown. When no configuration was given at all, give one with `install` or `NextConfig.value`, or in the host's `config` source.
 
 ### CleanupError
@@ -188,7 +188,7 @@ Everything from [Companions](#companions) on belongs to packages that are specif
 
 *error* · origin: core · raised by: `use`, `useAll`, `lease`
 
-- **Cause.** No active provider for the key. `provider` is the plugin that would provide it, when one is installed, and why it is not active: its `state`, its `failure`, or what it `waitsFor` in the end.
+- **Cause.** No active provider for the key. `provider` is the plugin that would provide it, when one is installed, and why it is not active: its `state`, its `failure`, or what it `waitsFor` in the end. With `state: "other-version"` one is active, in a version (`provided`) that the key does not accept (`required`).
 - **Example.** `host.use(Greeter, …)`: "example/Greeter is not available: plugin example/greeter, which provides it, waits for example/Logger, which nobody provides".
 - **Fix.** Do what the message asks for: install, enable or repair the plugin that it names last.
 

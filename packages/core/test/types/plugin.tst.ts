@@ -1,7 +1,7 @@
 // BEH-BR-001, 002: what the compiler must refuse. A build may need only what `requires` declares.
 import { Context, Effect, Layer, Schedule, Schema, type Scope } from "effect"
 import { expect, test } from "tstyche"
-import { Plugin } from "../../src/index.js"
+import { Event, Plugin, type EventBus } from "../../src/index.js"
 
 class Db extends Context.Service<Db, { readonly url: string }>()("types/Db") {}
 class Mailer extends Context.Service<Mailer, { readonly send: Effect.Effect<void> }>()("types/Mailer") {}
@@ -42,7 +42,7 @@ test("what may change while the plugin runs is not in `value`, and the build say
   // Also where the plugin is defined inside a call, whose parameter knows no names.
   loose(Plugin.fromLayer({ ...tuned, build: Layer.effectDiscard(Plugin.Config<Tuned, "rate">()) }))
   // Here the build does not say that `rate` may change.
-  // @ts-expect-error "rate"
+  // @ts-expect-error p: build uses a Plugin.Config of another type than config decodes to
   loose(Plugin.fromLayer({ ...tuned, build: Layer.effectDiscard(Plugin.Config<Tuned>()) }))
   type Shape = Plugin.ConfigShape<Tuned, "rate">
   expect<Shape["value"]>().type.toBe<Omit<Tuned, "rate">>()
@@ -93,10 +93,13 @@ test("Plugin.Any takes every defined plugin and no plain literal", () => {
 })
 
 declare const runtime: Plugin.RuntimeShape
+declare const events: EventBus
 test("a health check needs nothing any more, and has defaults", () => {
   expect(runtime.checkHealth(Effect.fail("ill"))).type.toBe<Effect.Effect<void>>()
   expect(runtime.checkHealth).type.toBeCallableWith(Effect.void, { every: "1 minute" })
   expect(runtime.checkHealth).type.not.toBeCallableWith(Effect.asVoid(Db))
+  // Nobody would look at it.
+  expect(runtime.checkHealth).type.not.toBeCallableWith(Effect.succeed(false))
 })
 
 test("background work is given a scope of its own and nothing else; the scope it is started in is asked for", () => {
@@ -110,4 +113,30 @@ test("background work is given a scope of its own and nothing else; the scope it
   // Alone it would say nothing of whether the work runs again.
   expect<Plugin.RuntimeShape["background"]>().type.not.toBeCallableWith("loop", Effect.void, { restart: Schedule.forever })
   expect<Plugin.RuntimeShape["background"]>().type.toBeCallableWith("loop", Effect.provideService(Db, Db, { url: "db" }))
+})
+
+test("work that gives work does not compile, as nobody would run that", () => {
+  const save: Effect.Effect<void, "full"> = Effect.fail("full"), lost = Effect.sync(() => save)
+  expect(runtime.background).type.not.toBeCallableWith("save", lost)
+  expect(runtime.start).type.not.toBeCallableWith("save", lost)
+  expect(runtime.start).type.not.toBeCallableWith("save", lost, { onFailure: "ignore" })
+  expect(events.on).type.not.toBeCallableWith(Event.parallel<number>("a/b"), () => lost)
+  expect(events.on).type.toBeCallableWith(Event.parallel<number>("a/b"), () => Effect.void)
+})
+
+test("whoever starts work for one call says what becomes of the plugin when it fails", () => {
+  const save: Effect.Effect<void, "full"> = Effect.fail("full")
+  expect(runtime.start).type.toBeCallableWith("save", Effect.void)
+  expect(runtime.start).type.not.toBeCallableWith("save", save)
+  expect(runtime.start).type.not.toBeCallableWith("save", save, {})
+  expect(runtime.start).type.toBeCallableWith("save", save, { onFailure: "ignore" })
+  expect(runtime.start).type.toBeCallableWith("save", save, { onFailure: "restart" })
+})
+
+test("a definition for a layer leaves out the lists that are empty, and says what does not fit", () => {
+  const plugin = Plugin.fromLayer({ id: "empty", build: empty })
+  expect(plugin.requires).type.toBe<readonly []>()
+  expect(plugin.provides).type.toBe<readonly []>()
+  expect(Plugin.fromLayer).type.not.toBeCallableWith({ id: "mailer", requires: [Db], build: Layer.provide(Layer.effectDiscard(Mailer), Layer.effectDiscard(Mailer)) })
+  expect(Plugin.fromLayer).type.not.toBeCallableWith({ id: "mailer", provides: [Mailer], build: mailer })
 })

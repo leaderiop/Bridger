@@ -110,7 +110,7 @@ it.effect("BEH-BR-138: a plugin can be replaced by one that brings its own copy 
   }
   const { host } = yield* bus({}, [version(1)])
   yield* settle
-  yield* host.replace(version(2), NextConfig.source)
+  yield* host.replace(version(2), { config: NextConfig.source })
   yield* host.awaitIdle()
   yield* settle
   expect(heard).toEqual(["v1: 1", "v2: 2"])
@@ -183,7 +183,7 @@ it.effect("BEH-BR-140: among equals the application goes first, then plugins by 
     yield* host.awaitIdle()
     expect(yield* events.parallel(Asked, 1), `after a restart of ${name}`).toEqual(order)
   }
-  yield* host.replace(plugin("a"), NextConfig.source)
+  yield* host.replace(plugin("a"), { config: NextConfig.source })
   yield* host.remove("c")
   yield* host.install(plugin("c"))
   yield* host.awaitIdle()

@@ -11,7 +11,7 @@ import { HostLink } from "./HostLink.js"
 import { CalledIn } from "./internal/calledIn.js"
 import type * as Plugin from "./Plugin.js"
 import { ActivePlugin, isUnderOtherKey, nameOf, type Activation, type Held, type Lease, type Provider } from "./Registration.js"
-import { absenteeOf, accepts, isClosing, resolve, resolveKey, type Registry } from "./Resolver.js"
+import { absenteeOf, accepts, isClosing, resolve, resolveKey, versionsOf, type Registry } from "./Resolver.js"
 import type { Realm } from "./Realm.js"
 import type { PluginId } from "./Snapshot.js"
 
@@ -239,7 +239,8 @@ export const makeLeases = (
       // A service may be asked for with several keys, each with a range of its own.
       const asked = keys.filter(({ key }) => key === serviceId).flatMap(delivery.keysFor)
       if (asked.some((key) => isUnderOtherKey(provider, key))) return Effect.fail(new KeyMismatch({ serviceId }))
-      if (asked.some((key) => !accepts(key, provider))) return Effect.fail(new ServiceUnavailable({ serviceId }))
+      const unfit = asked.find((key) => !accepts(key, provider))
+      if (unfit) return Effect.fail(new ServiceUnavailable({ serviceId, provider: versionsOf(unfit, provider) }))
       found.set(serviceId, provider)
       if (provider.owner === "base") continue
       const { registration, running } = provider.owner

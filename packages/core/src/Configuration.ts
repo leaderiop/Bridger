@@ -8,10 +8,11 @@ import { ConfigFingerprintUnavailable, ConfigInvalid } from "./Errors.js"
 import { copied } from "./internal/copied.js"
 import { detached } from "./internal/detached.js"
 import { only } from "./internal/only.js"
-import type { Asked } from "./Legality.js"
+import type { Asked, Given } from "./Legality.js"
 import * as Plugin from "./Plugin.js"
 import type { NextConfig } from "./NextConfig.js"
 import { codeOf, isHostStop, isSameConfig, nameOf, runConfigOf, runOf, type Override, type Own, type Registration, type Request, type RunConfig } from "./Registration.js"
+import type { ConfigOrigin } from "./Snapshot.js"
 import { identified } from "./Telemetry.js"
 
 /** What a call brings that may leave the value out: then the source counts. A copy, so that it stays what is checked, approved and recorded. */
@@ -29,7 +30,7 @@ export const keep = (r: Registration, { override }: Own) => {
   else delete r.override
 }
 
-const originOf = (def: Plugin.Installable, override: Override | undefined): ConfigMove["before"] => {
+const originFor = (def: Plugin.Installable, override: Override | undefined): ConfigOrigin => {
   if (override) return "caller"
   if (Plugin.isLazy(def)) return def.manifest.config ? "source" : "unknown"
   return def.config ? "source" : "none"
@@ -37,7 +38,9 @@ const originOf = (def: Plugin.Installable, override: Override | undefined): Conf
 /** Its code, or the manifest while that is not loaded. */
 const knownOf = (r: Registration) => codeOf(r) ?? r.def
 /** What a record says of the plugin getting this for its own, with the definition that it then has. */
-export const moveOf = (r: Registration, { override }: Own, def: Plugin.Installable = knownOf(r)): ConfigMove => ({ before: originOf(knownOf(r), r.override), after: originOf(def, override) })
+export const moveOf = (r: Registration, { override }: Own, def: Plugin.Installable = knownOf(r)): ConfigMove => ({ before: originOf(r), after: originFor(def, override) })
+/** Where the plugin has its configuration from. */
+export const originOf = (r: Registration): ConfigOrigin => originFor(knownOf(r), r.override)
 
 /** What counts as the configuration of a plugin at one moment: the override stored for it, and the value that its run has. */
 export interface Configured { readonly override: Override | undefined; /** None when no run has read one. */ readonly value: Option.Option<unknown> }
@@ -82,7 +85,7 @@ export const readConfig = ({ def, override, realm }: Pick<Registration, "realm">
   return Effect.flatten(detached(read)).pipe(
     Effect.catchCause((cause) => {
       const error = Cause.squash(cause)
-      if (error === NOT_GIVEN) return Effect.fail(`no configuration was given for plugin ${id}: give one with \`install\` or \`NextConfig.value\`, or in the host's \`config\` source`)
+      if (error === NOT_GIVEN) return Effect.fail(`no configuration was given: give one with \`install\` or \`NextConfig.value\`, or in the host's \`config\` source`)
       return Effect.fail(Schema.isSchemaError(error)
         ? [...new Set(issuesOf(error.issue).issues.map(({ path = [], message }) => `${path.length > 0 ? path.map(String).join(".") : "the value"}: ${message}`))].join("; ")
         : "the source failed")
@@ -156,13 +159,13 @@ const isToCheck = (r: Registration, request: Bringing): boolean => {
   }
 }
 /** A configuration as it was decoded for one definition, or why it does not fit. */
-interface Read { readonly def: Plugin.Any; readonly result: Exit.Exit<unknown, string> }
+interface Read { readonly def: Plugin.Any; readonly override: Override | undefined; readonly result: Exit.Exit<unknown, string> }
 /** What a call has had decoded so far. */
 export interface Reads {
   /** What it brings. */
   readonly read?: Read | undefined
   /** What the plugin had then, for the definition that the call names to roll back to. */
-  readonly back?: Read & { readonly override: Override } | undefined
+  readonly back?: Read | undefined
 }
 /** What the check before the record found out about the configuration that a call brings. */
 export interface Found extends Reads {
@@ -183,8 +186,13 @@ export const ownAsFound = (own: Own, { against, configChange: change }: Found): 
   const fields = [...new Set([...against?.override?.fields ?? [], ...change.paths])]
   return { override: own.override && { ...own.override, change, fields }, change }
 }
-/** The same for a request that brings a value or clears one. */
-export const asFound = (request: Asked, found: Found): Asked => isBringing(request) ? { ...request, config: ownAsFound(request.config, found) } : request
+/** What a call asks of the plugin as it is now. */
+export const askedOf = (r: Registration, given: Given): Asked => given.operation === "replace" && given.config === "current" ? { ...given, config: { override: r.override } } : given
+/** The same, with what the records say of a value that it brings or clears. */
+export const asFound = (r: Registration, given: Given, found: Found): Asked => {
+  const request = askedOf(r, given)
+  return isBringing(request) ? { ...request, config: ownAsFound(request.config, found) } : request
+}
 
 /** What the configuration of a request comes to for the plugin as it is now. */
 export type Settled =
@@ -204,7 +212,7 @@ export interface Configurations {
   /** The same for an `install`, whose fields are told as they were given. */
   readonly ofInstall: (coming: Coming, own: Own) => Effect.Effect<Found, ConfigInvalid | ConfigFingerprintUnavailable>
   /** Before the request is recorded: whether it fits, and what it changes. */
-  readonly prepare: (r: Registration, request: Asked) => Effect.Effect<Found, ConfigInvalid | ConfigFingerprintUnavailable>
+  readonly prepare: (r: Registration, given: Given) => Effect.Effect<Found, ConfigInvalid | ConfigFingerprintUnavailable>
   /** When the operation is decided. `onlyStores`: it keeps the value for the next start, whatever that is. Changes nothing itself. */
   readonly settle: (r: Registration, request: Asked, reads: Reads, onlyStores: boolean) => Settled
 }
@@ -216,10 +224,10 @@ export const makeConfigurations = ({ buildTimeout, fingerprinter, fingerprintTim
 }): Configurations => {
   /** The configuration that the next activation would get. */
   const read = (r: Coming, def: Plugin.Any, override: Override | undefined): Effect.Effect<Read> =>
-    readConfig({ def, override, realm: r.realm }, source, buildTimeout).pipe(runAs({ kind: "config", of: r }), identified(nameOf(r)), Effect.exit, Effect.map((result) => ({ def, result })))
+    readConfig({ def, override, realm: r.realm }, source, buildTimeout).pipe(runAs({ kind: "config", of: r }), identified(nameOf(r)), Effect.exit, Effect.map((result) => ({ def, override, result })))
   /** The code whose schema the value has to fit. Nothing while that is not loaded: then the build finds out, as after an `install` (BEH-BR-247). */
   const schemaOf = (r: Registration, request: Bringing) => codeOf(request.operation === "replace" ? { def: request.def } : r)
-  const misfit = (r: Coming, result: Exit.Failure<unknown, string>) => new ConfigInvalid({ ...nameOf(r), message: Option.getOrThrow(Exit.findErrorOption(result)) })
+  const misfit = (r: Coming, result: Exit.Failure<unknown, string>) => new ConfigInvalid({ ...nameOf(r), reason: Option.getOrThrow(Exit.findErrorOption(result)) })
   const fits: Configurations["fits"] = (coming, { override }) => override === undefined || Plugin.isLazy(coming.def) ? Effect.void
     : Effect.flatMap(read(coming, coming.def, override), ({ result }) => Exit.isFailure(result) ? Effect.fail(misfit(coming, result)) : Effect.void)
   /** What a rollback would bring back, if that has to be checked: the very definition that has a configuration has taken it before, and of code that is not loaded the build finds out. */
@@ -228,14 +236,15 @@ export const makeConfigurations = ({ buildTimeout, fingerprinter, fingerprintTim
     const { def } = request.fallback
     return def === r.def || Plugin.isLazy(def) ? undefined : { def, override: r.override }
   }
-  const readBack = (r: Registration, { def, override }: { readonly def: Plugin.Any; readonly override: Override }) => Effect.map(read(r, def, override), (found) => ({ ...found, override }))
+  const readBack = (r: Registration, { def, override }: { readonly def: Plugin.Any; readonly override: Override }) => read(r, def, override)
   const misfitBack = (r: Registration, result: Exit.Failure<unknown, string>) =>
-    new ConfigInvalid({ ...nameOf(r), message: `the definition to roll back to does not take the plugin's configuration: ${misfit(r, result).message}` })
+    new ConfigInvalid({ ...nameOf(r), reason: `the definition to roll back to does not take it: ${misfit(r, result).reason}` })
   return {
     fits,
     ofInstall: (coming, own) => own.override === undefined ? Effect.succeed({}) : Effect.andThen(fits(coming, own),
       Effect.map(describeChange(fingerprinter, fingerprintTimeout, { operation: "install", target: nameOf(coming), form: "raw" }, fieldsOf(own.override.raw)), (configChange) => ({ configChange }))),
-    prepare: (r, request) => Effect.gen(function* () {
+    prepare: (r, given) => Effect.gen(function* () {
+      const request = askedOf(r, given)
       if (!isBringing(request)) return {}
       const { config, operation } = request, { override } = config, def = schemaOf(r, request), against = configuredOf(r), configFrom = moveOf(r, config, operation === "replace" ? request.def : undefined), target = nameOf(r)
       const kept = broughtBackBy(r, request), back = kept && (yield* readBack(r, kept))
@@ -261,7 +270,7 @@ export const makeConfigurations = ({ buildTimeout, fingerprinter, fingerprintTim
       if (!isToCheck(r, request)) return { kind: "goes with the operation" }
       const { config } = request, def = schemaOf(r, request)
       if (!def) return onlyStores ? { kind: "in place", apply: Effect.sync(() => { keep(r, config) }), isNoop: false } : { kind: "goes with the operation" }
-      if (found?.def !== def) return config.change?.fingerprints
+      if (found?.def !== def || !isSameConfig(found.override, config.override)) return config.change?.fingerprints
         ? { kind: "refused", error: new ConfigFingerprintUnavailable({ operation: "reconfigure", message: "configuration fingerprints unavailable: definition changed" }) }
         : { kind: "unread", read: Effect.map(read(r, def, config.override), (read) => ({ read })) }
       if (Exit.isFailure(found.result)) return { kind: "refused", error: misfit(r, found.result) }

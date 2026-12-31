@@ -320,7 +320,7 @@ it.effect("BEH-BR-281: what somebody has can be narrowed and restored, for calls
 
 it.effect("BEH-BR-281: a call in progress keeps the grant it began with", () => Effect.gen(function* () {
   const { change, got, host } = yield* changing("all"), gate = yield* Deferred.make<string>()
-  yield* host.replace(stocked(stock(() => Deferred.await(gate))), NextConfig.source)
+  yield* host.replace(stocked(stock(() => Deferred.await(gate))), { config: NextConfig.source })
   yield* host.install(taker(got))
   yield* host.awaitIdle()
   const call = yield* fork(the(got[0]).get("x"))

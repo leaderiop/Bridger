@@ -13,7 +13,10 @@ never closes a provider under a call in flight.
 
 ## Before you start
 
-You need Node.js 22.18 or later, npm, git and pnpm. `@bridger/core` is not on
+You need Node.js 22.18 or later, npm, git and pnpm 10. You also need to have
+seen some Effect: `Effect.gen`, `yield*`, services and scopes. The
+[Effect documentation](https://effect.website/docs) explains them.
+ `@bridger/core` is not on
 npm yet, so build it once from a clone of this repository, in the folder where
 you keep your projects:
 
@@ -160,31 +163,34 @@ Hello, Ada!
 greeter is waiting
 ```
 
+`install` returns as soon as the host has the plugin; it does not wait until it
+has started. `awaitIdle` waits until nothing changes any more, and
+`host.requireActive(["example/greeter"])` until that plugin runs, or fails and
+says why it does not.
+
 Order did not matter: `greeter` waited until there was a `Logger`. When the
 `Logger` left, `greeter` stayed installed and waits for another one. At the end
 of the program the scope closes, and with it the host and every plugin.
 
 ## 4. Test one plugin
 
-A plugin needs only a host and something that provides what it requires:
+A plugin needs only a host and what it requires. Give a stand-in for that as a
+service of the application, in `base`:
 
 ```ts product
 // greeter.test.ts
-import { Bridger, Plugin } from "@bridger/core"
+import { Bridger } from "@bridger/core"
 import { expect, it } from "@effect/vitest"
-import { Effect } from "effect"
+import { Effect, Layer } from "effect"
 import { greeter } from "./plugins.js"
 import { Greeter, Logger } from "./services.js"
 
 it.effect("greets with the configured greeting, and logs it", () => Effect.scoped(Effect.gen(function* () {
   const logged: Array<string> = []
-  const host = yield* Bridger.make()
-  yield* host.install(Plugin.define({
-    id: "test/logger",
-    provides: { logger: Logger }
-  }, () => Effect.succeed({
-    logger: { log: (message) => Effect.sync(() => { logged.push(message) }) }
-  })))
+  const log = (message: string) => Effect.sync(() => { logged.push(message) })
+  const host = yield* Bridger.make({
+    base: Bridger.base({ provides: [Logger], build: Layer.succeed(Logger, { log }) })
+  })
   const { requireActive } = yield* host.install(greeter, { config: { greeting: "Good day" } })
   yield* requireActive()
 
@@ -201,8 +207,10 @@ npx vitest run --dir src
 
 Without `--dir src`, vitest also runs the copy that `tsc` has put in `out/`.
 
-For tests, `@bridger/core/testing` has a host that a test steps, and in which it
-can make plugins fail: [core 21](../../references/core/behaviors/21-testing-host.md).
+Most tests need no more than this. `TestHost` of `@bridger/core/testing` is for a
+test that makes a plugin fail (`TestHost.make({ steps: "automatic" })`), or that
+decides itself in which order things happen (`TestHost.make()`, where nothing goes on
+until the test calls `step` or `runUntilIdle`): [core 21](../../references/core/behaviors/21-testing-host.md).
 
 ## Where next
 

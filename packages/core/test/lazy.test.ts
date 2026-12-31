@@ -1,8 +1,8 @@
 // A plugin that is installed by its manifest: what starts it, how its code comes, and when it goes back (references/core behaviour 27).
 import { describe, expect } from "@effect/vitest"
-import { Context, Deferred, Effect, Fiber, Layer, Option, References, Schema, Stream } from "effect"
-import { NextConfig, IdGenerator, Annotation, Bridger, Contract, Event, HostLink, Plugin, type EventBus, type Host, type HostEvent, type Manifest } from "../src/index.js"
-import { heldIds, A, B, C, D, audit, brief, by, entry, errorOf, fingerprints, fork, gate, holding, id, installed, next, pass, recorder, service, settle, states, the, untyped } from "./support.js"
+import { Context, Deferred, Effect, Fiber, Layer, Option, References, Schema, Stream, type Scope } from "effect"
+import { NextConfig, IdGenerator, Annotation, Bridger, Broker, Contract, Event, Extensible, HostLink, Plugin, type EventBus, type Host, type HostEvent, type Manifest } from "../src/index.js"
+import { closable, problemOf, heldIds, A, B, C, D, audit, brief, by, entry, errorOf, fingerprints, fork, gate, holding, id, installed, next, pass, recorder, service, settle, states, the, untyped } from "./support.js"
 import { it } from "./watched.js"
 
 const Ping = Event.emit<number>("test/ping")
@@ -165,7 +165,7 @@ describe("BEH-BR-246: the load", () => {
   it.effect("is part of the build, and shows", () => Effect.gen(function* () {
     const gate = yield* Deferred.make<void>(), { a, host } = yield* woken({ load: (code) => Effect.as(Deferred.await(gate), code) })
     yield* settle
-    expect(yield* entry(host, "a")).toMatchObject({ state: "starting", loading: true, lazy: { loaded: false } })
+    expect(yield* entry(host, "a")).toMatchObject({ state: "starting", phase: "loading", lazy: { loaded: false } })
     yield* Deferred.succeed(gate, undefined)
     yield* host.awaitIdle()
     expect(yield* entry(host, "a")).toMatchObject({ state: "active", lazy: { loaded: true } })
@@ -179,7 +179,7 @@ describe("BEH-BR-246: the load", () => {
   it.effect("is over once the build itself runs", () => Effect.gen(function* () {
     const { host } = yield* woken({ load: (code) => Effect.succeed({ ...code, build: Layer.effect(A, Effect.never) }) })
     yield* settle
-    expect(yield* entry(host, "a")).toMatchObject({ state: "starting", loading: false, lazy: { loaded: true } })
+    expect(yield* entry(host, "a")).toMatchObject({ state: "starting", phase: "building", lazy: { loaded: true } })
   }))
   const other = service("a", B, [])
   const cases: ReadonlyArray<readonly [string, NonNullable<Parameters<typeof lazily>[1]>, string]> = [
@@ -245,12 +245,12 @@ describe("BEH-BR-247: operations on one that is dormant", () => {
     expect(yield* at).toBe("disabled")
     yield* host.enable("a")
     expect(yield* at).toBe("dormant")
-    yield* host.replace(lazily(service("a", B, [])).plugin, NextConfig.source)
+    yield* host.replace(lazily(service("a", B, [])).plugin, { config: NextConfig.source })
     expect([yield* at, the(yield* entry(host, "a")).provides]).toEqual(["dormant", ["test/B"]])
-    yield* host.replace(service("a", A, []), NextConfig.source)
+    yield* host.replace(service("a", A, []), { config: NextConfig.source })
     yield* host.awaitIdle()
     expect(yield* at).toBe("active")
-    yield* host.replace(a.plugin, NextConfig.source)
+    yield* host.replace(a.plugin, { config: NextConfig.source })
     yield* host.awaitIdle()
     expect(yield* entry(host, "a")).toMatchObject({ state: "dormant", lazy: { loaded: false } })
     yield* host.remove("a")
@@ -258,7 +258,7 @@ describe("BEH-BR-247: operations on one that is dormant", () => {
   }))
   it.effect("one that runs says that it will be dormant when it is replaced by one", () => Effect.gen(function* () {
     const slow = yield* Deferred.make<void>(), { host } = yield* installed([service("a", A, [], [], Deferred.await(slow))])
-    const replacing = yield* fork(host.replace(lazily(service("a", A, [])).plugin, NextConfig.source))
+    const replacing = yield* fork(host.replace(lazily(service("a", A, [])).plugin, { config: NextConfig.source }))
     expect(yield* entry(host, "a")).toMatchObject({ state: "stopping", reason: "replace", next: "dormant" })
     yield* Deferred.succeed(slow, undefined)
     yield* Fiber.join(replacing)
@@ -292,7 +292,7 @@ describe("BEH-BR-248: reconcile, gate and records", () => {
   it.effect("the gate sees the manifests, and no record has them", () => Effect.gen(function* () {
     const { asked, guarded } = gate(), { records, wired } = audit(), { host } = yield* installed([]).pipe(guarded, wired), a = lazily(service("a", A, [])).plugin, b = lazily(service("a", A, []), { manifest: { description: "new" } }).plugin
     yield* host.install(a)
-    yield* host.replace(b, NextConfig.source)
+    yield* host.replace(b, { config: NextConfig.source })
     yield* host.disable("a")
     expect(asked.map((x) => [x.operation, x.definition?.manifest === (x.operation === "install" ? a : b).manifest, x.previousManifest])).toEqual([["install", true, undefined], ["replace", true, a.manifest], ["disable", true, undefined]])
     expect(asked[0]).not.toHaveProperty("previousManifest")
@@ -488,11 +488,11 @@ describe("BEH-BR-251: the event that wakes a plugin", () => {
   it.effect("is dropped when what waits for a provider is removed or replaced", () => Effect.gen(function* () {
     for (const end of ["remove", "disable", "replace"] as const) {
       const heard: Array<unknown> = [], ear = Plugin.fromLayer({ ...listening(heard), requires: [Bridger.Events, A] }), { events, emit, host } = yield* hearing({ load: () => Effect.succeed(ear) })
-      yield* host.replace(lazily(ear, { manifest: { activation: [PING] } }).plugin, NextConfig.source)
+      yield* host.replace(lazily(ear, { manifest: { activation: [PING] } }).plugin, { config: NextConfig.source })
       yield* emit(1)
       yield* settle
       expect(yield* entry(host, "ear")).toMatchObject({ state: "waiting" })
-      yield* end === "remove" ? host.remove("ear") : end === "disable" ? host.disable("ear") : host.replace(lazily(ear, { manifest: { activation: [PING] } }).plugin, NextConfig.source)
+      yield* end === "remove" ? host.remove("ear") : end === "disable" ? host.disable("ear") : host.replace(lazily(ear, { manifest: { activation: [PING] } }).plugin, { config: NextConfig.source })
       expect((yield* told(events)).filter((x) => x.startsWith("dropped"))).toEqual(["dropped ear test/ping ended"])
       if (end === "replace") expect(yield* entry(host, "ear")).toMatchObject({ state: "dormant" })
     }
@@ -700,3 +700,44 @@ it.effect("BEH-BR-253: the record of what woke a plugin names the plugin that as
   yield* host.awaitIdle()
   expect([yield* woken, heard]).toEqual([[["ear", "caller", "bridger:system"]], [1]])
 }))
+
+it.effect("BEH-BR-168, 250: an extension and an implementation whose plugin sleeps count, also after it was idle", () => Effect.gen(function* () {
+  class Prices extends Context.Service<Prices, { readonly of: (n: number) => Effect.Effect<number> }>()("test/Prices") {}
+  class Pay extends Context.Service<Pay, { readonly pay: (n: number) => Effect.Effect<string>; readonly fast: (n: number) => Effect.Effect<string> }>()("test/Pay@1") {}
+  const method = Contract.method({ payload: Schema.Number, success: Schema.String }), PayC = Contract.make(Pay, { version: "1.1.0", methods: { pay: method, fast: method } })
+  const prices = yield* Extensible.make(Prices, { of: Effect.succeed }, { name: "prices" }), pays = yield* Broker.make(PayC, { name: "pays", range: "^1.0", unavailable: Effect.die })
+  const sleeper = (id: string, registry: string, add: Effect.Effect<void, unknown, Scope.Scope>) => Plugin.lazy({
+    manifest: { manifestVersion: 1, id, version: "1.0.0", provides: [], requires: [], contributions: [{ registry, id }] }, idle: "1 minute",
+    load: Effect.succeed(Plugin.define({ id, meta: { version: "1.0.0" } }, () => add))
+  })
+  const { host } = yield* closable(), seen = <A, E>(ask: Effect.Effect<A, E>) => host.use(Bridger.Events, () => ask)
+  yield* host.install(sleeper("tax", "prices", prices.registry.add("tax", { of: (next, n) => Effect.map(next(n), (x) => x * 1.2) })))
+  yield* host.install(sleeper("bank", "pays", pays.registry.add("bank", { pay: (n) => Effect.succeed(`bank ${n}`), fast: (n) => Effect.succeed(`fast ${n}`) }, { implements: PayC })))
+  expect([yield* seen(prices.service.of(100)), yield* seen(pays.service.pay(1))]).toEqual([120, "bank 1"])
+  yield* pass("2 minutes")
+  expect((yield* host.awaitIdle()).plugins.map(({ state }) => state)).toEqual(["dormant", "dormant"])
+  expect(yield* seen(prices.service.of(100))).toBe(120)
+  // One of an earlier version stands first, and has no `fast`.
+  yield* pays.registry.add("old", untyped({ pay: () => Effect.succeed("old") }), { priority: -1, implements: Contract.at(PayC, "1.0.0", { methods: ["pay"] }) })
+  expect([yield* seen(pays.service.pay(1)), yield* seen(pays.service.fast(2))]).toEqual(["old", "fast 2"])
+}))
+
+it.effect("BEH-BR-250: whoever asks from the build of a sleeping contributor does not wait for itself", () => Effect.gen(function* () {
+  class Prices extends Context.Service<Prices, { readonly of: (n: number) => Effect.Effect<number> }>()("test/Prices") {}
+  const prices = yield* Extensible.make(Prices, { of: Effect.succeed }, { name: "prices" }), { host } = yield* closable()
+  const seen: Array<number> = []
+  yield* host.install(Plugin.lazy({
+    manifest: { manifestVersion: 1, id: "tax", version: "1.0.0", provides: [], requires: [], contributions: [{ registry: "prices", id: "tax" }] },
+    load: Effect.succeed(Plugin.define({ id: "tax", meta: { version: "1.0.0" } }, () => Effect.gen(function* () {
+      seen.push(yield* prices.service.of(1))
+      yield* prices.registry.add("tax", { of: () => Effect.succeed(7) })
+    })))
+  }))
+  expect(yield* host.use(Bridger.Events, () => prices.service.of(1))).toBe(7)
+  expect(seen).toEqual([1])
+}))
+
+it("BEH-BR-244: a manifest that names nothing to start the plugin by is refused", () => {
+  expect(problemOf(Plugin.lazy({ manifest: { manifestVersion: 1, id: "a", version: "1.0.0", provides: [], requires: [] }, load: Effect.never })))
+    .toBe("manifest: nothing can start it, as it has no provides, contributions or activation")
+})

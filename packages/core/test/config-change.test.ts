@@ -41,7 +41,7 @@ const valueOf = ({ status }: Registration) => status.state === "active" ? Subscr
 
 it.effect("BEH-BR-102, 188, 218: what a reconfigure brings is read, told and approved first, and applied only when it is decided", () => Effect.gen(function* () {
   const { a, of } = yield* running, asked = { operation: "reconfigure", config: ownFrom(NextConfig.value({ n: 2 })) } as const, before = { override: undefined, value: valueOf(a) }
-  const found = yield* of.prepare(a, asked), change = { paths: ["n"], fingerprints: [{ path: "n", fingerprint: stamp(2) }] }, request = asFound(asked, found)
+  const found = yield* of.prepare(a, asked), change = { paths: ["n"], fingerprints: [{ path: "n", fingerprint: stamp(2) }] }, request = asFound(a, asked, found)
   expect(found.configChange).toEqual(change)
   expect({ override: a.override, value: valueOf(a) }).toEqual(before)
   const settled = of.settle(a, request, found, false)
@@ -60,7 +60,7 @@ it.effect("BEH-BR-188: a configuration is read again for another definition, unl
   const { a, of } = yield* running, plain = { operation: "reconfigure", config: ownFrom(NextConfig.value({ n: 2 })) } as const
   const found = yield* of.prepare(a, plain)
   define(unlocked, a, { ...a.def })
-  expect(of.settle(a, asFound(plain, found), found, false)).toMatchObject({ kind: "refused", error: new ConfigFingerprintUnavailable({ operation: "reconfigure", message: "configuration fingerprints unavailable: definition changed" }) })
+  expect(of.settle(a, asFound(a, plain, found), found, false)).toMatchObject({ kind: "refused", error: new ConfigFingerprintUnavailable({ operation: "reconfigure", message: "configuration fingerprints unavailable: definition changed" }) })
   const settled = of.settle(a, plain, {}, false)
   expect(settled.kind === "unread" && of.settle(a, plain, yield* settled.read, false).kind).toBe("in place")
 }))

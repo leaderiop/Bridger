@@ -108,7 +108,7 @@ test("a realm takes the ids of its own plugins, and its calls may find that it i
   expect(host.reconcile).type.not.toBeCallableWith([], { prune: { drain: "1 second" } })
   expect(Desired.overlay).type.not.toBeCallableWith([], [placed])
   expect(effectOf(realm.reconcile([{ plugin: row.plugin }])).e).type.toBe<Exclude<Refusal, OperationRejected> | HostClosed | UnknownRealm>()
-  expect(host.replace).type.not.toBeCallableWith(Plugin.group({ id: "suite" }, []), NextConfig.source, { realm: "tenant" })
+  expect(host.replace).type.not.toBeCallableWith(Plugin.group({ id: "suite" }, []), { config: NextConfig.source, realm: "tenant" })
 })
 
 test("an operation fails only with what its row of the legality tables allows", () => {
@@ -119,10 +119,10 @@ test("an operation fails only with what its row of the legality tables allows", 
   type Replace = Stop | ReplaceError | ConfigInvalid | ConfigFingerprintUnavailable
   const plain = Plugin.group({ id: "suite" }, []), limits: ReplaceOptions = {}
   expect(host.replace(plain)).type.toBe<Effect.Effect<PluginHandle<never>, Replace>>()
-  expect(host.replace(plain, NextConfig.source, { drain: "forever" })).type.toBe<Effect.Effect<PluginHandle<never>, Replace>>()
-  expect(realm.replace(plain, NextConfig.source, { rollback: plain })).type.toBe<Effect.Effect<PluginHandle<never>, Replace | ReplaceRolledBack>>()
+  expect(host.replace(plain, { config: NextConfig.source, drain: "forever" })).type.toBe<Effect.Effect<PluginHandle<never>, Replace>>()
+  expect(realm.replace(plain, { config: NextConfig.source, rollback: plain })).type.toBe<Effect.Effect<PluginHandle<never>, Replace | ReplaceRolledBack>>()
   // It may have one.
-  expect(host.replace(plain, NextConfig.source, limits)).type.toBe<Effect.Effect<PluginHandle<never>, Replace | ReplaceRolledBack>>()
+  expect(host.replace(plain, { config: NextConfig.source, ...limits })).type.toBe<Effect.Effect<PluginHandle<never>, Replace | ReplaceRolledBack>>()
   expect(effectOf(host.reconfigure("a", NextConfig.value({ port: 1 }))).e).type.toBe<Stop | ConfigInvalid | ConfigFingerprintUnavailable>()
   expect(effectOf(host.enable("a")).e).type.toBe<Refusal | UnknownPlugin | Conflict | InvalidDefinition | IncompatibleEngine | DuplicatePlugin | DuplicateProvider | DependencyCycle | IncompatibleContract | WouldDeadlock | HostClosed>()
   expect(effectOf(host.retry("a")).e).type.toBe<Refusal | UnknownPlugin | Conflict | WouldDeadlock | HostClosed>()
@@ -181,10 +181,10 @@ test("a configuration has the encoded form of the plugin's own schema; where onl
   expect(host.install).type.not.toBeCallableWith(tuned, { config: { port: "1", hots: "db" } })
   expect(host.install).type.not.toBeCallableWith(plain, { config: {} })
   expect(host.install).type.toBeCallableWith(loaded, { config: 1 })
-  expect(host.replace).type.toBeCallableWith(tuned, NextConfig.value({ port: "1" }), { rollback: plain })
-  expect(host.replace).type.not.toBeCallableWith(tuned, NextConfig.value({ prot: "1" }))
-  expect(host.replace).type.not.toBeCallableWith(plain, NextConfig.value({}))
-  expect(host.replace).type.toBeCallableWith(loaded, NextConfig.value(1))
+  expect(host.replace).type.toBeCallableWith(tuned, { config: NextConfig.value({ port: "1" }), rollback: plain })
+  expect(host.replace).type.not.toBeCallableWith(tuned, { config: NextConfig.value({ prot: "1" }) })
+  expect(host.replace).type.not.toBeCallableWith(plain, { config: NextConfig.value({}) })
+  expect(host.replace).type.toBeCallableWith(loaded, { config: NextConfig.value(1) })
 })
 
 test("each entry of a list has the configuration of its own plugin; one that is held apart from it can have any", () => {
@@ -208,12 +208,12 @@ test("a replace says what the new version gets, as the old one's own configurati
   for (const { replace } of [host, realm]) {
     expect(replace).type.not.toBeCallableWith(tuned)
     expect(replace).type.not.toBeCallableWith(tuned, { drain: "forever" })
-    expect(replace).type.toBeCallableWith(tuned, NextConfig.source, { drain: "forever" })
+    expect(replace).type.toBeCallableWith(tuned, { config: NextConfig.source, drain: "forever" })
     expect(replace).type.toBeCallableWith(plain)
-    expect(replace).type.toBeCallableWith(plain, NextConfig.source, { drain: "forever" })
+    expect(replace).type.toBeCallableWith(plain, { config: NextConfig.source, drain: "forever" })
     // It may have one.
     expect(replace).type.not.toBeCallableWith(loaded)
-    expect(replace).type.toBeCallableWith(loaded, NextConfig.source)
+    expect(replace).type.toBeCallableWith(loaded, { config: NextConfig.source })
   }
 })
 
@@ -224,7 +224,7 @@ test("every call that can stop a plugin says what its limit means, in one word; 
     expect(call).type.not.toBeCallableWith("a", { force: true })
     expect(call).type.not.toBeCallableWith("a", { onDrainTimeout: "force" })
   }
-  expect(host.replace).type.toBeCallableWith(suite, NextConfig.source, limits)
+  expect(host.replace).type.toBeCallableWith(suite, { config: NextConfig.source, ...limits })
   expect(host.reconfigure).type.toBeCallableWith("a", NextConfig.source, limits)
   expect(host.enable).type.not.toBeCallableWith("a", limits)
   expect(host.reconcile).type.toBeCallableWith([], { prune: false, ...limits })

@@ -4,17 +4,24 @@ import { Deferred, Effect, Exit, Fiber } from "effect"
 import { makePlaces, type Placed } from "../src/Places.js"
 import { settle, the } from "./support.js"
 
+/** "one/a" is a build of the realm "one". */
+const realms = new Map<string, object>()
+const realmOf = (name: string) => {
+  const id = name.includes("/") ? name.slice(0, name.indexOf("/")) : "", realm = realms.get(id) ?? {}
+  realms.set(id, realm)
+  return realm
+}
 const world = (limit: number, ...line: Array<string>) => {
-  const builds = new Map<string, Placed>(), log: Array<string> = []
+  const builds = new Map<string, Placed>(), log: Array<string> = [], inLine = () => line.map((name) => ({ name, realm: realmOf(name) }))
   const places = makePlaces({
-    limit, builds: () => [...builds.values()], isAnyQueued: () => line.length > 0,
+    limit, builds: () => [...builds].map(([name, { place }]) => ({ realm: realmOf(name), place })), queue: () => inLine(), isShared: () => [...builds.keys(), ...line].some((x) => x.includes("/")),
     change: (isNeeded): Effect.Effect<void> => Effect.suspend(() => isNeeded() ? admit : Effect.void)
   })
-  const admit: Effect.Effect<void> = places.admit(line, (name) => Effect.sync(() => {
+  const admit: Effect.Effect<void> = Effect.suspend(() => places.admit(inLine(), ({ name }) => Effect.sync(() => {
     line.splice(line.indexOf(name), 1)
     builds.set(name, { place: { state: "held" } })
     log.push(name)
-  }))
+  })))
   const find = (name: string) => () => builds.get(name)
   const end = (name: string) => Effect.andThen(Effect.sync(() => builds.delete(name)), places.refill)
   /** Leaves the place of `name` until `until` is done. */
@@ -94,4 +101,19 @@ it.effect("a build that is over takes no place, and whoever waited goes on; a wa
   yield* Deferred.succeed(done, undefined)
   yield* settle
   expect([log.at(-1), held()]).toEqual(["a goes on", []])
+}))
+
+it.effect("the next place goes to the realm that holds the fewest, and no realm takes the last one while it holds another", () => Effect.gen(function* () {
+  const { admit, end, line, log } = world(4, "one/a", "one/b", "one/c", "one/d", "one/e")
+  yield* admit
+  expect(log).toEqual(["one/a", "one/b", "one/c"])
+  // Those of the first hang; the second still comes up, one after the other.
+  line.push("two/a", "two/b")
+  yield* admit
+  expect(log.slice(3)).toEqual(["two/a"])
+  yield* end("two/a")
+  expect(log.slice(3)).toEqual(["two/a", "two/b"])
+  yield* end("one/a")
+  yield* end("two/b")
+  expect(log.slice(5)).toEqual(["one/d"])
 }))

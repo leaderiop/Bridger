@@ -25,7 +25,7 @@ const made = Effect.gen(function* () {
     configurations: { fits: () => Effect.void },
     // It is up at once, and no build has a place to lend.
     builds: { firstStatus: () => world().add("kid", B).status, lend: () => identity, leave: () => identity },
-    handleOf: (r): PluginHandle => ({ plugin: nameOf(r), state: Effect.succeed("active"), requireActive: () => Effect.void, remove: () => Effect.void, reconfigure: () => Effect.void, restart: () => Effect.void })
+    handleOf: (r): PluginHandle => ({ plugin: nameOf(r), state: Effect.succeed("active"), requireActive: () => Effect.void, remove: () => Effect.void, reconfigure: () => Effect.void, restart: () => Effect.void, disable: () => Effect.void, enable: () => Effect.void, retry: () => Effect.void, inspect: Effect.die("not asked") })
   })
   const parent = add("app", A), scope = yield* Scope.make(), mounted = Scope.provide(mount({ registration: parent, running: the(runOf(parent)) }, origin)(service("kid", B, [])), scope)
   /** Without the news of the mount in the log. */

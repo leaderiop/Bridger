@@ -41,7 +41,7 @@ it.effect("BEH-BR-178: a test that waits for what it has to step itself is told 
     const waiting = yield* fork(handle.requireActive())
     yield* TestClock.withLive(Effect.sleep("4.5 seconds"))
     expect(waiting.pollUnsafe()).toBeUndefined()
-    expect(lines).toEqual([containing("the test has stepped nothing for 2000 ms, and this is held until it does: build:a. Call runUntilIdle or step")])
+    expect(lines).toEqual([containing("the test has stepped nothing for 1000 ms, and this is held until it does: build:a. Call runUntilIdle or step")])
     yield* host.runUntilIdle
     expect(Exit.isSuccess(yield* Fiber.join(waiting))).toBe(true)
     // Nothing is held any more, so there is nothing to say.
@@ -201,7 +201,7 @@ it.effect("BEH-BR-072, 178: a call that meets a stop of the host decides again o
 
 it.effect("BEH-BR-049, 178: the fallback of a replace waits as an item for what becomes of the new definition", () => Effect.gen(function* () {
   const host = yield* running([service("a", A, [])])
-  const replacing = yield* fork(host.replace(broken("a"), NextConfig.source, { rollback: service("a", A, []), ...by("swap") }))
+  const replacing = yield* fork(host.replace(broken("a"), { config: NextConfig.source, rollback: service("a", A, []), ...by("swap") }))
   yield* host.step
   expect((yield* host.pending).map((x) => [named(x), x.owner, x.correlationId])).toEqual([["a waits for a", "replace", "swap"], ["build a", "replace", "swap"]])
   yield* host.step
@@ -356,7 +356,7 @@ it.effect("BEH-BR-180: a build fails for as long as the fault lasts, also after 
     yield* host.install(a)
     yield* host.runUntilIdle
     expect(yield* message(host, "a")).toBe("build: injected fault: buildFails")
-    yield* host.replace(service("a", A, []), NextConfig.source)
+    yield* host.replace(service("a", A, []), { config: NextConfig.source })
     yield* host.runUntilIdle
     expect(yield* message(host, "a")).toBe("build: injected fault: buildFails")
     yield* host.reconcile([{ plugin: service("b", B, []) }])
@@ -384,7 +384,7 @@ it.effect("BEH-BR-180: one definition stays one to a reconcile and to a rollback
   const configured = Plugin.fromLayer({ id: "b", requires: [], provides: [], config: Schema.Struct({ n: Schema.Finite }), build: Layer.empty })
   yield* host.install(configured, { config: { n: 1 } })
   yield* host.runUntilIdle
-  yield* fork(host.replace(broken("b"), NextConfig.source, { rollback: configured }))
+  yield* fork(host.replace(broken("b"), { config: NextConfig.source, rollback: configured }))
   expect(states(yield* host.runUntilIdle)).toEqual({ a: "active", b: "active" })
 }))
 
@@ -426,7 +426,7 @@ it.effect("BEH-BR-180: it reaches what is installed through a realm, and only th
   yield* tenant.install(a)
   yield* host.runUntilIdle
   expect((yield* host.snapshot).plugins.map(({ realm, state }) => `${realm} ${state}`)).toEqual(["default active", "tenant failed"])
-  yield* (yield* host.realm("tenant")).replace(service("a", A, []), NextConfig.source, { rollback: a }).pipe(fork)
+  yield* (yield* host.realm("tenant")).replace(service("a", A, []), { config: NextConfig.source, rollback: a }).pipe(fork)
   yield* host.runUntilIdle
   expect((yield* host.snapshot).plugins[1]?.state).toBe("failed")
 }))

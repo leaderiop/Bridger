@@ -24,7 +24,7 @@ export const world = () => {
     realms.set(realm.id, realm)
     const running: Activation = {
       number: ++runs, principal: principalFor({ def: service(name, key, requires), realm }, runs), providers: new Map(requires.map(({ key }) => [key, the(resolve(registry, realm, key))])), ...keeping(Scope.makeUnsafe()), ended: Deferred.makeUnsafe(),
-      leases: new Set(), listeners: new Set(), contributions: new Set(), reactive: [], background: [], health: "unknown", failedChecks: 0
+      leases: new Set(), listeners: new Set(), contributions: new Set(), registries: new Set(), reactive: [], background: [], health: "unknown", failedChecks: 0
     }
     const r: Registration = {
       def: service(name, key, requires), realm, ...(scope !== undefined && { scope }), interceptions: { source: "install", list: [] }, policy: UNBOUND, link: HostLink.none, discardedFailures: 0,

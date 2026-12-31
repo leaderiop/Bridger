@@ -1,5 +1,6 @@
 // How a host comes into existence (references/core behaviour 02).
 import { Brand, ConfigProvider, Context, Deferred, Duration, Effect, Layer, Option, Struct, type Scope } from "effect"
+import type { Arrangement } from "./Arrangement.js"
 import { AccessPolicy } from "./AccessPolicy.js"
 import { Events as EventsKey } from "./EventBus.js"
 import type { AttributionPolicy } from "./Attribution.js"
@@ -124,6 +125,8 @@ export interface BridgerOptions<EBase = never, Requires extends ReadonlyArray<Po
   readonly emitDepthCap?: number
   /** How long a plugin may wait for a provider before a `plugin-stalled` event reports it. Default 30 seconds. */
   readonly stallWarning?: Duration.Input | "never"
+  /** What the application makes of the entries that plugins add to registries, also to one that a plugin has made: `ContributionRegistry.arrangement(name, …)` renames, moves or hides them. Several for one registry follow each other. */
+  readonly arrange?: ReadonlyArray<Arrangement>
 }
 
 const OPTIONS: Names<BridgerOptions> = {
@@ -131,11 +134,11 @@ const OPTIONS: Names<BridgerOptions> = {
   requireDigest: true, config: true, concurrency: true, buildTimeout: true, closeTimeout: true, drainTimeout: true,
   shutdownTimeout: true, onClose: true, attribution: true, auditTimeout: true, gateTimeout: true, fingerprintTimeout: true,
   resolutionTimeout: true, callLogTimeout: true, auditMessage: true, staleFailureLimit: true, eventBuffer: true, listenerConcurrency: true,
-  emitDepthCap: true, stallWarning: true
+  emitDepthCap: true, stallWarning: true, arrange: true
 }
 const ATTRIBUTION: Names<AttributionPolicy> = { require: true, requireReason: true }
 
-type Limits = Required<Omit<BridgerOptions, "requires" | "base" | "interceptions" | "mandatoryInterceptions" | "interceptionCatalog" | "shared" | "config" | "onClose" | "attribution" | "auditMessage">>
+type Limits = Required<Omit<BridgerOptions, "requires" | "base" | "interceptions" | "mandatoryInterceptions" | "interceptionCatalog" | "shared" | "config" | "onClose" | "attribution" | "auditMessage" | "arrange">>
 const DOMAINS: { readonly [K in keyof Limits]: readonly [accepts: (value: Limits[K]) => boolean, domain: string] } = {
   concurrency: [(v) => v === "unbounded" || isCount(v), `a positive integer or "unbounded"`],
   requireDigest: [(v) => typeof v === "boolean", "true or false"],
@@ -248,7 +251,8 @@ export const make = <EBase = never, const Requires extends ReadonlyArray<Port> =
     eventBuffer: options.eventBuffer ?? 1024,
     listenerConcurrency: options.listenerConcurrency ?? 64,
     emitDepthCap: options.emitDepthCap ?? 16,
-    stallWarning: options.stallWarning ?? "30 seconds"
+    stallWarning: options.stallWarning ?? "30 seconds",
+    arrange: options.arrange ?? []
   })
 })
 

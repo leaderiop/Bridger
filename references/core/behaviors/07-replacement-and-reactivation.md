@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-BEH-07                                               |
-> | Revision       | 0.30                                                        |
+> | Revision       | 0.31                                                        |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.30 (2026-12-30): BEH-BR-049: `replace` gives the handle, and lists `ReplaceRolledBack` only with `rollback` (CCR-BR-154)<br>0.29 (2026-12-30): BEH-BR-049, 050, 054: a rollback keeps the configuration, and ends once the dependents are at rest (CCR-BR-150)<br>0.28 (2026-12-30): `requireActive` of a handle (CCR-BR-146)<br>0.27 (2026-12-29): `replace` names the next configuration by `NextConfig` and its fallback by `rollback`; BEH-BR-050: the source's configuration is checked too while the plugin runs; `StopOptions` (CCR-BR-110)<br>0.26 (2026-12-29): The `RefusalList` exists (CCR-BR-107)<br>0.25 (2026-12-29): Lazy definitions exist (CCR-BR-106)<br>0.24 (2026-12-29): BEH-BR-049: what follows the first outcome of a rollback does not count (CCR-BR-098)<br>0.23 (2026-12-29): Source: `Builds.ts` (CCR-BR-095)<br>0.22 (2026-12-29): Source: `Operations.ts` (CCR-BR-094)<br>0.21 (2026-12-29): BEH-BR-049: the realm is that of the `RealmHandle`, not an option (CCR-BR-086)<br>0.20 (2026-12-29): BEH-BR-049: `ReplaceRolledBack` carries the `failure`, and `rollback` is one union (CCR-BR-081)<br>0.19 (2026-12-29): `unmount` belongs to the handle of a child (CCR-BR-078)<br>0.18 (2026-12-29): BEH-BR-049, BEH-BR-050 and BEH-BR-054: `replace` takes the `config` of the new definition, and decodes it before anything stops (CCR-BR-076)<br>0.17 (2026-12-29): BEH-BR-049: a later `replace` by the same definition takes over (CCR-BR-075)<br>0.16 (2026-12-28): Source: `Legality.ts` decides (CCR-BR-070)<br>0.15 (2026-12-28): Source: `replace` takes `realm`; BEH-BR-049 of a realm that is not defined (CCR-BR-067)<br>0.14 (2026-12-28): Source: attribution, the gate and the audit trail apply to these operations; BEH-BR-049 the fallback is gated and recorded as a step of its own (CCR-BR-058)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-07) |
+> | Change History | 0.31 (2026-12-30): BEH-BR-049, 054: `config` is an option of `replace`, and `NextConfig.current` keeps what the plugin has (CCR-BR-156)<br>0.30 (2026-12-30): BEH-BR-049: `replace` gives the handle, and lists `ReplaceRolledBack` only with `rollback` (CCR-BR-154)<br>0.29 (2026-12-30): BEH-BR-049, 050, 054: a rollback keeps the configuration, and ends once the dependents are at rest (CCR-BR-150)<br>0.28 (2026-12-30): `requireActive` of a handle (CCR-BR-146)<br>0.27 (2026-12-29): `replace` names the next configuration by `NextConfig` and its fallback by `rollback`; BEH-BR-050: the source's configuration is checked too while the plugin runs; `StopOptions` (CCR-BR-110)<br>0.26 (2026-12-29): The `RefusalList` exists (CCR-BR-107)<br>0.25 (2026-12-29): Lazy definitions exist (CCR-BR-106)<br>0.24 (2026-12-29): BEH-BR-049: what follows the first outcome of a rollback does not count (CCR-BR-098)<br>0.23 (2026-12-29): Source: `Builds.ts` (CCR-BR-095)<br>0.22 (2026-12-29): Source: `Operations.ts` (CCR-BR-094)<br>0.21 (2026-12-29): BEH-BR-049: the realm is that of the `RealmHandle`, not an option (CCR-BR-086)<br>0.20 (2026-12-29): BEH-BR-049: `ReplaceRolledBack` carries the `failure`, and `rollback` is one union (CCR-BR-081)<br>0.19 (2026-12-29): `unmount` belongs to the handle of a child (CCR-BR-078)<br>0.18 (2026-12-29): BEH-BR-049, BEH-BR-050 and BEH-BR-054: `replace` takes the `config` of the new definition, and decodes it before anything stops (CCR-BR-076)<br>0.17 (2026-12-29): BEH-BR-049: a later `replace` by the same definition takes over (CCR-BR-075)<br>0.16 (2026-12-28): Source: `Legality.ts` decides (CCR-BR-070)<br>0.15 (2026-12-28): Source: `replace` takes `realm`; BEH-BR-049 of a realm that is not defined (CCR-BR-067)<br>0.14 (2026-12-28): Source: attribution, the gate and the audit trail apply to these operations; BEH-BR-049 the fallback is gated and recorded as a step of its own (CCR-BR-058)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-07) |
 
 ---
 
@@ -50,18 +50,18 @@ rules are not repeated here.
 
 ```ts
 // illustrative — not type-checked
-replace<Raw>(plugin: Plugin.Configured<Raw>, next: NextConfig<NoInfer<Raw>>, options?: ReplaceOptions):
+replace<Raw>(plugin: Plugin.Configured<Raw>, options: ReplaceOptions & { readonly config: NextConfig<NoInfer<Raw>> | typeof NextConfig.current }):
   Effect.Effect<PluginHandle,
     | ReplaceError | ConfigInvalid | ConfigFingerprintUnavailable | ReplaceRolledBack | UnknownPlugin | Conflict | Superseded | CleanupError | DrainTimeout | WouldDeadlock | HostClosed
     | Unattributed | ReasonRequired | AuditUnavailable | OperationRejected>
 // and, as in 02 — Host Construction (BEH-BR-013), the overload for a plugin without a schema:
-replace(plugin: Plugin.Configured<never>, next?: typeof NextConfig.source, options?: ReplaceOptions):
+replace(plugin: Plugin.Configured<never>, options?: ReplaceOptions & { readonly config?: typeof NextConfig.source | typeof NextConfig.current }):
   Effect.Effect<PluginHandle,
     | ReplaceError | ConfigInvalid | ConfigFingerprintUnavailable | ReplaceRolledBack | UnknownPlugin | Conflict | Superseded | CleanupError | DrainTimeout | WouldDeadlock | HostClosed
     | Unattributed | ReasonRequired | AuditUnavailable | OperationRejected>
 
-// next: the configuration from now on, of the form the new definition decodes (11, BEH-BR-101; BEH-BR-054):
-//   NextConfig.value(raw), or NextConfig.source for what the host's ConfigSource has
+// config: the configuration from now on, of the form the new definition decodes (11, BEH-BR-101; BEH-BR-054):
+//   NextConfig.value(raw), NextConfig.source for what the host's ConfigSource has, or NextConfig.current for what the plugin has now
 interface ReplaceOptions extends StopOptions {
   readonly rollback?: Plugin.Any | LazyPluginDefinition   // put in place, once, should the new definition fail to start
   readonly cold?: boolean   // skip a handoff (34, BEH-BR-353); default false
@@ -398,7 +398,10 @@ version and digest, so an operator sees which definition failed.
 > **Satisfies:** [URS-BR-002](../urs.md#urs-br-002-remove-or-replace-a-plugin-safely-while-it-is-in-use), [URS-BR-007](../urs.md#urs-br-007-configure-plugins-safely-including-secrets-and-live-changes)
 
 ```
-REQUIREMENT: `replace` MUST drop the plugin's configuration override. With
+REQUIREMENT: With `config: NextConfig.current`, `replace` MUST keep the plugin's
+             configuration override, or that it has none, and MUST fail with
+             `ConfigInvalid` before anything stops when the new definition
+             does not take it (CCR-BR-156). Otherwise it MUST drop the override. With
              `NextConfig.value`, that value MUST be the new override, stored
              when the plugin lands, as the definition is; with
              `NextConfig.source`, the new definition's first activation MUST

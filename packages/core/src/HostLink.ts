@@ -1,5 +1,6 @@
 // What a helper outside the host, such as `Proposals`, can ask of the host whose code it runs in (references/core BEH-BR-245 and 250).
 import { Context, Effect, Option, Stream } from "effect"
+import type { Arrangement } from "./Arrangement.js"
 import type { HostClosed, UnknownRealm } from "./Errors.js"
 import type { LazyTrigger, PluginManifest } from "./internal/manifest.js"
 import type { Names } from "./internal/options.js"
@@ -20,6 +21,7 @@ export interface LinkWakeOptions extends WakeOptions {
  */
 export const WAKE: Names<WakeOptions> = { correlationId: true }
 export const LINK_WAKE: Names<LinkWakeOptions> = { ...WAKE, realm: true }
+export const CONTRIBUTORS: Names<Pick<LinkWakeOptions, "realm">> = { realm: true }
 export interface WakeReport { readonly triggered: ReadonlyArray<PluginId> }
 /** Starts the plugins that are `dormant` and that the trigger names in that realm. It does not wait for them. */
 export type Wake = (trigger: LazyTrigger, options?: LinkWakeOptions) => Effect.Effect<WakeReport, UnknownRealm | HostClosed>
@@ -43,7 +45,14 @@ export interface HostLink {
   readonly declaredContributions: (registry: string) => Effect.Effect<ReadonlyArray<DeclaredContribution>, HostClosed>
   /** The same now, and again after each change of the host, until that closes. */
   readonly declaredChanges: (registry: string) => Stream.Stream<ReadonlyArray<DeclaredContribution>>
+  /** What the application of the host makes of what its plugins add to registries. */
+  readonly arrangements: ReadonlyArray<Arrangement>
   readonly wake: Wake
+  /**
+   * For a helper that is about to ask everybody who contributes to a registry: starts the lazy plugins that sleep and declare something for it, and waits until each
+   * runs, or stays down. It waits for none that comes up only after the code that asks, and for nothing when none sleeps. `realm` as for `wake`.
+   */
+  readonly awaitContributors: (registry: string, options?: Pick<LinkWakeOptions, "realm">) => Effect.Effect<void, HostClosed>
 }
 export const HostLink: {
   /**
@@ -55,5 +64,5 @@ export const HostLink: {
   readonly none: HostLink
 } = {
   reference: Context.Reference<Option.Option<HostLink>>("@bridger/core/HostLink", { defaultValue: Option.none }),
-  none: { declaredContributions: () => Effect.succeed([]), declaredChanges: () => Stream.make([]), wake: () => Effect.succeed({ triggered: [] }) }
+  none: { arrangements: [], declaredContributions: () => Effect.succeed([]), declaredChanges: () => Stream.make([]), wake: () => Effect.succeed({ triggered: [] }), awaitContributors: () => Effect.void }
 }

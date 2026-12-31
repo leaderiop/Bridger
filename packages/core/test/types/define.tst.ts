@@ -72,8 +72,8 @@ test("a plugin goes wherever plugins go, with a configuration of its own type, w
     expect(host.install).type.not.toBeCallableWith(plugin, { config: wrong })
     expect(runtime.install).type.toBeCallableWith(plugin, { config: given })
     expect(runtime.install).type.not.toBeCallableWith(plugin, { config: wrong })
-    expect(host.replace).type.toBeCallableWith(plugin, NextConfig.value(given))
-    expect(host.replace).type.not.toBeCallableWith(plugin, NextConfig.value(wrong))
+    expect(host.replace).type.toBeCallableWith(plugin, { config: NextConfig.value(given) })
+    expect(host.replace).type.not.toBeCallableWith(plugin, { config: NextConfig.value(wrong) })
     expect(host.reconcile).type.toBeCallableWith([{ plugin, config: given }, { plugin: bare }])
     expect(host.reconcile).type.not.toBeCallableWith([{ plugin, config: wrong }])
     expect(Plugin.group).type.toBeCallableWith({ id: "suite" }, [{ plugin, config: given }, { plugin: bare }])
@@ -102,4 +102,11 @@ test("the id may be any string, and the schema generic", () => {
   expect(named("p")).type.toBeAssignableTo<Plugin.Any>()
   expect(host.install).type.toBeCallableWith(tuned(Settings, () => Effect.void), { config: { host: "h", retries: "1" } })
   expect(maybe(Db)).type.toBeAssignableTo<Plugin.Any>()
+})
+
+test("a service may lack a member that is optional, and give work where its type says so", () => {
+  class Loose extends Context.Service<Loose, { readonly read: () => Effect.Effect<Effect.Effect<string>>; readonly hint?: () => Effect.Effect<void> }>()("types/Loose") {}
+  const read = () => Effect.succeed(Effect.succeed("x"))
+  expect(Plugin.define({ id: "p", provides: { loose: Loose } }, () => Effect.succeed({ loose: { read } }))).type.toBeAssignableTo<Plugin.Any>()
+  expect(Plugin.define({ id: "p", provides: { loose: Loose } }, () => Effect.succeed({ loose: { read, hint: () => Effect.void } }))).type.toBeAssignableTo<Plugin.Any>()
 })

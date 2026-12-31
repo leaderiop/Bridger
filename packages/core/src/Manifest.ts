@@ -1,31 +1,36 @@
 // What a plugin says of itself as data, for whoever decides about it before any code of it runs (references/core behaviour 27; ADR-BR-041). Pure: it asks no host.
-import { type Context, Equal } from "effect"
+import { type Context, Equal, Schema } from "effect"
 import { providedBy, requiredBy } from "./Contract.js"
 import { byCodeUnit } from "./internal/byCodeUnit.js"
 import { manifestProblem, type PluginManifest, type Ref } from "./internal/manifest.js"
 import { only } from "./internal/only.js"
-import type { Declared } from "./Plugin.js"
+import type { Any, Declared } from "./Plugin.js"
 
 export { LazyTrigger, PluginManifest, type ManifestData } from "./internal/manifest.js"
 
-/** What only its author knows of a plugin. The rest is in the definition. */
+/** What only its author knows of a plugin. The rest is in the definition, and its `config` too, unless you give another here. */
 export type ManifestDetails = Omit<PluginManifest, "manifestVersion" | "id" | "version" | "description" | "provides" | "requires" | "optional">
 const referenceOf = ({ key: serviceId }: Context.Key<unknown, unknown>, contract: ReturnType<typeof providedBy>): Ref => contract ? { serviceId, version: contract.version, methods: contract.methods } : { serviceId }
 const neededBy = (key: Context.Key<unknown, unknown>): Ref => {
   const needed = requiredBy(key)
   return { ...referenceOf(key, needed?.contract), ...only("range", needed?.range) }
 }
+/** With the JSON Schema of what `install` takes. A schema that has none says at least that there is a configuration. */
+const configOf = (config: Schema.Codec<unknown, unknown>, volatile: ReadonlyArray<string> = []): Pick<PluginManifest, "config"> => {
+  const schemaOf = () => { try { return Schema.toJsonSchemaDocument(config) } catch { return {} } }
+  return { config: { schema: schemaOf(), volatile } }
+}
 /**
  * The manifest of a plugin, from its definition: plain JSON, to write to a file when the package is built, or to compare with that file in a
  * test. The definition needs a `meta.version`. For the plugin installed by `Plugin.lazy` this has to run where the code is, not in the application.
  */
-export const of = ({ id, meta, optional = [], provides, requires }: Declared, details: ManifestDetails = {}): PluginManifest => {
+export const of = ({ config, id, meta, optional = [], provides, requires, volatile }: Declared & Pick<Any, "config" | "volatile">, details: ManifestDetails = {}): PluginManifest => {
   if (meta?.version === undefined) throw new Error(`Manifest.of: plugin ${id} has no meta.version`)
   const digest = details.digest ?? meta.digest
   const manifest: PluginManifest = {
     manifestVersion: 1, id, version: meta.version, ...only("description", meta.description),
     provides: provides.map((key) => referenceOf(key, providedBy(key))), requires: requires.map(neededBy),
-    ...(optional.length > 0 && { optional: optional.map(neededBy) }), ...details, ...only("digest", digest)
+    ...(optional.length > 0 && { optional: optional.map(neededBy) }), ...(config && configOf(config, volatile)), ...details, ...only("digest", digest)
   }
   const problem = manifestProblem(manifest)
   if (problem !== undefined) throw new Error(`Manifest.of: plugin ${id}: ${problem}`)

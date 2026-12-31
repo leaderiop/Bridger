@@ -2,7 +2,7 @@
 import { Context, Deferred, Effect, HashSet, Option } from "effect"
 import type { Origin } from "./Attribution.js"
 import { mismatchOf, providedBy, requiredBy, type Required } from "./Contract.js"
-import { DependencyCycle, DuplicatePlugin, DuplicateProvider, IncompatibleContract, InvalidDefinition, type IncompatibleEngine, type DefinitionError, UnknownRealm } from "./Errors.js"
+import { DependencyCycle, DuplicatePlugin, DuplicateProvider, IncompatibleContract, InvalidDefinition, type IncompatibleEngine, type DefinitionError, type OtherVersion, UnknownRealm } from "./Errors.js"
 import { byCodeUnit } from "./internal/byCodeUnit.js"
 import { checkDefinition } from "./internal/definition.js"
 import type { Interceptions, MandatoryInterceptions, NamedInterception } from "./Interception.js"
@@ -87,6 +87,10 @@ export const accepts = (key: Context.Key<unknown, unknown>, provider: Provider):
   const required = requiredBy(key)
   return required === undefined || mismatchOf(required, providedBy(provider.key)) === undefined
 }
+/** What the key asks for, and what there is. */
+export const versionsOf = (key: Context.Key<unknown, unknown>, { key: own, owner }: Provider): OtherVersion => ({
+  state: "other-version", of: owner === "base" ? owner : nameOf(owner.registration), required: requiredBy(key)?.range ?? "", ...only("provided", providedBy(own)?.version)
+})
 /** As `resolve`, for whoever asks with a key: a provider of a version that the key does not accept is none to them (BEH-BR-229). */
 export const resolveKey = (registry: Registry, realm: Realm, key: Context.Key<unknown, unknown>): Provider | undefined => {
   const provider = resolve(registry, realm, key.key)

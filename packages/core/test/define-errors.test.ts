@@ -58,6 +58,10 @@ const MISTAKES: Record<string, readonly [definition: string, ...messages: Readon
     `{ id: "mail", provides: { mailer: Mailer } }, () => Effect.succeed({ mailer: { send, sent: Effect.succeed("1") } })`,
     says(`"mail: make does not return app/Mailer as mailer: sent succeeds with another type"`)
   ],
+  "a method whose work nobody runs": [
+    `{ id: "mail", provides: { mailer: Mailer } }, () => Effect.succeed({ mailer: { send: (to: string) => Effect.sync(() => send(to)), sent } })`,
+    says(`"mail: make does not return app/Mailer as mailer: send succeeds with an Effect that nobody runs"`)
+  ],
   "a method that returns something else": [
     `{ id: "mail", provides: { reader: Reader } }, () => Effect.succeed({ reader: { read: (id) => id, all } })`,
     says(`"mail: make does not return app/Reader as reader: read returns another type"`)

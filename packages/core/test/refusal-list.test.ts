@@ -25,7 +25,7 @@ describe("BEH-BR-267: what a call would start", () => {
   it.effect("is refused before the gate is asked: one record, and nothing has changed", () => Effect.gen(function* () {
     const { asked, bad, host, lines, logs, records } = yield* guarded([{ ...given(service("a", A, []), "one"), config: Schema.Struct({ x: Schema.optionalKey(Schema.Number) }) }], { config: () => Effect.succeed({}) }), before = yield* host.snapshot
     bad.add("one").add("two")
-    const calls = { install: host.install(given(service("b", B, []), "two"), by("c", "why")), replace: host.replace(given(service("a", A, []), "two"), NextConfig.source, by("c")), restart: host.restart("a", by("c")), reconfigure: host.reconfigure("a", NextConfig.value({ x: 1 }), by("c")) }
+    const calls = { install: host.install(given(service("b", B, []), "two"), by("c", "why")), replace: host.replace(given(service("a", A, []), "two"), { config: NextConfig.source, ...by("c") }), restart: host.restart("a", by("c")), reconfigure: host.reconfigure("a", NextConfig.value({ x: 1 }), by("c")) }
     for (const operation of ["install", "replace", "restart", "reconfigure"] as const) {
       expect(yield* errorOf(Effect.provideContext<unknown, unknown, never, never>(calls[operation], logs))).toMatchObject(rejected(operation, operation === "install" ? "b" : "a"))
       expect(yield* next(records)).toMatchObject([{ operation, phase: "rejected", correlationId: "c", error: { _tag: "OperationRejected", message: REASON, refusedBy: "refusal-list" } }])
@@ -50,7 +50,7 @@ describe("BEH-BR-267: what a call would start", () => {
     expect(yield* of(host.disable("a"))).toEqual([true])
     expect(yield* of(host.restart("a"))).toEqual([false])
     expect(yield* of(host.reconfigure("a", NextConfig.source))).toEqual([true])
-    expect(yield* of(host.replace(given(a, "two"), NextConfig.source))).toEqual([true])
+    expect(yield* of(host.replace(given(a, "two"), { config: NextConfig.source }))).toEqual([true])
     expect(yield* of(host.enable("a"))).toEqual([true, "two", "two"])
     expect(yield* of(host.install(given(service("off", A, []), "off"), { disabled: true }))).toEqual([true])
     expect(yield* of(host.restart("plain"))).toEqual([true])
@@ -328,20 +328,20 @@ describe("BEH-BR-071: a plugin that the list has turned off", () => {
   it.effect("replace starts another definition, unless that is refused; after a disable it stays off", () => Effect.gen(function* () {
     const { bad, host } = yield* off, other = given(service("a", A, [B]), "two")
     bad.add("two")
-    expect(yield* errorOf(host.replace(other, NextConfig.source))).toMatchObject(rejected("replace"))
+    expect(yield* errorOf(host.replace(other, { config: NextConfig.source }))).toMatchObject(rejected("replace"))
     bad.clear()
-    yield* host.replace(other, NextConfig.source)
+    yield* host.replace(other, { config: NextConfig.source })
     expect(yield* state(host)).toBe("active")
     const again = (yield* off).host
     yield* again.disable("a")
     expect(yield* state(again)).toBe("by a call")
-    yield* again.replace(other, NextConfig.source)
+    yield* again.replace(other, { config: NextConfig.source })
     expect(yield* state(again)).toBe("by a call")
   }))
   it.effect("replace checks the definition as one that starts", () => Effect.gen(function* () {
     const { host } = yield* off
     yield* host.install(service("other", A, []))
-    expect(yield* errorOf(host.replace(given(service("a", A, [B]), "two"), NextConfig.source))).toMatchObject({ _tag: "ReplaceError", cause: { _tag: "DuplicateProvider" } })
+    expect(yield* errorOf(host.replace(given(service("a", A, [B]), "two"), { config: NextConfig.source }))).toMatchObject({ _tag: "ReplaceError", cause: { _tag: "DuplicateProvider" } })
     expect(yield* state(host)).toBe("refused-digest")
   }))
   it.effect("BEH-BR-154, 159: a list for reconcile counts it as one that is on", () => Effect.gen(function* () {
@@ -373,7 +373,7 @@ it.effect("BEH-BR-267, INV-BR-037: with `requireDigest` no definition is let in 
   expect(yield* errorOf(host.install(plain))).toEqual(why)
   expect(yield* errorOf(host.install(plain, { disabled: true }))).toEqual(why)
   yield* host.install(given(plain, "one"))
-  expect(yield* errorOf(host.replace(plain, NextConfig.source))).toMatchObject({ _tag: "ReplaceError", cause: why })
+  expect(yield* errorOf(host.replace(plain, { config: NextConfig.source }))).toMatchObject({ _tag: "ReplaceError", cause: why })
   const { host: free } = yield* installed([given(plain, "one")])
   expect([(yield* host.controls).wired.refusalList, (yield* entry(free, "a"))?.state]).toEqual([false, "active"])
 }))

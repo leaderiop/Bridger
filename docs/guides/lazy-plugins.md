@@ -264,6 +264,16 @@ plugin `failed` when it wakes.
 rights of the process. If it is not your own, check it in `load` before you
 evaluate it, and give `Plugin.lazy` its `digest`.
 
+## When it adds to something
+
+Say in `contributions` of the manifest what the plugin adds, to which registry and
+under which id. Then a call that depends on it does not miss it: before an
+extended service, a broker or `Proposals` asks what is in its registry, it starts the
+sleeping plugins that declare something for it, and waits for them. A plugin that
+does not declare it is not there for such a call, and nothing says so. An ordinary
+registry, such as a menu, does not start anybody; there,
+[`ContributionRegistry.listing`](./cookbook/04-registry-page.md) shows what is declared.
+
 ## In a list
 
 A lazy plugin goes into `reconcile` like any other: `{ plugin: lazyReports }`.
@@ -276,4 +286,4 @@ be the child of another plugin or a member of a `Plugin.group`.
 - All rules: [core 27](../../references/core/behaviors/27-manifest-and-lazy-activation.md)
 - What the specification has and the packages do not yet: [planned](./planned.md)
 
-Change log: 2026-12-29 — new. 2026-12-30 — the example waits for its plugin and not for a fixed time.
+Change log: 2026-12-29 — new. 2026-12-30 — the example waits for its plugin and not for a fixed time. A section on what a lazy plugin adds.

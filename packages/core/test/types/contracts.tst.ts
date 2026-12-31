@@ -87,3 +87,12 @@ test("a broker says what a call does that nobody answers, with an error that eve
   expect(Broker.make).type.not.toBeCallableWith(paying)
   expect(Broker.make).type.not.toBeCallableWith(store, { unavailable: () => Effect.fail(new Down()) })
 })
+
+test("a range says which members its lowest version may not have", () => {
+  const plain = store.range("^1.0"), wider = store.range("^1.0", { sometimes: ["all"] })
+  expect<Effect.Success<typeof plain>>().type.toBe<Shape>()
+  type Wider = Effect.Success<typeof wider>
+  expect<Wider["all"]>().type.toBe<Shape["all"] | undefined>()
+  expect<Wider["get"]>().type.toBe<Shape["get"]>()
+  expect(store.range).type.not.toBeCallableWith("^1.0", { sometimes: ["none"] })
+})
