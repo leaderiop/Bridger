@@ -243,6 +243,8 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/roadmap.md`
 
+- 0.103 (2026-12-29): CCR-BR-119 row (CCR-BR-119)
+- 0.102 (2026-12-29): CCR-BR-118 row (CCR-BR-118)
 - 0.101 (2026-12-29): CCR-BR-117 row (CCR-BR-117)
 - 0.100 (2026-12-29): CCR-BR-109 to 116 rows (CCR-BR-116)
 - 0.99 (2026-12-29): CCR-BR-108 row (CCR-BR-108)
