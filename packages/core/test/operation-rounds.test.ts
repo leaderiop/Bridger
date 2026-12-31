@@ -66,7 +66,7 @@ it.effect("BEH-BR-049: a replace whose definition fails puts its fallback in pla
   yield* put(a, { state: "failed", phase: "broken", failure })
   expect([a.def === old, a.status.state, log.filter((x) => x.startsWith("undoing"))]).toEqual([true, "starting", ["undoing by replace"]])
   // The fallback comes to rest too.
-  yield* put(a, { state: "waiting" })
+  yield* put(a, { state: "disabled", by: "operator" })
   expect(yield* Fiber.await(call)).toEqual(Exit.fail(new ReplaceRolledBack({ ...id("a"), failure, rollback: { state: "restored" } })))
   expect(a.fallback).toBeUndefined()
 }).pipe(Effect.scoped))

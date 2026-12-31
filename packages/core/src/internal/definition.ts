@@ -7,8 +7,8 @@ import * as Plugin from "../Plugin.js"
 import { byCodeUnit } from "./byCodeUnit.js"
 import { declaredIn } from "./declared.js"
 import { isPositiveFinite } from "./duration.js"
-import { isCount } from "./isCount.js"
-import { engineOf, LISTS, manifestProblem, type PluginManifest } from "./manifest.js"
+import { idProblem } from "./idProblem.js"
+import { engineOf, LISTS, manifestProblem, triggersOf, type PluginManifest } from "./manifest.js"
 import { notOneOf, unknownName, type Names } from "./options.js"
 import { VERSION } from "./version.js"
 
@@ -35,8 +35,6 @@ export const keysProblem = (list: Position, keys: unknown): string | undefined =
   }
   return undefined
 }
-/** What is wrong with the id of a plugin or a realm, if anything. */
-export const idProblem = (id: unknown): string | undefined => typeof id === "string" && id !== "" && id.trim() === id ? undefined : "id is empty, not a string, or has surrounding whitespace"
 const listsProblem = (def: Plugin.Declared): string | undefined => {
   const lists = { requires: def.requires, provides: def.provides, optional: def.optional ?? [] }
   for (const list of Struct.keys(lists)) {
@@ -48,10 +46,10 @@ const listsProblem = (def: Plugin.Declared): string | undefined => {
     for (const id of ids[a]) if (ids[b].has(id)) return `${id} is in both ${a} and ${b}`
   return undefined
 }
-const META: Names<Plugin.Meta> = { version: true, digest: true, description: true, tags: true }
+const META: Names<Plugin.Meta> = { version: true, digest: true, description: true }
 const DECLARED: Names<Plugin.Declared> = { id: true, requires: true, provides: true, optional: true, meta: true, manifest: true }
 // The brand is there in the types only.
-const CODE: { readonly [K in Exclude<keyof Plugin.Any, `~${string}`>]-?: true } = { ...DECLARED, config: true, volatile: true, health: true, closeTimeout: true, group: true, build: true }
+const CODE: { readonly [K in Exclude<keyof Plugin.Any, `~${string}`>]-?: true } = { ...DECLARED, config: true, volatile: true, closeTimeout: true, group: true, build: true }
 const LAZY: Names<Plugin.Lazy> = { ...DECLARED, _tag: true, load: true, idle: true, holdTimeout: true }
 /** A field that nobody reads, usually one that is misspelt: the types let it pass in a value that was made elsewhere. */
 const fieldsProblem = (def: Plugin.Installable): string | undefined => {
@@ -66,11 +64,6 @@ const codeProblem = (def: Plugin.Any): string | undefined => {
     const fields = fieldsOf(def.config)
     const unknown = def.volatile.find((name) => !fields.includes(name))
     if (unknown !== undefined) return `volatile names ${unknown}, which is not a top-level field of config`
-  }
-  if (def.health !== undefined) {
-    const { health } = def
-    if (!isCount(health.failureThreshold)) return "health.failureThreshold is not a positive integer"
-    for (const name of ["every", "timeout"] as const) if (!isPositiveFinite(health[name])) return `health.${name} is not a positive finite duration`
   }
   if (def.closeTimeout !== undefined && def.closeTimeout !== "forever" && !isPositiveFinite(def.closeTimeout)) return `closeTimeout is neither a positive finite duration nor "forever"`
   return undefined
@@ -96,6 +89,7 @@ const disagreementOf = (def: Plugin.Declared, id: string, manifest: PluginManife
 const ownId = (id: string, parentId: string | undefined, known: string) => parentId !== undefined && id === `${parentId}/${known}` ? known : id
 const lazyProblem = ({ holdTimeout, idle, manifest, meta }: Plugin.Lazy): string | undefined => {
   if (manifest.digest !== undefined && meta.digest !== manifest.digest) return "manifest: digest is not the one given beside it"
+  if (triggersOf(manifest).length === 0) return "manifest: nothing can start it, as it has no provides, contributions or activation"
   if (idle !== undefined && !isPositiveFinite(idle)) return "idle is not a positive finite duration"
   return isPositiveFinite(holdTimeout) ? undefined : "holdTimeout is not a positive finite duration"
 }
@@ -104,6 +98,7 @@ const problem = (def: Plugin.Installable, parentId: string | undefined): string 
   if (broken !== undefined) return broken
   const wrong = fieldsProblem(def) ?? listsProblem(def) ?? (Plugin.isLazy(def) ? lazyProblem(def) : codeProblem(def))
   if (wrong !== undefined || !manifest) return wrong
+  if (!Plugin.isLazy(def) && def.meta?.version === undefined) return "it has `declares`, which needs a `meta.version`"
   const field = Plugin.isLazy(def) ? undefined : disagreementOf(def, ownId(def.id, parentId, manifest.id), manifest, "of the manifest"), range = engineOf(manifest)
   if (field !== undefined) return `manifest: ${field} is not that of the definition`
   return range === undefined || isRange(range) ? undefined : `manifest: engines["@bridger/core"] is not a range`
@@ -115,7 +110,9 @@ export const checkDefinition = (def: Plugin.Installable, parentId?: string): Inv
   return range === undefined || satisfies(VERSION, range) ? undefined : new IncompatibleEngine({ id: def.id, engine: "@bridger/core", range, actual: VERSION })
 }
 /** What is wrong with the code that a lazy definition has loaded, if it is a definition at all. */
-export const checkLoaded = (code: Plugin.Any, { manifest, meta }: Plugin.Lazy): { readonly breaks: string } | { readonly differsIn: string } | undefined => {
+export const checkLoaded = (code: Plugin.Any | undefined, { manifest, meta }: Plugin.Lazy): { readonly breaks: string } | { readonly differsIn: string } | undefined => {
+  // A module that does not export the name gives nothing.
+  if (!Predicate.isObject(code)) return { breaks: `load gave ${code === undefined ? "undefined" : "something else"}, not a plugin: is the name of the export right?` }
   if (Plugin.isLazy(code)) return { differsIn: "lazy" }
   const breaks = idProblem(code.id) ?? fieldsProblem(code) ?? listsProblem(code) ?? codeProblem(code)
   if (breaks !== undefined) return { breaks }

@@ -24,7 +24,7 @@ export interface MethodSpec {
   readonly digest?: string
 }
 /** A member that runs only in the process of its caller. */
-export interface LocalMember { readonly local: true }
+export interface LocalMember { readonly local: true; readonly stream?: true }
 export type Methods = Readonly<Record<string, MethodSpec>>
 export type Members = Readonly<Record<string, MethodSpec | LocalMember>>
 
@@ -49,14 +49,23 @@ export interface Contract<out Self, out Shape, out M extends Members = Members> 
   readonly local: boolean
   /** The rule that it breaks: no plugin that names it can be installed. */
   readonly invalid?: string
-  /** For `requires` and `optional`: any version of that range will do. Call only what its lowest version has, which nobody can check for you. */
-  readonly range: (range: ContractRange) => ContractRequirement<Self, Shape>
+  /**
+   * For `requires` and `optional`: any version of that range will do. List in `sometimes` what its lowest version does not have, or a provider without that is refused: those
+   * members are then optional, so that the compiler has you look whether they are there. Ask for the service with what this gives.
+   */
+  readonly range: <const Sometimes extends ReadonlyArray<keyof Shape & string> = readonly []>(range: ContractRange, options?: { readonly sometimes: Sometimes }) => ContractRequirement<[Sometimes[number]] extends [never] ? Self : Partly<Self, Sometimes[number]>, WithSome<Shape, Sometimes[number]>>
 }
+declare const PartlyTypeId: unique symbol
+/** The identifier of a service `I` that may lack these members: another one than `I`, so that nobody gets it by the plain key, whose type has them all. */
+export interface Partly<out I, out Names extends string> { readonly [PartlyTypeId]: readonly [I, Names] }
+/** `Shape`, of which these members may be missing. */
+export type WithSome<Shape, Names extends PropertyKey> = [Names] extends [never] ? Shape : Omit<Shape, Names> & { readonly [K in keyof Shape & Names]?: Shape[K] }
 /** A contract at any version of a range. */
 export interface ContractRequirement<out Self, out Shape> extends Context.Key<Self, Shape> {
   readonly [REFERENCE]: "requirement"
-  readonly contract: Contract<Self, Shape>
+  readonly contract: Contract<unknown, unknown>
   readonly range: ContractRange
+  readonly sometimes: ReadonlyArray<string>
 }
 /** A contract at an earlier version than that of the copy at hand, or with fewer methods. */
 export interface ContractProvision<out Self, out Shape> extends ContractClaim<Self, Shape> {
@@ -77,7 +86,7 @@ const partsOf = (version: string): Parts | undefined => {
   return major === undefined ? undefined : [Number(major), Number(minor), Number(patch)]
 }
 const compare = (a: Parts, b: Parts) => a[0] - b[0] || a[1] - b[1] || a[2] - b[2]
-const isEarlier = (version: string, than: string) => {
+export const isEarlier = (version: string, than: string) => {
   const [a, b] = [partsOf(version), partsOf(than)]
   return a !== undefined && b !== undefined && compare(a, b) < 0
 }
@@ -105,7 +114,7 @@ export const maxSatisfying = (versions: ReadonlyArray<ContractVersion>, range: C
     return parts && satisfies(version, range) && !Option.exists(best, (x) => compare(x.parts, parts) >= 0) ? Option.some({ version, parts }) : best
   }, Option.none()), ({ version }) => version)
 /** What is wrong with `range` as one of this contract, whose own version is sound. */
-export const rangeProblem = ({ key, version }: Contract<unknown, unknown>, range: ContractRange): string | undefined => {
+export const rangeProblem = ({ key, version }: { readonly key: string; readonly version: ContractVersion }, range: ContractRange): string | undefined => {
   const interval = intervalOf(range)
   if (!interval) return `${JSON.stringify(range)} is not a range`
   return interval.from[0] === partsOf(version)?.[0] ? undefined : `${range} is not of the major of ${key}`
@@ -162,7 +171,13 @@ const localKeys = new WeakSet<Context.Key<unknown, unknown>>()
 /** Whether the service that `key` means, with or without a version, has a local contract. */
 export const isLocal = (key: Context.Key<unknown, unknown>): boolean => isReference(key) ? contractOf(key).local : localKeys.has(key)
 
-type Kind = "remote" | "local" | "proposal"
+/** The types tell apart who lists `sometimes`; the key is the same. */
+function rangeOf<Self, Shape>(make: (range: ContractRange, options?: { readonly sometimes: ReadonlyArray<string> }) => ContractRequirement<Self, Shape>): Contract<Self, Shape>["range"]
+function rangeOf(make: unknown) { return make }
+
+/** See `ProposalOptions`. */
+export type Participants = "closed" | "open"
+type Kind = "remote" | "local" | "proposal" | "point" | "extension"
 const isMethod = (spec: MethodSpec | LocalMember): spec is MethodSpec => !Predicate.hasProperty(spec, "local")
 const problemOf = (serviceId: string, version: string, methods: Members, kind: Kind): string | undefined => {
   const major = /^.+@(0|[1-9]\d*)$/s.exec(serviceId)?.[1], parts = partsOf(version)
@@ -179,13 +194,13 @@ const problemOf = (serviceId: string, version: string, methods: Members, kind: K
   }
   return undefined
 }
-const build = <Self, Shape, const M extends Members>(serviceKey: Context.Key<Self, Shape>, version: string, methods: M, kind: Kind, listed: ReadonlyArray<string> = []): Contract<Self, Shape, M> => {
+const build = <Self, Shape, const M extends Members>(serviceKey: Context.Key<Self, Shape>, version: string, methods: M, kind: Kind, { accepts, listed = [], participants }: { readonly listed?: ReadonlyArray<string>; readonly accepts?: ContractRange; readonly participants?: Participants } = {}): Contract<Self, Shape, M> => {
   const serviceId = serviceKey.key, name = serviceId.replace(/@[^@]*$/, "")
   const specs = Object.entries(methods).sort(([a], [b]) => byCodeUnit(a, b)), remote = specs.flatMap(([method, spec]) => isMethod(spec) ? [{ method, spec }] : [])
   const twice = listed.find((member, i) => listed.indexOf(member) < i)
-  const invalid = problemOf(serviceId, version, methods, kind) ?? (twice === undefined ? undefined : `it lists ${twice} twice`)
+  const invalid = problemOf(serviceId, version, methods, kind) ?? (twice === undefined ? undefined : `it lists ${twice} twice`) ?? (accepts === undefined ? undefined : rangeProblem({ key: serviceId, version }, accepts))
   const descriptor: ContractDescriptor = {
-    serviceId, name, version, schemaVersion: version, methods: specs.map(([method]) => method), local: kind === "local", ...(kind === "proposal" && { proposal: true }),
+    serviceId, name, version, schemaVersion: version, methods: specs.map(([method]) => method), local: kind === "local" || kind === "point" || kind === "extension", ...(kind === "extension" && { exact: true as const }), ...(participants && { proposal: participants }), ...(accepts !== undefined && { accepts }),
     timeouts: remote.flatMap(({ method, spec: { timeout } }) => timeout !== undefined && isPositiveFinite(timeout) ? [{ method, millis: Duration.toMillis(Duration.fromInputUnsafe(timeout)) }] : []),
     schemas: remote.flatMap(({ method, spec }) => {
       const schemas = schemasOf(method, spec)
@@ -193,8 +208,8 @@ const build = <Self, Shape, const M extends Members>(serviceKey: Context.Key<Sel
     })
   }
   const contract: Contract<Self, Shape, M> = keyed(serviceKey, {
-    [REFERENCE]: "contract" as const, serviceKey, name, version, methods, local: kind === "local", descriptor, ...(invalid !== undefined && { invalid }),
-    range: (range: ContractRange): ContractRequirement<Self, Shape> => keyed(serviceKey, { [REFERENCE]: "requirement" as const, contract, range })
+    [REFERENCE]: "contract" as const, serviceKey, name, version, methods, local: descriptor.local, descriptor, ...(invalid !== undefined && { invalid }),
+    range: rangeOf<Self, Shape>((range, { sometimes = [] } = { sometimes: [] }) => keyed(serviceKey, { [REFERENCE]: "requirement" as const, contract, range, sometimes }))
   })
   if (kind === "local") localKeys.add(serviceKey)
   return contract
@@ -210,6 +225,9 @@ export type Describes<Shape, M extends Methods> =
   & { readonly [K in Exclude<keyof Shape, keyof M>]: MethodSpec }
 type Exhaustive<Shape, N extends ReadonlyArray<string>> = [Exclude<keyof Shape & string, N[number]>] extends [never] ? unknown : { readonly missingMembers: Exclude<keyof Shape & string, N[number]> }
 
+type StreamsOf<Shape> = { [N in keyof Shape & string]-?: NonNullable<Shape[N]> extends (...args: never) => Stream.Stream<unknown, unknown, unknown> ? N : never }[keyof Shape & string]
+/** Which methods return a `Stream`: a `Broker` has to know that before it calls one. Only for a service that has such methods, and then all of them. */
+type Streaming<Shape> = [StreamsOf<Shape>] extends [never] ? { readonly streams?: never } : { readonly streams: ReadonlyArray<StreamsOf<Shape>> }
 /** Keeps the types of its schemas. */
 export const method = <const M extends MethodSpec>(spec: M): M => spec
 /**
@@ -225,23 +243,50 @@ export const makeUnchecked = <Self, Shape, const M extends Methods>(key: Context
  * The contract of a service that cannot leave the process: its members take the transaction of their caller, or an effect, or are
  * objects. All of them are listed, by name. Nobody may serve it to another host, provide it from one or generate a client for it.
  */
-export const local = <Self, Shape, const N extends ReadonlyArray<keyof Shape & string>>(key: Context.Key<Self, Shape>, { members, version }: { readonly version: ContractVersion; readonly members: N & Exhaustive<Shape, NoInfer<N>> }): Contract<Self, Shape, Readonly<Record<string, LocalMember>>> => {
-  const listed: ReadonlyArray<string> = members
-  return build(key, version, Object.fromEntries(listed.map((member) => [member, { local: true } as const])), "local", listed)
+export const local = <Self, Shape, const N extends ReadonlyArray<keyof Shape & string>>(key: Context.Key<Self, Shape>, { members, streams = [], version }: { readonly version: ContractVersion; readonly members: N & Exhaustive<Shape, NoInfer<N>> } & Streaming<Shape>): Contract<Self, Shape, Readonly<Record<string, LocalMember>>> => {
+  const listed: ReadonlyArray<string> = members, streaming: ReadonlyArray<string> = streams
+  return build(key, version, Object.fromEntries(listed.map((member) => [member, { local: true, ...(streaming.includes(member) && { stream: true as const }) } as const])), "local", { listed })
 }
-/** A contract whose methods take data and answer with data, for `Proposals.collect`: whoever implements it is given no way to write. */
-export const proposal = <Self, Shape, const M extends Methods>(key: Context.Key<Self, Shape>, { methods, version }: { readonly version: ContractVersion; readonly methods: M & Describes<Shape, NoInfer<M>> }): Contract<Self, Shape, M> =>
-  build<Self, Shape, M>(key, version, methods, "proposal")
+export interface ProposalOptions<Shape, M extends Methods> {
+  readonly version: ContractVersion
+  readonly methods: M & Describes<Shape, NoInfer<M>>
+  /**
+   * Whether a plugin that implements it may itself use a service with a local contract, such as a database. "closed", the default: no, so that it can only propose and never
+   * write. "open": yes, as for a rule that reads what it judges by; that it does not write is then its own word. `withheld` of the registry holds for both.
+   */
+  readonly participants?: Participants
+}
+/** A contract whose methods take data and answer with data, for `Proposals.collect` and `decide`: whoever implements it is given no way to write. */
+export const proposal = <Self, Shape, const M extends Methods>(key: Context.Key<Self, Shape>, { methods, participants = "closed", version }: ProposalOptions<Shape, M>): Contract<Self, Shape, M> =>
+  build<Self, Shape, M>(key, version, methods, "proposal", { participants })
 /** `contract` as it is at `version`, with these methods alone. */
 const descriptorAt = (contract: ContractDescriptor, version: ContractVersion, methods: ReadonlyArray<string>): ContractDescriptor => ({
   ...contract, version, methods: [...methods].sort(byCodeUnit), timeouts: contract.timeouts.filter(({ method }) => methods.includes(method)), schemas: contract.schemas.filter(({ method }) => methods.includes(method))
 })
-/** For `provides` and `implements`: what one has who speaks an earlier version than its copy of the contract. It may claim less, never more. */
-export const at = <Self, Shape>(contract: Contract<Self, Shape>, version: ContractVersion, { methods }: { readonly methods: ReadonlyArray<string> }): ContractProvision<Self, Shape> =>
+/** For `provides` and `implements`: what one has who speaks an earlier version than its copy of the contract. It may claim less, never more, and its service has to have what it claims. */
+export const at = <Self, Shape, const N extends keyof Shape & string>(contract: Contract<Self, Shape>, version: ContractVersion, { methods }: { readonly methods: ReadonlyArray<N> }): ContractProvision<Self, Pick<Shape, N>> =>
   keyed(contract.serviceKey, { [REFERENCE]: "provision" as const, contract, descriptor: descriptorAt(contract.descriptor, version, methods) })
 /** What is known of a contract by its name, version and methods alone, as a manifest gives them: of its schemas nothing. */
-export const described = (serviceId: string, version: ContractVersion, methods: ReadonlyArray<string>): Contract<unknown, unknown> =>
-  build(Context.Service<unknown, unknown>(serviceId), version, Object.fromEntries(methods.map((name) => [name, { local: true } as const])), "remote", methods)
+export const described = (serviceId: string, version: ContractVersion, methods: ReadonlyArray<string>): Contract<unknown, Readonly<Record<string, unknown>>> =>
+  build(Context.Service<unknown, Readonly<Record<string, unknown>>>(serviceId), version, Object.fromEntries(methods.map((name) => [name, { local: true } as const])), "remote", { listed: methods })
+/** All versions that may only have added to each other: those of the major, or for "0.3.1" of the minor. */
+export const compatibleWith = (version: ContractVersion): ContractRange => {
+  const [major, minor] = version.split(".")
+  return major === "0" ? `^0.${minor}` : `^${major}`
+}
+/**
+ * The key of an extension point: what is behind it is not called by whoever requires it, but takes what they add. So `methods` say what goes in, and an owner
+ * of any compatible version will do, unless it `accepts` fewer. Never leaves the process.
+ */
+export const pointed = <Self, Shape, const M extends Members>(id: string, version: ContractVersion, methods: M, accepts: ContractRange = compatibleWith(version)): Contract<Self, Shape, M> =>
+  build(Context.Service<Self, Shape>(id), version, methods, "point", { accepts })
+/** The same for who extends the methods of a service, each of which has to be the same for both. */
+export const extended = <Self, Shape>(id: string, contract: Contract<unknown, unknown>, members: ReadonlyArray<string>): Contract<Self, Shape> => {
+  const methods: Members = contract.methods
+  return build<Self, Shape, Members>(Context.Service<Self, Shape>(id), contract.version, Object.fromEntries(Object.entries(methods).filter(([name]) => members.includes(name))), "extension", { accepts: compatibleWith(contract.version) })
+}
+/** Whether a key is that of an extension point. */
+export const isPoint = (key: Context.Key<unknown, unknown>): boolean => isReference(key) && contractOf(key).descriptor.accepts !== undefined
 /** How everybody who decodes what a contract describes must do it: what they do not know is dropped, and never an error. The host itself decodes nothing. */
 export const parseOptions: { readonly onExcessProperty: "ignore" } = Object.freeze({ onExcessProperty: "ignore" })
 
@@ -268,13 +313,20 @@ export const referenceProblem = (key: Context.Key<unknown, unknown>, position: P
   }
 }
 /** What a consumer accepts, and the copy of the contract that it was built with. */
-export interface Required { readonly range: ContractRange; readonly contract: ContractDescriptor }
+export interface Required {
+  readonly range: ContractRange
+  readonly contract: ContractDescriptor
+  /** The methods of that copy that may be missing. */
+  readonly sometimes: ReadonlyArray<string>
+}
 /** What a key in `requires` or `optional` asks for; nothing if it has no version. */
 export const requiredBy = (key: Context.Key<unknown, unknown>): Required | undefined => {
   if (!isReference(key)) return undefined
   switch (key[REFERENCE]) {
-    case "contract": return { range: `^${key.version}`, contract: key.descriptor }
-    case "requirement": return { range: key.range, contract: key.contract.descriptor }
+    case "contract": return isPoint(key)
+      // It says what goes in, and an owner of an earlier version takes what it knows.
+      ? { range: compatibleWith(key.version), contract: key.descriptor, sometimes: key.descriptor.methods } : { range: `^${key.version}`, contract: key.descriptor, sometimes: [] }
+    case "requirement": return { range: key.range, contract: key.contract.descriptor, sometimes: key.sometimes }
     // It says what there is, and asks for nothing.
     case "provision": return undefined
   }
@@ -308,16 +360,17 @@ const speakTheSame = (mine: MethodSchemas, theirs: MethodSchemas, versions: { re
     && (older.error && newer.error ? onlyAdds(older.error, newer.error, "elsewhere") : older.error === newer.error)
 }
 
-export interface Mismatch { readonly provided?: ContractVersion; readonly missingMethods: ReadonlyArray<string>; readonly mismatchedMethods: ReadonlyArray<string> }
+export interface Mismatch { readonly provided?: ContractVersion; readonly accepts?: ContractRange; readonly missingMethods: ReadonlyArray<string>; readonly mismatchedMethods: ReadonlyArray<string> }
 /** Whoever provides it says nothing of the contract. */
 export const undeclared: Mismatch = { missingMethods: [], mismatchedMethods: [] }
 /** Why what is provided will not do, if it will not. */
-export const mismatchOf = ({ contract, range }: Required, provided: ContractDescriptor | undefined): Mismatch | undefined => {
+export const mismatchOf = ({ contract, range, sometimes }: Required, provided: ContractDescriptor | undefined): Mismatch | undefined => {
   if (!provided) return undeclared
   const { version } = provided
   if (!satisfies(version, range)) return { ...undeclared, provided: version }
-  // A copy that is newer than the provider knows methods that the provider need not have.
-  const missingMethods = isEarlier(version, contract.version) ? [] : contract.methods.filter((name) => !provided.methods.includes(name))
+  if (provided.accepts !== undefined && !satisfies(contract.version, provided.accepts)) return { ...undeclared, provided: version, accepts: provided.accepts }
+  if (contract.exact) return extensionMismatch(contract, provided, contract.methods)
+  const missingMethods = contract.methods.filter((name) => !provided.methods.includes(name) && !sometimes.includes(name))
   if (missingMethods.length > 0) return { ...undeclared, provided: version, missingMethods }
   const versions = { mine: contract.schemaVersion, theirs: provided.schemaVersion }
   const mismatchedMethods = contract.schemas.flatMap((mine) => {
@@ -342,4 +395,26 @@ export const extensionMismatch = (mine: ContractDescriptor | undefined, theirs: 
   }
   const mismatchedMethods = members.filter((member) => !fits(member))
   return mismatchedMethods.length > 0 ? { ...undeclared, provided: mine.version, mismatchedMethods } : undefined
+}
+
+// ---- what an event says with schemas
+/** What an event carries, so that two packages which each declare it can be compared. */
+export interface EventDescriptor { readonly version: ContractVersion; readonly schemas: MethodSchemas }
+/** What tells an event: its id, and what it carries if it says so. */
+export interface EventIdentity { readonly id: string; readonly described?: EventDescriptor }
+/** What is wrong with it, in place of a descriptor. */
+export const eventDescriptor = (version: ContractVersion, spec: Omit<MethodSpec, "stream" | "timeout">): EventDescriptor | string => {
+  if (!partsOf(version)) return `${JSON.stringify(version)} is not a version`
+  const schemas = schemasOf("event", spec)
+  return schemas ? { version, schemas } : "its schemas have no JSON Schema, so nothing can be compared: give a digest"
+}
+/**
+ * Whether whoever dispatches with one and listens with the other mean the same, whichever of them is the later: of one major, a later version may add
+ * optional fields to the payload. What a listener answers has to be the same, as either side may be the one that reads it.
+ */
+export const isSameEvent = (a: EventDescriptor, b: EventDescriptor): boolean => {
+  if (partsOf(a.version)?.[0] !== partsOf(b.version)?.[0]) return false
+  if (a.schemas.digest === b.schemas.digest) return true
+  const [x, y] = [a.schemas.shapes, b.schemas.shapes], answersOf = (shapes: typeof x) => JSON.stringify([shapes?.success, shapes?.error ?? null])
+  return x !== undefined && y !== undefined && answersOf(x) === answersOf(y) && speakTheSame({ ...a.schemas, shapes: { ...x, success: y.success } }, b.schemas, { mine: a.version, theirs: b.version })
 }

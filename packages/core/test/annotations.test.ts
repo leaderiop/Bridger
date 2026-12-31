@@ -164,10 +164,11 @@ it.effect("BEH-BR-187, 292: a plugin's service sees its caller's labels; whateve
   const probe = (where: string) => Effect.gen(function* () { seen.push(`${where}: ${(yield* Annotation.current).keys.join() || "none"}, ${(yield* CurrentActor).id}`) })
   const none = Actor.unattributed.id
   let work: Effect.Effect<void> = Effect.void
-  const a: Plugin.Any = Plugin.fromLayer({ id: "a", requires: [], provides: [A], config: Schema.Struct({ n: Schema.Number }), health: { every: "1 second", timeout: "1 second", failureThreshold: 1, check: probe("check") }, build: Layer.effect(A, Effect.gen(function* () {
+  const a: Plugin.Any = Plugin.fromLayer({ id: "a", requires: [], provides: [A], config: Schema.Struct({ n: Schema.Number }), build: Layer.effect(A, Effect.gen(function* () {
     const runtime = yield* Plugin.Runtime
     yield* probe("build")
     yield* Effect.addFinalizer(() => probe("close"))
+    yield* runtime.checkHealth(probe("check"), { every: "1 second", timeout: "1 second", failureThreshold: 1 })
     yield* runtime.background("start", probe("background"))
     yield* Effect.forkScoped(Effect.andThen(Deferred.await(late), probe("fork")))
     // A service may start work for a call, which outlives it.
@@ -214,7 +215,7 @@ it.effect("BEH-BR-291: a deadline shortens the timeout of a use, and bounds none
 
 it.effect.each(["5 seconds", "forever"] as const)("BEH-BR-291: a deadline shortens the wait for the gate (%s), whoever set it; once past, nobody is asked", (gateTimeout) => Effect.gen(function* () {
   let answer: Effect.Effect<void> = Effect.void
-  const { asked, guarded } = gate(() => answer), { host } = yield* guarded(installed([service("a", A, [])], { gateTimeout }))
+  const { asked, guarded } = gate(() => answer), { host } = yield* guarded(installed([service("a", A, [])], { timeouts: { gate: gateTimeout } }))
   yield* next(asked)
   answer = Effect.never
   const now = yield* Clock.currentTimeMillis
@@ -232,13 +233,13 @@ it.effect.each(["5 seconds", "forever"] as const)("BEH-BR-291: a deadline shorte
 
 it.effect("BEH-BR-291: a deadline ends neither a drain, nor the wait for the trail, nor the way back of a replace", () => Effect.gen(function* () {
   let wait: Effect.Effect<void> = Effect.void
-  const labels = Annotations.add(one(Annotation.Taint, new Set(["web"])), Ticket, "T-1"), { asked, guarded } = gate(), slow = audit(() => wait), { host } = yield* guarded(slow.wired(installed([service("a", A, [])], { drainTimeout: "10 seconds" })))
+  const labels = Annotations.add(one(Annotation.Taint, new Set(["web"])), Ticket, "T-1"), { asked, guarded } = gate(), slow = audit(() => wait), { host } = yield* guarded(slow.wired(installed([service("a", A, [])], { timeouts: { drain: "10 seconds" } })))
   yield* next(asked)
   wait = Effect.sleep("2 seconds")
   const now = yield* Clock.currentTimeMillis, held = yield* Deferred.make<void>()
   yield* holding(host, A, held)
   const broken = Plugin.fromLayer({ id: "a", requires: [], provides: [A], build: Layer.effect(A, Effect.andThen(Effect.sleep("1 second"), Effect.fail("no luck"))) })
-  const call = yield* Effect.forkChild(Effect.exit(host.replace(broken, NextConfig.source, { rollback: service("a", A, []), ...labelled(labels) }).pipe(until(now + 1000))))
+  const call = yield* Effect.forkChild(Effect.exit(host.replace(broken, { config: NextConfig.source, rollback: service("a", A, []), ...labelled(labels) }).pipe(until(now + 1000))))
   yield* pass("5 seconds")
   expect(call.pollUnsafe()).toBeUndefined()
   yield* Deferred.succeed(held, undefined)

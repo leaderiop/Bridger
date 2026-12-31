@@ -45,7 +45,7 @@ export interface ResolveAgain {
 }
 export interface CapabilityPolicyShape {
   /**
-   * Fails with `ResolutionRefused` to refuse. One that dies, or needs longer than `resolutionTimeout`, or than the caller's
+   * Fails with `ResolutionRefused` to refuse. One that dies, or needs longer than `timeouts.capability`, or than the caller's
    * `Annotation.Deadline` leaves, has refused, and so has a grant of another service or of a member that it does not have.
    * It must not call operations of the host that change something.
    */

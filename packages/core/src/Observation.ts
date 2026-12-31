@@ -3,8 +3,9 @@ import { HashSet } from "effect"
 import { providedBy, requiredBy } from "./Contract.js"
 import { present } from "./internal/present.js"
 import { triggersOf } from "./internal/manifest.js"
+import { originOf } from "./Configuration.js"
 import * as Plugin from "./Plugin.js"
-import { codeOf, incoming, isOver, isParked, isUnderway, nameOf, pendingIn, pendingOf, runOf, turnedOffBy, type Provider, type Registration, type Stopping } from "./Registration.js"
+import { codeOf, incoming, isOver, isParked, isBuilding, nameOf, pendingIn, pendingOf, runOf, turnedOffBy, type Provider, type Registration, type Stopping } from "./Registration.js"
 import { childrenOf, fateOf, holderOf, inactiveOf, isRequiredBy, missing, resolve, stopEndsAfter, type Registry } from "./Resolver.js"
 import { keyOf } from "./Realm.js"
 import type { InactivePlugin, PluginId, PluginInspection, PluginSnapshot, ProviderId, StopNext, StopReason } from "./Snapshot.js"
@@ -57,14 +58,25 @@ const nextOf = (registry: Registry, r: Registration, { course, drive, system }: 
   if (brought && Plugin.isLazy(brought)) return "dormant"
   return missing(registry, r.realm, brought ?? r.def).length > 0 ? "waiting" : "starting"
 }
+/** Of the plugins that are active, which most are, and which nothing but these changes. A snapshot is made with every change of any plugin. */
+const shownActive = new WeakMap<Registration, { readonly def: Plugin.Declared; readonly status: Registration["status"]; readonly health: string; readonly snapshot: PluginSnapshot }>()
 export const snapshotOf = (registry: Registry, r: Registration, staleFailureLimit: number): PluginSnapshot => {
+  const { def, status } = r
+  if (status.state !== "active") return freshSnapshotOf(registry, r, staleFailureLimit)
+  const { health } = status.running, known = shownActive.get(r)
+  if (known && known.def === def && known.status === status && known.health === health) return known.snapshot
+  const snapshot = freshSnapshotOf(registry, r, staleFailureLimit)
+  shownActive.set(r, { def, status, health, snapshot })
+  return snapshot
+}
+const freshSnapshotOf = (registry: Registry, r: Registration, staleFailureLimit: number): PluginSnapshot => {
   const { def, status, discardedFailures } = r
   const { version, digest, description } = def.meta ?? {}
   const common = { ...nameOf(r), ...(r.parent && { parentId: nameOf(r.parent.registration) }), ...(r.scope !== undefined && { scope: r.scope }), allowChildren: r.policy.allowChildren, mandatoryServiceIds: serviceIdsOf(r.policy.mandatoryInterceptions), ...declared(def), ...(Plugin.isLazy(def) && { lazy: { loaded: codeOf(r) !== undefined } }), ...(def.meta && { meta: { ...(version !== undefined && { version }), ...(digest !== undefined && { digest }), ...(description !== undefined && { description }) } }) }
   switch (status.state) {
     case "dormant": return { ...common, state: "dormant", triggers: def.manifest ? triggersOf(def.manifest) : [] }
     case "waiting": return { ...common, state: "waiting", missingServiceIds: missing(registry, r.realm, def), ...(discardedFailures >= staleFailureLimit && { flapping: { discardedFailures } }) }
-    case "starting": return { ...common, state: "starting", activation: status.activation, providerIds: providerIds(registry, r, runOf(r)?.providers), loading: isUnderway(status) && !codeOf(r) }
+    case "starting": return { ...common, state: "starting", activation: status.activation, providerIds: providerIds(registry, r, runOf(r)?.providers), phase: isBuilding(status) && !codeOf(r) ? "loading" : status.phase }
     case "active": return { ...common, state: "active", activation: status.running.number, providerIds: providerIds(registry, r, status.running.providers), health: status.running.health }
     case "stopping": return { ...common, state: "stopping", reason: reasonOf(registry, r, status), next: nextOf(registry, r, status), parked: status.phase === "parked" }
     case "failed": return { ...common, state: "failed", failure: status.failure, missingServiceIds: missing(registry, r.realm, def) }
@@ -84,9 +96,9 @@ export const inspectionOf = (registry: Registry, r: Registration, revision: numb
   const { status } = r, pending = pendingOf(r), running = runOf(r), used = new Set([...r.def.requires, ...r.def.optional ?? []].map(({ key }) => key))
   return { ...snapshotOf(registry, r, staleFailureLimit), revision, contracts: contractsOf(r, running?.providers), leases: running?.leases.size ?? 0,
     parked: isParked(status), background: running?.background.map(({ name, policy, restarts, state }) => ({ name, policy, restarts, running: state === "running" })) ?? [],
-    interceptions: interceptionsOf(registry, r).flatMap(({ interception: { id, key: { key } }, source }) => used.has(key) ? [{ key, source, ...(id !== undefined && { id }) }] : []),
+    configFrom: originOf(r), interceptions: interceptionsOf(registry, r).flatMap(({ interception: { id, key: { key } }, source }) => used.has(key) ? [{ key, source, ...(id !== undefined && { id }) }] : []),
     children: childrenOf(registry, r).map(nameOf), whenAvailable: running?.reactive.map((x) => ({ ...x })) ?? [],
-    listeners: Array.from(running?.listeners ?? [], ({ dropped, id, key, priority }) => ({ event: key.id, id, priority, dropped })), contributions: Array.from(running?.contributions ?? [], ({ id, policed, registry }) => ({ registry, id, policed })), ...(r.def.manifest && { manifest: r.def.manifest }), ...(pending && { pending: { operation: pending.request.operation, correlationId: pending.origin.correlationId } }), ...(r.lastBuildMs !== undefined && { lastBuildMs: r.lastBuildMs }) }
+    registries: [...running?.registries ?? []].sort(), listeners: Array.from(running?.listeners ?? [], ({ dropped, id, key, priority }) => ({ event: key.id, id, priority, dropped })), contributions: Array.from(running?.contributions ?? [], ({ id, policed, registry }) => ({ registry, id, policed })), ...(r.def.manifest && { manifest: r.def.manifest }), ...(pending && { pending: { operation: pending.request.operation, correlationId: pending.origin.correlationId } }), ...(r.lastBuildMs !== undefined && { lastBuildMs: r.lastBuildMs }) }
 }
 /** The members of a group that have to be active for it to be up: all but those that somebody turned off. */
 const neededMembers = (registry: Registry, r: Registration) => codeOf(r)?.group ? childrenOf(registry, r).filter(({ status }) => turnedOffBy(status) !== "operator") : []
@@ -101,6 +113,14 @@ export const isAsListed = ({ status }: Registration): boolean => {
     case "active": case "dormant": return true
     case "disabled": return status.by === "operator"
     case "waiting": case "starting": case "stopping": case "failed": return false
+  }
+}
+/** Whether whoever waits for it to come up can expect that: not of one that somebody turned off, or that sleeps until it is needed. */
+export const isAwaited = ({ status }: Registration): boolean => {
+  switch (status.state) {
+    case "waiting": case "starting": case "active": case "stopping": case "failed": return true
+    case "disabled": return status.by !== "operator"
+    case "dormant": return false
   }
 }
 /** With the members of a group: it is up only when they are. */
@@ -134,6 +154,22 @@ export const isUnsettled = (registry: Registry) => {
     return answer
   }
   return isComing
+}
+/** Nobody has asked for it to go, or to be off. */
+const isToStay = (registry: Registry, r: Registration): boolean => {
+  const asked = pendingOf(r)?.request.operation
+  return asked !== "remove" && asked !== "disable" && fateOf(registry, r).kind === "stays"
+}
+/** Whether it has stopped, or does, only to run again. */
+export const isComingBack = (registry: Registry) => (r: Registration): boolean => {
+  switch (r.status.state) {
+    case "starting": case "waiting": return isUnsettled(registry)(r)
+    case "stopping": return isUnsettled(registry)(r) && r.status.course.kind === "asked" && isToStay(registry, r) && r.def.requires.every(({ key }) => {
+      const provider = holderOf(registry, r.realm, key, keyOf(nameOf(r)))
+      return provider ? isToStay(registry, provider) && (provider.status.state === "active" || isComingBack(registry)(provider)) : resolve(registry, r.realm, key) !== undefined
+    })
+    case "dormant": case "active": case "failed": case "disabled": return false
+  }
 }
 /** Whether what `r` does now, on its way up, waits for one of `held` to be let go: its build runs that code, its stop waits for it, or a provider or a member of it does (BEH-BR-088). To be asked again after each change; for several plugins at once, until one is. */
 export const isHeldUp = (registry: Registry, held: HashSet.HashSet<PluginId>): (r: Registration) => boolean => {

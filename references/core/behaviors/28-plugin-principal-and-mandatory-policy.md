@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-BEH-28                                               |
-> | Revision       | 0.30                                                        |
+> | Revision       | 0.32                                                        |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.30 (2026-12-30): decisions with `Proposals.decide` in place of hook points (CCR-BR-148)<br>0.29 (2026-12-30): BEH-BR-265: a mandatory interception of a service that nobody provides is shown and told (CCR-BR-142)<br>0.28 (2026-12-29): `interceptions`, `mandatoryInterceptions`, `interceptionCatalog`, `mandatoryInterceptionIds` (CCR-BR-136)<br>0.27 (2026-12-29): `requires` can name `AccessPolicy` and `RefusalList` (CCR-BR-130)<br>0.26 (2026-12-29): BEH-BR-261: the interceptors of the host are in step 1 (CCR-BR-126)<br>0.25 (2026-12-29): BEH-BR-260: a mandatory interception under another key object fails with `KeyMismatch` (CCR-BR-113)<br>0.24 (2026-12-29): BEH-BR-264: the modes `check` and `ask`, and the style `observe` (CCR-BR-111)<br>0.23 (2026-12-29): The layers 6 and 7 exist (CCR-BR-108)<br>0.22 (2026-12-29): Implemented but for what 29 and 32 add; `Consumer`, `Host.controls`, the order of the checks of a mount, a principal while a cleanup runs again (CCR-BR-107)<br>0.21 (2026-12-29): the realm of a call is that of the `RealmHandle` it is made on (CCR-BR-086)<br>0.20 (2026-12-29): BEH-BR-267: the refusal says that the list refused (CCR-BR-081)<br>0.19 (2026-12-29): an optional service is reached through `Plugin.Optional` (CCR-BR-080)<br>0.18 (2026-12-27): `Resolver.ts` exists, without principals (CCR-BR-046)<br>0.17 (2026-11-22): S70: child mounts follow the parent's manifest; digests can be required (improvement report 06)<br>0.16 (2026-11-22): BEH-BR-258 the stale rationale about method entries replaced: core delivers every service, and `bridger:via` names the provider (29, BEH-BR-282) (improvement report 06, R6)<br>0.15 (2026-11-22): BEH-BR-268 `declaredOnly` also compares `emit` and `child` requests, against the manifest's `emits` and `mounts`; `AccessRequest` `emit` and `child` carry `declared` (improvement report 06, R2)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-28) |
+> | Change History | 0.32 (2026-12-30): BEH-BR-268: a parent is held to `mounts` only when its manifest has that list (CCR-BR-159)<br>0.31 (2026-12-30): `DefinitionError` in place of `InstallError` (CCR-BR-154)<br>0.30 (2026-12-30): decisions with `Proposals.decide` in place of hook points (CCR-BR-148)<br>0.29 (2026-12-30): BEH-BR-265: a mandatory interception of a service that nobody provides is shown and told (CCR-BR-142)<br>0.28 (2026-12-29): `interceptions`, `mandatoryInterceptions`, `interceptionCatalog`, `mandatoryInterceptionIds` (CCR-BR-136)<br>0.27 (2026-12-29): `requires` can name `AccessPolicy` and `RefusalList` (CCR-BR-130)<br>0.26 (2026-12-29): BEH-BR-261: the interceptors of the host are in step 1 (CCR-BR-126)<br>0.25 (2026-12-29): BEH-BR-260: a mandatory interception under another key object fails with `KeyMismatch` (CCR-BR-113)<br>0.24 (2026-12-29): BEH-BR-264: the modes `check` and `ask`, and the style `observe` (CCR-BR-111)<br>0.23 (2026-12-29): The layers 6 and 7 exist (CCR-BR-108)<br>0.22 (2026-12-29): Implemented but for what 29 and 32 add; `Consumer`, `Host.controls`, the order of the checks of a mount, a principal while a cleanup runs again (CCR-BR-107)<br>0.21 (2026-12-29): the realm of a call is that of the `RealmHandle` it is made on (CCR-BR-086)<br>0.20 (2026-12-29): BEH-BR-267: the refusal says that the list refused (CCR-BR-081)<br>0.19 (2026-12-29): an optional service is reached through `Plugin.Optional` (CCR-BR-080)<br>0.18 (2026-12-27): `Resolver.ts` exists, without principals (CCR-BR-046)<br>0.17 (2026-11-22): S70: child mounts follow the parent's manifest; digests can be required (improvement report 06)<br>0.16 (2026-11-22): BEH-BR-258 the stale rationale about method entries replaced: core delivers every service, and `bridger:via` names the provider (29, BEH-BR-282) (improvement report 06, R6)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-28) |
 
 ---
 
@@ -686,9 +686,9 @@ REQUIREMENT: The checks on a mount MUST run in this order, the first
              refusal winning and no later check being consulted: a lazy
              definition (`InvalidDefinition`, 14 — Children and Groups),
              the definition checks of `Host.install` — the other
-             `InstallError` members (03 — Installation, BEH-BR-018) and the
+             `DefinitionError` members (03 — Installation, BEH-BR-018) and the
              cycle check with the mount edge (14) — then `allowChildren`, the
-             parent's `mounts` when it has a manifest ("undeclared child"),
+             parent's `mounts` when its manifest has that list ("undeclared child"),
              a wired `AccessPolicy`, a wired `RefusalList`, as an operator
              call validates (step 4) before its `RefusalList` (step 4b)
              (CCR-BR-035).
@@ -1251,7 +1251,7 @@ events come from the `OnEvent` triggers and from the manifest field
 `listens` of 27 — Manifest and Lazy Activation; a manifest that declares
 neither declares no events, and every listener of its plugin is denied.
 This closes URS gap G38 for deployments that wire the combinator.
-(5) Core itself holds a parent with a manifest to its `mounts` (the last
+(5) Core itself holds a parent whose manifest has `mounts` to that list (the last
 requirement of this file), wired policy or not: so "undeclared mount" of the
 combinator is only ever the answer to who asks the combinator directly
 (CCR-BR-107).
@@ -1453,8 +1453,11 @@ REQUIREMENT: The following checks MUST pass before this file's behaviours
 _Previous: [27 — Manifest and Lazy Activation](./27-manifest-and-lazy-activation.md)_ · _Next: [29 — Capability Grants and Call Log](./29-capability-grants-and-call-log.md)_
 
 ```
-REQUIREMENT: A parent whose definition carries a manifest MUST mount only children
-             its `mounts` names, else `ChildNotAllowed("undeclared child")`.
+REQUIREMENT: A parent whose manifest has `mounts` MUST mount only children
+             that it names, else `ChildNotAllowed("undeclared child")`. Without that
+             list nothing is said of its children, and it MAY mount any, such as
+             those that it finds at run time. The manifest of a group MUST name its
+             members (CCR-BR-159).
              `Options.requireDigest` MUST refuse every definition that declares no
              digest with `InvalidDefinition("digest required")`, so nothing
              escapes the RefusalList and the kill switch.

@@ -1,7 +1,7 @@
 // Tagged errors (ADR-BR-008): identifiers and messages only, never a configuration value, a key or a raw cause.
 // `message` is for people and its text may change; programs read `_tag` and the fields.
-import { Schema } from "effect"
-import { type Blocker, Causes, DEFAULT, Failure, HostSnapshot, InactivePlugin, isMoving, ListOperation, Mutation, Operation, PluginId, StopLeft } from "./Snapshot.js"
+import { Predicate, Schema } from "effect"
+import { Blocker, Causes, DEFAULT, Failure, InactivePlugin, ListOperation, Mutation, Operation, PluginId, StopLeft } from "./Snapshot.js"
 
 const Plugin = PluginId.fields
 const Service = { serviceId: Schema.String }
@@ -18,11 +18,13 @@ const doing = (kind: "listen" | "emit" | "contribute") => {
 }
 const howItIs = (x: Exclude<InactivePlugin, { readonly state: "waiting" }> | Extract<Blocker["provider"], { readonly state: "waiting" }>) => x.state === "failed" ? `failed: ${x.failure.message}` : `is ${x.state}`
 const blockedBy = ({ provider, serviceId }: Blocker) => `${serviceId}, ${provider ? `whose provider ${named(provider)} ${howItIs(provider)}` : "which nobody provides"}`
+const whyWaiting = ({ waitsFor }: { readonly waitsFor: ReadonlyArray<Blocker> }) => waitsFor.length === 0 ? "is waiting" : `waits for ${waitsFor.map(blockedBy).join("; and for ")}`
 /** Why a plugin does not run, after its name. */
 export const whyInactive = (x: InactivePlugin): string => {
-  if (x.state !== "waiting") return howItIs(x)
-  return x.waitsFor.length === 0 ? "is waiting" : `waits for ${x.waitsFor.map(blockedBy).join("; and for ")}`
+  return x.state === "waiting" ? whyWaiting(x) : howItIs(x)
 }
+/** Why a plugin that was to come up has not. */
+export const whyDown = (x: ReplaceRolledBack["failure"]): string => "phase" in x ? x.message : `it ${whyWaiting(x)}`
 /** What kept a plugin from stopping in time. */
 const heldUpBy = (leases: number) => {
   if (leases === 0) return "was still starting or stopping"
@@ -71,7 +73,7 @@ export type Refusal = Unattributed | ReasonRequired | AuditUnavailable | Operati
 /** The configuration fingerprinter gave no usable answer; `message` says why, without its own words. Nothing changed. */
 export class ConfigFingerprintUnavailable extends Schema.TaggedError<ConfigFingerprintUnavailable>()("ConfigFingerprintUnavailable", { operation: Mutation, message: Schema.String }) {}
 
-/** The definition breaks a rule of BEH-BR-003, or its manifest is none or says something else ("manifest: …"), or provides a service that its realm refuses ("non-isolated-provide-in-realm: <service>"), or means one of the "default" realm that `BridgerOptions.shared` does not list ("not-shared: <service>"); `reason` names the rule. Nothing was registered. */
+/** The definition breaks a rule of BEH-BR-003, or its manifest is none or says something else ("manifest: …"), or provides a service that its realm refuses ("non-isolated-provide-in-realm: <service>: …"), or means one of the "default" realm that `BridgerOptions.shared` does not list ("not-shared: <service>: …"); `reason` names the rule. Nothing was registered. */
 export class InvalidDefinition extends Schema.TaggedError<InvalidDefinition>()("InvalidDefinition", { id: Schema.String, reason: Schema.String }) {
   override get message() { return `the definition of plugin ${this.id} is refused: ${this.reason}` }
 }
@@ -87,7 +89,7 @@ export class DuplicatePlugin extends Schema.TaggedError<DuplicatePlugin>()("Dupl
 export class DuplicateProvider extends Schema.TaggedError<DuplicateProvider>()("DuplicateProvider", {
   serviceId: Schema.String, provider: Schema.Union([PluginId, Schema.Literal("base")])
 }) {
-  override get message() { return `${this.serviceId} is already provided by ${this.provider === "base" ? "the base of the host" : named(this.provider)}` }
+  override get message() { return `${this.serviceId} is already provided by ${this.provider === "base" ? "the base of the host" : `${named(this.provider)}: remove that first, or name the one that you want in a list for \`reconcile\`, which exchanges them`}` }
 }
 /** The plugins along the cycle, beginning with the one being installed. */
 export class DependencyCycle extends Schema.TaggedError<DependencyCycle>()("DependencyCycle", { path: Schema.Array(PluginId) }) {
@@ -102,12 +104,16 @@ export class IncompatibleContract extends Schema.TaggedError<IncompatibleContrac
   dependent: Schema.Union([PluginId, Schema.Struct({ registry: Schema.String })]),
   provider: Schema.Union([PluginId, Schema.Literals(["base", "application"])]),
   required: Schema.String, provided: Schema.optionalKey(Schema.String),
+  /** Of an extension point that takes only what was built with a version in that range, which that of the dependent is not. */
+  accepts: Schema.optionalKey(Schema.String),
   missingMethods: Schema.Array(Schema.String), mismatchedMethods: Schema.Array(Schema.String)
 }) {
   override get message() {
-    const wrong = [...this.missingMethods.map((name) => `without ${name}`), ...this.mismatchedMethods.map((name) => `with another ${name}`)]
+    const wrong = [...this.missingMethods.map((name) => `without ${name}`), ...this.mismatchedMethods.map((name) => `with another ${name}`), ...(this.accepts === undefined ? [] : [`which takes only what was built for ${this.accepts}`])]
     const provided = [this.provided ?? "it without a version", ...wrong].join(", ")
-    return `${dependentName(this.dependent)} requires ${this.serviceId} ${this.required}, but ${providerName(this.provider)} provides ${provided}`
+    // A registry says what it takes, and has no such list.
+    const hint = this.missingMethods.length > 0 && !("registry" in this.dependent) ? ": list in `sometimes` of its range what it can do without" : ""
+    return `${dependentName(this.dependent)} requires ${this.serviceId} ${this.required}, but ${providerName(this.provider)} provides ${provided}${hint}`
   }
 }
 /** The plugin `parentId` may not mount the plugin that would have been `childId`; `reason` says who says so. Nothing was registered. */
@@ -138,22 +144,21 @@ export class RealmInUse extends Schema.TaggedError<RealmInUse>()("RealmInUse", {
 export class InvalidRealm extends Schema.TaggedError<InvalidRealm>()("InvalidRealm", { id: Schema.String, reason: Schema.String }) {
   override get message() { return `realm ${this.id} is refused: ${this.reason}` }
 }
-export type InstallError = UnknownRealm | InvalidDefinition | IncompatibleEngine | DuplicatePlugin | DuplicateProvider | DependencyCycle | IncompatibleContract
-/** The new definition was refused, for the reason `install` would give. The plugin runs on, unchanged. */
-export class ReplaceError extends Schema.TaggedError<ReplaceError>()("ReplaceError", {
-  ...Plugin, cause: Schema.Union([InvalidDefinition, IncompatibleEngine, DuplicatePlugin, DuplicateProvider, DependencyCycle, IncompatibleContract])
-}) {
-  override get message() { return `${named(this)} is not replaced: ${this.cause.message}` }
-}
-/** The new definition failed, and the one to fall back to was put in its place. "failed": that did not work either, and `message` says why. */
+/** Why a definition is not taken: it is wrong in itself, or does not fit what is installed. A plugin that it was to replace runs on, unchanged. */
+export type DefinitionError = InvalidDefinition | IncompatibleEngine | DuplicatePlugin | DuplicateProvider | DependencyCycle | IncompatibleContract
+/** The new definition failed to start, or waits for what nobody brings, and the one to fall back to was put in its place. "failed": that did not work either, and `message` says why. */
 export class ReplaceRolledBack extends Schema.TaggedError<ReplaceRolledBack>()("ReplaceRolledBack", {
-  ...Plugin, failure: Failure,
+  ...Plugin,
+  /** How the new build failed, or for what the plugin waits: a service that nobody is about to bring. */
+  failure: Schema.Union([Failure, Schema.Struct({ state: Schema.Literal("waiting"), waitsFor: Schema.Array(Blocker) })]),
   rollback: Schema.Union([Schema.Struct({ state: Schema.Literal("restored") }), Schema.Struct({ state: Schema.Literal("failed"), message: Schema.String })])
 }) {
-  override get message() { return `${named(this)} failed ${this.rollback.state === "restored" ? "and was rolled back" : `and could not be rolled back (${this.rollback.message})`}: ${this.failure.message}` }
+  override get message() { return `${named(this)} ${"phase" in this.failure ? "failed" : "did not start"} ${this.rollback.state === "restored" ? "and was rolled back" : `and could not be rolled back (${this.rollback.message})`}: ${whyDown(this.failure)}` }
 }
-/** The configuration does not fit the plugin's schema, or could not be read. `message` names paths and what they expect, never a value. */
-export class ConfigInvalid extends Schema.TaggedError<ConfigInvalid>()("ConfigInvalid", { ...Plugin, message: Schema.String }) {}
+/** The configuration does not fit the plugin's schema, or could not be read. `reason` names paths and what they expect, never a value. */
+export class ConfigInvalid extends Schema.TaggedError<ConfigInvalid>()("ConfigInvalid", { ...Plugin, reason: Schema.String }) {
+  override get message() { return `the configuration of ${named(this)} is refused: ${this.reason}` }
+}
 /**
  * Not possible now, and nothing changed. `pending` is what stands in the way: the operation in flight, "disabled",
  * "cleanup-failure" (only `retryCleanup` and `remove` are left) or "dependency-loss" (a stop that belongs to a provider's
@@ -164,7 +169,20 @@ export class ConfigInvalid extends Schema.TaggedError<ConfigInvalid>()("ConfigIn
 export class Conflict extends Schema.TaggedError<Conflict>()("Conflict", {
   ...Plugin, pending: Schema.Literals([...Operation.literals, "disabled", "cleanup-failure", "dependency-loss", "runtime-failure", "not-parked", "provider-stopping", "not-cleanup-failed", "activation-over"])
 }) {
-  override get message() { return `not possible for ${named(this)} now (pending: ${this.pending})` }
+  override get message() { return `not possible for ${named(this)} now: ${inTheWay(this.pending)} (${this.pending})` }
+}
+const inTheWay = (pending: Conflict["pending"]): string => {
+  switch (pending) {
+    case "disabled": return "it is disabled, so call `enable` first"
+    case "cleanup-failure": return "its cleanup has failed, so call `retryCleanup` or `remove`"
+    case "not-cleanup-failed": return "its cleanup has not failed"
+    case "not-parked": return "none of its stops is parked"
+    case "dependency-loss": return "it stops with a provider that is on its way out"
+    case "provider-stopping": return "its provider stops, so end that first"
+    case "runtime-failure": return "it has broken, and stops"
+    case "activation-over": return "that run of it is over"
+    default: return `a call of \`${pending}\` is not done yet`
+  }
 }
 /** A later, stronger operation took this one over: what this call asked for will not happen. */
 export class Superseded extends Schema.TaggedError<Superseded>()("Superseded", Plugin) {
@@ -181,15 +199,29 @@ export class CleanupError extends Schema.TaggedError<CleanupError>()("CleanupErr
 export class DrainTimeout extends Schema.TaggedError<DrainTimeout>()("DrainTimeout", { ...Plugin, leases: Schema.Natural, target: Schema.optionalKey(PluginId), stop: StopLeft }) {
   override get message(): string { return `${named(this)} ${heldUpBy(this.leases)} when the time was up: ${named(this.target ?? this)} ${leftAs(this.stop)}` }
 }
+/** What an active provider has, where the key asks for something else. `required` is a range. */
+export const OtherVersion = Schema.Struct({ state: Schema.Literal("other-version"), of: Schema.Union([PluginId, Schema.Literal("base")]), required: Schema.String, provided: Schema.optionalKey(Schema.String) })
+export type OtherVersion = typeof OtherVersion.Type
 /**
  * No active plugin provides the service now. `provider`: the plugin that would, and why it was not active at that moment. Absent when none
- * is installed that provides it to the realm of the caller, whatever other realms have, and when the host closes.
+ * is installed that provides it to the realm of the caller, whatever other realms have. With "other-version" it
+ * is active, or a base service, but not in a version that the key accepts.
  */
 export class ServiceUnavailable extends Schema.TaggedError<ServiceUnavailable>()("ServiceUnavailable", {
-  ...Service, provider: Schema.optionalKey(InactivePlugin)
+  ...Service, provider: Schema.optionalKey(Schema.Union([InactivePlugin, OtherVersion])),
+  /** That of the call, unless it is "default". */
+  realm: Schema.optionalKey(Schema.String)
 }) {
-  override get message() { return `${this.serviceId} is not available${this.provider ? `: ${named(this.provider)}, which provides it, ${whyInactive(this.provider)}` : ""}` }
+  override get message() {
+    const { provider, realm, serviceId } = this
+    const missing = `${serviceId} is not available${realm === undefined || realm === "default" ? "" : ` in realm ${realm}`}`
+    if (!provider) return `${missing}: nobody provides it`
+    if (provider.state === "other-version") return `${serviceId} ${provider.required} is not available${realm === undefined || realm === "default" ? "" : ` in realm ${realm}`}: ${providerName(provider.of)} provides ${provider.provided ?? "it without a version"}`
+    return `${missing}: ${named(provider)}, which provides it, ${whyInactive(provider)}${isOnItsWay(provider) ? ": give the call `waitFor`, or call `requireActive` first" : ""}`
+  }
 }
+/** Nobody has to do anything but wait. */
+const isOnItsWay = (x: InactivePlugin): boolean => x.state === "starting" || (x.state === "waiting" && x.waitsFor.length > 0 && x.waitsFor.every(({ provider }) => provider?.state === "starting"))
 /**
  * The service is there, but its provider declares it under another key object of the same id: usually a package that is
  * bundled twice, whose copies may differ in type. The other key is that of the caller, or of an interception that the plugin has for the service.
@@ -200,6 +232,10 @@ export class KeyMismatch extends Schema.TaggedError<KeyMismatch>()("KeyMismatch"
 /** What a lease is on. The host itself holds a `listener` (by its event) while it runs, and a `plugin` while it checks its health; no caller gets an error about those. */
 export const Leased = Schema.Struct({ kind: Schema.Literals(["service", "contribution", "generation", "listener", "plugin"]), id: Schema.String })
 export type Leased = typeof Leased.Type
+/** A defect: a service was called after its plugin had closed. Whoever called it has kept it for longer than `use` or the scope of `lease` lasts, or than its own plugin runs. */
+export class ServiceEnded extends Schema.TaggedError<ServiceEnded>()("ServiceEnded", { ...Service, provider: PluginId }) {
+  override get message() { return `${this.serviceId} was called after ${named(this.provider)}, which provided it, had stopped: do not keep a service, but call it inside use, or hold it with lease` }
+}
 /** The callback was interrupted because what it used had to go: the provider of the service, the contribution, or that value of the generation. What the callback did outside the program is not undone. */
 export class LeaseRevoked extends Schema.TaggedError<LeaseRevoked>()("LeaseRevoked", { of: Leased }) {
   override get message() { return `${this.of.kind} ${this.of.id} had to go, so the callback was interrupted` }
@@ -226,12 +262,16 @@ export class AdmissionClosed extends Schema.TaggedError<AdmissionClosed>()("Admi
   override get message() { return `generation ${this.name} takes no callers now` }
 }
 /** The registry has no contribution with this id now. */
-export class ContributionUnavailable extends Schema.TaggedError<ContributionUnavailable>()("ContributionUnavailable", { id: Schema.String }) {
-  override get message() { return `there is no contribution ${this.id} now` }
+export class ContributionUnavailable extends Schema.TaggedError<ContributionUnavailable>()("ContributionUnavailable", {
+  id: Schema.String,
+  /** Of a `Broker`, whose name `id` is then: the implementation that its `select` chose. */
+  chosen: Schema.optionalKey(Schema.String)
+}) {
+  override get message() { return this.chosen === undefined ? `there is no contribution ${this.id} now` : `there is no implementation ${this.chosen} of ${this.id} now` }
 }
 
 /** Why there is no lease. */
-export type LeaseError = ServiceUnavailable | KeyMismatch | ResolutionRefused
+export type LeaseError = HostClosed | ServiceUnavailable | KeyMismatch | ResolutionRefused
 /** Why a callback did not run, or not to its end. */
 export type UseError = LeaseError | LeaseRevoked | LeaseTimeout
 
@@ -245,9 +285,11 @@ const Uninstalled = Schema.Struct({ ...Plugin, state: Schema.Literal("uninstalle
 const whyAbsent = (x: InactivePlugin | typeof Uninstalled.Type) => x.state === "uninstalled" ? "is not installed" : whyInactive(x)
 /** Not all of the named plugins are active. `plugins`: those that are not, and why; for a group its members. "uninstalled": there is none of that name. */
 export class NotActive extends Schema.TaggedError<NotActive>()("NotActive", {
-  plugins: Schema.Array(Schema.Union([InactivePlugin, Uninstalled])).check(Schema.isMinLength(1))
+  plugins: Schema.Array(Schema.Union([InactivePlugin, Uninstalled])).check(Schema.isMinLength(1)),
+  /** The `timeout` has passed, and one of them was still on its way. Otherwise they stay as they are until somebody does something. */
+  timedOut: Schema.Boolean
 }) {
-  override get message() { return this.plugins.map((x) => `${named(x)} ${whyAbsent(x)}`).join("; ") }
+  override get message() { return `${this.plugins.map((x) => `${named(x)} ${whyAbsent(x)}`).join("; ")}${this.timedOut ? ", and the time to wait is up" : ""}` }
 }
 /**
  * Nobody was asked, and nothing is allowed: the event has `requiredFrom`, and these plugins have no rule that hears the dispatch.
@@ -257,9 +299,6 @@ export class RuleMissing extends Schema.TaggedError<RuleMissing>()("RuleMissing"
   event: Schema.String, plugins: Schema.Array(Schema.Union([InactivePlugin, Uninstalled, Schema.Struct({ ...Plugin, state: Schema.Literal("active") })])).check(Schema.isMinLength(1))
 }) {
   override get message() { return `event ${this.event} lacks a rule that it requires: ${this.plugins.map((x) => `${named(x)} ${x.state === "active" ? "does not listen" : whyAbsent(x)}`).join("; ")}` }
-}
-export class IdleTimeout extends Schema.TaggedError<IdleTimeout>()("IdleTimeout", { snapshot: HostSnapshot }) {
-  override get message() { return `the host was not idle in time: ${this.snapshot.plugins.filter(isMoving).map((plugin) => `${named(plugin)} is ${plugin.state}`).join(", ") || "it is now"}` }
 }
 /** `ids`: those that still build, stop or wait for one that does. */
 export class SettleTimeout extends Schema.TaggedError<SettleTimeout>()("SettleTimeout", { ids: Schema.Array(PluginId) }) {
@@ -272,17 +311,35 @@ export class WouldDeadlock extends Schema.TaggedError<WouldDeadlock>()("WouldDea
 export type RemoveError = Refusal | UnknownPlugin | CleanupError | DrainTimeout | WouldDeadlock | HostClosed
 /** Of `restart` and `disable`. */
 export type StopError = RemoveError | Conflict | Superseded
+/** Of `install`. That of a `RealmHandle` can fail with `UnknownRealm` besides. */
+export type InstallError = Refusal | DefinitionError | ConfigInvalid | ConfigFingerprintUnavailable | HostClosed
+/** Of a plugin that mounts a child, itself or as a group. */
+export type ChildInstallError = DefinitionError | UnknownRealm | ConfigInvalid | Conflict | HostClosed | ChildNotAllowed
 /** Of any operation. Which of them one can fail with follows from its row in the tables of behaviour 08. */
-export type OperationError = StopError | ReplaceError | ReplaceRolledBack | ConfigInvalid | ConfigFingerprintUnavailable | InstallError
+export type OperationError = StopError | ReplaceRolledBack | ConfigInvalid | ConfigFingerprintUnavailable | UnknownRealm | DefinitionError
 
 /** The host did not take a change back: another call has changed the plugin since, or removed it. */
 export class ChangedSinceApply extends Schema.TaggedError<ChangedSinceApply>()("ChangedSinceApply", Plugin) {
   override get message() { return `another call has changed ${named(this)} meanwhile` }
 }
+/** The plugin that the list names was not installed by a list of this scope, so it is not for this one to change. `list`: the scope of the list. */
+export class NotOwned extends Schema.TaggedError<NotOwned>()("NotOwned", {
+  ...Plugin, list: Schema.String,
+  owner: Schema.Union([Schema.Struct({ by: Schema.Literal("install") }), Schema.Struct({ by: Schema.Literal("list"), scope: Schema.String }), Schema.Struct({ by: Schema.Literal("plugin"), id: Schema.String })])
+}) {
+  override get message() { return `${named(this)} is not for a list of scope ${this.list} to change: ${installedBy(this.owner)}` }
+}
+const installedBy = (owner: NotOwned["owner"]) => {
+  switch (owner.by) {
+    case "install": return "a call of `install` brought it, so remove it first, or leave it out of the list"
+    case "list": return `a list of scope ${owner.scope} brought it, so name that scope, or leave it out`
+    case "plugin": return `plugin ${owner.id} mounts it`
+  }
+}
 /** Why one plugin of a list is not as the list wants it, or not as it was before. */
 const EntryReason = Schema.Union([
   Unattributed, ReasonRequired, AuditUnavailable, OperationRejected, HostClosed, UnknownRealm, UnknownPlugin, Conflict, Superseded, CleanupError, DrainTimeout, WouldDeadlock, PolicyMismatch, ConfigInvalid, ConfigFingerprintUnavailable,
-  InvalidDefinition, IncompatibleEngine, DuplicatePlugin, DuplicateProvider, DependencyCycle, IncompatibleContract, ActivationFailed, NotActive, ChangedSinceApply
+  InvalidDefinition, IncompatibleEngine, DuplicatePlugin, DuplicateProvider, DependencyCycle, IncompatibleContract, ActivationFailed, NotActive, NotOwned, ChangedSinceApply
 ])
 const Applied = Schema.Struct({ ...Plugin, action: ListOperation })
 const OfApply = {
@@ -298,7 +355,11 @@ const whatFailed = (failed: ReadonlyArray<PluginId & { readonly reason: { readon
 export class EntriesRejected extends Schema.TaggedError<EntriesRejected>()("EntriesRejected", { rejected: Schema.Array(Schema.Struct({ ...Plugin, reason: EntryReason })).check(Schema.isMinLength(1)) }) {
   override get message() { return `the list was not applied as a whole: ${whatFailed(this.rejected, [])}` }
 }
-/** A `reconcile` with `atomic` did not get all that the list wants, and every plugin is again what it was before. Those that had stopped have started afresh, or will. */
+/** `removeAll` could not remove these, and why. All others are gone. */
+export class RemoveAllFailed extends Schema.TaggedError<RemoveAllFailed>()("RemoveAllFailed", { failed: Schema.Array(Schema.Struct({ ...Plugin, reason: EntryReason })).check(Schema.isMinLength(1)) }) {
+  override get message() { return `not all plugins were removed: ${whatFailed(this.failed, [])}` }
+}
+/** A `reconcile` with `atomic` did not get all that the list wants, and every plugin is again what it was before. Those that had stopped have started afresh by now, or cannot. */
 export class ApplyRolledBack extends Schema.TaggedError<ApplyRolledBack>()("ApplyRolledBack", OfApply) {
   override get message() { return `the list was not applied: ${whatFailed(this.failed, this.undone)}` }
 }
@@ -358,3 +419,12 @@ export class DuplicateAnnotationKey extends Schema.TaggedError<DuplicateAnnotati
 export class MonotonicAnnotation extends Schema.TaggedError<MonotonicAnnotation>()("MonotonicAnnotation", { id: Schema.String }) {
   override get message() { return `annotation ${this.id} can only be combined, never replaced or removed` }
 }
+
+const isTaggedAs = (tags: ReadonlySet<string>, error: unknown): boolean => Predicate.hasProperty(error, "_tag") && typeof error._tag === "string" && tags.has(error._tag)
+const REFUSALS: Record<Refusal["_tag"], true> = { Unattributed: true, ReasonRequired: true, AuditUnavailable: true, OperationRejected: true }
+const DEFINITIONS: Record<DefinitionError["_tag"], true> = { InvalidDefinition: true, IncompatibleEngine: true, DuplicatePlugin: true, DuplicateProvider: true, DependencyCycle: true, IncompatibleContract: true }
+const refusals = new Set(Object.keys(REFUSALS)), definitions = new Set(Object.keys(DEFINITIONS))
+/** Whether the call was not allowed, or nobody could be asked or told of it: `Effect.catchIf(isRefusal, …)`. */
+export const isRefusal = (error: unknown): error is Refusal => isTaggedAs(refusals, error)
+/** Whether a definition was not taken: `Effect.catchIf(isDefinitionError, …)`. */
+export const isDefinitionError = (error: unknown): error is DefinitionError => isTaggedAs(definitions, error)

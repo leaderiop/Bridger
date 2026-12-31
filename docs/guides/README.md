@@ -23,7 +23,8 @@ library documentation.
 | Guide | For | Time |
 | ----- | --- | ---- |
 | [Bridger in 5 minutes](./bridger-in-5-minutes.md) | everyone | 5 minutes |
-| [Plugin author guide](./plugin-author-guide.md) | people writing in-process plugins with Effect | 30 minutes |
+| [Plugin author guide](./plugin-author-guide.md) | people writing in-process plugins with Effect | 25 minutes |
+| [Hosting plugins](./hosting-guide.md) | people who build an application out of plugins | 20 minutes |
 | [Lazy plugins](./lazy-plugins.md) | people whose application has big or rarely used plugins | 10 minutes |
 | [Planned](./planned.md) | anyone who misses something | 2 minutes |
 | [Partner SDK guide](./partner-sdk-guide.md) | partners implementing a contract, without Effect | 15 minutes |
@@ -35,11 +36,11 @@ library documentation.
 
 | Persona | You are | Read | Then the specification |
 | ------- | ------- | ---- | ---------------------- |
-| **App author** | You assemble a product from plugins: build a host, install plugins, wire realms and configuration | [5 minutes](./bridger-in-5-minutes.md), the "Hosting" section of the [plugin author guide](./plugin-author-guide.md#hosting-plugins-in-an-application) | core [overview](../../references/core/overview.md), behaviours 02–13, 18 (reconcile) |
+| **App author** | You assemble a product from plugins: build a host, install plugins, wire realms and configuration | [5 minutes](./bridger-in-5-minutes.md), [hosting plugins](./hosting-guide.md) | core [overview](../../references/core/overview.md), behaviours 02–13, 18 (reconcile) |
 | **Plugin author** | You write first-party plugins that run in the host's process | [plugin author guide](./plugin-author-guide.md) | core [01 — Plugin definition](../../references/core/behaviors/01-plugin-definition.md), 09, 14–20; kit [02 — Test harness](../../references/kit/behaviors/02-plugin-test.md) |
 | **Partner** | You implement a published contract for someone else's product; your code runs behind a transport, never in the host's runtime | [partner SDK guide](./partner-sdk-guide.md) | kit [05 — Promise SDK](../../references/kit/behaviors/05-promise-sdk.md), [03 — Conformance](../../references/kit/behaviors/03-conformance-kits.md); [remote companion](../../references/remote/invariants.md); partner UI: [EFFECT-UI-PLUGINS.md §3.7](../EFFECT-UI-PLUGINS.md) |
-| **Operator** | You run hosts: watch state, find why a plugin waits, roll out changes | the "Inspecting a host" section of the [plugin author guide](./plugin-author-guide.md#inspecting-a-host), [replacing a plugin](./plugin-author-guide.md#replacing-a-plugin-with-a-way-back), [error catalog](./error-catalog.md) | kit [06 — Devtools](../../references/kit/behaviors/06-devtools-inspector.md); core 13 (observability), 18 (reconcile) |
-| **Regulated user** | You must show who changed the system, when, why, with what approval | the "Attribution and audit" section of the [plugin author guide](./plugin-author-guide.md#attribution-and-audit) | core [README — honest-claims rule](../../references/core/README.md#the-honest-claims-rule), behaviours 22–25, [GxP documents](../../references/core/gxp/01-regulatory-scope.md) |
+| **Operator** | You run hosts: watch state, find why a plugin waits, roll out changes | [inspecting a host](./hosting-guide.md#inspecting-a-host), [replacing a plugin](./hosting-guide.md#replacing-a-plugin-with-a-way-back), [error catalog](./error-catalog.md) | kit [06 — Devtools](../../references/kit/behaviors/06-devtools-inspector.md); core 13 (observability), 18 (reconcile) |
+| **Regulated user** | You must show who changed the system, when, why, with what approval | [attribution and audit](./hosting-guide.md#attribution-and-audit) | core [README — honest-claims rule](../../references/core/README.md#the-honest-claims-rule), behaviours 22–25, [GxP documents](../../references/core/gxp/01-regulatory-scope.md) |
 
 ## Three rules that shape everything
 
@@ -63,4 +64,4 @@ Change log: 2026-12-01, UI layer moved to Effect UI (ADR-KT-006) — partner per
 
 Change log: 2026-12-29 — the two starting pages are about the packages, and [planned](./planned.md) is new. [Lazy plugins](./lazy-plugins.md) is new.
 
-Change log: 2026-12-30 — the [cookbook](./cookbook/README.md) is about the packages; the plugin author guide has a section on [versions of a service](./plugin-author-guide.md#versions-of-a-service), and no longer says to list in `requires` what only a method uses. It also has sections on [replacing a plugin with a way back](./plugin-author-guide.md#replacing-a-plugin-with-a-way-back) and on [the kinds of event](./plugin-author-guide.md#which-kind-of-event), and [5 minutes](./bridger-in-5-minutes.md) says what to install and how to run it.
+Change log: 2026-12-30 — the [cookbook](./cookbook/README.md) is about the packages; the plugin author guide has a section on [versions of a service](./plugin-author-guide.md#versions-of-a-service), and no longer says to list in `requires` what only a method uses. It also has sections on [replacing a plugin with a way back](./hosting-guide.md#replacing-a-plugin-with-a-way-back) and on [the kinds of event](./plugin-author-guide.md#which-kind-of-event), and [5 minutes](./bridger-in-5-minutes.md) says what to install and how to run it.

@@ -1,9 +1,23 @@
 // What a plugin says of itself as data, for whoever decides about it before any code of it runs (references/core behaviour 27; ADR-BR-041). Pure: it asks no host.
 import { Equal } from "effect"
 import { byCodeUnit } from "./internal/byCodeUnit.js"
-import type { PluginManifest } from "./internal/manifest.js"
+import { manifestProblem, type PluginManifest } from "./internal/manifest.js"
+import { manifestOf, type ManifestDetails } from "./internal/manifestOf.js"
+import type { Any, Declared } from "./Plugin.js"
 
 export { LazyTrigger, PluginManifest, type ManifestData } from "./internal/manifest.js"
+export type { ManifestDetails } from "./internal/manifestOf.js"
+
+/**
+ * The manifest of a plugin, from its definition: plain JSON, to write to a file when the package is built, or to compare with that file in a
+ * test. What the definition `declares` is in it, and `details` go before that. The definition needs a `meta.version`. For the plugin installed by `Plugin.lazy` this has to run where the code is, not in the application.
+ */
+export const of = (plugin: Declared & Pick<Any, "config" | "volatile">, details: ManifestDetails = {}): PluginManifest => {
+  if (plugin.meta?.version === undefined) throw new Error(`Manifest.of: plugin ${plugin.id} has no meta.version`)
+  const manifest = manifestOf(plugin, details), problem = manifestProblem(manifest)
+  if (problem !== undefined) throw new Error(`Manifest.of: plugin ${plugin.id}: ${problem}`)
+  return manifest
+}
 
 /** Something in a manifest, by its path, such as "requested.egress", that is not as it was. */
 export interface ConsentChange {

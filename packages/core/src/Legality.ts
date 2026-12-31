@@ -8,7 +8,9 @@ import type { Operation, StopLeft } from "./Snapshot.js"
 export type Start = "enable" | "retry"
 /** Every operation that names an installed plugin, but `abort`, which waits for nothing: `verdictOnAbort`. */
 export type Asked = Request | { readonly operation: Start | "retryCleanup" }
-export const isStop = (asked: Asked): asked is Request => {
+/** The same as a call gives it: a `replace` may leave the configuration to what the plugin has once it is decided. */
+export type Given = Asked | (Omit<Replacing, "config"> & { readonly config: "current" })
+export const isStop = (asked: Pick<Asked, "operation">): asked is Request => {
   switch (asked.operation) {
     case "remove": case "replace": case "restart": case "reconfigure": case "disable": return true
     case "enable": case "retry": case "retryCleanup": return false

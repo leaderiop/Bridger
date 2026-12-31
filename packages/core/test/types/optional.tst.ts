@@ -29,13 +29,17 @@ test("use keeps the errors and needs of the callback, and does not need the serv
   expect(db.use(() => Effect.andThen(Mail, Effect.fail("no" as const)), { timeout: "1 second" })).type.toBe<Effect.Effect<Option.Option<never>, "no" | KeyMismatch | LeaseRevoked | LeaseTimeout, Mail>>()
 })
 test("whenAvailable gives each run the services it names and a scope, and nothing else", () => {
-  runtime.whenAvailable({ db, mail }, (services) => {
+  runtime.whenAvailable({ db: Db, mail: Mail }, (services) => {
     expect(services).type.toBe<{ readonly db: { readonly query: Effect.Effect<number> }; readonly mail: string }>()
     return Effect.void
   })
-  const start = () => runtime.whenAvailable({ db }, () => Effect.scope)
-  expect(start).type.toBe<() => Effect.Effect<void, never, Scope.Scope>>()
-  expect(runtime.whenAvailable).type.not.toBeCallableWith({ db: Db }, () => Effect.void)
-  expect(runtime.whenAvailable).type.not.toBeCallableWith({ db }, () => Mail)
+  const start = () => runtime.whenAvailable({ db: Db }, () => Effect.scope)
+  expect(start).type.toBe<() => Effect.Effect<void, never, Scope.Scope | Plugin.Optional<Db>>>()
+  expect(runtime.whenAvailable).type.not.toBeCallableWith({ db }, () => Effect.void)
+  expect(runtime.whenAvailable).type.not.toBeCallableWith({ db: Db }, () => Mail)
   expect(runtime.whenAvailable).type.not.toBeCallableWith({ db }, () => Effect.void, { onFailure: "retry" })
+})
+
+test("an attempt has none of the errors of a lease", () => {
+  expect(db.attempt((x) => Effect.andThen(x.query, Effect.fail("no" as const)), { timeout: "1 second" })).type.toBe<Effect.Effect<Option.Option<never>, "no">>()
 })

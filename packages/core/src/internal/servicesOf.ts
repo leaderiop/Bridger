@@ -21,12 +21,9 @@ export interface OptionalService<out S> {
   readonly isThere: Effect.Effect<boolean>
   /** `Host.use`, but none, without running `run`, when the service is not there. One under another key object is there: that fails with `KeyMismatch`. */
   readonly use: <A, E, R>(run: (service: S) => Effect.Effect<A, E, R>, options?: { readonly timeout?: Duration.Input }) => Effect.Effect<Option.Option<A>, E | KeyMismatch | LeaseRevoked | LeaseTimeout, R>
+  /**
+   * `use` for what may as well not happen, such as a notification: none also when the service leaves in the middle of it or `timeout` has passed, though `run` may
+   * have done a part by then. It fails with what `run` fails with and nothing else, so a method can call it as it is. A service under another key object is a defect.
+   */
+  readonly attempt: <A, E, R>(run: (service: S) => Effect.Effect<A, E, R>, options?: { readonly timeout?: Duration.Input }) => Effect.Effect<Option.Option<A>, E, R>
 }
-export type NamedOptionals = Readonly<Record<string, OptionalService<unknown>>>
-/** `Read`, by way of `Plugin.Optional`; the same caution applies. */
-interface ReadOptional extends Struct.Lambda {
-  <S>(service: OptionalService<S>): S
-  readonly "~lambda.out": this["~lambda.in"] extends OptionalService<infer S> ? S : never
-}
-export type OptionalServicesOf<K extends NamedOptionals> = { [N in keyof K]: Struct.Apply<ReadOptional, K[N]> }
-export const optionalServicesOf = <K extends NamedOptionals>(services: K, get: Get): OptionalServicesOf<K> => Struct.map(services, Struct.lambda<ReadOptional>(({ key }) => get(key)))

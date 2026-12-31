@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-BEH-13                                               |
-> | Revision       | 0.39                                                         |
+> | Revision       | 0.40                                                         |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.39 (2026-12-30): decisions with `Proposals.decide` in place of hook points (CCR-BR-148)<br>0.38 (2026-12-29): `interceptions`, `mandatoryInterceptions`, `interceptionCatalog`, `mandatoryInterceptionIds` (CCR-BR-136)<br>0.37 (2026-12-29): BEH-BR-118: a contract is shown with its schemas (CCR-BR-135)<br>0.36 (2026-12-29): BEH-BR-120: `plugin-stalled.waitsFor`, and a warning in the log (CCR-BR-127)<br>0.35 (2026-12-29): BEH-BR-119: `source` "host" of an interception (CCR-BR-126)<br>0.34 (2026-12-29): `reconcile-partial` names the realm of the list (CCR-BR-122)<br>0.34 (2026-12-29): BEH-BR-114: `stop` of `drain-timeout`, and `stop-aborted` for each stop that a call out of time undoes; BEH-BR-117: outcome "undone"; BEH-BR-118: an inspection has the fields of the snapshot entry (CCR-BR-109)<br>0.33 (2026-12-29): `resolution-refused` has no `plugin` for the application (CCR-BR-108)<br>0.32 (2026-12-29): Source: an inspection's `contributions` exists (CCR-BR-103)<br>0.31 (2026-12-29): BEH-BR-113: `reason` and `failure` go with the state that `state-changed` leads to (CCR-BR-081)<br>0.30 (2026-12-29): `unmount` belongs to the handle of a child (CCR-BR-078)<br>0.29 (2026-12-28): Source: `Revisions.ts` and `Observation.ts` (CCR-BR-070)<br>0.28 (2026-12-28): BEH-BR-116 a step of the host that dies is rescued (CCR-BR-066)<br>0.27 (2026-12-28): BEH-BR-116 what kills a step of the host is logged (CCR-BR-065)<br>0.26 (2026-12-28): Source: `children` of an inspection and the `stop-resumed` origins "sub-scope" and "unmount" exist; the trigger of a child's removal (CCR-BR-063)<br>0.25 (2026-12-28): Source: the inspection's `whenAvailable` exists (CCR-BR-062)<br>0.24 (2026-12-28): Source: `listener-failed`, `listener-overflow` and the inspection's `listeners` exist; the bus has no registries to silence (CCR-BR-061)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-13) |
+> | Change History | 0.40 (2026-12-30): BEH-BR-114: `contributions-missing`; BEH-BR-118: `registries` and `configFrom` (CCR-BR-156)<br>0.39 (2026-12-30): decisions with `Proposals.decide` in place of hook points (CCR-BR-148)<br>0.38 (2026-12-29): `interceptions`, `mandatoryInterceptions`, `interceptionCatalog`, `mandatoryInterceptionIds` (CCR-BR-136)<br>0.37 (2026-12-29): BEH-BR-118: a contract is shown with its schemas (CCR-BR-135)<br>0.36 (2026-12-29): BEH-BR-120: `plugin-stalled.waitsFor`, and a warning in the log (CCR-BR-127)<br>0.35 (2026-12-29): BEH-BR-119: `source` "host" of an interception (CCR-BR-126)<br>0.34 (2026-12-29): `reconcile-partial` names the realm of the list (CCR-BR-122)<br>0.34 (2026-12-29): BEH-BR-114: `stop` of `drain-timeout`, and `stop-aborted` for each stop that a call out of time undoes; BEH-BR-117: outcome "undone"; BEH-BR-118: an inspection has the fields of the snapshot entry (CCR-BR-109)<br>0.33 (2026-12-29): `resolution-refused` has no `plugin` for the application (CCR-BR-108)<br>0.32 (2026-12-29): Source: an inspection's `contributions` exists (CCR-BR-103)<br>0.31 (2026-12-29): BEH-BR-113: `reason` and `failure` go with the state that `state-changed` leads to (CCR-BR-081)<br>0.30 (2026-12-29): `unmount` belongs to the handle of a child (CCR-BR-078)<br>0.29 (2026-12-28): Source: `Revisions.ts` and `Observation.ts` (CCR-BR-070)<br>0.28 (2026-12-28): BEH-BR-116 a step of the host that dies is rescued (CCR-BR-066)<br>0.27 (2026-12-28): BEH-BR-116 what kills a step of the host is logged (CCR-BR-065)<br>0.26 (2026-12-28): Source: `children` of an inspection and the `stop-resumed` origins "sub-scope" and "unmount" exist; the trigger of a child's removal (CCR-BR-063)<br>0.25 (2026-12-28): Source: the inspection's `whenAvailable` exists (CCR-BR-062)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-13) |
 
 ---
 
@@ -127,6 +127,7 @@ type HostEvent = HostEventCommon & (
   | { readonly type: "config-rejected"; readonly message: string }
   | { readonly type: "config-updated"; readonly paths: readonly string[] }
   | { readonly type: "plugin-stalled"; readonly missingServiceIds: readonly ServiceId[]; readonly waitsFor: readonly Blocker[] }
+  | { readonly type: "contributions-missing"; readonly contributions: readonly { readonly registry: string; readonly id: string }[] }   // 27, BEH-BR-250
   | { readonly type: "build-flapping"; readonly discardedFailures: number }   // BEH-BR-039
   | { readonly type: "listener-failed"; readonly event: string; readonly listenerId: string; readonly message: string }   // `plugin`: the owner, when the listener has one (16, BEH-BR-141)
   | { readonly type: "listener-overflow"; readonly event: string; readonly listenerId: string; readonly bound: number; readonly dropped: number; readonly ended?: true }   // 16, BEH-BR-141
@@ -165,7 +166,7 @@ REQUIREMENT: `plugin-installed` MUST carry the state in which the plugin is
              stop of the host itself ended, and "provider-return" when the
              plugin's last missing service appeared, with `causeSeq` the
              `state-changed` of the provider that became `active`. An event
-             that changes nothing a snapshot shows (`plugin-stalled`,
+             that changes nothing a snapshot shows (`plugin-stalled`, `contributions-missing`,
              `config-rejected`, the `build-finished` of a failed build)
              carries the revision current at that moment and causes none.
 ```
@@ -483,6 +484,8 @@ interface PluginInspection {
   readonly leases: number
   readonly interceptions: readonly { readonly key: ServiceId; readonly source: "host" | "realm" | "install" | "inherited" | "mandatory"; readonly id?: string }[]   // 17, BEH-BR-151, 28, BEH-BR-261
   readonly contributions: readonly { readonly registry: string; readonly id: string }[]
+  readonly registries: readonly string[]                                              // the names of those that it has made itself
+  readonly configFrom: "caller" | "source" | "none" | "unknown"                      // never the value; unknown: its code is not loaded
   readonly resources: readonly { readonly label: string; readonly irreversible?: true; readonly state: "held" | "release-failed" }[]   // BEH-BR-119; partial by design
   readonly lastBuildMs?: number
   readonly parked: boolean                                                            // the plugin's stop is parked (BEH-BR-074)

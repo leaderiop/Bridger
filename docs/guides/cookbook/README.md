@@ -12,4 +12,4 @@ and compares what it prints with the page.
 6. [Replace a plugin and keep its state](./06-keep-state.md)
 7. [Test a failing activation](./07-failing-activation.md)
 
-The guides: [Bridger in 5 minutes](../bridger-in-5-minutes.md), [Plugin author guide](../plugin-author-guide.md).
+The guides: [Bridger in 5 minutes](../bridger-in-5-minutes.md), [Plugin author guide](../plugin-author-guide.md), [Hosting plugins](../hosting-guide.md).

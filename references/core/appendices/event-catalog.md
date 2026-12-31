@@ -30,6 +30,7 @@ Each event has exactly one dispatch mode (BEH-BR-138). Declarations are those of
 | `billing/paid` | `emit` | `references/core/behaviors/16-event-bus.md`, `references/core/decisions/020-typed-event-bus.md` |
 | `billing/posting` | `check` | `references/core/behaviors/16-event-bus.md` |
 | `shop/priced` | `parallel` | `references/core/behaviors/16-event-bus.md` |
+| `shop/shipped` | `emit` | `references/core/behaviors/16-event-bus.md` |
 | `tax/rate` | `ask` | `references/core/behaviors/16-event-bus.md` |
 
 ## Host events (`Host.events`)
@@ -62,4 +63,4 @@ The `HostEventBody` tags of the prototype. "Specified in" lists the behaviour fi
 | `stop-parked` | `leases, target?` | 08, 09, 13 |
 | `stop-resumed` | `by, endsIntent?` | 08, 12, 13, 14, 21 |
 
-Specified in 13 and not in the prototype: `child-refused`, `held-event-dropped`, `lease-timeout`, `plugin-idled`, `plugin-stalled`, `resolution-refused`.
+Specified in 13 and not in the prototype: `child-refused`, `contributions-missing`, `held-event-dropped`, `lease-timeout`, `plugin-idled`, `plugin-stalled`, `resolution-refused`.

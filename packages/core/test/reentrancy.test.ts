@@ -20,7 +20,7 @@ it.effect("awaitIdle names the plugin whose code calls, not one that it uses", (
 
 it.effect("a replace with a rollback waits for a place to build in, which no lease takes", () => Effect.gen(function* () {
   const before = service("b", B, []), { host } = yield* installed([service("a", A, []), before])
-  expect(yield* host.use(A, () => errorOf(host.replace(broken("b"), NextConfig.source, { rollback: before })))).toMatchObject({ _tag: "ReplaceRolledBack", rollback: { state: "restored" } })
+  expect(yield* host.use(A, () => errorOf(host.replace(broken("b"), { config: NextConfig.source, rollback: before })))).toMatchObject({ _tag: "ReplaceRolledBack", rollback: { state: "restored" } })
 }))
 
 const configured = (name: string) => Plugin.fromLayer({ id: name, requires: [], provides: [], config: Schema.String, build: Layer.empty })
@@ -106,14 +106,14 @@ it.effect("BEH-BR-024: code that is done before what it waits for still waits: b
   const { host } = yield* installed([]), log: Array<unknown> = []
   const needs = yield* host.install(service("needs", A, [D])), other = yield* host.install(rising("other", B, Effect.never))
   yield* host.install(providing((runtime) => Effect.gen(function* () {
-    yield* runtime.background("waits", Effect.andThen(needs.requireActive(), Effect.sync(() => { log.push("needs is up") })))
+    yield* runtime.background("waits", Effect.andThen(needs.requireActive(), Effect.sync(() => { log.push("needs is up") })), { onFailure: "fail-plugin" })
     // It takes long, which has nothing to do with this build.
     log.push(yield* errorOf(other.requireActive({ timeout: "1 second" })))
   })))
   yield* settle
   expect(log).toEqual([])
   yield* pass("1 second")
-  expect(log).toEqual([new NotActive({ plugins: [{ ...id("other"), state: "starting" }] }), "needs is up"])
+  expect(log).toEqual([new NotActive({ plugins: [{ ...id("other"), state: "starting" }], timedOut: true }), "needs is up"])
 }))
 
 it.effect("BEH-BR-088: a finalizer does not wait for a plugin that goes and comes back with its own", () => Effect.gen(function* () {
@@ -128,7 +128,7 @@ it.effect("BEH-BR-088: a finalizer does not wait for a plugin that goes and come
 }))
 
 it.effect("BEH-BR-124: a build that waits for another plugin gives its place back", () => Effect.gen(function* () {
-  const { host } = yield* closable({ concurrency: 1 })
+  const { host } = yield* closable({ limits: { concurrency: 1 } })
   yield* host.install(providing(() => Effect.flatMap(host.install(service("a", A, [])), (a) => a.requireActive())))
   yield* settle
   expect(states(yield* host.snapshot)).toEqual({ app: "active", a: "active" })

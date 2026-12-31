@@ -13,7 +13,7 @@ import { atOnce } from "../src/Scheduler.js"
 import { A, B, ann, fork, pass, service, settle, the } from "./support.js"
 import { it } from "./watched.js"
 import { wired } from "./wired.js"
-import { drive, flight, origin, world } from "./world.js"
+import { drive, flight, origin, unlimited, world } from "./world.js"
 
 const made = Effect.gen(function* () {
   /** The record that each change followed from. */
@@ -25,14 +25,14 @@ const made = Effect.gen(function* () {
     configurations: { fits: () => Effect.void },
     // It is up at once, and no build has a place to lend.
     builds: { firstStatus: () => world().add("kid", B).status, lend: () => identity, leave: () => identity },
-    handleOf: (r): PluginHandle => ({ plugin: nameOf(r), state: Effect.succeed("active"), requireActive: () => Effect.void, remove: () => Effect.void, restart: () => Effect.void })
+    handleOf: (r): PluginHandle => ({ ...nameOf(r), state: Effect.succeed("active"), requireActive: () => Effect.void, remove: () => Effect.void, reconfigure: () => Effect.void, restart: () => Effect.void, disable: () => Effect.void, enable: () => Effect.void, retry: () => Effect.void, abort: () => Effect.void, retryCleanup: () => Effect.void, inspect: Effect.die("not asked") })
   })
   const parent = add("app", A), scope = yield* Scope.make(), mounted = Scope.provide(mount({ registration: parent, running: the(runOf(parent)) }, origin)(service("kid", B, [])), scope)
   /** Without the news of the mount in the log. */
   const install = Effect.tap(mounted, () => Effect.andThen(settle, Effect.sync(() => { log.length = 0 })))
   /** Mounts what no realm would take, in one that there is not. */
   const wrong = Scope.provide(mount({ registration: parent, running: the(runOf(parent)) }, origin)(service("", B, []), { realm: "nowhere" }), scope)
-  return { causes, install, wrong, kidOf: ({ plugin }: PluginHandle) => the(plugins.get(keyOf(plugin))), log, parent, registry, revisions, scope, stops }
+  return { causes, install, wrong, kidOf: (plugin: PluginHandle) => the(plugins.get(keyOf(plugin))), log, parent, registry, revisions, scope, stops }
 })
 
 it.effect("BEH-BR-121: an unmount that finds its parent stopping waits, and begins again once that stop is taken back", () => Effect.gen(function* () {
@@ -74,7 +74,7 @@ it.effect("BEH-BR-199: what completes the change that an unmount makes follows f
 
 it.effect("BEH-BR-121: the end of the scope that a child was mounted in removes it, and its parent goes on", () => Effect.gen(function* () {
   const { install, kidOf, log, parent, registry, scope } = yield* made, handle = yield* install, kid = kidOf(handle)
-  expect(handle.plugin.id).toBe("app/kid")
+  expect(handle.id).toBe("app/kid")
   yield* Scope.close(scope, Exit.void)
   yield* settle
   expect([isInstalled(registry, kid), parent.status.state]).toEqual([false, "active"])
@@ -88,7 +88,7 @@ it.effect("BEH-BR-121: a run that stops mounts nothing any more, and nor does a 
   if (status.state !== "active") throw new Error("the parent does not run")
   yield* revisions.commit((w) => Effect.sync(() => { stops.beginStop(w, parent, status, flight(parent, { operation: "disable" }, drive()), false, { trigger: "operator" }) }))
   expect(yield* Effect.flip(install)).toMatchObject({ _tag: "Conflict", id: "app", pending: "disable" })
-  registry.life = { state: "closing", origin }
+  registry.life = { state: "closing", origin, limits: unlimited }
   expect(yield* Effect.flip(install)).toMatchObject({ _tag: "HostClosed" })
   expect([...registry.plugins.values()]).toEqual([parent])
 }).pipe(Effect.scoped))
@@ -99,7 +99,7 @@ it.effect("BEH-BR-121: a mount with several things wrong is refused for the host
   expect(yield* Effect.flip(wrong)).toMatchObject({ _tag: "UnknownRealm", id: "nowhere" })
   yield* revisions.commit((w) => Effect.sync(() => { stops.beginStop(w, parent, status, flight(parent, { operation: "disable" }, drive()), false, { trigger: "operator" }) }))
   expect(yield* Effect.flip(wrong)).toMatchObject({ _tag: "Conflict", pending: "disable" })
-  registry.life = { state: "closing", origin }
+  registry.life = { state: "closing", origin, limits: unlimited }
   expect(yield* Effect.flip(wrong)).toMatchObject({ _tag: "HostClosed" })
 }).pipe(Effect.scoped))
 

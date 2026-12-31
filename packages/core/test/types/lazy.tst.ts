@@ -22,7 +22,7 @@ test("load gives a definition", () => {
 
 test("the host installs and replaces it, and a plugin does not mount it", () => {
   expect(host.install).type.toBeCallableWith(lazy, { config: { any: "thing" } })
-  expect(host.replace).type.toBeCallableWith(lazy, NextConfig.source, { rollback: lazy })
+  expect(host.replace).type.toBeCallableWith(lazy, { config: NextConfig.source, rollback: lazy })
   expect(runtime.install).type.not.toBeCallableWith(lazy)
 })
 

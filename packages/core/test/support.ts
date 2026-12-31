@@ -2,7 +2,7 @@
 import { expect } from "@effect/vitest"
 import { Cause, Context, Deferred, Effect, Exit, Layer, Logger, Predicate, Scope, Stream, type Duration } from "effect"
 import { TestClock } from "effect/testing"
-import { AuditSink, Bridger, ConfigFingerprinter, type ConfigFingerprintFailed, type FingerprintQuery, type GateRefused, OperationGate, type OperationRequest, HostEvent, HeldPlugins, HostSnapshot, Plugin, type Actor, type AuditRecord, type AuditWriteFailed, type OperationOptions } from "../src/index.js"
+import { AuditSink, Bridger, ConfigFingerprinter, type ConfigFingerprintFailed, type FingerprintQuery, type GateRefused, OperationGate, type OperationRequest, HostEvent, HeldPlugins, HostSnapshot, type PluginId, type PluginRef, type PluginState, Plugin, type Actor, type AuditRecord, type AuditWriteFailed, type OperationOptions } from "../src/index.js"
 import { checkDefinition } from "../src/internal/definition.js"
 import { stillHeld } from "../src/Lease.js"
 import { closeAfter } from "./watched.js"
@@ -151,3 +151,20 @@ export const problemOf = (def: Plugin.Installable): string | undefined => {
   const error = checkDefinition(def)
   return error && (error._tag === "InvalidDefinition" ? error.reason : `needs ${error.engine} ${error.range}`)
 }
+/** `plugin`, whose build also asks for this check. That gets what the plugin requires and provides. */
+export const withHealth = (plugin: Plugin.Any, check: Effect.Effect<unknown, unknown, never> | Effect.Effect<unknown, unknown, unknown>, options: Plugin.HealthOptions = {}): Plugin.Any => ({
+  ...plugin, build: Layer.effectContext(Effect.gen(function* () {
+    const { checkHealth } = yield* Plugin.Runtime, services = Context.merge(yield* Effect.context<unknown>(), yield* Layer.build(plugin.build))
+    // Not all of the context: with that the check would pass for the build.
+    yield* checkHealth(Effect.asVoid(Effect.provideContext(check, Context.pick(...plugin.requires, ...plugin.provides)(services))), { every: "1 second", timeout: "1 second", failureThreshold: 1, ...options })
+    return Context.pick(...plugin.provides)(services)
+  }))
+})
+/** For `whenAvailable` called from outside the build, with keys that the plugin lists in `optional`: that alone is what the compiler asks for. */
+export const listed = <X, E, R, I, S>(key: Context.Key<I, S>, effect: Effect.Effect<X, E, R>) => Effect.provideService(effect, Plugin.Optional(key), untyped<Plugin.OptionalService<S>>({}))
+/** What became of these, and of what belongs to them, once none of them changes by itself any more. */
+export const settledIn = <E>(of: { readonly awaitIdle: (options: { readonly plugins: ReadonlyArray<PluginRef>; readonly timeout?: Duration.Input }) => Effect.Effect<Pick<HostSnapshot, "plugins">, E>; readonly id?: string }, refs: ReadonlyArray<PluginRef>, options: { readonly timeout?: Duration.Input } = {}) =>
+  Effect.map(of.awaitIdle({ ...options, plugins: refs }), ({ plugins }) => refs.flatMap((ref): ReadonlyArray<PluginId & { readonly state: PluginState | "uninstalled" }> => {
+    const { id, realm = of.id ?? "default" } = typeof ref === "string" ? { id: ref } : ref, all = plugins.filter((x) => x.realm === realm && (x.id === id || x.id.startsWith(`${id}/`)))
+    return all.length > 0 ? all : [{ id, realm, state: "uninstalled" as const }]
+  }))

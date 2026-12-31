@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-BEH-18                                               |
-> | Revision       | 0.32                                                         |
+> | Revision       | 0.37                                                         |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.32 (2026-12-30): BEH-BR-157: `requireApplied` (CCR-BR-149)<br>0.31 (2026-12-30): BEH-BR-155: when two groups are the same definition (CCR-BR-145)<br>0.30 (2026-12-30): BEH-BR-157: `expectedActive` (CCR-BR-139)<br>0.29 (2026-12-29): `interceptions`, `mandatoryInterceptions`, `interceptionCatalog`, `mandatoryInterceptionIds` (CCR-BR-136)<br>0.28 (2026-12-29): BEH-BR-153: an entry with an unknown field is rejected (CCR-BR-131)<br>0.27 (2026-12-29): `atomic` is implemented and waits for the listed plugins; `settle` is dropped (CCR-BR-122)<br>0.26 (2026-12-29): a list is that of one realm: BEH-BR-153 an entry that names a realm is refused, `Desired.overlay` tells which changes found no entry; BEH-BR-155 the limits of the call count for each step, which is undone as a whole; BEH-BR-156 lists are serialized per realm (CCR-BR-112)<br>0.25 (2026-12-29): `mandatoryCatalog`, `mandatoryInterceptions`, `allowChildren` and `PolicyMismatch` exist (CCR-BR-107)<br>0.24 (2026-12-29): Lazy definitions and contract ranges exist; BEH-BR-160: `dormant` is read as what the function of the installed set gives, `waiting` too (CCR-BR-106)<br>0.23 (2026-12-29): Source: `Operations.ts` (CCR-BR-094)<br>0.22 (2026-12-29): Source: `Reconcile.ts` holds the whole call (CCR-BR-091)<br>0.21 (2026-12-29): BEH-BR-153: an entry takes its id from its plugin; `DesiredChange` for a patch by id (CCR-BR-079)<br>0.20 (2026-12-29): BEH-BR-154: a new definition and its configuration are one `replace` (CCR-BR-076)<br>0.19 (2026-12-29): BEH-BR-154: a pending `replace` by the same definition counts (CCR-BR-075)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-18) |
+> | Change History | 0.37 (2026-12-30): BEH-BR-155: `NotOwned` in place of `DuplicatePlugin`; an empty list is told of (CCR-BR-159)<br>0.36 (2026-12-30): BEH-BR-154: a list that removes all that another left says so; `ReplaceError` is gone (CCR-BR-158)<br>0.35 (2026-12-30): BEH-BR-154, 157: words for a replacement without a version, and for a refused entry (CCR-BR-157)<br>0.34 (2026-12-30): BEH-BR-153, 154: `retryFailed`; BEH-BR-156: removals that need not wait for each other do not (CCR-BR-156)<br>0.33 (2026-12-30): `DefinitionError` in place of `InstallError` (CCR-BR-154)<br>0.32 (2026-12-30): BEH-BR-157: `requireApplied` (CCR-BR-149)<br>0.31 (2026-12-30): BEH-BR-155: when two groups are the same definition (CCR-BR-145)<br>0.30 (2026-12-30): BEH-BR-157: `expectedActive` (CCR-BR-139)<br>0.29 (2026-12-29): `interceptions`, `mandatoryInterceptions`, `interceptionCatalog`, `mandatoryInterceptionIds` (CCR-BR-136)<br>0.28 (2026-12-29): BEH-BR-153: an entry with an unknown field is rejected (CCR-BR-131)<br>0.27 (2026-12-29): `atomic` is implemented and waits for the listed plugins; `settle` is dropped (CCR-BR-122)<br>0.26 (2026-12-29): a list is that of one realm: BEH-BR-153 an entry that names a realm is refused, `Desired.overlay` tells which changes found no entry; BEH-BR-155 the limits of the call count for each step, which is undone as a whole; BEH-BR-156 lists are serialized per realm (CCR-BR-112)<br>0.25 (2026-12-29): `mandatoryCatalog`, `mandatoryInterceptions`, `allowChildren` and `PolicyMismatch` exist (CCR-BR-107)<br>0.24 (2026-12-29): Lazy definitions and contract ranges exist; BEH-BR-160: `dormant` is read as what the function of the installed set gives, `waiting` too (CCR-BR-106)<br>0.23 (2026-12-29): Source: `Operations.ts` (CCR-BR-094)<br>0.22 (2026-12-29): Source: `Reconcile.ts` holds the whole call (CCR-BR-091)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-18) |
 
 ---
 
@@ -76,6 +76,7 @@ class PolicyMismatch extends Schema.TaggedError<PolicyMismatch>()("PolicyMismatc
 interface ReconcileOptions extends StopOptions {   // `drain`, `onDrainTimeout`: for each plugin the list stops, whatever for (09, BEH-BR-085)
   readonly scope?: string                // ownership scope, default "default"
   readonly prune?: boolean               // default true
+  readonly retryFailed?: boolean         // also start those that have failed and are as the list wants them; default false
   readonly pruneAcknowledgeLeaks?: boolean   // a prune remove whose own target's cleanup fails ends in the
                                          // system acknowledgement (06, BEH-BR-047); default false
   readonly expect?: ReconcilePlan        // apply this plan or nothing (32, BEH-BR-319)
@@ -93,13 +94,14 @@ interface ReconcileReport {
   readonly enabled: readonly { readonly id: string; readonly realm: string }[]
   readonly disabled: readonly { readonly id: string; readonly realm: string }[]
   readonly removed: readonly { readonly id: string; readonly realm: string }[]
+  readonly retried: readonly { readonly id: string; readonly realm: string }[]           // only with retryFailed
   readonly unchanged: readonly { readonly id: string; readonly realm: string }[]
   readonly expectedActive: readonly { readonly id: string; readonly realm: string }[]   // BEH-BR-157
   readonly rejected: readonly {
     readonly id: string
     readonly realm: string
     readonly reason:
-      | InstallError | ConfigInvalid | ConfigFingerprintUnavailable | OperationRejected | PolicyMismatch
+      | DefinitionError | ConfigInvalid | ConfigFingerprintUnavailable | OperationRejected | PolicyMismatch
       // Settled here (BEH-BR-157): an entry action that passes step 6 of
       // BEH-BR-188 and then fails operationally is reported, never dropped.
       | UnknownPlugin | Conflict | Superseded | CleanupError | DrainTimeout | WouldDeadlock
@@ -220,10 +222,10 @@ without `config` therefore asks for *no* override, so that the source
 on the list (BEH-BR-159).
 
 `IncompatibleContract` and `IncompatibleEngine` reach `rejected` as members
-of `InstallError` ([26 — Versioned Contracts](./26-versioned-contracts.md),
+of `DefinitionError` ([26 — Versioned Contracts](./26-versioned-contracts.md),
 [27 — Manifest and Lazy Activation](./27-manifest-and-lazy-activation.md)). A
 report carries the error object, so the union is enough; a plan carries
-plain data and names each by its own `_tag`, never "InstallError"
+plain data and names each by its own `_tag`, never "DefinitionError"
 ([32 — Generic Gate and Plan](./32-generic-gate-and-plan.md), BEH-BR-318).
 With `expect`, a diff that differs from the plan fails the call with
 `PlanStale` ([32 — Generic Gate and Plan](./32-generic-gate-and-plan.md),
@@ -237,9 +239,8 @@ in `rejected`.
 
 **Settled here.** (1) Duplicate keys in one list are rejected as a whole
 rather than "last wins": a list that names one plugin twice is ambiguous, and
-choosing one silently would hide the authoring error. (2) A `ReplaceError`
-from an entry's `replace` is reported in `rejected` as its `cause` (an
-`InstallError`), keeping `reason` within the declared union. (3) SPEC.md
+choosing one silently would hide the authoring error. (2) A `DefinitionError`
+from an entry's `replace` is reported in `rejected` as it is. (3) SPEC.md
 described `Desired.overlay` in prose only ("merges patches by `id` in order,
 later wins, `config` merged deeply"). It is specified above: patches are
 matched by id, as a list is that of one realm; a patch that addresses no entry
@@ -391,6 +392,27 @@ who means it removes the entry (or the plugin) and lists it again: two
 requests, each gated and recorded. This settles the second question of gap
 G40.
 
+```
+REQUIREMENT: With `retryFailed`, an entry without an action whose plugin has failed
+             otherwise than in its cleanup MUST have the action `retry`, which is
+             listed in `retried`. With `atomic`, nothing has to be undone for it (CCR-BR-156).
+```
+
+Without it, a list that is applied every minute would repeat a failing build every
+minute; with it, whoever applies the list decides when that is wanted.
+
+```
+REQUIREMENT: When an entry is replaced only because its definition is another object
+             and lacks a `version` or a `digest`, the host MUST log one warning that
+             says so (CCR-BR-157).
+```
+
+```
+REQUIREMENT: When a list without a `scope` prunes, and has nothing in common with what is
+             installed of that scope, the host MUST log one warning that names the
+             realm and `scope`: it may be another list (CCR-BR-158).
+```
+
 ## BEH-BR-155: A reconcile scope owns what it installed, and prunes only that
 
 > **Invariant:** [INV-BR-021](../invariants.md#inv-br-021-reconcile-is-idempotent)
@@ -462,7 +484,9 @@ REQUIREMENT: With `pruneAcknowledgeLeaks: true`, a prune `remove` — or an
 REQUIREMENT: `reconcile` MUST NOT issue any action against a plugin that it
              does not own under `options.scope`: neither prune it, nor
              replace, reconfigure, disable or enable it. An entry that names
-             such a plugin MUST be rejected with `DuplicatePlugin { id }`.
+             such a plugin MUST be rejected with `NotOwned { id, realm, list, owner }`, where
+             `owner` says whether `install`, a list of another scope or a parent
+             brought it (CCR-BR-159).
              This MUST hold at each action, not only for the diff: a plugin
              that has left the scope since, though another one has its
              name, is not found (`UnknownPlugin`) (CCR-BR-069).
@@ -475,7 +499,7 @@ bundle) cannot fight over one plugin.
 
 **Settled here.** SPEC.md says plugins installed by hand or by another scope
 "are never touched", but not what happens when a desired entry names one. It
-is rejected with `DuplicatePlugin` — exactly what `install` would say — rather
+is rejected with `NotOwned`, which says who brought it, rather
 than silently adopted. Adoption would let a list take over a plugin an
 operator installed deliberately, which is the conflict ownership exists to
 prevent.
@@ -487,6 +511,11 @@ all. The list as a whole is not undone when one step runs out of time: its
 steps are independent operations, and only `atomic` undoes one for another
 (32 — Generic Gate and Plan). Since undoing leaves the plugin at work, a list
 that has changed its mind by the next run finds nothing in its way.
+
+```
+REQUIREMENT: An empty list of the default `scope` that prunes something MUST be told of in one
+             warning: it may be a list that was not read (CCR-BR-159).
+```
 
 ## BEH-BR-156: Execution order, serialization and completion
 
@@ -635,6 +664,13 @@ The parent record cannot be ended early in its place: entry actions already
 issued would then have no parent outcome, and the ones still to come would
 be silently dropped.
 
+```
+REQUIREMENT: The prune removals of the removal phase MUST run at the same time, but
+             each only after those of plugins that depend on its plugin have ended,
+             however they ended. The order above is then that in which they may
+             begin (CCR-BR-156).
+```
+
 ## BEH-BR-157: Errors are per entry, and the report accounts for every entry
 
 > **See:** [ADR-BR-023](../decisions/023-desired-state-reconcile.md)
@@ -741,7 +777,7 @@ state
 exists to block. (3) An entry action that passes step 6 of BEH-BR-188 and then
 fails operationally (`Conflict`, `Superseded`, `UnknownPlugin`,
 `CleanupError`, `DrainTimeout`, `WouldDeadlock`) is reported in `rejected`
-with that error; the `InstallError | ConfigInvalid |
+with that error; the `DefinitionError | ConfigInvalid |
 ConfigFingerprintUnavailable | OperationRejected` union is extended by those
 tags, because dropping such an entry from the report would hide a change
 that was requested, recorded as `failed`, and not made. (4)
@@ -752,6 +788,10 @@ with a value while a `ConfigFingerprinter` is wired
 `ConfigInvalid`, it comes before the gate: the entry is placed in
 `rejected` with it, changes nothing and leaves no record of its own, and
 does not stop the other entries.
+
+```
+REQUIREMENT: Each entry in `rejected` MUST also be logged as a warning (CCR-BR-157).
+```
 
 ## BEH-BR-158: Each entry action is gated and audited on its own
 

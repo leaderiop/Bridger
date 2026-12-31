@@ -1,7 +1,7 @@
 // Who has called what, as the application keeps it (BEH-BR-276, 277, 279 and 280).
 import { expect } from "@effect/vitest"
 import { Context, Deferred, Effect, Exit, Fiber, Layer, Option, Schema, Stream } from "effect"
-import { Annotation, Bridger, Broker, CallLog, CallLogUnavailable, CapabilityDenied, CapabilityPolicy, Contract, CurrentActor, CurrentCall, CurrentCorrelation, InvalidCallEntry, Plugin, PrincipalRef, type CallEntry, type CallInfo, type CallLogShape, type Grant, type OfferedCallEntry } from "../src/index.js"
+import { Annotation, Bridger, Broker, CallLog, CallLogUnavailable, CapabilityDenied, CapabilityPolicy, Contract, ContributionRegistry, CurrentActor, CurrentCall, CurrentCorrelation, InvalidCallEntry, Plugin, PrincipalRef, type CallEntry, type CallInfo, type CallLogShape, type Grant, type OfferedCallEntry } from "../src/index.js"
 import { TestHost } from "../src/testing/TestHost.js"
 import { Empty, Price, PriceKey, priced, Stock, stock, stocked, taker, type StockShape } from "./calls.js"
 import { ann, closable, failureOf, fork, logged, pass, settle, the, untyped } from "./support.js"
@@ -192,7 +192,7 @@ it.effect("BEH-BR-279: `select` can decide for its calls in place of `onFailure`
 }))
 
 it.effect("BEH-BR-279: a closing host gives the log its time from the last entry, then drops the rest", () => Effect.gen(function* () {
-  const got: Array<StockShape> = [], { close, entries, host } = yield* withStock({ record: (entry) => Effect.andThen(Effect.sleep("400 millis"), Effect.sync(() => { entries.push(entry) })) }, { callLogTimeout: "1 second" })
+  const got: Array<StockShape> = [], { close, entries, host } = yield* withStock({ record: (entry) => Effect.andThen(Effect.sleep("400 millis"), Effect.sync(() => { entries.push(entry) })) }, { timeouts: { callLog: "1 second" } })
   yield* host.install(taker(got))
   yield* host.awaitIdle()
   const { layer, lines } = logged(), stock = the(got[0])
@@ -204,9 +204,8 @@ it.effect("BEH-BR-279: a closing host gives the log its time from the last entry
   expect([entries.length, closing.pollUnsafe() !== undefined]).toEqual([2, true])
   expect((yield* host.controls).callLog).toMatchObject({ dropped: 2, failed: 0 })
   expect(lines.filter((line) => line.includes("the host has closed"))).toHaveLength(2)
-  // Later calls find a closed log.
-  yield* stock.get("x")
-  expect((yield* host.controls).callLog).toMatchObject({ dropped: 3 })
+  // What is called later has ended.
+  expect(() => stock.get("x")).toThrow("test/Stock was called after plugin stock, which provided it, had stopped")
 }))
 
 it.effect("BEH-BR-279: a close that comes later gives no more time, and a call after it does not begin", () => Effect.gen(function* () {
@@ -225,7 +224,7 @@ it.effect("BEH-BR-279: a close that comes later gives no more time, and a call a
 }))
 
 it.effect("BEH-BR-279: whoever waits for the log as the host closes is told", () => Effect.gen(function* () {
-  const got: Array<StockShape> = [], { close, host } = yield* withStock({ onFailure: "refuse", record: () => Effect.uninterruptible(Effect.never) }, { callLogTimeout: "1 second" })
+  const got: Array<StockShape> = [], { close, host } = yield* withStock({ onFailure: "refuse", record: () => Effect.uninterruptible(Effect.never) }, { timeouts: { callLog: "1 second" } })
   yield* host.install(taker(got))
   yield* host.awaitIdle()
   yield* fork(the(got[0]).get("first"))
@@ -240,7 +239,7 @@ it.effect("BEH-BR-279: whoever waits for the log as the host closes is told", ()
 
 it.effect("BEH-BR-279: a log that is set up wrong is a defect of the application", () => Effect.gen(function* () {
   for (const [log, message] of [[{ queue: 0 }, "CallLog.queue"], [{ queue: 1.5 }, "CallLog.queue"], [untyped<Partial<CallLogShape>>({ onFailure: "ignore" }), "CallLog.onFailure"]] as const) expect(String(failureOf(yield* Effect.exit(recording(log))))).toContain(message)
-  expect(String(failureOf(yield* Effect.exit(recording({}, { callLogTimeout: 0 }))))).toContain("BridgerOptions.callLogTimeout")
+  expect(String(failureOf(yield* Effect.exit(recording({}, { timeouts: { callLog: 0 } }))))).toContain("BridgerOptions.timeouts.callLog")
   expect((yield* (yield* recording()).host.controls)).toMatchObject({ wired: { callLog: true, capabilityPolicy: false }, callLog: { onFailure: "drop", queue: 1024 } })
 }))
 
@@ -268,7 +267,7 @@ it.effect("BEH-BR-168, 276: an entry names the implementation that a broker has 
   interface Shape { readonly pay: (sum: number) => Effect.Effect<string> }
   class Pay extends Context.Service<Pay, Shape>()("test/Pay@1") {}
   const contract = Contract.make(Pay, { version: "1.0.0", methods: { pay: { payload: Schema.Finite, success: Schema.String } } })
-  const broker = yield* Broker.make(contract)
+  const broker = yield* Broker.make(ContributionRegistry.pointOf(contract), { unavailable: Effect.die })
   yield* broker.registry.add("card", { pay: () => Effect.succeed("card") }, { implements: contract })
   const { entries, host } = yield* recording({}, { base: Bridger.base({ provides: [Pay], build: Layer.succeed(Pay, broker.service) }) })
   expect(yield* host.use(Pay, (pay) => pay.pay(1))).toBe("card")

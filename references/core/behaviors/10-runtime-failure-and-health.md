@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-BEH-10                                               |
-> | Revision       | 0.28                                                         |
+> | Revision       | 0.34                                                         |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.28 (2026-12-30): BEH-BR-089, 090: `start`, for work that a method starts (CCR-BR-149)<br>0.27 (2026-12-29): BEH-BR-089: `Plugin.Runtime.plugin`, one form of `install`; BEH-BR-090: `schedule` beside `onFailure: "restart"` (CCR-BR-115); BEH-BR-091, 093 to 095: a stop is undone at a drain limit too, a runtime failure never is (CCR-BR-109, CCR-BR-110)<br>0.26 (2026-12-29): The `RefusalList`, `principal` and `asSelf` exist (CCR-BR-107)<br>0.25 (2026-12-29): Source: `Builds.ts` (CCR-BR-095)<br>0.24 (2026-12-29): BEH-BR-089: `optional` and `useOptional` left `Plugin.Runtime` for `Plugin.Optional` (CCR-BR-080)<br>0.23 (2026-12-29): BEH-BR-089: `unmount` left `Plugin.Runtime` for the handle of a child (CCR-BR-078)<br>0.22 (2026-12-29): BEH-BR-089 and BEH-BR-090: the restart schedule is part of the failure policy (CCR-BR-076)<br>0.21 (2026-12-28): the type of `whenAvailable` (CCR-BR-072)<br>0.20 (2026-12-28): BEH-BR-089 and 090 the work asks for no service but its scope (CCR-BR-071)<br>0.19 (2026-12-28): Source: `CodeContext.ts` (CCR-BR-070)<br>0.18 (2026-12-28): BEH-BR-090 a failed finalizer of work whose own scope closes; BEH-BR-092 a threshold is an integer (CCR-BR-064)<br>0.17 (2026-12-28): Source: `install` and `unmount` exist (CCR-BR-063)<br>0.16 (2026-12-28): Source: `optional`, `useOptional` and `whenAvailable` exist; the interface shows `optional` as the witness it is (CCR-BR-062)<br>0.15 (2026-12-28): Source exists; BEH-BR-090 each run has a scope of its own, work ends with the scope it was started in as well, the default schedule, a failed finalizer of background work is a cleanup failure; BEH-BR-091 a signal and a build; BEH-BR-092 a check may use what the plugin provides (CCR-BR-053)<br>0.15 (2026-11-22): BEH-BR-091/092 abort retains a swallowed signal and resumes the health loop; stale build signals (improvement report 01 audit)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-10) |
+> | Change History | 0.34 (2026-12-30): BEH-BR-090: `start` always says what a failure means; it is told of when the plugin has stopped (CCR-BR-162)<br>0.33 (2026-12-30): BEH-BR-090: `background` asks what happens to the plugin, as `start` does (CCR-BR-161)<br>0.32 (2026-12-30): BEH-BR-090: `resetAfter` (CCR-BR-159)<br>0.31 (2026-12-30): BEH-BR-090: `background` that ends with a call is told of (CCR-BR-156)<br>0.30 (2026-12-30): BEH-BR-089, 092: `checkHealth` in the build, in place of `health` in the definition (CCR-BR-155)<br>0.29 (2026-12-30): BEH-BR-089: `ChildInstallError` (CCR-BR-154)<br>0.28 (2026-12-30): BEH-BR-089, 090: `start`, for work that a method starts (CCR-BR-149)<br>0.27 (2026-12-29): BEH-BR-089: `Plugin.Runtime.plugin`, one form of `install`; BEH-BR-090: `schedule` beside `onFailure: "restart"` (CCR-BR-115); BEH-BR-091, 093 to 095: a stop is undone at a drain limit too, a runtime failure never is (CCR-BR-109, CCR-BR-110)<br>0.26 (2026-12-29): The `RefusalList`, `principal` and `asSelf` exist (CCR-BR-107)<br>0.25 (2026-12-29): Source: `Builds.ts` (CCR-BR-095)<br>0.24 (2026-12-29): BEH-BR-089: `optional` and `useOptional` left `Plugin.Runtime` for `Plugin.Optional` (CCR-BR-080)<br>0.23 (2026-12-29): BEH-BR-089: `unmount` left `Plugin.Runtime` for the handle of a child (CCR-BR-078)<br>0.22 (2026-12-29): BEH-BR-089 and BEH-BR-090: the restart schedule is part of the failure policy (CCR-BR-076)<br>0.21 (2026-12-28): the type of `whenAvailable` (CCR-BR-072)<br>0.20 (2026-12-28): BEH-BR-089 and 090 the work asks for no service but its scope (CCR-BR-071)<br>0.19 (2026-12-28): Source: `CodeContext.ts` (CCR-BR-070)<br>0.18 (2026-12-28): BEH-BR-090 a failed finalizer of work whose own scope closes; BEH-BR-092 a threshold is an integer (CCR-BR-064)<br>0.17 (2026-12-28): Source: `install` and `unmount` exist (CCR-BR-063)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-10) |
 
 ---
 
@@ -54,10 +54,15 @@ interface PluginRuntime {
     effect: Effect.Effect<A, E, Scope.Scope>,
     options?:
       | { readonly onFailure?: "fail-plugin" | "ignore" }          // a `schedule` does not compile
-      | { readonly onFailure: "restart"; readonly schedule?: Schedule.Schedule<unknown, unknown> }
+      | { readonly onFailure: "restart"; readonly schedule?: Schedule.Schedule<unknown, unknown>; readonly resetAfter?: Duration.Input | "forever" }
   ) => Effect.Effect<void, never, Scope.Scope>
   // The same for work that outlives the call of a method: no scope of the caller ends it (BEH-BR-090).
   readonly start: <A, E>(name: string, effect: Effect.Effect<A, E, Scope.Scope>, options?: /* as background */) => Effect.Effect<void>
+  // Asks `check` again and again while the plugin is active (BEH-BR-092). Defaults: 30 seconds, 5 seconds, 3.
+  readonly checkHealth: <A, E>(
+    check: Effect.Effect<A, E, Scope.Scope>,
+    options?: { readonly every?: Duration.Input; readonly timeout?: Duration.Input; readonly failureThreshold?: number }
+  ) => Effect.Effect<void>
   // Report an unrecoverable condition detected by the plugin itself (BEH-BR-091).
   readonly reportFailure: (cause: Cause.Cause<unknown>) => Effect.Effect<void>
   // Reactive dependencies: behaviour 15, as is Plugin.Optional.
@@ -68,7 +73,7 @@ interface PluginRuntime {
   ) => Effect.Effect<void, never, Scope.Scope>
   // Children: behaviour 14; the handle of a child also unmounts it (BEH-BR-126). It takes any definition (Plugin.Any, 01).
   readonly install: <Raw>(child: Plugin.Configured<Raw>, options?: MountOptions<NoInfer<Raw>>) =>
-    Effect.Effect<ChildHandle, InstallError | Conflict | HostClosed | ChildNotAllowed, Scope.Scope>
+    Effect.Effect<ChildHandle, ChildInstallError, Scope.Scope>
   // Plugin principal: behaviour 28 (BEH-BR-258).
   readonly principal: PluginPrincipal
   readonly asSelf: <A, E, R>(effect: Effect.Effect<A, E, R>) => Effect.Effect<A, E, R>
@@ -318,13 +323,32 @@ seconds (CCR-BR-053). (2) When a restart schedule is exhausted, the final failur
 handled as "fail-plugin". Both settle a gap in SPEC.md in the direction that
 never leaves a failure unbounded or unreported.
 
-**Settled here (CCR-BR-053).** One schedule counts for the whole activation: a
-long good run does not start it over, since the host cannot know how long is
-long enough. Work that fails now and then over weeks therefore needs a
-schedule of its own. `inspect` lists work that is over until other work of
+**Settled here (CCR-BR-159).** A run that has lasted `resetAfter`, one minute by
+default, was a good one: the schedule begins anew with the failure that ends it.
+Until then one schedule counted for the whole activation, since the host cannot
+know how long is long enough; so work that failed once a day stopped its plugin
+within a week. The author can know it, and says "forever" to have the count go on. `inspect` lists work that is over until other work of
 the same name begins, so that a plugin may start one for each job it gets
 without the list growing. `running` is false between a failure and the
 restart.
+
+```
+REQUIREMENT: When work that a method of the plugin began with `background` is cut
+             short because the scope of the call closed, while the plugin runs, the
+             host MUST log one warning that names the plugin and the work and says to use `start`. It MUST
+             NOT do so for work that the plugin itself began (CCR-BR-156).
+```
+
+```
+REQUIREMENT: The type of `background` MUST ask for `onFailure` when the work can fail, as those of
+             `start` and `whenAvailable` do (CCR-BR-161).
+```
+
+```
+REQUIREMENT: The type of `start` MUST ask for `onFailure` whatever the error type of the work is, as
+             any work can die. Work that is started after the plugin has stopped MUST NOT run, and
+             MUST be told of in one warning (CCR-BR-162).
+```
 
 ## BEH-BR-091: reportFailure is an immediate runtime failure
 
@@ -385,25 +409,20 @@ A signal from an activation that is over is logged and changes nothing.
 > **Risk:** [RSK-BR-016](../gxp/03-risk-assessment.md#rsk-br-016)
 
 ```ts
-// PluginDefinition.health (behaviour 01)
-readonly health?: {
-  readonly check: Effect.Effect<void, unknown, IdentifiersOf<Requires> | IdentifiersOf<Provides>>
-  readonly every: Duration.Input
-  readonly timeout: Duration.Input
-  readonly failureThreshold: number
-}
+// Plugin.Runtime.checkHealth (BEH-BR-089), inside `make`:
+yield* checkHealth(pool.ping, { every: "10 seconds" })
 ```
 
 ```
-REQUIREMENT: If `health` is declared, the host MUST run `check` every `every`,
+REQUIREMENT: If the build called `checkHealth`, the host MUST run `check` every `every`,
              each run bounded by `timeout`, and only while the plugin is
              `active`.
 ```
 
 ```
-REQUIREMENT: The check MUST run in the plugin's activation scope against the
-             plugin's captured services and the services this activation
-             provides, in the closed context of BEH-BR-036. It MUST count as a short lease on
+REQUIREMENT: The check MUST run in a scope of its own that closes with it, and
+             in the closed context of BEH-BR-036, thus with no service of the
+             build but what it has captured. It MUST count as a short lease on
              the plugin itself, bounded by `timeout`, so that the scope never
              closes under a running check.
 ```
@@ -416,6 +435,13 @@ REQUIREMENT: When a stop of the plugin begins — in the revision in which it
 ```
 
 ```
+REQUIREMENT: `checkHealth` MUST be a defect outside the build of its
+             activation, when the activation has a check already, when
+             `failureThreshold` is not a positive integer, and when `every` or
+             `timeout` is not a positive finite duration (CCR-BR-155).
+```
+
+```
 REQUIREMENT: `failureThreshold` consecutive failed checks MUST count as one
              runtime failure (BEH-BR-094). A successful check MUST reset the
              consecutive count to zero.
@@ -425,7 +451,7 @@ REQUIREMENT: `failureThreshold` consecutive failed checks MUST count as one
 REQUIREMENT: The snapshot of an `active` plugin MUST show `health` as
              "healthy" (last check succeeded), "degraded" (at least one
              consecutive failure, below the threshold) or "unknown" (no check
-             declared, or none completed yet in this activation).
+             asked for, or none completed yet in this activation).
 ```
 
 ```
@@ -440,7 +466,7 @@ so a test drives health checks with `TestClock` rather than waiting.
 
 **Settled here.** (1) Each new activation starts with `health: "unknown"`
 and a zero count; failures do not carry across a restart. (2)
-`failureThreshold` that is not a positive integer is an `InvalidDefinition` at install, since a
+`failureThreshold` that is not a positive integer fails the build, since a
 threshold of 0 would fail a plugin that never failed a check. (3) Only the
 transition into "degraded" is audited, not each failed check, so a flapping
 probe cannot flood the audit trail; the counts are visible in logs and
@@ -451,6 +477,12 @@ requires, so it could ask whether a dependency is well but not whether the
 plugin itself is, which is what the snapshot reports. `every` runs from the
 end of one check, or the start of the activation, to the start of the next:
 two checks of one plugin never overlap.
+
+**Settled here (CCR-BR-155).** The check was a field of the definition. It saw
+the services of the plugin and not the state that says whether it is well, such
+as a connection, so authors put that state outside of `make`. It is asked for in
+the build now, where the state is. There is one check, so that `health` in the
+snapshot has one meaning; it can look at several things.
 
 ## BEH-BR-093: A health check is not a transition
 

@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-ADR-055                                              |
-> | Revision       | 0.2                                                          |
+> | Revision       | 0.3                                                          |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Proposed                                                     |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Architecture Decision Record                                 |
-> | Change History | 0.2 (2026-12-30): a note on hook points (CCR-BR-148)<br>0.1 (2026-12-27): Initial draft (CCR-BR-042) |
+> | Change History | 0.3 (2026-12-30): `participants`: a rule may read (CCR-BR-159)<br>0.2 (2026-12-30): a note on hook points (CCR-BR-148)<br>0.1 (2026-12-27): Initial draft (CCR-BR-042) |
 
 ---
 
@@ -51,6 +51,7 @@ Some business operations need several plugins to add to one change that must be 
 - The refusal reads declarations. Code in the same process can still open its own connection, import a module or receive a handle through a value in its closure. This is a design rule with a check, not isolation ([19 — Contribution registry](../behaviors/19-contribution-registry.md), [RSK-BR-032](../gxp/03-risk-assessment.md#rsk-br-032)).
 
 **Trade-off accepted**: plugins lose direct writes, and the application re-checks what it read, in exchange for a change that is saved whole or not at all.
+- A rule of `Proposals.decide` often reads what it judges by. Its contract can say `participants: "open"`; that such a plugin does not write is then its own word, and `withheld` still names what it may not declare (CCR-BR-159).
 
 ## References
 

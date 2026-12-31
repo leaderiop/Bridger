@@ -10,6 +10,8 @@ export type Place =
   | { readonly state: "returning" }
 /** A build, which has its place for as long as it lasts: one that is over needs to give nothing back. */
 export interface Placed { place: Place }
+/** A build that waits to begin. */
+interface InLine { readonly realm: object }
 /** The build of one run, while it lasts. */
 type Find = () => Placed | undefined
 
@@ -18,26 +20,36 @@ export interface Places {
   readonly lend: (find: Find) => <A, E>(wait: Effect.Effect<A, E>) => Effect.Effect<A, E>
   /** The same for a build that goes on only when it has a place again. */
   readonly leave: (find: Find) => <A, E>(wait: Effect.Effect<A, E>) => Effect.Effect<A, E>
-  /** Gives the free places away: to builds that return, first come, first served, as they hold resources already; then to those in `queue`, in its order. `begin` puts its build among `builds`. Only inside a change. */
-  readonly admit: <Queued>(queue: Iterable<Queued>, begin: (next: Queued) => Effect.Effect<void>) => Effect.Effect<void>
+  /** Gives the free places away: to builds that return, first come, first served, as they hold resources already; then to those in `queue`: the first one of the realm that holds the fewest. `begin` puts its build among `builds`. Only inside a change. */
+  readonly admit: <Queued extends InLine>(queue: ReadonlyArray<Queued>, begin: (next: Queued) => Effect.Effect<void>) => Effect.Effect<void>
   /** For whoever has left a place outside a change: makes one if a build can use it. */
   readonly refill: Effect.Effect<void>
 }
 
-export const makePlaces = ({ builds, change, isAnyQueued, limit }: {
+export const makePlaces = ({ builds, change, isShared, limit, queue }: {
   /** `Infinity` for no limit. */
   readonly limit: number
   /** Those that run now. A place is taken only by being held here. */
-  readonly builds: () => ReadonlyArray<Placed>
-  /** Whether a build waits to begin. */
-  readonly isAnyQueued: () => boolean
+  readonly builds: () => ReadonlyArray<Readonly<Placed> & InLine>
+  /** Those that wait to begin. */
+  readonly queue: () => ReadonlyArray<InLine>
+  /** Whether there is more than one realm. Then no realm takes the last free place while it holds another, so that builds which hang in one do not keep all others from starting. */
+  readonly isShared: () => boolean
   /** Makes a change, which calls `admit`, if `isNeeded` says so between two others. */
   readonly change: (isNeeded: () => boolean) => Effect.Effect<void>
 }): Places => {
   /** `back` is done once the build has its place again, or needs none. */
   const returning: Array<{ readonly find: Find; readonly back: Deferred.Deferred<void> }> = []
-  const hasFree = () => builds().filter(({ place }) => place.state === "held").length < limit
-  const refill = change(() => hasFree() && (returning.length > 0 || isAnyQueued()))
+  const held = () => builds().filter(({ place }) => place.state === "held")
+  const hasFree = () => held().length < limit
+  /** The one to begin now, if there is a place for any. */
+  const nextIn = <Queued extends InLine>(queue: ReadonlyArray<Queued>): Queued | undefined => {
+    const taken = held(), free = limit - taken.length, heldBy = ({ realm }: InLine) => taken.filter((x) => x.realm === realm).length
+    if (free < 1) return undefined
+    const mayBegin = free > 1 || !isShared() ? queue : queue.filter((x) => heldBy(x) === 0)
+    return mayBegin.reduce<Queued | undefined>((first, x) => first && heldBy(first) <= heldBy(x) ? first : x, undefined)
+  }
+  const refill = change(() => (hasFree() && returning.length > 0) || nextIn(queue()) !== undefined)
 
   const lending = (find: Find, back: Deferred.Deferred<void>) => <A, E>(wait: Effect.Effect<A, E>): Effect.Effect<A, E> => Effect.acquireUseRelease(
     Effect.sync(() => {
@@ -78,8 +90,9 @@ export const makePlaces = ({ builds, change, isAnyQueued, limit }: {
         Deferred.doneUnsafe(x.back, Exit.void)
       }
       // A copy, as `begin` may take from the queue.
-      for (const next of Array.from(queue)) {
-        if (!hasFree()) break
+      const left = [...queue]
+      for (let next = nextIn(left); next; next = nextIn(left)) {
+        left.splice(left.indexOf(next), 1)
         yield* begin(next)
       }
     })

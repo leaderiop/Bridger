@@ -15,7 +15,7 @@ import { Cause, Clock, Context, Deferred, Duration, Effect, Exit, Fiber, Layer, 
 import {
   CleanupError, type CleanupCause, Conflict, DependencyCycle, DrainTimeout, DuplicatePlugin, DuplicateProvider, HostClosed,
   InvalidDefinition, LeaseRevoked, LeaseTimeout, ReplaceRolledBack, SettleTimeout, ServiceUnavailable, UnknownPlugin, WouldDeadlock,
-  ActivationFailed, PluginRemoved, type InstallError, ReplaceError, Superseded, ConfigInvalid, UnknownRealm, DuplicateRealm, IncompatibleContract, IncompatibleEngine, LoadFailed, ManifestMismatch, PlanStale, RealmInUse, ApplyRolledBack, PartialApply
+  ActivationFailed, PluginRemoved, type InstallError, Superseded, ConfigInvalid, UnknownRealm, DuplicateRealm, IncompatibleContract, IncompatibleEngine, LoadFailed, ManifestMismatch, PlanStale, RealmInUse, ApplyRolledBack, PartialApply
 } from "./errors.js"
 import { consentDiff, decodeProblem, disagreement, engineProblem, idleProblem, isLazy, manifestDefinition, triggersOf, BRIDGER_VERSION, type ConsentDiff, type LazyPluginDefinition, type LazyTrigger, type ManifestData } from "./manifest.js"
 import { incompatibility, provisionOf, refKind, refProblem, requirementOf, underlyingKey } from "./contract.js"
@@ -2455,8 +2455,8 @@ export const makeWith = (options: Options, scheduling: Scheduling) => Effect.gen
     const realm = opts.realm ?? "default"
     const key = keyOf(def.id, realm)
     const identNow = (): Ident => entries.get(key) ? identOf(entries.get(key)!) : { key, id: def.id, realm }
-    const check = Effect.suspend(() => validate(def, identNow(), key)).pipe(Effect.mapError((c) => new ReplaceError({ id: def.id, cause: c._tag })))
-    return mutating<void, UnknownPlugin | DuplicatePlugin | Conflict | ReplaceError>({
+    const check = Effect.suspend(() => validate(def, identNow(), key))
+    return mutating<void, UnknownPlugin | Conflict | InstallError>({
       operation: "replace", target: { id: def.id, realm }, options: opts, definition: defRef(def),
       validate: legalEarly(key, "replace").pipe(Effect.andThen(check)),           // before anything stops (BEH-BR-050)
       linearize: (call) => flightOp(key, "replace", (e) => ({ kind: "swap", def, disabled: e.state === "disabled" }), opts, call, check)
@@ -2943,7 +2943,7 @@ export const makeWith = (options: Options, scheduling: Scheduling) => Effect.gen
   type ActionTag = "install" | "replace" | "reconfigure" | "disable" | "enable" | "remove"
   const UNDO: Record<ActionTag, ActionTag> = { install: "remove", replace: "replace", reconfigure: "reconfigure", disable: "enable", enable: "disable", remove: "install" }
   const reasonOf = (err: unknown): { _tag: string; message: string } => {
-    const tag = err instanceof ReplaceError ? err.cause : (err as { _tag?: string })?._tag ?? "Defect"
+    const tag = (err as { _tag?: string })?._tag ?? "Defect"
     // A RefusalList refusal reports "refused-digest: <reason>", which core wrote (BEH-BR-322).
     if (err instanceof OperationRejected && err.reason.startsWith("refused-digest: ")) return { _tag: tag, message: err.reason }
     return { _tag: tag, message: `${tag}` }                    // core-written: the tag only, never the error's text (BEH-BR-324)
@@ -3133,7 +3133,7 @@ export const makeWith = (options: Options, scheduling: Scheduling) => Effect.gen
           const err = Cause.squash(exit.cause)
           if (err instanceof AuditUnavailable) { stopAll = { _tag: "AuditUnavailable" }; return yield* Effect.fail(err) }
           if (err instanceof HostClosed) { stopAll = { _tag: "HostClosed" }; return yield* Effect.fail(err) }
-          r.rejected.push({ id, reason: err instanceof ReplaceError ? { _tag: err.cause } : (err as { _tag: string }) })
+          r.rejected.push({ id, reason: (err as { _tag: string }) })
           failed ??= { id, realm, action: kind, reason: reasonOf(err) }
           // A parked forward removal keeps its intent: it cannot be undone (BEH-BR-326).
           if (err instanceof DrainTimeout) parkedForward.push({ id, realm, action: kind, reason: reasonOf(err) })

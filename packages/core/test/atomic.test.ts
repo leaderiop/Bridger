@@ -42,7 +42,7 @@ it.effect("BEH-BR-322: when a provider of another id does not start, the one bef
 it.effect("BEH-BR-322: a list that works is reported as any other, once its plugins have started", () => Effect.gen(function* () {
   const { host } = yield* closable()
   const report = yield* host.reconcile([listing(b), listing(a), listing(service("c", C, [B]), { disabled: true })], whole)
-  expect(report).toEqual({ installed: [id("a"), id("b"), id("c")], replaced: [], reconfigured: [], enabled: [], disabled: [], removed: [], unchanged: [], rejected: [], expectedActive: [id("b"), id("a")] })
+  expect(report).toEqual({ installed: [id("a"), id("b"), id("c")], replaced: [], reconfigured: [], enabled: [], disabled: [], removed: [], retried: [], unchanged: [], rejected: [], expectedActive: [id("b"), id("a")] })
   expect(states(yield* host.snapshot)).toEqual({ a: "active", b: "active", c: "disabled" })
 }))
 
@@ -88,7 +88,7 @@ it.effect("BEH-BR-322: a list that cannot be applied changes nothing, and says a
   yield* host.awaitIdle()
   const { revision } = yield* host.snapshot
   records.length = 0
-  expect(yield* outcome(host.reconcile([listing(service("theirs", C, [])), listing(digested("2")), listing(b)], whole))).toEqual(["ApplyRolledBack", ["theirs DuplicatePlugin", "a OperationRejected"], [], []])
+  expect(yield* outcome(host.reconcile([listing(service("theirs", C, [])), listing(digested("2")), listing(b)], whole))).toEqual(["ApplyRolledBack", ["theirs NotOwned", "a OperationRejected"], [], []])
   expect((yield* host.snapshot).revision).toBe(revision)
   yield* settle
   expect(records.filter((r) => r.phase !== "system").map((r) => [r.operation, r.phase, r.children, r.error?._tag])).toEqual([["reconcile", "requested", undefined, undefined], ["reconcile", "failed", 0, "ApplyRolledBack"]])
@@ -203,7 +203,7 @@ it.effect("BEH-BR-326: a closing host, or a trail that has lost a record, ends i
   expect(yield* Effect.flatten(Fiber.join(call))).toEqual(["PartialApply", ["stuck HostClosed"], [], ["install stuck HostClosed", "install a HostClosed"]])
   // Nothing was done yet, so nothing is left of it.
   let isLost = false
-  const { wired } = audit((r) => isLost && r.target ? Effect.fail(new AuditWriteFailed({ message: "full" })) : Effect.void), { host: other } = yield* wired(closable({ auditTimeout: "1 second" }))
+  const { wired } = audit((r) => isLost && r.target ? Effect.fail(new AuditWriteFailed({ message: "full" })) : Effect.void), { host: other } = yield* wired(closable({ timeouts: { audit: "1 second" } }))
   isLost = true
   const lost = yield* fork(other.reconcile([listing(a)], whole))
   yield* pass("1 minute")
@@ -212,7 +212,7 @@ it.effect("BEH-BR-326: a closing host, or a trail that has lost a record, ends i
 }))
 
 it.effect("BEH-BR-326: once a record is lost, nothing is taken back either", () => Effect.gen(function* () {
-  const { wired } = audit((r) => r.target?.id === "z" && r.phase === "completed" ? Effect.fail(new AuditWriteFailed({ message: "full" })) : Effect.void), { host } = yield* wired(closable({ auditTimeout: "1 second" }))
+  const { wired } = audit((r) => r.target?.id === "z" && r.phase === "completed" ? Effect.fail(new AuditWriteFailed({ message: "full" })) : Effect.void), { host } = yield* wired(closable({ timeouts: { audit: "1 second" } }))
   const call = yield* fork(outcome(host.reconcile([listing(a), listing(broken("z"))], whole)))
   yield* pass("1 minute")
   expect(yield* Effect.flatten(Fiber.join(call))).toEqual(["PartialApply", ["z ActivationFailed"], [], ["install z AuditUnavailable", "install a AuditUnavailable"]])
@@ -242,4 +242,14 @@ it.effect("BEH-BR-326: who holds a plugin, or builds one, cannot wait for all of
   yield* host.install(Plugin.fromLayer({ id: "p", requires: [], provides: [], build: Layer.effectDiscard(Effect.flatMap(Effect.exit(host.reconcile([], whole)), (exit) => Effect.sync(() => { built.push(failureOf(exit)) }))) }))
   yield* host.awaitIdle()
   expect(built).toMatchObject([{ _tag: "WouldDeadlock", id: "p" }])
+}))
+
+it.effect("BEH-BR-322: once the failure is told, what the list had stopped runs again", () => Effect.gen(function* () {
+  const { host } = yield* closable(), slow = Plugin.fromLayer({ id: "a", requires: [], provides: [A], build: Layer.effect(A, Effect.delay(Effect.succeed("a"), "1 second")) })
+  const first = yield* fork(host.reconcile([listing(slow), listing(b)], whole))
+  yield* pass("1 second")
+  yield* Fiber.join(first)
+  const call = yield* fork(Effect.andThen(Effect.flip(host.reconcile([listing(failing), listing(b)], whole)), host.use(B, Effect.succeed)))
+  yield* pass("1 second")
+  expect(yield* Effect.flatten(Fiber.join(call))).toBe("b")
 }))

@@ -30,12 +30,13 @@ test("a method that needs a service of its caller is only for a local contract",
   expect(Contract.local).type.toBeCallableWith(Needs, { version, members: ["get"] })
 })
 test("a local contract lists every member", () => {
-  expect(Contract.local).type.toBeCallableWith(Store, { version, members: ["all", "get"] })
+  expect(Contract.local).type.toBeCallableWith(Store, { version, members: ["all", "get"], streams: ["all"] })
   expect(Contract.local).type.not.toBeCallableWith(Store, { version, members: ["get"] })
   expect(Contract.local).type.not.toBeCallableWith(Store, { version, members: ["get", "all", "more"] })
 })
 test("a reference stands for its key", () => {
-  expect<Plugin.IdentifiersOf<[typeof store, ReturnType<typeof store.range>]>>().type.toBe<Store>()
+  const ranged = store.range("^1")
+  expect<Plugin.IdentifiersOf<[typeof store, typeof ranged]>>().type.toBe<Store>()
   expect(Plugin.fromLayer).type.toBeCallableWith({ id: "a", requires: [store.range("^1")], provides: [], build: Layer.effectDiscard(Store) })
   expect(Plugin.fromLayer).type.not.toBeCallableWith({ id: "a", requires: [], provides: [], build: Layer.effectDiscard(store) })
 })
@@ -47,23 +48,25 @@ test("a registry with a contract holds its service, and proposals are typed by i
   expect(Proposals.collect).type.not.toBeCallableWith(registry, "get", "x", {})
 })
 test("a decision knows the codes of its rules, and is taken only with a method that gives an answer", () => {
-  interface Rule { readonly judge: (n: number) => Effect.Effect<Proposals.Answer<"low" | "high">>; readonly count: (n: number) => Effect.Effect<number> }
-  const rule = Contract.proposal(Context.Service<Rule>("a/Rule@1"), { version, methods: { judge: Contract.method({ payload: N, success: Proposals.Answer(["low", "high"]) }), count: Contract.method({ payload: N, success: N }) } })
+  const Judgement = Proposals.Answer({ low: {}, high: { most: N } })
+  interface Rule { readonly judge: (n: number) => Effect.Effect<typeof Judgement.Type>; readonly count: (n: number) => Effect.Effect<number> }
+  const rule = Contract.proposal(Context.Service<Rule>("a/Rule@1"), { version, methods: { judge: Contract.method({ payload: N, success: Judgement }), count: Contract.method({ payload: N, success: N }) } })
   const rules = Effect.runSync(Effect.scoped(ContributionRegistry.make({ contract: rule })))
-  expect(Proposals.decide(rules, "judge", 1, { timeout: 1 })).type.toBe<Effect.Effect<Proposals.Verdict<"low" | "high">>>()
+  expect(Proposals.decide(rules, "judge", 1, { timeout: 1 })).type.toBe<Effect.Effect<Proposals.Verdict<{ readonly low: {}; readonly high: { readonly most: number } }>>>()
   expect(Proposals.decide).type.not.toBeCallableWith(rules, "count", 1, { timeout: 1 })
   expect(Proposals.decide).type.not.toBeCallableWith(rules, "judge", "x", { timeout: 1 })
   expect(Proposals.decide).type.not.toBeCallableWith(rules, "judge", 1, { timeout: 1, onFailure: "report" })
-  expect(Proposals.refuse("low")).type.toBeAssignableTo<Proposals.Answer<"low" | "high">>()
-  expect(Proposals.refuse("other")).type.not.toBeAssignableTo<Proposals.Answer<"low" | "high">>()
+  expect(Proposals.refuse("low")).type.toBeAssignableTo<typeof Judgement.Type>()
+  expect(Proposals.refuse("high", { most: 1 })).type.toBeAssignableTo<typeof Judgement.Type>()
+  for (const wrong of [Proposals.refuse("other"), Proposals.refuse("high"), Proposals.refuse("high", { most: "1" })] as const) expect(wrong).type.not.toBeAssignableTo<typeof Judgement.Type>()
 })
 test("a contribution says what it implements by a contract, and only where the registry has one", () => {
-  const registry = Effect.runSync(Effect.scoped(ContributionRegistry.make({ contract: store }))), plain = Effect.runSync(Effect.scoped(ContributionRegistry.make<Shape>()))
+  const registry = Effect.runSync(Effect.scoped(ContributionRegistry.make({ contract: store }))), plain = Effect.runSync(Effect.scoped(ContributionRegistry.make<Shape>({ name: "registry" })))
   const shape: Shape = { get: () => Effect.succeed(1), all: () => Stream.empty }
   expect(registry.add).type.toBeCallableWith("a", shape, { implements: store })
   expect(registry.add).type.toBeCallableWith("a", shape, { implements: Contract.at(store, "1.0.0", { methods: ["get"] }), priority: 1 })
   for (const wrong of [version, store.range("^1"), Store, { version, methods: ["get"] }] as const) expect(registry.add).type.not.toBeCallableWith("a", shape, { implements: wrong })
-  expect(registry.add).type.not.toBeCallableWith("a", shape, { implements: Contract.make(Context.Service<"Other", { readonly get: Shape["get"] }>("a/Other@1"), { version, methods: { get } }) })
+  expect(registry.add).type.not.toBeCallableWith("a", shape, { implements: Contract.make(Context.Service<"Other", { readonly get: Shape["get"]; readonly more: Shape["get"] }>("a/Other@1"), { version, methods: { get, more: get } }) })
   expect(registry.add).type.not.toBeCallableWith("a", shape)
   expect(plain.add).type.toBeCallableWith("a", shape)
   expect(plain.add).type.not.toBeCallableWith("a", shape, { implements: store })
@@ -72,7 +75,28 @@ test("a contribution says what it implements by a contract, and only where the r
   expect(Proposals.collect).type.not.toBeCallableWith(plain, "get", "x", { timeout: 1 })
 })
 test("who answers a call of a broker is chosen by a function", () => {
-  expect(Broker.make).type.toBeCallableWith(store, { select: Broker.first })
-  expect(Broker.make).type.toBeCallableWith(store, { select: Broker.byKey(({ method }) => method) })
-  expect(Broker.make).type.not.toBeCallableWith(store, { select: "first" })
+  expect(Broker.make).type.toBeCallableWith(ContributionRegistry.pointOf(store), { unavailable: Effect.die, select: Broker.first })
+  expect(Broker.make).type.toBeCallableWith(ContributionRegistry.pointOf(store), { unavailable: Effect.die, select: Broker.byKey(({ method }) => method) })
+  expect(Broker.make).type.not.toBeCallableWith(ContributionRegistry.pointOf(store), { unavailable: Effect.die, select: "first" })
+})
+test("a broker says what a call does that nobody answers, with an error that every method declares", () => {
+  class Down extends Schema.TaggedError<Down>()("Down", {}) {}
+  interface Pay { readonly pay: (n: number) => Effect.Effect<number, Down | "refused">; readonly fees: (n: number) => Stream.Stream<number, Down> }
+  const paying = Contract.make(Context.Service<Pay>("a/Pay@1"), { version, methods: { pay: Contract.method({ payload: N, success: N, error: Schema.Union([Down, Schema.Literal("refused")]) }), fees: Contract.method({ payload: N, success: N, error: Down, stream: true }) } })
+  expect(Broker.make).type.toBeCallableWith(ContributionRegistry.pointOf(paying), { unavailable: () => Effect.fail(new Down()) })
+  expect(Broker.make).type.not.toBeCallableWith(ContributionRegistry.pointOf(paying), { unavailable: () => Effect.fail("refused" as const) })
+  expect(Broker.make).type.not.toBeCallableWith(ContributionRegistry.pointOf(paying))
+  expect(Broker.make).type.not.toBeCallableWith(ContributionRegistry.pointOf(store), { unavailable: () => Effect.fail(new Down()) })
+})
+
+test("a range says which members its lowest version may not have", () => {
+  const plain = store.range("^1.0"), wider = store.range("^1.0", { sometimes: ["all"] })
+  expect<Effect.Success<typeof plain>>().type.toBe<Shape>()
+  type Wider = Effect.Success<typeof wider>
+  expect<Wider["all"]>().type.toBe<Shape["all"] | undefined>()
+  expect<Wider["get"]>().type.toBe<Shape["get"]>()
+  expect(store.range).type.not.toBeCallableWith("^1.0", { sometimes: ["none"] })
+  // Who gets it by the plain key would be told that it has them all.
+  expect(Plugin.fromLayer).type.toBeCallableWith({ id: "a", requires: [wider], provides: [], build: Layer.effectDiscard(wider) })
+  expect(Plugin.fromLayer).type.not.toBeCallableWith({ id: "a", requires: [wider], provides: [], build: Layer.effectDiscard(Store) })
 })

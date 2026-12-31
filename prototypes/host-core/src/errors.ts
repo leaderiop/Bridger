@@ -10,7 +10,6 @@ export class UnknownRealm extends Schema.TaggedError<UnknownRealm>()("UnknownRea
 export class DuplicateRealm extends Schema.TaggedError<DuplicateRealm>()("DuplicateRealm", { id: Schema.String }) {}
 export type InstallError = DuplicatePlugin | DuplicateProvider | DependencyCycle | InvalidDefinition | UnknownRealm | IncompatibleContract | IncompatibleEngine
 
-export class ReplaceError extends Schema.TaggedError<ReplaceError>()("ReplaceError", { id: Schema.String, cause: Schema.String }) {}
 /** `replace` with `onFailure: { rollback }`: the new activation failed; `rollback` says whether the previous definition is running again (report 01 R4). */
 export class ReplaceRolledBack extends Schema.TaggedError<ReplaceRolledBack>()("ReplaceRolledBack", { id: Schema.String, phase: Schema.String, message: Schema.String, rollback: Schema.Literals(["restored", "failed"]), rollbackMessage: Schema.optional(Schema.String) }) {}
 export class UnknownPlugin extends Schema.TaggedError<UnknownPlugin>()("UnknownPlugin", { id: Schema.String }) {}

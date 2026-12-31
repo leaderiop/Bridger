@@ -132,7 +132,7 @@ describe("intent and parking (BEH-BR-067, 074)", () => {
       yield* host.stepPlugin("example/logger")
       const bad = define({ id: "example/logger", requires: [] as const, provides: [Logger, Clock2] as const,
         build: Layer.mergeAll(Layer.succeed(Logger, { log: () => Effect.void }), Layer.succeed(Clock2, { now: Effect.succeed(1) })) })
-      expect(failedWith(yield* Effect.exit(drive(host, host.replace(bad))), "ReplaceError")).toBe(true)
+      expect(failedWith(yield* Effect.exit(drive(host, host.replace(bad))), "DuplicateProvider")).toBe(true)
       yield* Deferred.succeed(release, undefined)
       expect(Exit.isSuccess(yield* drive(host, Fiber.await(first)))).toBe(true)                // the restart in flight was unaffected
       yield* idle(host)

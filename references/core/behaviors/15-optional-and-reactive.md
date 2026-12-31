@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-BEH-15                                               |
-> | Revision       | 0.20                                                         |
+> | Revision       | 0.24                                                         |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.20 (2026-12-29): BEH-BR-130: an optional service looked up in the context is refused (CCR-BR-120)<br>0.19 (2026-12-29): BEH-BR-130, 131 and 134: a service under another key object is there, fails `use` with `KeyMismatch`, and is a failure of a `whenAvailable` run (CCR-BR-113); BEH-BR-133: what follows an expired drain, `StopOptions` in place of `force` (CCR-BR-110)<br>0.18 (2026-12-29): The `RefusalList` exists (CCR-BR-107)<br>0.17 (2026-12-29): Contract ranges and `dormant` providers exist (CCR-BR-106)<br>0.16 (2026-12-29): BEH-BR-130 to 132: an optional service is reached through `Plugin.Optional`, and an undeclared one does not compile (CCR-BR-080)<br>0.15 (2026-12-28): BEH-BR-132 keys and services are records with the same names (CCR-BR-072)<br>0.14 (2026-12-28): BEH-BR-132 a run asks for no service but its scope (CCR-BR-071)<br>0.13 (2026-12-28): Source: interceptions exist; BEH-BR-130 what `useOptional` and `whenAvailable` hand out is wrapped, as `optional` hands out nothing (CCR-BR-068)<br>0.12 (2026-12-28): Source: realms exist (CCR-BR-067)<br>0.11 (2026-12-28): Source exists; BEH-BR-132 what a run acquired stays after it returns, a registration ends with the scope it was made in; BEH-BR-134 what a failure and a failed finalizer lead to (CCR-BR-062)<br>0.10 (2026-12-28): `HeldPlugins` holds `PluginId` records (CCR-BR-047)<br>0.9 (2026-11-22): BEH-BR-130 a service reference kept past its lease throws `InactiveAccess` once the activation it came from has ended (improvement report 06, R1)<br>0.8 (2026-11-21): BEH-BR-130 `optional` returns an existence witness, the service only through `useOptional` (improvement report 01, R8)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-15) |
+> | Change History | 0.24 (2026-12-30): BEH-BR-132: `whenAvailable` takes the keys (CCR-BR-161)<br>0.23 (2026-12-30): BEH-BR-134: `schedule` and `resetAfter`; BEH-BR-131: a service of another version is told of, and so are two plugins that use each other without an end (CCR-BR-159)<br>0.22 (2026-12-30): BEH-BR-134: work that can fail says what happens then (CCR-BR-158)<br>0.21 (2026-12-30): BEH-BR-131: `attempt` (CCR-BR-156)<br>0.20 (2026-12-29): BEH-BR-130: an optional service looked up in the context is refused (CCR-BR-120)<br>0.19 (2026-12-29): BEH-BR-130, 131 and 134: a service under another key object is there, fails `use` with `KeyMismatch`, and is a failure of a `whenAvailable` run (CCR-BR-113); BEH-BR-133: what follows an expired drain, `StopOptions` in place of `force` (CCR-BR-110)<br>0.18 (2026-12-29): The `RefusalList` exists (CCR-BR-107)<br>0.17 (2026-12-29): Contract ranges and `dormant` providers exist (CCR-BR-106)<br>0.16 (2026-12-29): BEH-BR-130 to 132: an optional service is reached through `Plugin.Optional`, and an undeclared one does not compile (CCR-BR-080)<br>0.15 (2026-12-28): BEH-BR-132 keys and services are records with the same names (CCR-BR-072)<br>0.14 (2026-12-28): BEH-BR-132 a run asks for no service but its scope (CCR-BR-071)<br>0.13 (2026-12-28): Source: interceptions exist; BEH-BR-130 what `useOptional` and `whenAvailable` hand out is wrapped, as `optional` hands out nothing (CCR-BR-068)<br>0.12 (2026-12-28): Source: realms exist (CCR-BR-067)<br>0.11 (2026-12-28): Source exists; BEH-BR-132 what a run acquired stays after it returns, a registration ends with the scope it was made in; BEH-BR-134 what a failure and a failed finalizer lead to (CCR-BR-062)<br>0.10 (2026-12-28): `HeldPlugins` holds `PluginId` records (CCR-BR-047)<br>0.9 (2026-11-22): BEH-BR-130 a service reference kept past its lease throws `InactiveAccess` once the activation it came from has ended (improvement report 06, R1)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-15) |
 
 ---
 
@@ -90,6 +90,7 @@ interface OptionalService<S> {
   readonly key: Context.Key<unknown, S>
   readonly isThere: Effect.Effect<boolean>
   readonly use: ...                                   // BEH-BR-131
+  readonly attempt: ...                               // BEH-BR-131
 }
 ```
 
@@ -213,6 +214,28 @@ the service was present and was taken away mid-call — so they stay errors.
 Neither is a second key object: the service is there, and `None` would hide a
 package that is bundled twice behind a feature that never runs.
 
+```
+REQUIREMENT: `OptionalService.attempt(run, options)` MUST be `use`, but that it
+             gives `None` where `use` fails with `LeaseRevoked` or `LeaseTimeout`,
+             and dies with a `KeyMismatch`. It MUST fail only as `run` does; an error
+             of `run` with one of those names is one of `run` (CCR-BR-156).
+```
+
+Nearly every method that uses an optional service wrote those lines itself, and a
+method whose service declares no such errors could do nothing else.
+
+```
+REQUIREMENT: When an optional service is there in a version that the key does not
+             accept, the host MUST log one warning for the activation that names both
+             versions: to the plugin it looks as if nobody were there. A `use` or an
+             `attempt` that calls itself again through the service, 1,000 times deep, MUST
+             end with a defect that names the plugin and the service. An
+             `attempt` that succeeds with an `Effect` MUST be told of (CCR-BR-159).
+```
+
+An optional edge is in no cycle that an install could refuse ([ADR-BR-022](../decisions/022-optional-and-reactive-dependencies.md)). Two plugins that
+log through each other filled the memory, and no time limit of the caller could end it.
+
 ## BEH-BR-132: whenAvailable runs while all its keys are available
 
 > **Invariant:** [INV-BR-019](../invariants.md#inv-br-019-optional-dependencies-never-gate-activation)
@@ -220,9 +243,9 @@ package that is bundled twice behind a feature that never runs.
 > **Satisfies:** [URS-BR-012](../urs.md#urs-br-012-use-a-dependency-when-it-is-present-without-requiring-it)
 
 ```ts
-readonly whenAvailable: <const K extends Readonly<Record<string, OptionalService<unknown>>>, A, E>(
-  services: K,
-  run: (services: OptionalServicesOf<K>) => Effect.Effect<A, E, Scope.Scope>,
+readonly whenAvailable: <const K extends Readonly<Record<string, Context.Key<unknown, unknown>>>, A, E>(
+  services: K,                                    // whenAvailable({ mailer: Mailer }, ({ mailer }) => …)
+  run: (services: ServicesOf<K>) => Effect.Effect<A, E, Scope.Scope>,
   options?: { readonly name?: string; readonly onFailure?: "fail-plugin" | "restart" | "ignore" }
 ) => Effect.Effect<void, never, Scope.Scope>
 ```
@@ -269,11 +292,11 @@ REQUIREMENT: A registration MUST end when the plugin's activation scope
 ```
 
 ```
-REQUIREMENT: `whenAvailable` MUST take only an `OptionalService` that the same
-             activation was given. One of another plugin, or of an earlier
-             activation, MUST be a defect of the call that names its
+REQUIREMENT: `whenAvailable` MUST take only keys that the definition lists in
+             `optional`. Any other MUST not compile in a build, and MUST be a
+             defect of the call that names its
              `ServiceId`: the plugin would use what its definition and
-             `inspect` do not show (CCR-BR-080).
+             `inspect` do not show (CCR-BR-080, CCR-BR-161).
 ```
 
 `whenAvailable` is the reactive form (Cordis's `ctx.inject`): a plugin can
@@ -383,11 +406,17 @@ REQUIREMENT: After a failure under "ignore", `run` MUST NOT be called again
              (10, BEH-BR-090; CCR-BR-062).
 ```
 
-**Settled here.** `whenAvailable` options carry no `schedule`. Under
+**Settled here.** `whenAvailable` takes `schedule` and `resetAfter` as
+`background` does (CCR-BR-159). Under
 "restart", a failed run is re-run (while its keys remain available) under the
 same bounded, spaced default schedule that `background` uses when none is
 given, and an exhausted schedule is handled as "fail-plugin". An immediate,
 unbounded re-run would turn a deterministic failure into a busy loop.
+
+```
+REQUIREMENT: The type of `whenAvailable` MUST ask for `onFailure` when `run` can fail, as
+             that of `Plugin.Runtime.start` does (CCR-BR-158).
+```
 
 ## BEH-BR-135: Inspection shows optional and reactive use
 

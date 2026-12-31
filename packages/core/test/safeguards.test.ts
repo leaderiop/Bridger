@@ -1,0 +1,98 @@
+// What keeps one plugin's mistake from being everybody's riddle: who hangs, who calls itself, who crashed, what is misspelt (references/core BEH-BR-168, 212; ADR-BR-056).
+import { expect } from "@effect/vitest"
+import { Context, Effect, Exit, Layer, Schema, Stream } from "effect"
+import { TestClock } from "effect/testing"
+import { Bridger, Broker, Contract, ContributionRegistry, Event, Extensible, Interception, Plugin } from "../src/index.js"
+import { A, B, closable, containing, fork, installed, logged, pass } from "./support.js"
+import { it } from "./watched.js"
+
+interface PricesShape { readonly of: (item: string) => Effect.Effect<number>; readonly list: Stream.Stream<number> }
+class Prices extends Context.Service<Prices, PricesShape>()("test/Prices") {}
+const prices = (work: Effect.Effect<number>): PricesShape => ({ of: () => work, list: Stream.make(1) })
+const died = (exit: Exit.Exit<unknown, unknown> | undefined): string => exit && Exit.isFailure(exit) ? String(exit.cause) : ""
+
+it.effect("BEH-BR-168: an extension that takes too long for itself ends with a defect that names it; what the service takes is not its time", () => Effect.gen(function* () {
+  const { layer, lines } = logged()
+  yield* Effect.gen(function* () {
+    const slow = prices(Effect.as(Effect.sleep("1 minute"), 100)), { registry, service } = yield* Extensible.make(Prices, () => slow, { stepTimeout: "5 seconds" })
+    yield* registry.add("fine", { of: (next, item) => Effect.gen(function* () {
+      yield* Effect.sleep("2 seconds")
+      const [one, two] = yield* Effect.all([next(item), next(item)], { concurrency: 2 })
+      yield* Effect.sleep("2 seconds")
+      return one + two
+    }) })
+    const call = yield* fork(service.of("x"))
+    yield* pass("64 seconds")
+    expect(call.pollUnsafe()).toEqual(Exit.succeed(Exit.succeed(200)))
+    yield* registry.add("hangs", { of: (next, item) => Effect.andThen(next(item), Effect.never) }, { priority: -1 })
+    const hanging = yield* fork(service.of("x"))
+    yield* pass("68 seconds")
+    expect(hanging.pollUnsafe()).toBeUndefined()
+    yield* pass("1 second")
+    expect(String(hanging.pollUnsafe())).toContain("it took more than 5s for itself")
+    expect(lines.filter((line) => line.includes("extension hangs of test/Prices"))).toHaveLength(1)
+    expect(lines.filter((line) => line.includes("extension fine"))).toEqual([])
+  }).pipe(Effect.provide(layer))
+  expect(died(yield* Effect.exit(Effect.scoped(Extensible.make(Prices, () => prices(Effect.never), { stepTimeout: 0 }))))).toContain("`stepTimeout` must be more than 0")
+}))
+
+it.effect("BEH-BR-168: one that calls itself through the service, in place of `next`, is told so and does not run for ever", () => Effect.gen(function* () {
+  const { registry, service } = yield* Extensible.make(Prices, () => prices(Effect.succeed(1)))
+  yield* registry.add("loops", { of: (_next, item) => service.of(item) })
+  expect(died(yield* Effect.exit(service.of("x")))).toContain("of calls itself through the service, without an end: call `next`")
+  class Pay extends Context.Service<Pay, { readonly charge: (cents: number) => Effect.Effect<string> }>()("test/Pay@1") {}
+  const PayContract = Contract.make(Pay, { version: "1.0.0", methods: { charge: Contract.method({ payload: Schema.Number, success: Schema.String }) } })
+  const broker = yield* Broker.make(ContributionRegistry.pointOf(PayContract), { unavailable: Effect.die })
+  // One that goes on to itself with less to do comes to an end.
+  yield* broker.registry.add("halves", { charge: (cents) => cents > 1 ? broker.service.charge(cents - 1) : Effect.succeed("paid") }, { implements: PayContract })
+  expect(yield* broker.service.charge(200)).toBe("paid")
+  expect(died(yield* Effect.exit(broker.service.charge(Infinity)))).toContain("broker test/Pay@1: halves calls itself through the service")
+}))
+
+it.effect("BEH-BR-041: a listener that crashes in the middle of a dispatch is named, once, as the dispatcher cannot see whose it is; a refusal is none of that", () => Effect.gen(function* () {
+  const { layer, lines } = logged(), Rule = Event.check<string, string>("t/rule"), Asked = Event.ask<string, string>("t/asked"), Around = Event.waterfall<string, string>("t/around"), All = Event.parallel<string>("t/all")
+  yield* Effect.gen(function* () {
+    const bad = Plugin.define({ id: "bad", requires: [Bridger.Events] }, () => Effect.gen(function* () {
+      const events = yield* Bridger.Events
+      yield* events.on(Rule, (x) => x === "no" ? Effect.fail("refused") : Effect.die("rule"))
+      yield* events.on(Asked, () => Effect.die("asked"))
+      yield* events.on(All, () => Effect.die("all"))
+      yield* events.around(Around, (x, next) => x === "own" ? Effect.die("around") : next)
+      yield* events.around(Around, (_x, next) => next, { priority: -1 })
+    }))
+    const { host } = yield* installed([bad]), { events } = yield* host.use(Bridger.Events, (events) => Effect.succeed({ events }))
+    const told = () => lines.splice(0).filter((line) => line.includes("a listener of"))
+    expect(yield* Effect.flip(events.check(Rule, "no"))).toBe("refused")
+    expect(told()).toEqual([])
+    yield* Effect.exit(events.check(Rule, "x"))
+    expect(told()).toEqual([containing("a listener of t/rule, from plugin bad, failed: rule")])
+    yield* Effect.exit(events.ask(Asked, "x"))
+    expect(told()).toEqual([containing("a listener of t/asked, from plugin bad, failed: asked")])
+    yield* Effect.exit(events.parallel(All, "x"))
+    expect(told()).toEqual([containing("a listener of t/all, from plugin bad, failed: all")])
+    yield* Effect.exit(events.waterfall(Around, "own")(Effect.succeed("")))
+    expect(told()).toEqual([containing("a listener of t/around, from plugin bad, failed: around")])
+    yield* Effect.exit(events.waterfall(Around, "x")(Effect.die("the dispatcher's own")))
+    expect(told()).toEqual([])
+  }).pipe(Effect.provide(layer))
+}))
+
+it.effect("BEH-BR-212: an ordinary interception of a service that nobody provides is told too", () => Effect.gen(function* () {
+  const { layer, lines } = logged()
+  yield* Effect.gen(function* () {
+    const { host } = yield* closable({ interceptions: [Interception.make({ key: A, wrap: (x) => x }), Interception.make({ key: B, wrap: (x) => x })], limits: { stallWarning: "30 seconds" } })
+    yield* host.install(Plugin.fromLayer({ id: "a", requires: [], provides: [A], build: Layer.succeed(A, "a") }))
+    yield* TestClock.adjust("31 seconds")
+    expect(lines).toEqual([containing("an interception of the host is for test/B, which nobody provides")])
+  }).pipe(Effect.provide(layer))
+}))
+
+it.effect("BEH-BR-135: two plugins that use each other without an end are told so, when one does so through `optional`", () => Effect.gen(function* () {
+  interface Step { readonly go: () => Effect.Effect<unknown> }
+  class Log extends Context.Service<Log, Step>()("test/Log") {}
+  class Db extends Context.Service<Db, Step>()("test/Db") {}
+  const log = Plugin.define({ id: "log", provides: { log: Log }, optional: [Db] }, () => Effect.map(Plugin.Optional(Db), (db) => ({ log: { go: () => db.attempt((x) => x.go()) } })))
+  const db = Plugin.define({ id: "db", provides: { db: Db }, requires: [Log] }, () => Effect.map(Log, (log) => ({ db: { go: () => log.go() } })))
+  const { host } = yield* installed([log, db])
+  expect(died(yield* Effect.exit(host.use(Log, (x) => x.go())))).toContain("plugin log uses test/Db, which uses it again, without an end")
+}))
