@@ -19,7 +19,7 @@ const counter = (version: string) => Plugin.define({
   requires: [Count],
   provides: { counter: Counter },
   meta: { version }
-}, () => Effect.gen(function* () {
+}, Effect.fnUntraced(function* () {
   const count = yield* Count
   return { counter: { next: Effect.map(Ref.updateAndGet(count, (n) => n + 1), (n) => `${version} counts ${n}`) } }
 }))

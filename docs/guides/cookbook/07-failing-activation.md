@@ -10,7 +10,7 @@ import { Console, Context, Effect, References } from "effect"
 
 class Store extends Context.Service<Store, { readonly name: string }>()("example/Store") {}
 const store = Plugin.define({ id: "example/store", provides: { store: Store } }, () => Effect.succeed({ store: { name: "store" } }))
-const orders = Plugin.define({ id: "example/orders", requires: [Store] }, () => Effect.gen(function* () {
+const orders = Plugin.define({ id: "example/orders", requires: [Store] }, Effect.fnUntraced(function* () {
   yield* Store
 }))
 

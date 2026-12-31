@@ -207,4 +207,4 @@ _Next: [Overview](./overview.md)_
 | CCR-KT-047 | 2026-12-31 | Coupling answer to core CCR-BR-170. Two errors, `RealmRetiring` and `RemovalHeldBack`; `NotActive` also of the calls that start a plugin; `DrainTimeout` names its holders. **GxP impact:** none. |
 | CCR-KT-048 | 2026-12-31 | Coupling answer to core CCR-BR-171. `NotActive` also of `install`. **GxP impact:** none. |
 | CCR-KT-049 | 2026-12-31 | Coupling answer to core CCR-BR-172. `IncompatibleEvent`, what `RuleMissing`, `DuplicatePlugin` and `ReplaceRolledBack` say, and `mount` of `Plugin.Runtime`. **GxP impact:** none. |
-| CCR-KT-050 | 2026-12-31 | Coupling answer to core CCR-BR-173. No name and no message changes. **GxP impact:** none. |
+| CCR-KT-050 | 2026-12-31 | Coupling answer to core CCR-BR-174. No name and no message changes. **GxP impact:** none. |

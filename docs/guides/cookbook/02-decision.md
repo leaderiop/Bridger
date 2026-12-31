@@ -24,20 +24,20 @@ const Judging = Contract.proposal(Rule, { version: "1.0.0", methods: {
 
 // The application has a list of each, and gives them to its plugins.
 const Discounts = ContributionRegistry.pointOf(Offering), Rules = ContributionRegistry.pointOf(Judging)
-const promotion = Plugin.define({ id: "shop/promotion", requires: [Discounts] }, () => Effect.gen(function* () {
+const promotion = Plugin.define({ id: "shop/promotion", requires: [Discounts] }, Effect.fnUntraced(function* () {
   const discounts = yield* Discounts
   yield* discounts.add("promotion", { offer: (total) => Effect.succeed(total >= 100 ? 10 : 0) }, { implements: Offering })
 }))
-const minimum = Plugin.define({ id: "shop/minimum", requires: [Rules] }, () => Effect.gen(function* () {
+const minimum = Plugin.define({ id: "shop/minimum", requires: [Rules] }, Effect.fnUntraced(function* () {
   const rules = yield* Rules
   yield* rules.add("minimum", { judge: (total) => Effect.succeed(total < 10 ? Proposals.refuse("too-small", { least: 10 }) : Proposals.allow) }, { implements: Judging })
 }))
-const slow = Plugin.define({ id: "shop/slow", requires: [Rules] }, () => Effect.gen(function* () {
+const slow = Plugin.define({ id: "shop/slow", requires: [Rules] }, Effect.fnUntraced(function* () {
   const rules = yield* Rules
   yield* rules.add("slow", { judge: (total) => total > 1000 ? Effect.never : Effect.succeed(Proposals.allow) }, { implements: Judging })
 }))
 
-const checkout = (host: Bridger.Host, total: number) => host.useAll({ discounts: Discounts, rules: Rules }, ({ discounts, rules }) => Effect.gen(function* () {
+const checkout = (host: Bridger.Host, total: number) => host.useAll({ discounts: Discounts, rules: Rules }, Effect.fnUntraced(function* ({ discounts, rules }) {
   // First what they add. A discount that fails is no reason to sell nothing, so it is only reported.
   const { proposals } = yield* Proposals.collect(discounts, "offer", total, { timeout: "100 millis", onFailure: "report" })
   const price = total * (1 - Math.max(0, ...proposals.map(({ value }) => value)) / 100)

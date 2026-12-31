@@ -15,7 +15,7 @@ import { makeLatest, makeNotices, type Numbered } from "./internal/feeds.js"
 import { placed, reachable } from "./internal/ordered.js"
 import { implementationsOf, MADE_BY } from "./internal/pointName.js"
 import { present } from "./internal/present.js"
-import type { Runs } from "./internal/work.js"
+import type { ByMember, Runs } from "./internal/work.js"
 import { toldIfKept } from "./internal/work.js"
 import { endWithin, leased, leasing, runWithin, takeBack, type Leasing, type UseOptions } from "./Lease.js"
 import { callingOwner, callingRealm } from "./Principal.js"
@@ -132,7 +132,7 @@ export interface ContractRegistry<A> extends ContractReader<A>, RegistryFeed<A> 
    * As `add` of any registry, but fails with `IncompatibleContract` unless `implements` fits the contract and the range of the
    * registry. That is taken on trust: nobody looks at the value. A claim that contradicts itself, such as a version above that of its copy, is a defect.
    */
-  readonly add: <V, W extends NoInfer<V>>(id: string, value: W & Runs<W, NoInfer<V>>, options: ImplementationOptions<V> & Implements<A, V>) => Effect.Effect<void, DuplicateContribution | IncompatibleContract, Scope.Scope>
+  readonly add: <V, W extends NoInfer<V>>(id: string, value: W & ByMember<NoInfer<V>> & Runs<W, NoInfer<V>>, options: ImplementationOptions<V> & Implements<A, V>) => Effect.Effect<void, DuplicateContribution | IncompatibleContract, Scope.Scope>
   /** As that of any registry. */
   readonly forRealm: (realm: string) => ContractReader<A>
 }

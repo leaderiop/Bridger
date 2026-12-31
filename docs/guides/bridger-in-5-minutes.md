@@ -102,7 +102,7 @@ export const greeter = Plugin.define({
   requires: [Logger],
   provides: { greeter: Greeter },
   config: Schema.Struct({ greeting: Schema.String })
-}, ({ config }) => Effect.gen(function* () {
+}, Effect.fnUntraced(function* ({ config }) {
   const { log } = yield* Logger
   return {
     greeter: { greet: (name) => log(`greeting ${name}`).pipe(Effect.as(`${config.greeting}, ${name}!`)) }

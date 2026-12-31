@@ -246,8 +246,15 @@ const INSIDE: typeof MISTAKES = {
 
 const DIR = "packages/core/test/virtual"
 const fileOf = (index: number) => `${DIR}/mistake${index}.ts`
+/** The same `make` as `Effect.fnUntraced` makes it, if it is an arrow with an `Effect` for its body: it must be told the same. */
+const asFn = (definition: string) => definition.replace(/^(\{.*?\}), (\([^)]*\)) => ([^{(].*)$/s, (_, spec: string, given: string, effect: string) => {
+  const [, body] = /^Effect\.gen\(function\* \(\) \{(.*)\}\)$/s.exec(effect) ?? [], [, value] = /^Effect\.succeed\((.*)\)$/s.exec(effect) ?? []
+  return `${spec}, Effect.fnUntraced(function* ${given} {${body ?? (value ? ` return ${value} ` : ` return yield* ${effect} `)}})`
+})
 const ALL = [
   ...Object.entries(MISTAKES).map(([mistake, [definition, ...messages]]) => ({ mistake, messages, code: `export const plugin = Plugin.define(${definition})` })),
+  ...Object.entries(MISTAKES).filter(([, [definition]]) => asFn(definition) !== definition).map(([mistake, [definition, ...messages]]) =>
+    ({ mistake: `with Effect.fnUntraced: ${mistake}`, messages, code: `export const plugin = Plugin.define(${asFn(definition)})` })),
   ...Object.entries(INSIDE).map(([mistake, [definition, ...messages]]) => ({ mistake, messages, code: `export const plugins: ReadonlyArray<Plugin.Any> = [Plugin.define(${definition})]` }))
 ]
 const found = compile({

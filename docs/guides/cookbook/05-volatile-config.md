@@ -14,7 +14,7 @@ const mailer = Plugin.define({
   provides: { mailer: Mailer },
   config: Schema.Struct({ host: Schema.String, retries: Schema.Number }),
   volatile: ["retries"] // a change of `host` restarts the plugin
-}, ({ config, current }) => Effect.gen(function* () {
+}, Effect.fnUntraced(function* ({ config, current }) {
   yield* Console.log("started")
   return { mailer: { describe: Effect.map(current, ({ retries }) => `${config.host}, ${retries} tries`) } }
 }))

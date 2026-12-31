@@ -106,7 +106,7 @@ export const store = Plugin.define({ id: "example/store", requires: [Database], 
     writer: { write: (id, text) => Effect.sync(() => { rows.set(id, text) }) }
   })))
 
-export const audit = Plugin.define({ id: "example/order-audit", requires: [Bridger.Events, Logger] }, () => Effect.gen(function* () {
+export const audit = Plugin.define({ id: "example/order-audit", requires: [Bridger.Events, Logger] }, Effect.fnUntraced(function* () {
   const events = yield* Bridger.Events
   const { log } = yield* Logger
   yield* events.on(OrderPlaced, (order) => log(`order ${order.id}`))
@@ -121,7 +121,7 @@ export const mailer = Plugin.define({
   mailer: { send: (to) => Effect.map(current, ({ retries }) => `to ${to} by ${config.host}, ${retries} tries`) }
 }))
 
-export const notifier = Plugin.define({ id: "example/notifier", optional: [Mailer] }, () => Effect.gen(function* () {
+export const notifier = Plugin.define({ id: "example/notifier", optional: [Mailer] }, Effect.fnUntraced(function* () {
   const { whenAvailable } = yield* Plugin.Runtime
   yield* whenAvailable({ mailer: Mailer }, ({ mailer }) => Effect.andThen(
     Effect.addFinalizer(() => Console.log("mail is off")),
@@ -410,7 +410,7 @@ import { Database, database, Reader, store, Writer } from "./plugins.js"
 
 const program = Effect.scoped(Effect.gen(function* () {
   const host = yield* Bridger.make()
-  const join = (tenant: string) => Effect.gen(function* () {
+  const join = Effect.fnUntraced(function* (tenant: string) {
     const realm = yield* host.realms.open(tenant, { isolate: [Database, Reader, Writer] })
     yield* realm.reconcile("app", [{ plugin: database }, { plugin: store }])
     return realm
@@ -450,7 +450,7 @@ import { Bridger } from "@bridger/core"
 import { Console, Effect, References } from "effect"
 import { Database, database, Reader, store, Writer } from "./plugins.js"
 
-const visit = (host: Bridger.Host, tenant: string) => Effect.gen(function* () {
+const visit = Effect.fnUntraced(function* (host: Bridger.Host, tenant: string) {
   const realm = yield* host.realms.open(tenant, { isolate: [Database, Reader, Writer] })
   yield* realm.reconcile("app", [{ plugin: database }, { plugin: store }], { timeout: "10 seconds", onUnchanged: "skip" })
   return yield* realm.use(Reader, ({ read }) => read("a-1"))
@@ -603,7 +603,7 @@ const web = Plugin.define({
   id: "example/web",
   requires: [Mailer],
   config: Schema.Struct({ port: Schema.Number })
-}, ({ config }) => Effect.gen(function* () {
+}, Effect.fnUntraced(function* ({ config }) {
   const { send } = yield* Mailer
   // Runs what a callback of Node asks for with the logger and tracer of the application, and ends with the plugin
   const run = yield* FiberSet.makeRuntime<never>()
