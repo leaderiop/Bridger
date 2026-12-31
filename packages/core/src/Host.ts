@@ -345,7 +345,7 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
       const own = (): NotActive["plugins"] => { const r = mine(); return r ? withMembers(registry, r).flatMap((x) => isThere(x) ? [] : inactiveOf(registry, x) ?? []) : [{ ...plugin, state: "uninstalled" }] }
       /** What needs it is down because it is, unless it runs. */
       const amiss = () => { const down = own(); return down.length > 0 ? down : brokenAmong(registry, before).flatMap((x) => inactiveOf(registry, x) ?? []) }
-      const rest = settling.rest(() => withThoseAfter(registry, [{ id: plugin, find: mine }]), Effect.sync(amiss))
+      const rest = settling.rest(() => withThoseAfter(registry, [{ id: plugin, find: mine }]), Effect.sync(amiss), { onStuck: "pass over" })
       return Effect.tap(call((r) => { before = runningWith(registry, [r]) }), () => Effect.flatMap(rest, ({ told: plugins, waited }) => plugins.length === 0 ? Effect.void : Effect.fail(new NotActive({ plugins, waited }))))
     })
   }
@@ -399,7 +399,7 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
   })
 
   const activeOnceSettled = (named: ReadonlyArray<Named>, { dependents = false, timeout }: ActiveOptions) =>
-    Effect.flatMap(settling.rest(() => withThoseAfter(registry, named), Effect.sync(() => inactiveAmong(registry, named, dependents)), timeout), (rest): Effect.Effect<void, NotActive | WouldDeadlock> => {
+    Effect.flatMap(settling.rest(() => withThoseAfter(registry, named), Effect.sync(() => inactiveAmong(registry, named, dependents)), { timeout }), (rest): Effect.Effect<void, NotActive | WouldDeadlock> => {
       switch (rest.waited) {
         case "deadlock": return Effect.fail(new WouldDeadlock(rest.stuck))
         case "settled": case "timeout": return rest.told.length === 0 ? Effect.void : Effect.fail(new NotActive({ plugins: rest.told, waited: rest.waited }))
@@ -420,7 +420,7 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
   const mayClose = Effect.flatMap(CurrentTransition, (step) => Option.isSome(step) ? Effect.fail(new WouldDeadlock(step.value)) : Effect.void)
 
   const onceSettled = (ids: ReadonlyArray<PluginId>, timeout: Duration.Input | undefined) =>
-    Effect.flatMap(settling.rest(() => standingOf(registry, ids), revisions.snapshot, timeout), (rest): Effect.Effect<HostSnapshot, SettleTimeout | WouldDeadlock> => {
+    Effect.flatMap(settling.rest(() => standingOf(registry, ids), revisions.snapshot, { timeout }), (rest): Effect.Effect<HostSnapshot, SettleTimeout | WouldDeadlock> => {
       switch (rest.waited) {
         case "settled": return Effect.succeed(rest.told)
         case "timeout": return Effect.fail(new SettleTimeout({ ids: rest.moving }))

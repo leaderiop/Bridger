@@ -547,13 +547,14 @@ export const makeReconcile = ({ between, byList, fits, install, operate, refusal
     }
     const awaited = [...watched, ...affected.others().map(nameOf)]
     const down = Effect.sync(() => [...new Set([...standingOf(registry, watched).filter((r) => !isAsListed(r)), ...affected.broken()])].map((r) => ({ ...nameOf(r), reason: whyNotIn(registry, timeout !== undefined)(r) })))
-    const rest = awaiting(domain.realm, awaited)(settling.rest(() => standingOf(registry, awaited), down, timeout)), last = applied.at(-1)
+    const rest = awaiting(domain.realm, awaited)(settling.rest(() => standingOf(registry, awaited), down, { onStuck: "pass over", timeout })), last = applied.at(-1)
     const end = yield* Effect.result(Effect.tap(rest, ({ waited }) => waited === "deadlock" ? Effect.void : list.mayGoOn))
     if (Result.isFailure(end)) return yield* last ? giveUp([{ ...last.target, reason: end.failure }]) : end.failure
     switch (end.success.waited) {
       case "deadlock": {
-        const { stuck } = end.success, reason = new WouldDeadlock(stuck)
-        return yield* last ? giveUp([{ ...stuck, reason }]) : reason
+        const { stuck, told } = end.success, reason = new WouldDeadlock(stuck)
+        // What has failed has not failed for that.
+        return yield* last ? giveUp([...told.filter((x) => x.reason._tag === "ActivationFailed"), { ...stuck, reason }]) : reason
       }
       case "settled": case "timeout": if (end.success.told.length > 0) return yield* giveUp(end.success.told)
     }
@@ -597,7 +598,7 @@ export const makeReconcile = ({ between, byList, fits, install, operate, refusal
         case "report": return unlessInPlace(Effect.map(carriedOut, ({ report }) => report))
         case "fail": return unlessInPlace(Effect.flatMap(carriedOut, ({ affected, report }) => Effect.gen(function* () {
           const named = [...report.expectedActive, ...affected.others().map(nameOf)].map((id): Named => ({ id, find: () => find(registry, id) }))
-          const { told: inactive, waited } = yield* settling.rest(() => withThoseAfter(registry, named), Effect.sync(() => inactiveAmong(registry, named, false)), timeout), others = new Set(affected.others().map((r) => keyOf(nameOf(r))))
+          const { told: inactive, waited } = yield* settling.rest(() => withThoseAfter(registry, named), Effect.sync(() => inactiveAmong(registry, named, false)), { onStuck: "pass over", timeout }), others = new Set(affected.others().map((r) => keyOf(nameOf(r))))
           const broken = yield* between(() => Effect.sync(() => affected.broken().flatMap((r) => inactiveOf(registry, r) ?? [])))
           const down = [...inactive.filter((x) => !others.has(keyOf(x))), ...broken]
           return report.rejected.length + down.length === 0 ? report : yield* new ListNotApplied({ list: scope, realm: realm.id, report, inactive: down, waited })

@@ -213,6 +213,49 @@ describe.each(["approval", "configuration"] as const)("BEH-BR-049, 068, 157: wha
   }))
 })
 
+describe("BEH-BR-068, 157, 322: one that needs the changed plugin waits for the caller", () => {
+  const slow = (version: string, end: Effect.Effect<string, string>) => provider(version, { build: Layer.effect(A, Effect.andThen(settle, end)) })
+  const works = slow("2", Effect.succeed("2")), fails = slow("2", Effect.fail("boom")), listed = (plugin: Plugin.Any): ReadonlyArray<DesiredPlugin> => [{ plugin }]
+  /** `user` needs a and p; p stops, and comes back only once the caller lets it go. */
+  const holdingP = (change: (host: Bridger.Host) => Effect.Effect<unknown, unknown>) => Effect.gen(function* () {
+    const { host } = yield* installed([service("p", B, [])]), go = yield* Deferred.make<void>()
+    yield* host.reconcile("app", listed(provider("1")))
+    yield* host.install(service("user", C, [A, B]))
+    const calling = yield* Effect.forkChild(host.use(B, () => Effect.andThen(Deferred.await(go), errorOf(change(host)))))
+    yield* settle
+    yield* Effect.forkChild(host.plugin("p").restart({ drain: "forever", onFailure: "report" }))
+    yield* settle
+    yield* Deferred.succeed(go, undefined)
+    const error = yield* Fiber.join(calling)
+    yield* host.awaitIdle()
+    return { error, states: states(yield* host.snapshot) }
+  })
+  const running = { a: "active", p: "active", user: "active" }, user = { id: "user", state: "waiting" }
+  it.effect.each([
+    ["replace", (host: Bridger.Host) => host.plugin("a").replace(works, same), { _tag: "NotActive", waited: "deadlock", plugins: [user] }],
+    ["restart", (host: Bridger.Host) => host.plugin("a").restart(), { _tag: "NotActive", waited: "deadlock", plugins: [user] }],
+    ["a list", (host: Bridger.Host) => host.reconcile("app", listed(works)), { _tag: "ListNotApplied", waited: "deadlock", inactive: [user] }],
+    ["a list that is undone", (host: Bridger.Host) => host.reconcile("app", listed(works), { onFailure: "undo" }), { _tag: "ApplyRolledBack", failed: [{ id: "user", reason: { _tag: "WouldDeadlock", id: "user" } }] }]
+  ] as const)("%s names that one, and not the changed one, which runs", ([, change, error]) => Effect.gen(function* () {
+    expect(yield* holdingP(change)).toMatchObject({ error, states: running })
+  }))
+  it.effect("ends at once when the changed plugin itself waits for the caller", () => Effect.gen(function* () {
+    const { error, states } = yield* holdingP((host) => host.plugin("a").replace(service("a", A, [B]), same))
+    expect(error).toMatchObject({ _tag: "NotActive", waited: "deadlock", plugins: [{ id: "a", state: "waiting" }] })
+    expect(states).toEqual(running)
+  }))
+  it.effect.each([
+    ["replace", (host: Bridger.Host) => host.plugin("a").replace(fails, same), { _tag: "NotActive", waited: "settled", plugins: [{ id: "a", state: "failed" }] }, "failed"],
+    ["a list", (host: Bridger.Host) => host.reconcile("app", listed(fails)), { _tag: "ListNotApplied", waited: "settled", inactive: [{ id: "a", state: "failed" }, user] }, "failed"],
+    ["a list that is undone", (host: Bridger.Host) => host.reconcile("app", listed(fails), { onFailure: "undo" }), { _tag: "ApplyRolledBack", failed: [{ id: "a", reason: { _tag: "ActivationFailed" } }, { id: "user", reason: { _tag: "NotActive" } }] }, "active"],
+    ["a list that is undone, of another plugin,", (host: Bridger.Host) => host.reconcile("app", [...listed(works), { plugin: { ...slow("1", Effect.fail("boom")), id: "alone", provides: [] } }], { onFailure: "undo" }), { _tag: "ApplyRolledBack", failed: [{ id: "alone", reason: { _tag: "ActivationFailed" } }, { id: "user", reason: { _tag: "WouldDeadlock" } }] }, "active"]
+  ] as const)("%s tells what has failed", ([, change, error, a]) => Effect.gen(function* () {
+    const end = yield* holdingP(change)
+    expect(end).toMatchObject({ error, states: { a } })
+    expect(String(end.error)).toContain("boom")
+  }))
+})
+
 describe("BEH-BR-138: an event with a version", () => {
   const Own = Event.check("test/post", { version: "1.1.0", payload: Schema.Struct({ id: Schema.String, sum: Schema.Number }) }), Old = Event.check("test/post", { version: "1.0.0", payload: Schema.Struct({ id: Schema.String }) })
   const owner = Plugin.define({ id: "owner", requires: [Bridger.Events], emits: [Own] }, () => Effect.void)

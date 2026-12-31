@@ -179,7 +179,7 @@ it.effect("BEH-BR-157: a list whose plugin waits for the caller says so, with wh
   yield* fork(host.plugin("a").restart({ drain: "forever" }))
   yield* pass("1 second")
   const error = failureOf(yield* Fiber.join(holder))
-  expect(error).toMatchObject({ _tag: "ListNotApplied", waited: "deadlock", inactive: [{ ...id("user"), state: "waiting" }, { ...id("c"), state: "starting" }], report: { installed: [id("user"), id("c")] } })
+  expect(error).toMatchObject({ _tag: "ListNotApplied", waited: "deadlock", inactive: [{ ...id("user"), state: "waiting" }], report: { installed: [id("user"), id("c")] } })
   expect(String(error)).toContain(", and one of them waits for the caller; what was changed stays: ")
 }))
 it.effect("BEH-BR-157, 322: `timeout` limits the wait for the plugins of a list, and with \"undo\" one that is late is taken back", () => Effect.gen(function* () {
