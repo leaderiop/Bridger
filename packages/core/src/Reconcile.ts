@@ -3,7 +3,7 @@ import { Cause, Deferred, type Duration, Effect, Equal, Exit, Option, Semaphore 
 import type { Origin } from "./Attribution.js"
 import { ownOf } from "./Configuration.js"
 import { ENTRY, idOf, type DesiredPlugin } from "./Desired.js"
-import { ActivationFailed, ApplyRolledBack, ChangedSinceApply, Conflict, EntriesRejected, InvalidDefinition, NotActive, NotOwned, OperationRejected, PartialApply, PolicyMismatch, UnknownRealm, HostClosed, type AuditUnavailable, type DefinitionError, type OperationError, type ReasonRequired, type ReplaceRolledBack, type Superseded, type Unattributed, type WouldDeadlock } from "./Errors.js"
+import { ActivationFailed, ApplyRolledBack, ChangedSinceApply, Conflict, InvalidDefinition, ListNotApplied, NotActive, NotOwned, OperationRejected, PartialApply, PolicyMismatch, UnknownRealm, HostClosed, type AuditUnavailable, type DefinitionError, type OperationError, type ReasonRequired, type ReplaceRolledBack, type Superseded, type Unattributed, type WouldDeadlock } from "./Errors.js"
 import { STOP, type InstallOptions, type StopOptions } from "./Handle.js"
 import { HostLink } from "./HostLink.js"
 import { Plugins } from "./Installed.js"
@@ -28,8 +28,8 @@ import { identified } from "./Telemetry.js"
 
 /**
  * What a call does about a plugin that is not as the list wants it.
- * "fail": it makes all the other changes, waits until the listed plugins run, and fails with what is wrong: `EntriesRejected` at once when
- * a change was not possible, as then the plugin may well run, but as it was before; else `NotActive` when one has failed, or waits for a service that nobody is about to bring.
+ * "fail": it makes all the other changes, waits until the listed plugins run, and fails with `ListNotApplied` when a change was not possible, or a plugin has failed or
+ * waits for a service that nobody is about to bring. The error says all of that, and what was changed.
  * "report": the same changes, but it does not wait and does not fail: `rejected` of the report says what was not possible, and nothing tells of a build that then fails.
  * "undo": all of the list or nothing. It waits as "fail" does, and when a change is not possible, or a listed plugin does not run,
  * every change is taken back, the last one first, and the call fails:
@@ -58,11 +58,9 @@ export const RECONCILE = {
 export type ReconcileError = Unattributed | ReasonRequired | AuditUnavailable | HostClosed
 /** What a call with "undo" fails with besides. `WouldDeadlock`: its caller holds a plugin, or is a build or a finalizer of one, and the call would wait for that; nothing changed. */
 export type ApplyError = ApplyRolledBack | PartialApply | WouldDeadlock
-/** What a call with "fail" fails with besides. `WouldDeadlock`: a listed plugin waits for what its caller holds; the changes are made. */
-export type ListFailure = EntriesRejected | NotActive | WouldDeadlock
-type AnyFailure = ReconcileError | ApplyError | ListFailure
+type AnyFailure = ReconcileError | ApplyError | ListNotApplied
 /** What a call can fail with, by its `onFailure`. */
-export type ReconcileFailure<Mode extends OnListFailure> = ReconcileError | (Mode extends "undo" ? ApplyError : Mode extends "fail" ? ListFailure : never)
+export type ReconcileFailure<Mode extends OnListFailure> = ReconcileError | (Mode extends "undo" ? ApplyError : Mode extends "fail" ? ListNotApplied : never)
 export type EntryError = Exclude<OperationError, ReconcileError | ReplaceRolledBack | UnknownRealm> | Superseded | PolicyMismatch | NotOwned
 /** Every plugin is in the list of each change that was made to it, in `rejected`, or in `unchanged`. All that tells what was changed, not what runs: `installed` also has a plugin whose build then fails. */
 export interface ReconcileReport {
@@ -293,8 +291,8 @@ export interface Hosting {
   readonly operate: (ask: Ask, request: Asked, find: () => Registration | undefined, target: PluginId, options?: StopOptions) => Effect.Effect<unknown, OperationError>
   /** Ends when none of them changes by itself any more. */
   readonly settled: (ids: ReadonlyArray<PluginId>) => Effect.Effect<unknown, HostClosed>
-  /** Ends when all of them run, and fails when one does not and will not by itself. */
-  readonly running: (ids: ReadonlyArray<PluginId>, timeout: Duration.Input | undefined) => Effect.Effect<void, NotActive | WouldDeadlock | HostClosed>
+  /** Those that do not run, once none of them changes by itself any more, or why it did not wait for that. */
+  readonly atRest: (ids: ReadonlyArray<PluginId>, timeout: Duration.Input | undefined) => Effect.Effect<Pick<ListNotApplied, "inactive" | "waited">, HostClosed>
   /** Fails when the caller stands in the way of a plugin: it would wait for itself. */
   readonly mayWait: Effect.Effect<void, WouldDeadlock>
   /** What the refusal list has against its start. */
@@ -334,7 +332,7 @@ const whyNotIn = (registry: Registry, isLimited: boolean) => (r: Registration): 
 /** The change did not come about, and yet the plugin is not as it was: its stop is parked, or it has failed to close. Somebody has to deal with that. */
 const isHalfDone = (reason: ApplyRolledBack["failed"][number]["reason"]) => reason._tag === "CleanupError" || (reason._tag === "DrainTimeout" && reason.stop.state === "parked")
 /** `reconcile` of a realm, but for the place of a build that calls it. */
-export const makeReconcile = ({ between, byList, install, mayWait, operate, refusal, registry, running, settled, tell }: Hosting) => {
+export const makeReconcile = ({ atRest, between, byList, install, mayWait, operate, refusal, registry, settled, tell }: Hosting) => {
   /** One list of a realm at a time: two would each act on what the other is changing. Other realms do not wait for a call, or an approval, that holds this one up. */
   const turns = new WeakMap<Realm, Semaphore.Semaphore>()
   const turnOf = (realm: Realm) => {
@@ -454,7 +452,8 @@ export const makeReconcile = ({ between, byList, install, mayWait, operate, refu
       const carriedOut = applied((list, found) => carryOut(list, found, domain, limits))
       switch (onFailure) {
         case "report": return carriedOut
-        case "fail": return Effect.tap(carriedOut, ({ expectedActive, rejected }): Effect.Effect<void, ListFailure | HostClosed> => rejected.length > 0 ? Effect.fail(new EntriesRejected({ rejected })) : running(expectedActive, timeout))
+        case "fail": return Effect.tap(carriedOut, (report) => Effect.flatMap(atRest(report.expectedActive, timeout), ({ inactive, waited }) =>
+          report.rejected.length + inactive.length === 0 ? Effect.void : Effect.fail(new ListNotApplied({ list: scope, realm: realm.id, report, inactive, waited }))))
         case "undo": return Effect.andThen(mayWait, applied((list, found) => applyWhole(list, found, domain, limits, desired.map((entry) => ({ id: idOf(entry), realm: realm.id })), timeout)))
       }
     }

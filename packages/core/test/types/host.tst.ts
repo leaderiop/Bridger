@@ -1,7 +1,7 @@
 // What the compiler must allow and refuse of a host's own types.
 import { Context, Effect, Layer, Schema, type Scope } from "effect"
 import { expect, test } from "tstyche"
-import { type DefinitionError, type EntriesRejected, type OnListFailure, AuditSink, IdGenerator, NextConfig, type NotActive, type ApplyRolledBack, type PartialApply, type ReconcileFailure, type ReconcileOptions, type ResolutionRefused, type IncompatibleEngine, Bridger, Desired, type DesiredPlugin, Interception, type Refusal, type ActivationFailed, type AuditUnavailable, type ConfigFingerprintUnavailable, OperationRejected, OperationGate, GateRefused, type HostEvent, type HostSnapshot, type CleanupError, type IncompatibleContract, type KeyMismatch, type ConfigInvalid, type Conflict, type DependencyCycle, type DrainTimeout, type DuplicatePlugin, type DuplicateProvider, type Host, type HostClosed, type InstallError, type InvalidDefinition, type LeaseRevoked, type LeaseTimeout, Plugin, type PluginHandle, type PluginInspection, type Failure, type RealmHandle, type ReplaceOptions, type ReplaceRolledBack, type ServiceUnavailable, type SettleTimeout, type Superseded, type UnknownPlugin, type UnknownRealm, type InvalidRealm, type RealmMismatch, type RealmInUse, type WouldDeadlock } from "../../src/index.js"
+import { type DefinitionError, type ListNotApplied, type OnListFailure, AuditSink, IdGenerator, NextConfig, type NotActive, type ApplyRolledBack, type PartialApply, type ReconcileFailure, type ReconcileOptions, type ResolutionRefused, type IncompatibleEngine, Bridger, Desired, type DesiredPlugin, Interception, type Refusal, type ActivationFailed, type AuditUnavailable, type ConfigFingerprintUnavailable, OperationRejected, OperationGate, GateRefused, type HostEvent, type HostSnapshot, type CleanupError, type IncompatibleContract, type KeyMismatch, type ConfigInvalid, type Conflict, type DependencyCycle, type DrainTimeout, type DuplicatePlugin, type DuplicateProvider, type Host, type HostClosed, type InstallError, type InvalidDefinition, type LeaseRevoked, type LeaseTimeout, Plugin, type PluginHandle, type PluginInspection, type Failure, type RealmHandle, type ReplaceOptions, type ReplaceRolledBack, type ServiceUnavailable, type SettleTimeout, type Superseded, type UnknownPlugin, type UnknownRealm, type InvalidRealm, type RealmMismatch, type RealmInUse, type WouldDeadlock } from "../../src/index.js"
 import { TestHost } from "../../src/testing/TestHost.js"
 
 declare const host: Bridger.Host
@@ -146,7 +146,7 @@ test("an operation fails only with what its row of the legality tables allows", 
   expect(effectOf(realm.reconcile("shop", [], { onFailure: "undo", timeout: "1 second" })).e).type.toBe<ReconcileFailure<"undo"> | UnknownRealm>()
   expect(effectOf(host.reconcile("shop", [], options)).e).type.toBe<ReconcileFailure<OnListFailure>>()
   expect<ReconcileFailure<"report">>().type.toBe<Exclude<Refusal, OperationRejected> | HostClosed>()
-  expect<ReconcileFailure<"fail">>().type.toBe<ReconcileFailure<"report"> | EntriesRejected | NotActive | WouldDeadlock>()
+  expect<ReconcileFailure<"fail">>().type.toBe<ReconcileFailure<"report"> | ListNotApplied>()
   expect<ReconcileFailure<"undo">>().type.toBe<ReconcileFailure<"report"> | ApplyRolledBack | PartialApply | WouldDeadlock>()
   // It does not wait, so there is nothing to limit.
   expect(host.reconcile).type.not.toBeCallableWith("shop", [], { onFailure: "report", timeout: "1 second" })

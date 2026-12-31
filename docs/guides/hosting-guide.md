@@ -251,9 +251,9 @@ What happens when something is not as the list wants it is for `onFailure` to sa
 | `"undo"` | are taken back | waits the same, and fails |
 | `"report"` | are made | does not wait and does not fail; read `rejected` of the report |
 
-It fails with `NotActive` when a plugin does not run, and the message says why,
-as in "plugin example/mailer failed: no route to host"; what is disabled or lazy does not count.
-It fails with `EntriesRejected` when an entry was refused. Do not ask `requireActive` in place of that:
+It fails with `ListNotApplied`, which says all of it at once: in `report.rejected` the entries that were refused, in `inactive`
+the plugins that do not run, each with why, as in "plugin example/mailer failed: no route to host", and in `report` all
+that was changed and stays, also what was removed. What is disabled or lazy does not count. Do not ask `requireActive` in place of that:
 **after a refused upgrade the old version still runs**, so that succeeds.
 `timeout` limits the wait. Without it the call ends when none of the plugins changes by itself any more.
 

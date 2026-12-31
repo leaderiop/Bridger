@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-ADR-059                                              |
-> | Revision       | 0.1                                                          |
+> | Revision       | 0.2                                                          |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Proposed — amends ADR-BR-019, ADR-BR-023, ADR-BR-044 and ADR-BR-048 |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Architecture Decision Record                                 |
-> | Change History | 0.1 (2026-12-31): Initial draft (CCR-BR-167)                 |
+> | Change History | 0.2 (2026-12-30): one error for a list that is not applied (CCR-BR-168)<br>0.1 (2026-12-31): Initial draft (CCR-BR-167)                 |
 
 ---
 
@@ -29,7 +29,7 @@ A tenant took a retry around `defineRealm` for each request that might be the fi
 - **What is done with one plugin is on its handle.** `host.plugin(ref)` gives one by id, without a lookup and without an error; `install` gives one for its installation. The host and a realm have no copies of these operations.
 - **What belongs together has a name:** `host.realms.open` and `get`, `host.audit.acknowledge`, `offerCallEntry` and `controls`.
 - **A list has a name, the first argument of `reconcile`,** in place of the option `scope` and its default. The two warnings are gone.
-- **A list that is not applied fails.** `onFailure` says what a call does about an entry or a plugin that is not as the list wants it: "fail", the default, "undo", which was `atomic: true`, or "report", which was the only way before. `requireApplied` is gone.
+- **A list that is not applied fails.** `onFailure` says what a call does about an entry or a plugin that is not as the list wants it: "fail", the default, "undo", which was `atomic: true`, or "report", which was the only way before. `requireApplied` is gone. The one error of "fail", `ListNotApplied`, has the whole report and every plugin that does not run (CCR-BR-168).
 - **`realms.open` gives the realm that is there when the options are the same,** and else fails with `RealmMismatch`, which names those that differ.
 - **`retire` of a realm's handle removes its plugins, and then the realm.** `removeAll` and `RemoveAllFailed` are gone; `RealmInUse` says what is still there, and why.
 - **A grant can name a part of a member,** as in "plugin.restart" or "audit.controls".

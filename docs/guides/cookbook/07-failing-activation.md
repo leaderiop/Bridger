@@ -32,7 +32,7 @@ await Effect.runPromise(Effect.scoped(Effect.gen(function* () {
 
 ```text output of failing.ts
 example/store is failed, example/orders is waiting
-plugin example/store failed: injected fault: buildFails; plugin example/orders waits for example/Store, whose provider plugin example/store failed: injected fault: buildFails
+the list app was not applied as a whole: plugin example/store failed: injected fault: buildFails; plugin example/orders waits for example/Store, whose provider plugin example/store failed: injected fault: buildFails; what was changed stays: installed plugin example/store, plugin example/orders
 example/store is active, example/orders is active
 ```
 

@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-BEH-18                                               |
-> | Revision       | 0.38                                                         |
+> | Revision       | 0.39                                                         |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.38 (2026-12-31): BEH-BR-153, 155: a list has a name; BEH-BR-157: `onFailure`, and a list that is not applied fails; the two warnings are gone (CCR-BR-167)<br>0.37 (2026-12-30): BEH-BR-155: `NotOwned` in place of `DuplicatePlugin`; an empty list is told of (CCR-BR-159)<br>0.36 (2026-12-30): BEH-BR-154: a list that removes all that another left says so; `ReplaceError` is gone (CCR-BR-158)<br>0.35 (2026-12-30): BEH-BR-154, 157: words for a replacement without a version, and for a refused entry (CCR-BR-157)<br>0.34 (2026-12-30): BEH-BR-153, 154: `retryFailed`; BEH-BR-156: removals that need not wait for each other do not (CCR-BR-156)<br>0.33 (2026-12-30): `DefinitionError` in place of `InstallError` (CCR-BR-154)<br>0.32 (2026-12-30): BEH-BR-157: `requireApplied` (CCR-BR-149)<br>0.31 (2026-12-30): BEH-BR-155: when two groups are the same definition (CCR-BR-145)<br>0.30 (2026-12-30): BEH-BR-157: `expectedActive` (CCR-BR-139)<br>0.29 (2026-12-29): `interceptions`, `mandatoryInterceptions`, `interceptionCatalog`, `mandatoryInterceptionIds` (CCR-BR-136)<br>0.28 (2026-12-29): BEH-BR-153: an entry with an unknown field is rejected (CCR-BR-131)<br>0.27 (2026-12-29): `atomic` is implemented and waits for the listed plugins; `settle` is dropped (CCR-BR-122)<br>0.26 (2026-12-29): a list is that of one realm: BEH-BR-153 an entry that names a realm is refused, `Desired.overlay` tells which changes found no entry; BEH-BR-155 the limits of the call count for each step, which is undone as a whole; BEH-BR-156 lists are serialized per realm (CCR-BR-112)<br>0.25 (2026-12-29): `mandatoryCatalog`, `mandatoryInterceptions`, `allowChildren` and `PolicyMismatch` exist (CCR-BR-107)<br>0.24 (2026-12-29): Lazy definitions and contract ranges exist; BEH-BR-160: `dormant` is read as what the function of the installed set gives, `waiting` too (CCR-BR-106)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-18) |
+> | Change History | 0.39 (2026-12-30): BEH-BR-157: `ListNotApplied` has the whole report, and what does not run (CCR-BR-168)<br>0.38 (2026-12-31): BEH-BR-153, 155: a list has a name; BEH-BR-157: `onFailure`, and a list that is not applied fails; the two warnings are gone (CCR-BR-167)<br>0.37 (2026-12-30): BEH-BR-155: `NotOwned` in place of `DuplicatePlugin`; an empty list is told of (CCR-BR-159)<br>0.36 (2026-12-30): BEH-BR-154: a list that removes all that another left says so; `ReplaceError` is gone (CCR-BR-158)<br>0.35 (2026-12-30): BEH-BR-154, 157: words for a replacement without a version, and for a refused entry (CCR-BR-157)<br>0.34 (2026-12-30): BEH-BR-153, 154: `retryFailed`; BEH-BR-156: removals that need not wait for each other do not (CCR-BR-156)<br>0.33 (2026-12-30): `DefinitionError` in place of `InstallError` (CCR-BR-154)<br>0.32 (2026-12-30): BEH-BR-157: `requireApplied` (CCR-BR-149)<br>0.31 (2026-12-30): BEH-BR-155: when two groups are the same definition (CCR-BR-145)<br>0.30 (2026-12-30): BEH-BR-157: `expectedActive` (CCR-BR-139)<br>0.29 (2026-12-29): `interceptions`, `mandatoryInterceptions`, `interceptionCatalog`, `mandatoryInterceptionIds` (CCR-BR-136)<br>0.28 (2026-12-29): BEH-BR-153: an entry with an unknown field is rejected (CCR-BR-131)<br>0.27 (2026-12-29): `atomic` is implemented and waits for the listed plugins; `settle` is dropped (CCR-BR-122)<br>0.26 (2026-12-29): a list is that of one realm: BEH-BR-153 an entry that names a realm is refused, `Desired.overlay` tells which changes found no entry; BEH-BR-155 the limits of the call count for each step, which is undone as a whole; BEH-BR-156 lists are serialized per realm (CCR-BR-112)<br>0.25 (2026-12-29): `mandatoryCatalog`, `mandatoryInterceptions`, `allowChildren` and `PolicyMismatch` exist (CCR-BR-107)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-18) |
 
 ---
 
@@ -113,9 +113,16 @@ interface Host {
   reconcile<Mode = "fail">(list: string, desired: readonly DesiredPlugin[], options?: ReconcileOptions<Mode>):
     Effect.Effect<ReconcileReport,
       | Unattributed | ReasonRequired | AuditUnavailable | HostClosed | PlanStale
-      | EntriesRejected | NotActive | WouldDeadlock          // the first two only with "fail" (BEH-BR-157)
-      | ApplyRolledBack | PartialApply>                      // only with "undo" (32, BEH-BR-322, BEH-BR-324)
+      | ListNotApplied                                       // only with "fail" (BEH-BR-157)
+      | ApplyRolledBack | PartialApply | WouldDeadlock>      // only with "undo" (32, BEH-BR-322, BEH-BR-324)
 }
+
+class ListNotApplied extends Schema.TaggedError<ListNotApplied>()("ListNotApplied", {
+  list: Schema.String, realm: Schema.String,
+  report: ReconcileReport,                                   // what the call would have given
+  inactive: NotActive.fields.plugins,                        // may be empty; the listed plugins that do not run, and why
+  waited: Schema.Literals(["settled", "timeout", "deadlock"])
+}) {}
 
 declare const Desired: {
   overlay(
@@ -704,12 +711,15 @@ REQUIREMENT: `expectedActive` MUST hold, once each, every plugin that the list
 
 ```
 REQUIREMENT: With `onFailure: "fail"`, the default, `reconcile` MUST make every
-             change that is possible, and MUST then fail at once with
-             `EntriesRejected { rejected }` when an entry was rejected; else
-             it MUST answer for the plugins of `expectedActive` as
-             `requireActive` does (05, BEH-BR-040), with `NotActive` when one
-             does not run and with `WouldDeadlock` when the caller is in its
-             way. What was changed MUST stay. With "report" it MUST NOT wait
+             change that is possible, and MUST then wait for the plugins of
+             `expectedActive` as `requireActive` does (05, BEH-BR-040), also
+             when an entry was rejected. It MUST fail with one error,
+             `ListNotApplied`, when an entry was rejected or one of these
+             plugins does not run. That MUST have the whole report, each
+             plugin that does not run and why, and why the call waited no
+             longer: "settled", "timeout", or "deadlock" when the caller is in
+             the way of one. Its message MUST name all of that and every
+             change that was made (CCR-BR-168). What was changed MUST stay. With "report" it MUST NOT wait
              and MUST NOT fail for an entry or a plugin. With "undo", 32 —
              Generic Gate and Plan, BEH-BR-322, applies (CCR-BR-167).
 ```
@@ -717,8 +727,8 @@ REQUIREMENT: With `onFailure: "fail"`, the default, `reconcile` MUST make every
 ```
 REQUIREMENT: `timeout` MUST limit the wait of "fail" and of "undo", counted
              from the end of the changes: a plugin that is still on its way
-             then counts as one that does not run, with `timedOut` in the
-             `NotActive`. "report" MUST refuse the option, in its type and
+             then counts as one that does not run, with "timeout" in `waited`,
+             or with `timedOut` in the `NotActive` of "undo". "report" MUST refuse the option, in its type and
              with a defect. The type of the call MUST name only the errors
              that its `onFailure` can have (CCR-BR-167).
 ```
@@ -733,7 +743,7 @@ REQUIREMENT: Activation failures after a completed `install`, `replace`,
              `reconfigure` or `enable` MUST NOT be reported as rejections
              in the report of a call without `onFailure: "undo"` (32, BEH-BR-322);
              they are plugin state (`failed`), exactly as for a direct call,
-             and with "fail" the call fails with `NotActive`.
+             and with "fail" they are in `inactive` of `ListNotApplied`.
 ```
 
 ```
@@ -803,6 +813,10 @@ does not stop the other entries.
 ```
 REQUIREMENT: Each entry in `rejected` MUST also be logged as a warning (CCR-BR-157).
 ```
+
+**Settled here (CCR-BR-168).** Under CCR-BR-167 the call failed at once with `EntriesRejected` when an entry was
+rejected, and that named the entry alone. A list that had also removed one plugin and brought another down
+said neither, so whoever corrected the entry missed the outage.
 
 ## BEH-BR-158: Each entry action is gated and audited on its own
 

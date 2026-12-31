@@ -274,9 +274,14 @@ evaluate it, and give `Plugin.lazy` its `digest`.
 Say in `contributions` of the manifest what the plugin adds, to which registry and
 under which id. Then a call that depends on it does not miss it: before an
 extended service, a broker or `Proposals` asks what is in its registry, it starts the
-sleeping plugins that declare something for it, and waits for them. A plugin that
-does not declare it is not there for such a call, and nothing says so. An ordinary
-registry, such as a menu, does not start anybody; there,
+sleeping plugins that declare something for it, and waits for them.
+
+A manifest that lists such a point in `requires` or `optional` and does not say what it adds there is
+refused when it is installed: the rule of a plugin that sleeps would be passed over, and nobody would know.
+If the plugin only asks the point, as one that takes the decision does, name it in `asks`, as in
+`asks: [CheckoutRules.key]`. For a registry with a name of your own the host cannot tell before the plugin has run once; then it warns.
+
+An ordinary registry, such as a menu, does not start anybody; there,
 [`ContributionRegistry.listing`](./cookbook/04-registry-page.md) shows what is declared.
 
 ## In a list

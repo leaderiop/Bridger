@@ -96,6 +96,8 @@ test("a range says which members its lowest version may not have", () => {
   expect<Wider["all"]>().type.toBe<Shape["all"] | undefined>()
   expect<Wider["get"]>().type.toBe<Shape["get"]>()
   expect(store.range).type.not.toBeCallableWith("^1.0", { sometimes: ["none"] })
+  // A package that exports a plugin with such a key has to be able to name its type.
+  expect(wider).type.toBeAssignableTo<Contract.ContractRequirement<Contract.Partly<Store, "all">, unknown>>()
   // Who gets it by the plain key would be told that it has them all.
   expect(Plugin.fromLayer).type.toBeCallableWith({ id: "a", requires: [wider], provides: [], build: Layer.effectDiscard(wider) })
   expect(Plugin.fromLayer).type.not.toBeCallableWith({ id: "a", requires: [wider], provides: [], build: Layer.effectDiscard(Store) })

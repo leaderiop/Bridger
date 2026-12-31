@@ -253,7 +253,7 @@ type Failure<E> = E extends { readonly _tag: infer T extends string } ? T : "an 
 type Reasons<A, S, Id extends string> =
   | (S extends (...args: infer P) => unknown ? A extends (...args: P) => unknown ? never : A extends (...args: never) => unknown ? "takes other parameters" : never : never)
   | (Exclude<NeedsOf<Returned<A>>, NeedsOf<Returned<S>>> extends infer I ? I extends unknown ? `uses ${Needed<I>}, which a method does not have: ${I extends Scope.Scope ? "acquire it in make, or for this call alone with Effect.scoped; work that goes on after the call is for Plugin.Runtime.start" : "get it in make"}` : never : never)
-  | (GivesWork<A, S> extends true ? "succeeds with an Effect that nobody runs" : never)
+  | (GivesWork<A, S> extends true ? "succeeds with an Effect, a Stream or a Promise that nobody waits for" : never)
   | (Exclude<ErrorsOf<Returned<A>>, ErrorsOf<Returned<S>>> extends infer E ? E extends unknown ? `can fail with ${Failure<E>}, which ${Id} does not declare` : never : never)
 /** What is left when no reason applies. */
 type Otherwise<A, S> = [A, S] extends [(...args: never) => unknown, (...args: never) => unknown] ? "returns another type"

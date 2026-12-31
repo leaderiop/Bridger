@@ -759,6 +759,18 @@ it.effect("BEH-BR-250: whoever asks from the build of a sleeping contributor doe
   expect(seen).toEqual([1])
 }))
 
+it("BEH-BR-241: a sleeping plugin that can add to a point says what it adds, or that it only asks", () => {
+  const point = "shop/Rule/implementations@1", activation = [PING], requires = [{ serviceId: point }]
+  const reasonOf = (details: Fields) => problemOf(Plugin.lazy({ manifest: { manifestVersion: 1, id: "veto", version: "1.0.0", provides: [], requires: [], activation, ...details }, load: Effect.never }))
+  const unsaid = (id: string) => `manifest: it can add to ${id} and does not say so, and nobody would miss it while the plugin sleeps: name what it adds in contributions, or list the point in asks if it adds nothing`
+  expect(reasonOf({ requires })).toBe(unsaid(point))
+  expect(reasonOf({ optional: [{ serviceId: "shop/Prices/extensions" }] })).toBe(unsaid("shop/Prices/extensions"))
+  // Something else that it adds says nothing of this one.
+  expect(reasonOf({ requires, contributions: [{ registry: "menu", id: "a" }] })).toBe(unsaid(point))
+  expect(reasonOf({ requires, contributions: [{ registry: point, id: "a", role: "veto" }] })).toBeUndefined()
+  expect(reasonOf({ requires, asks: [point] })).toBeUndefined()
+  expect(reasonOf({ requires: [{ serviceId: "shop/Menu" }] })).toBeUndefined()
+})
 it("BEH-BR-244: a manifest that names nothing to start the plugin by is refused", () => {
   expect(problemOf(Plugin.lazy({ manifest: { manifestVersion: 1, id: "a", version: "1.0.0", provides: [], requires: [] }, load: Effect.never })))
     .toBe("manifest: nothing can start it, as it has no provides, contributions or activation")

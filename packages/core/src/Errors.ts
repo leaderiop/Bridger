@@ -1,6 +1,6 @@
 // Tagged errors (ADR-BR-008): identifiers and messages only, never a configuration value, a key or a raw cause.
 // `message` is for people and its text may change; programs read `_tag` and the fields.
-import { Predicate, Schema } from "effect"
+import { Predicate, Schema, Struct } from "effect"
 import { Blocker, Causes, DEFAULT, Failure, InactivePlugin, ListOperation, Mutation, Operation, PluginId, StopLeft } from "./Snapshot.js"
 
 const Plugin = PluginId.fields
@@ -134,7 +134,10 @@ export class UnknownRealm extends Schema.TaggedError<UnknownRealm>()("UnknownRea
 }
 /** A realm of that name is there, and has other options: `differs` names those. It stays as it is. A function is the same only if it is the same object. */
 export class RealmMismatch extends Schema.TaggedError<RealmMismatch>()("RealmMismatch", { id: Schema.String, differs: Schema.Array(Schema.String).check(Schema.isMinLength(1)) }) {
-  override get message() { return `realm ${this.id} is there already, with another ${this.differs.join(", ")}: \`realms.get\` gives it as it is` }
+  override get message() {
+    const isMade = this.differs.some((name) => name !== "isolate" && name !== "provideNonIsolated")
+    return `realm ${this.id} is there already, with another ${this.differs.join(", ")}: \`realms.get\` gives it as it is${isMade ? ". A function, a provider or an interception is the same only if it is the same object, so make it once and keep it" : ""}`
+  }
 }
 /** The id is no name, or the realm would isolate a service of the host itself: `reason` says which. Nothing was defined. */
 export class InvalidRealm extends Schema.TaggedError<InvalidRealm>()("InvalidRealm", { id: Schema.String, reason: Schema.String }) {
@@ -347,10 +350,27 @@ const OfApply = {
 const changeName = (x: typeof Applied.Type) => `${x.action} of ${named(x)}`
 const whatFailed = (failed: ReadonlyArray<PluginId & { readonly reason: { readonly message: string } }>, undone: ReadonlyArray<typeof Applied.Type>) =>
   `${failed.map((x) => `${named(x)}: ${x.reason.message}`).join("; ")}${undone.length === 0 ? "" : `; undone: ${undone.map(changeName).join(", ")}`}`
-/** A list was not applied as a whole. `rejected`: what is not as the list wants it, and why. It may run all the same, as it was before; the other changes stay. */
-export class EntriesRejected extends Schema.TaggedError<EntriesRejected>()("EntriesRejected", { rejected: Schema.Array(Schema.Struct({ ...Plugin, reason: EntryReason })).check(Schema.isMinLength(1)) }) {
-  override get message() { return `the list was not applied as a whole: ${whatFailed(this.rejected, [])}` }
+const Plugins = Schema.Array(PluginId)
+/** What a list has changed, by what was done: the lists of a `ReconcileReport`. */
+const CHANGED = { installed: Plugins, replaced: Plugins, reconfigured: Plugins, enabled: Plugins, disabled: Plugins, removed: Plugins, retried: Plugins }
+/**
+ * A list was not applied as a whole. `report` is what the call would have given: it has all that was changed, which stays, and in `rejected` what could not be.
+ * `inactive`: the listed plugins that do not run, and why, as in `NotActive`; one that was rejected may run all the same, as it was before.
+ */
+export class ListNotApplied extends Schema.TaggedError<ListNotApplied>()("ListNotApplied", {
+  list: Schema.String, realm: Schema.String,
+  report: Schema.Struct({ ...CHANGED, unchanged: Plugins, rejected: Schema.Array(Schema.Struct({ ...Plugin, reason: EntryReason })), expectedActive: Plugins }),
+  inactive: Schema.Array(Schema.Union([InactivePlugin, Uninstalled])),
+  /** Why it waited no longer. "settled": none of them changes by itself any more. "timeout": the time was up. "deadlock": one of them waits for what the caller holds, and comes to rest only after the call. */
+  waited: Schema.Literals(["settled", "timeout", "deadlock"])
+}) {
+  override get message() {
+    const wrong = [...this.report.rejected.map((x) => `${named(x)}: ${x.reason.message}`), ...this.inactive.map((x) => `${named(x)} ${whyAbsent(x)}`)]
+    const changed = Struct.keys(CHANGED).filter((name) => this.report[name].length > 0).map((name) => `${name} ${this.report[name].map(named).join(", ")}`)
+    return `the list ${this.list}${this.realm === DEFAULT ? "" : ` of realm ${this.realm}`} was not applied as a whole: ${wrong.join("; ")}${WAITED[this.waited]}${changed.length === 0 ? "" : `; what was changed stays: ${changed.join("; ")}`}`
+  }
 }
+const WAITED: { readonly [K in ListNotApplied["waited"]]: string } = { settled: "", timeout: ", and the time to wait is up", deadlock: ", and one of them waits for the caller" }
 /** The realm stays, as these plugins are still in it: each with why it could not be removed, or without a reason if somebody has installed it meanwhile, or mounts it from another realm. Of "default", which every host keeps, it names none. */
 export class RealmInUse extends Schema.TaggedError<RealmInUse>()("RealmInUse", { id: Schema.String, plugins: Schema.Array(Schema.Struct({ id: Schema.String, reason: Schema.optionalKey(EntryReason) })) }) {
   override get message() { return this.id === DEFAULT ? `realm ${this.id} cannot be retired: every host has it` : `realm ${this.id} is still in use: ${this.plugins.map(({ id, reason }) => `plugin ${id}${reason ? `: ${reason.message}` : ""}`).join("; ")}` }

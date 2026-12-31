@@ -20,7 +20,7 @@ const making = (registry: Registry, becomes: (call: string) => Effect.Effect<unk
     registry, between: (read) => read(0),
     byList: (_, __, ___, change) => Effect.flatMap(change({ origin, waits: identity, ask: () => Effect.die("asked by the list itself"), undoing: () => () => Effect.die("nothing to take back"), mayGoOn, reasonFor: () => Effect.void }), ({ exit }) => exit),
     install: (_, { scope }, def, config, options) => call(`install ${def.id}`, { config, ...options, scope }),
-    mayWait: Effect.void, settled: () => Effect.void, running: () => Effect.void, refusal: () => undefined, tell: () => Effect.void,
+    mayWait: Effect.void, settled: () => Effect.void, atRest: () => Effect.succeed({ inactive: [], waited: "settled" }), refusal: () => undefined, tell: () => Effect.void,
     operate: (_, request, find, target, options) => Effect.suspend(() => find() ? call(`${request.operation} ${target.id}`, { request, options }) : Effect.fail(new UnknownPlugin(target)))
   }
   const reconcile = makeReconcile(hosting)

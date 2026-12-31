@@ -284,7 +284,7 @@ it.effect("BEH-BR-145: `open` gives the realm that is there, if it is the same, 
     ["isolate", { isolate: [A] }], ["isolate", { isolate: [A, C] }], ["provideNonIsolated", { provideNonIsolated: "allow" }], ["interceptions", { interceptions: [] }], ["config", { config: () => Effect.succeed({}) }], ["arrange", { arrange: [] }],
     ["mandatoryInterceptions", { mandatoryInterceptions: [Interception.mandatory({ key: A, wrap: (x) => x })] }]
   ] as const) expect(yield* Effect.flip(host.realms.open("tenant", { ...options, ...other }))).toEqual(new RealmMismatch({ id: "tenant", differs: [differs] }))
-  expect(String(yield* Effect.flip(host.realms.open("tenant", { isolate: [A, B] })))).toContain("realm tenant is there already, with another interceptions, config, arrange")
+  expect(String(yield* Effect.flip(host.realms.open("tenant", { isolate: [A, B] })))).toContain("realm tenant is there already, with another interceptions, config, arrange: `realms.get` gives it as it is. A function, a provider or an interception is the same only if it is the same object")
   yield* Scope.close(scope, Exit.void)
   expect(yield* Effect.flip(host.realms.open("tenant", options))).toEqual(new HostClosed())
 }))
