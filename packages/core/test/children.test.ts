@@ -606,6 +606,22 @@ it.effect("BEH-BR-074, 125: an abort of a provider brings a parent back with all
   expect((yield* host.snapshot).plugins).toEqual(before)
 }))
 
+it.effect("BEH-BR-074, 125: an abort of a provider brings back a child whose parent is still being built", () => Effect.gen(function* () {
+  const until = yield* Deferred.make<void>()
+  const { host } = yield* closable({ timeouts: { drain: "1 second" } })
+  yield* host.install(service("a", A, []))
+  yield* host.install(parent((runtime) => Effect.andThen(mounting(service("kid", B, [A]))(runtime), Deferred.await(until)), [], { requires: [A] }))
+  yield* settle
+  const before = states(yield* host.snapshot)
+  const removing = yield* fork(host.remove("a", { onDrainTimeout: "abort" }))
+  yield* pass("1 second")
+  const after = states(yield* host.snapshot)
+  yield* Deferred.succeed(until, undefined)
+  yield* settle
+  expect([before, failureOf(yield* Fiber.join(removing))]).toMatchObject([{ a: "active", app: "starting", "app/kid": "active" }, { _tag: "DrainTimeout" }])
+  expect([after, states(yield* host.snapshot)]).toEqual([before, { a: "active", app: "active", "app/kid": "active" }])
+}))
+
 it.effect("BEH-BR-080, 125: the parent's stop ends an operation parked on a child, under its own limits", () => Effect.gen(function* () {
   const log: Array<string> = [], { records, wired } = audit()
   const { host, runtime } = yield* running([], {}, log).pipe(wired)

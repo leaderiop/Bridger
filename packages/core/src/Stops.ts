@@ -392,10 +392,32 @@ export const makeStops = ({ cleanup, drainTimeout, fulfil, nextRecordId, registr
     ...dependentsOf(registry, r).map((x) => awaitDependent(x.d, x.running, drive, r)),
     ...childrenOf(registry, r).filter(({ status }) => isCleaning(status)).map((child) => awaitChild(child, r))
   ], { concurrency: "unbounded", discard: true }))
-  /** Removes the children of a run that goes without having been active, before it closes. */
-  const clear = (r: Registration, drive: Drive) => Effect.gen(function* () {
+  /** Until the run has ended, as `awaitDependent`, for whoever waited like that and died: without a limit, as the clock may be what is broken. So its leases are taken back at once. */
+  const hurry = (d: Registration, running: Activation, under: () => Drive): Effect.Effect<void> => Effect.suspend(() => {
+    if (Deferred.isDoneUnsafe(running.ended)) return Effect.void
+    const left = leftToTake(d), step = left
+      // The change is made also when the news of it is lost.
+      ? Effect.ignoreCause(onItsOwn(revisions.commit((w) => Effect.sync(() => { if (d.status === left) takeAlong(w, d, left, under()) }))))
+      : Effect.andThen(Effect.forkDetach(revoke(running).interrupt, { startImmediately: true }), stepOf(d, running))
+    return Effect.andThen(step, hurry(d, running, under))
+  })
+  /** `alongside`, for one whose step has died. */
+  const hurryAlong = (r: Registration, drive: Drive) => Effect.suspend(() => Effect.all([
+    // Another drive may take `r` over meanwhile.
+    ...dependentsOf(registry, r).map(({ d, running }) => hurry(d, running, () => driveOf(r) ?? drive)),
+    ...childrenOf(registry, r).filter(({ status }) => isCleaning(status)).map(untilAtRest)
+  ], { concurrency: "unbounded", discard: true }))
+  /** Has the children of `r` go, unless the shutdown does. */
+  const cascadeToChildren = (r: Registration, drive: Drive) =>
+    revisions.locked(({ commit }) => isClosing(registry) ? Effect.void : commit((w) => Effect.sync(() => { cascade(w, r, drive) })))
+  /** Removes the children of a run that goes without having been active, before it closes, however often a step of that dies. */
+  const clear = (r: Registration, drive: Drive) => {
+    const once = clearOnce(r, drive)
+    return rescued(once, rescued(once, Effect.andThen(Effect.ignoreCause(onItsOwn(cascadeToChildren(r, drive))), hurryAlong(r, drive))))
+  }
+  const clearOnce = (r: Registration, drive: Drive) => Effect.gen(function* () {
     if (childrenOf(registry, r).length === 0) return
-    yield* revisions.locked(({ commit }) => isClosing(registry) ? Effect.void : commit((w) => Effect.sync(() => { cascade(w, r, drive) })))
+    yield* cascadeToChildren(r, drive)
     yield* orClosing(alongside(r, drive))
     // The shutdown has begun to stop them, under a limit of its own.
     for (const child of childrenOf(registry, r)) yield* awaitChild(child, r)
@@ -404,7 +426,6 @@ export const makeStops = ({ cleanup, drainTimeout, fulfil, nextRecordId, registr
 
   /** Ends when a closing host has waited long enough for those that it has interrupted: a call that cannot be would keep it open for ever. An open host waits. */
   const stuck = (r: Registration, running: Activation) => untilLimit(registry, "half").pipe(Effect.andThen(untilLimit(registry, "share")), Effect.andThen(Effect.sync(() => { overran.set(r, `${running.leases.size} still in use, though interrupted`) })))
-
   /** One stop under one drive: dependents first, then the leases, then the scope, so a finalizer can still use its providers. */
   const stopOnce = (r: Registration, running: Activation, drive: Drive, closes: () => void): Effect.Effect<void> => Effect.gen(function* () {
     // A close gives every plugin until its one limit, but reports who needed more than a plugin normally gets.
@@ -430,11 +451,17 @@ export const makeStops = ({ cleanup, drainTimeout, fulfil, nextRecordId, registr
     /** Set by the stop that closes the scope: from there on the run is its own to end. */
     let closing = false
     const closes = () => { closing = true }, once = stopOnce(r, running, drive, closes)
-    /** Its provider closes next, so it has to be closed itself, whatever cannot be told any more. It still waits for its leases, also for those that somebody else has revoked, for as long as any stop does. */
+    /** Its provider closes next, so it has to be closed itself, whatever cannot be told any more. It still waits for what uses it, and for its leases, also for those that somebody else has revoked. */
     const atOnce = revisions.locked((lock) => Effect.sync(() => {
       closes()
       if (r.status.state === "stopping") become(lock, r, { ...r.status, phase: "closing" })
-    })).pipe(Effect.andThen(Effect.suspend(() => Effect.forkDetach(revoke(running).interrupt, { startImmediately: true }))), Effect.andThen(Effect.raceFirst(noLeases(running), stuck(r, running))), Effect.andThen(closeStopped(r, running)), Effect.flatMap(stopEnded(r, running)))
+    })).pipe(
+      Effect.andThen(hurryAlong(r, drive)),
+      Effect.andThen(Effect.suspend(() => Effect.forkDetach(revoke(running).interrupt, { startImmediately: true }))),
+      // A clock that fails must not end the wait early.
+      Effect.andThen(Effect.raceFirst(noLeases(running), Effect.catchCause(stuck(r, running), () => Effect.never))),
+      Effect.andThen(closeStopped(r, running)),
+      Effect.flatMap(stopEnded(r, running)))
     const orElse = (goOn: Effect.Effect<void>) => Effect.suspend(() => {
       if (closing) return giveUpOn(r, running)
       const { status } = r
@@ -459,7 +486,11 @@ export const makeStops = ({ cleanup, drainTimeout, fulfil, nextRecordId, registr
         return following(drive.origin)(Effect.flatMap(closeFailed(r, running, broken, clear(r, drive), cleanup), (leaks) =>
           ended(r, running, remainsOf(running, unwanted && leaks.length === 0 ? ASKED : { kind: "broken", failure: broken.failure }, leaks), unwanted?.why)))
       }
-      case "died": return giveUpOn(r, running)
+      case "died": return Effect.suspend(() => {
+        const drive = driveOf(r)
+        // Without one nothing has said yet that the build is over, and its children stay.
+        return drive ? Effect.andThen(clear(r, drive), giveUpOn(r, running)) : giveUpOn(r, running)
+      })
     }
   }
   const seeOff: Stops["seeOff"] = (w, child, drive) => {
@@ -467,7 +498,10 @@ export const makeStops = ({ cleanup, drainTimeout, fulfil, nextRecordId, registr
     switch (verdict.kind) {
       case "forgets": return drop(w, child, drive.origin)
       case "stops": return beginStop(w, child, verdict.status, drive, true, { trigger: "system" })
-      case "waits": return w.after(orClosing(awaitDependent(child, verdict.running, drive, present(child.parent, "the parent of a child").registration)))
+      case "waits": {
+        const { running } = verdict, once = awaitDependent(child, running, drive, present(child.parent, "the parent of a child").registration)
+        return w.after(orClosing(rescued(once, hurry(child, running, () => drive))))
+      }
       case "lets end": return
     }
   }

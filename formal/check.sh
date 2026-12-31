@@ -35,26 +35,43 @@ breaks() { # <mutant> <what TLC has to say>
 }
 mutant() { sed "s/Mutant = \"none\"/Mutant = \"$1\"/" "$2" >"$out/$1.cfg"; }
 
-for case in chain diamond liveness; do tlc "$case" "$case.cfg" "$workers" & done
-tlc pair pair.cfg 1 -coverage 1 &
+( tlc chain chain.cfg "$workers"; tlc nested nested.cfg "$workers" ) &
+( tlc diamond diamond.cfg "$workers"; tlc family-deaths family-deaths.cfg "$workers" -coverage 1; tlc used used.cfg "$workers" -coverage 1 ) &
+( tlc liveness liveness.cfg "$workers"; tlc family family.cfg "$workers"; tlc family-liveness family-liveness.cfg "$workers"; tlc deaths deaths.cfg "$workers"; tlc deaths-liveness deaths-liveness.cfg "$workers" ) &
+tlc pair pair.cfg 1 &
 # Small, so they take one core.
 (
   for m in no-leases no-dependents early-release blind-give-up; do mutant "$m" pair.cfg; tlc "$m" "$out/$m.cfg" 1; done
-  # TLC does not name the temporal property that fails, so this one is asked alone.
+  for m in no-clear no-drop no-fate no-building-parent; do mutant "$m" family.cfg; tlc "$m" "$out/$m.cfg" 1; done
+  mutant alone-at-once deaths.cfg; tlc alone-at-once "$out/alone-at-once.cfg" 1
+  mutant orphans family-deaths.cfg; tlc orphans "$out/orphans.cfg" 1
+  # TLC does not name the temporal property that fails, so these two are asked alone.
   mutant no-take-along liveness.cfg
   sed -i.bak -e 's/MaxRuns = 2/MaxRuns = 1/' -e 's/^PROPERTIES.*/PROPERTIES EndingEnds/' "$out/no-take-along.cfg"
   tlc no-take-along "$out/no-take-along.cfg" 1
+  mutant unattended deaths-liveness.cfg
+  sed -i.bak 's/^PROPERTIES.*/PROPERTIES RemovalsEnd/' "$out/unattended.cfg"
+  tlc unattended "$out/unattended.cfg" 1
 ) &
 wait
 
-for case in pair chain diamond liveness; do passes "$case"; done
-never="$(grep -E '^<[A-Za-z]+ line .*>: 0:0$' "$out/pair.log")"
-grep -qE '^<Take line .*>: [0-9]+:[1-9]' "$out/pair.log" || bad pair "TLC did not say which actions were taken"
-[ -z "$never" ] || bad pair "actions that never happen: $never"
+for case in pair chain diamond liveness family used nested family-liveness deaths family-deaths deaths-liveness; do passes "$case"; done
+# In neither of the two that count them.
+idle() { grep -E '^<[A-Za-z]+ line .*>: 0:0$' "$out/$1.log" | cut -d' ' -f1 | sort -u; }
+never="$(comm -12 <(idle used) <(idle family-deaths))"
+for case in used family-deaths; do grep -qE '^<Take line .*>: [0-9]+:[1-9]' "$out/$case.log" || bad "$case" "TLC did not say which actions were taken"; done
+[ -z "$never" ] || bad used "actions that never happen: $never"
 breaks no-leases "Invariant NoCloseUnderLease is violated"
 breaks early-release "Invariant NoCloseUnderLease is violated"
 breaks no-dependents "Invariant DependentsCloseFirst is violated"
 breaks blind-give-up "Action property FinalStaysFinal is violated"
+breaks no-clear "Invariant DependentsCloseFirst is violated"
+breaks no-drop "Invariant ChildrenGoFirst is violated"
+breaks no-fate "Invariant ChildrenGoFirst is violated"
+breaks no-building-parent "Invariant ParkedHasCause is violated"
+breaks alone-at-once "Invariant DependentsCloseFirst is violated"
+breaks orphans "Invariant ChildrenGoFirst is violated"
+breaks unattended "Temporal properties were violated"
 breaks no-take-along "Temporal properties were violated"
 echo "formal: $fail failure(s)"
 exit $((fail > 0))

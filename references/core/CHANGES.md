@@ -23,6 +23,8 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/README.md`
 
+- 0.121 (2026-12-29): CCR-BR-133 registered (CCR-BR-133)
+- 0.120 (2026-12-29): CCR-BR-132 registered (CCR-BR-132)
 - 0.119 (2026-12-29): CCR-BR-131 registered (CCR-BR-131)
 - 0.118 (2026-12-29): CCR-BR-130 registered (CCR-BR-130)
 - 0.117 (2026-12-29): CCR-BR-129 registered (CCR-BR-129)
@@ -256,6 +258,9 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/roadmap.md`
 
+- 0.113 (2026-12-29): CCR-BR-130 row (CCR-BR-130)
+- 0.112 (2026-12-29): CCR-BR-129 row (CCR-BR-129)
+- 0.111 (2026-12-29): CCR-BR-128 row (CCR-BR-128)
 - 0.110 (2026-12-29): CCR-BR-127 row (CCR-BR-127)
 - 0.109 (2026-12-29): CCR-BR-126 row (CCR-BR-126)
 - 0.108 (2026-12-29): CCR-BR-125 row (CCR-BR-125)
@@ -756,6 +761,7 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/behaviors/12-shutdown-and-hosting.md`
 
+- 0.21 (2026-12-28): Source: attribution, `auditLastSeq` and the audit trail of a shutdown exist; BEH-BR-108 the outcome of a shutdown comes after that of every other call (CCR-BR-057)
 - 0.20 (2026-12-28): Source: `shutdown`, the `CloseReport` and `onClose` exist; BEH-BR-105 the first call's limit counts, and a taken-over stop loses its own; BEH-BR-106 what counts as stopped and as a drain failure; BEH-BR-108 who waits for `onClose`, and what is logged (CCR-BR-054)
 - 0.19 (2026-12-28): `shutdownTimeout` bounds the close (CCR-BR-049)
 - 0.18 (2026-12-28): `controls` is a value (CCR-BR-048)

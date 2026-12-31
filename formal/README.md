@@ -1,7 +1,7 @@
 # A model of how plugins stop while they are in use
 
 `StopProtocol.tla` states in TLA+ how leases, stops and calls of `packages/core` act on each other (`Lease.ts`,
-`Stops.ts`, `Operations.ts`, `Builds.ts`, `Close.ts`). TLC goes through every order in which that can happen, for a few
+`Stops.ts`, `Children.ts`, `Operations.ts`, `Builds.ts`, `Close.ts`). TLC goes through every order in which that can happen, for a few
 plugins and calls.
 
     pnpm formal:check
@@ -18,18 +18,32 @@ This needs Java 11 or later, and the first run downloads TLC. It is not part of 
 | `FinalStaysFinal` | A stop that is final is neither undone nor parked | BEH-BR-074, 079 |
 | `AdmittedOnlyWhenActive` | A lease is granted only while all that it is on is active | BEH-BR-081 |
 | `WaitingIsPending` | A call that waits is the operation in flight on its plugin | BEH-BR-073 |
+| `ChildrenGoFirst` | Nothing of a parent closes before its children are gone, and none outlives its run | BEH-BR-121, 125 |
+| `ParkedHasCause` | A stop stays parked only for a call about that plugin, or while something it needs is not back | BEH-BR-074, 080 |
+| `RemovalsEnd` | Whoever unmounts a child, or closes the scope it was mounted in, sees it gone, unless its parent is left parked | BEH-BR-121 |
 | `CallsEnd`, `EndingEnds`, `HostRests` | Every call ends, so does every stop that is final, and a host that closes comes to rest | INV-BR-017, 030 |
 
 | Case | Plugins | Calls |
 | --- | --- | --- |
 | `chain.cfg` | C uses B, B uses A; two runs each | Two, each on any plugin, with any of `remove`, `restart`, `replace` and any `onDrainTimeout` |
 | `diamond.cfg` | B and C use A, D uses both; one run each | Two, `replace` |
-| `pair.cfg` | B uses A; two runs each | As the chain. Also shows that every action happens |
+| `pair.cfg` | B uses A; two runs each | As the chain |
 | `liveness.cfg` | B uses A; two runs each | Two, `replace` |
+| `family.cfg` | P mounts K, and both use A; one run each | Two, `replace` |
+| `used.cfg` | P mounts K, and U, which is no child, uses K; one run each | One, any |
+| `nested.cfg` | P mounts M, and M mounts K; one run each | One, any |
+| `family-liveness.cfg` | As the family | One, `replace` |
+| `deaths.cfg`, `family-deaths.cfg` | As the pair and the family, with one run each for the family; up to two steps of the host die | One, `replace` |
+| `deaths-liveness.cfg` | P mounts K; one step dies | One, `replace` |
 
-Each case has two leases that are taken again and again: one of a caller from outside on the first and the last plugin
-at once, and one that the code of the last plugin holds on the first. Any plugin may fail to build or break, and the
+Each of the first four cases has two leases that are taken again and again: one of a caller from outside on the first and the last plugin
+at once, and one that the code of the last plugin holds on the first. With children both are on K: one of a caller from outside, and, in `family.cfg`
+and `used.cfg`, one that the code of its parent holds. A parent may mount its child at any time while it builds or runs, and
+unmount it at any time; the end of a sub-scope does the same. Any plugin may fail to build or break, and the
 host may close, at any time.
+
+A step of the host may die at any moment: a stop, the wait of a call for what it stops, the clearing of a build, the close of a
+scope, or the wait for a child that is being removed. `used.cfg` and `family-deaths.cfg` together show that every action happens.
 
 `check.sh` also leaves out one guard at a time (`Mutant`) and expects TLC to find what that breaks. A property that
 passes whatever the model does would say nothing.
@@ -43,12 +57,14 @@ passes whatever the model does would say nothing.
 - A build and a close end: `timeouts.build` and `timeouts.close` see to that.
 - Every limit passes at some time. It may pass at any moment, so no duration is part of the model. `"forever"` is not covered.
 - Nobody has to release a lease.
-- Whoever makes a call holds no plugin: that one gets `WouldDeadlock` (INV-BR-016).
+- Whoever makes a call, unmounts a child or closes its scope holds no plugin: that one gets `WouldDeadlock` (INV-BR-016).
 
 ## What it leaves out
 
-Children and sub-scopes, lazy plugins, optional services, cleanups that fail, the event bus, contributions, generations,
-audit and gates, realms, and a step of the host that dies, with the rescue that follows in `stop`. `disable` and
+Lazy plugins, optional services, cleanups that fail, the event bus, contributions, generations,
+audit and gates, and realms. Of the steps that die: that of a call before it has decided anything, `dismiss` in `Children.ts`
+(`packages/core/test/defects.test.ts` has that one), and the close of the host itself. A closing host also
+gives up on a cleanup that takes too long: here it ends. `disable` and
 `reconfigure` stop a plugin as `remove` and `restart` do. `reconcile` only makes ordinary calls.
 
 ## What a pass means

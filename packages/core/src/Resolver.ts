@@ -448,8 +448,10 @@ export const returnsWith = (registry: Registry, r: Registration, status: Stoppin
     if (!isParked(status) || parent?.bond.state === "leaving") continue
     const own = pendingOf(d)
     if (own && own.onDrainTimeout !== "abort") continue
-    const needs = [...Array.from(running.providers.values()).flatMap(({ owner }) => owner === "base" ? [] : [owner.registration]), ...(parent ? [parent.registration] : [])]
-    if (needs.every(isBack)) back.set(d, status)
+    const providers = Array.from(running.providers.values()).flatMap(({ owner }) => owner === "base" ? [] : [owner.registration])
+    // A child may be up while its parent is still being built.
+    const hasParent = !parent || !isOver(parent) || back.has(parent.registration)
+    if (hasParent && providers.every(isBack)) back.set(d, status)
   }
   return back
 }

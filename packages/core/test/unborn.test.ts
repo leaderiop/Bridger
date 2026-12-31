@@ -52,8 +52,8 @@ it.effect("BEH-BR-039, 125: a build that nobody wants ends its children, then it
   expect(yield* end({ kind: "built", drive: drive() })).toMatchObject({ state: "waiting" })
   expect(log).toEqual([...inOrder("dependency-loss"), "stopping>waiting app system"])
 }))
-it.effect("BEH-BR-107: a run whose step has died fails with what it may still hold, and nothing of it is closed", () => Effect.gen(function* () {
+it.effect("BEH-BR-107, 125: a run whose step has died fails with what it may still hold: its children go, and its own scope is not closed", () => Effect.gen(function* () {
   const { end, log } = yield* made
   expect(yield* end({ kind: "died" })).toMatchObject({ state: "failed", phase: "leaked", failure: { message: HOST_DIED } })
-  expect(log).toEqual(["starting>failed app system"])
+  expect(log).toEqual([...inOrder("system").filter((x) => x !== "app closed"), "starting>failed app system"])
 }))
