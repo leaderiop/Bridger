@@ -4,7 +4,7 @@ import { Bridger, Contract, ContributionRegistry, Event, Extensible, Interceptio
 import { Context, Effect, Exit, Fiber, Layer, Option, Schema, Stream } from "effect"
 import { TestClock } from "effect/testing"
 import { TestHost } from "../src/testing/TestHost.js"
-import { containing, failureOf, installed, logged, matching, settle, untyped } from "./support.js"
+import { containing, failureOf, installed, logged, matching, pass, settle, untyped } from "./support.js"
 import { it } from "./watched.js"
 
 type Registry = ContributionRegistry.Registry<string>
@@ -171,6 +171,12 @@ it.effect("BEH-BR-151: an interception given with an installation that wraps not
   yield* TestClock.adjust("30 seconds")
   yield* settle
   expect(lines).toEqual([containing("plugin a was installed with an interception for test/Mail, which neither it nor a child of it uses")])
+}))
+it.effect("BEH-BR-151: one that a member of the plugin uses wraps something", () => Effect.gen(function* () {
+  const { layer, lines } = logged(), { host } = yield* installed([shell]).pipe(Effect.provide(layer))
+  yield* host.install(Plugin.group({ id: "pages" }, [{ plugin: page("a") }]), { interceptions: [Interception.make({ key: Menu, wrap: (menu) => menu }), Interception.make({ key: Mail, wrap: (mail) => mail })] }).pipe(Effect.provide(layer))
+  yield* pass("30 seconds")
+  expect(lines).toEqual([containing("plugin pages was installed with an interception for test/Mail, which neither")])
 }))
 it.effect("BEH-BR-105: a shutdown by code that uses a plugin says for whom it waits", () => Effect.gen(function* () {
   const { layer, lines } = logged(), { host } = yield* installed([shell], { timeouts: { shutdown: "1 second" } }).pipe(Effect.provide(layer))
