@@ -28,7 +28,7 @@ describe("BEH-BR-260, 261: what is mandatory", () => {
       yield* runtime.install(reader("moved", log), { realm: "s" })
     })), { interceptions: [may("p")], mandatoryInterceptions: [must("P1"), must("P2")] })
     yield* host.install(reader("plain", log))
-    yield* host.awaitIdle()
+    yield* host.awaitIdle({ everyRealm: true })
     expect(log.sort()).toEqual([
       "bare: H2(H1(R2(R1(C(P2(P1(r(a))))))))", "grand: H2(H1(R2(R1(G(C(P2(P1(r(a)))))))))", "moved: H2(H1(S(P2(P1(p(a))))))", "p: H2(H1(R2(R1(P2(P1(p(r(a))))))))", "plain: H2(H1(a))"
     ])
@@ -46,12 +46,12 @@ describe("BEH-BR-260, 261: what is mandatory", () => {
     yield* host.install(service("a", A, []))
     yield* inR.install(reader("p", log), { mandatoryInterceptions: own })
     for (const list of [ofHost, own, ofRealm]) list.length = 0
-    yield* host.awaitIdle()
+    yield* host.awaitIdle({ everyRealm: true })
     yield* inR.replace(reader("p", log), { config: NextConfig.source })
-    yield* host.awaitIdle()
+    yield* host.awaitIdle({ everyRealm: true })
     yield* inR.disable("p")
     yield* inR.enable("p")
-    yield* host.awaitIdle()
+    yield* host.awaitIdle({ everyRealm: true })
     expect(log).toEqual(["p: H(R(P(a)))", "p: H(R(P(a)))", "p: H(R(P(a)))"])
   }))
 
@@ -84,7 +84,7 @@ describe("BEH-BR-262: for whoever asks the host itself", () => {
     const inR = yield* host.defineRealm("r", { isolate: [], interceptions: [may("r")], mandatoryInterceptions: [must("R"), must("Rp", "plugins")] }), inS = yield* host.defineRealm("s", { isolate: [], mandatoryInterceptions: [must("S", "all")] })
     yield* host.install(service("a", A, []))
     yield* inR.install(open(runtimes), { interceptions: [may("p")], mandatoryInterceptions: [must("P")] })
-    yield* host.awaitIdle()
+    yield* host.awaitIdle({ everyRealm: true })
     const asked = (from: Pick<RealmHandle, "use" | "useAll" | "lease">) => Effect.gen(function* () {
       const one = yield* from.use(A, value)
       expect([(yield* from.useAll({ x: A }, value)).x, (yield* Effect.scoped(from.lease({ x: A }))).x]).toEqual([one, one])
@@ -166,10 +166,10 @@ describe("BEH-BR-219: what the gate is told", () => {
     expect(yield* errorOf(host.install(open(runtimes)))).toMatchObject({ _tag: "OperationRejected" })
     // One that only has the name of one in the catalog is none of the catalog.
     yield* host.install(open(runtimes), { allowChildren: false, mandatoryInterceptions: [listed, must("listed"), must("own", "all", B)] })
-    yield* host.awaitIdle()
+    yield* host.awaitIdle({ everyRealm: true })
     yield* host.restart("app")
     yield* host.replace(open(runtimes), { config: NextConfig.source })
-    yield* host.awaitIdle()
+    yield* host.awaitIdle({ everyRealm: true })
     yield* host.defineRealm("r", { isolate: [] })
     yield* host.remove("app")
     const [refused, ...others] = yield* next(asked)

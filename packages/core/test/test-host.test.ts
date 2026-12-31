@@ -72,7 +72,7 @@ it.effect("BEH-BR-178: nothing goes on by itself; a step is one item, and yields
 }))
 
 it.effect("BEH-BR-034, 178: builds are held in the order in which they became ready, no more of them than have a place", () => Effect.gen(function* () {
-  const host = yield* stepped({ concurrency: 2 })
+  const host = yield* stepped({ limits: { concurrency: 2 } })
   for (const x of [service("a", A, []), service("b", B, [A]), service("c", C, []), service("d", D, [])]) yield* host.install(x)
   expect(yield* names(host)).toEqual(["build a", "build c"])
   expect(yield* host.stepPlugin("d")).toBe(false)
@@ -231,7 +231,7 @@ it.effect("BEH-BR-125, 178: a parent that stops waits, as an item, for a child w
 }))
 
 it.effect("BEH-BR-178: a build that waits for the clock is no item, and keeps its place", () => Effect.gen(function* () {
-  const host = yield* stepped({ concurrency: 1 })
+  const host = yield* stepped({ limits: { concurrency: 1 } })
   yield* host.install(Plugin.fromLayer({ id: "slow", requires: [], provides: [], build: Layer.effectDiscard(Effect.sleep("5 seconds")) }))
   yield* host.install(service("a", A, []))
   expect(states(yield* host.runUntilIdle)).toEqual({ slow: "starting", a: "starting" })
@@ -272,7 +272,7 @@ it.effect("BEH-BR-108, 178: a host whose scope ends goes on without steps, and h
 /** A child whose restart gave up on a lease, and whose sub-scope has just been closed. */
 const leaving = (log: Array<string>) => Effect.gen(function* () {
   let runtime!: Plugin.RuntimeShape
-  const scope = yield* Scope.make(), host = yield* running([Plugin.fromLayer({ id: "app", requires: [], provides: [], build: Layer.effectDiscard(Effect.map(Plugin.Runtime, (x) => { runtime = x })) })], { drainTimeout: "5 seconds" })
+  const scope = yield* Scope.make(), host = yield* running([Plugin.fromLayer({ id: "app", requires: [], provides: [], build: Layer.effectDiscard(Effect.map(Plugin.Runtime, (x) => { runtime = x })) })], { timeouts: { drain: "5 seconds" } })
   yield* Scope.provide(runtime.install(service("kid", A, [], log)), scope)
   yield* host.runUntilIdle
   yield* holding(host, A, yield* Deferred.make<void>(), log)
@@ -432,7 +432,7 @@ it.effect("BEH-BR-180: it reaches what is installed through a realm, and only th
 }))
 
 it.effect("BEH-BR-180: it reaches what a plugin installs, as its child or through the host, and each fault is its own", () => Effect.gen(function* () {
-  const host = yield* stepped({ drainTimeout: "1 second" }), mounting = Layer.effectDiscard(Effect.gen(function* () {
+  const host = yield* stepped({ timeouts: { drain: "1 second" } }), mounting = Layer.effectDiscard(Effect.gen(function* () {
     const { install } = yield* Plugin.Runtime
     yield* install(service("a", A, []))
     yield* install(service("a", A, []), { realm: "tenant" })
@@ -506,13 +506,13 @@ it.effect("BEH-BR-181, 193: another record under a known id is kept beside the f
   expect((yield* records).map(({ auditSeq }) => auditSeq)).toEqual([1, 2])
 }))
 it.effect("BEH-BR-181: a sink that never answers has the call refused", () => Effect.gen(function* () {
-  const { layer } = yield* TestHost.memoryAuditSink({ behave: () => "hang" }), host = yield* Effect.provide(stepped({ auditTimeout: "1 second" }), layer), installing = yield* fork(record(host))
+  const { layer } = yield* TestHost.memoryAuditSink({ behave: () => "hang" }), host = yield* Effect.provide(stepped({ timeouts: { audit: "1 second" } }), layer), installing = yield* fork(record(host))
   yield* pass("1 second")
   expect(failureOf(yield* Fiber.join(installing))).toMatchObject({ _tag: "AuditUnavailable" })
 }))
 it.effect("BEH-BR-182: the gate answers as it is told, and keeps what it was asked", () => Effect.gen(function* () {
   const answers = ["allow", { refuse: "not now" }, "die", "hang"] as const
-  const { layer, requests } = yield* TestHost.scriptedGate((_, index) => the(answers[index])), host = yield* Effect.provide(stepped({ gateTimeout: "1 second" }), layer), seen: Array<unknown> = []
+  const { layer, requests } = yield* TestHost.scriptedGate((_, index) => the(answers[index])), host = yield* Effect.provide(stepped({ timeouts: { gate: "1 second" } }), layer), seen: Array<unknown> = []
   for (const x of [service("a", A, []), service("b", B, []), service("c", C, []), service("d", D, [])]) {
     const call = yield* fork(host.install(x))
     yield* pass("1 second")

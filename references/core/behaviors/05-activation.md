@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-BEH-05                                               |
-> | Revision       | 0.37                                                         |
+> | Revision       | 0.38                                                         |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.37 (2026-12-30): BEH-BR-039: a shutdown interrupts a build; BEH-BR-040: `timedOut` (CCR-BR-159)<br>0.36 (2026-12-30): BEH-BR-040: `requireActive` with `dependents` (CCR-BR-158)<br>0.35 (2026-12-30): BEH-BR-040: `SettleTimeout` in place of `IdleTimeout`, and `awaitIdle` of a realm (CCR-BR-157)<br>0.34 (2026-12-30): BEH-BR-034: one realm does not take every build slot (CCR-BR-156)<br>0.33 (2026-12-29): BEH-BR-040: `requireActive` (CCR-BR-128)<br>0.32 (2026-12-29): BEH-BR-036: a lookup that can do without the service does not hide a slip in the declaration (CCR-BR-120)<br>0.31 (2026-12-29): BEH-BR-040: a `dormant` plugin has settled (CCR-BR-112)<br>0.30 (2026-12-29): BEH-BR-038: also services of the base and keys of interceptions (CCR-BR-113); BEH-BR-039: a build that ends while the stop of its provider or parent can be undone joins that stop (CCR-BR-109); BEH-BR-040: `awaitSettled` as it is; Source (CCR-BR-110)<br>0.29 (2026-12-29): Source: `Builds.ts` (CCR-BR-095)<br>0.28 (2026-12-28): Source: BEH-BR-036 holds for work started from a call too (CCR-BR-071)<br>0.27 (2026-12-28): Source: what of BEH-BR-036 does not hold for work started from a call (CCR-BR-070)<br>0.26 (2026-12-28): BEH-BR-037 a failed interception fails the activation (CCR-BR-068)<br>0.25 (2026-12-28): BEH-BR-036 which of Effect's References survive (CCR-BR-065)<br>0.24 (2026-12-28): Source: children exist (CCR-BR-063)<br>0.23 (2026-12-28): BEH-BR-036 the current span survives too (CCR-BR-055)<br>0.22 (2026-12-28): Any operation makes a build stale (CCR-BR-050)<br>0.21 (2026-12-28): BEH-BR-039 exists, without `superseded` (CCR-BR-049)<br>0.20 (2026-12-28): Failure codes; a service built but not listed in `provides` is logged; re-entrancy by `PluginId` (CCR-BR-047)<br>0.19 (2026-12-27): Source exists in part; cleanup inside a failing build; the object check needs a key object, which a base service has not (CCR-BR-046)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-05) |
+> | Change History | 0.38 (2026-12-30): BEH-BR-040: `awaitIdle` is of one realm, and waits for named plugins in place of `awaitSettled` (CCR-BR-161)<br>0.37 (2026-12-30): BEH-BR-039: a shutdown interrupts a build; BEH-BR-040: `timedOut` (CCR-BR-159)<br>0.36 (2026-12-30): BEH-BR-040: `requireActive` with `dependents` (CCR-BR-158)<br>0.35 (2026-12-30): BEH-BR-040: `SettleTimeout` in place of `IdleTimeout`, and `awaitIdle` of a realm (CCR-BR-157)<br>0.34 (2026-12-30): BEH-BR-034: one realm does not take every build slot (CCR-BR-156)<br>0.33 (2026-12-29): BEH-BR-040: `requireActive` (CCR-BR-128)<br>0.32 (2026-12-29): BEH-BR-036: a lookup that can do without the service does not hide a slip in the declaration (CCR-BR-120)<br>0.31 (2026-12-29): BEH-BR-040: a `dormant` plugin has settled (CCR-BR-112)<br>0.30 (2026-12-29): BEH-BR-038: also services of the base and keys of interceptions (CCR-BR-113); BEH-BR-039: a build that ends while the stop of its provider or parent can be undone joins that stop (CCR-BR-109); BEH-BR-040: `awaitSettled` as it is; Source (CCR-BR-110)<br>0.29 (2026-12-29): Source: `Builds.ts` (CCR-BR-095)<br>0.28 (2026-12-28): Source: BEH-BR-036 holds for work started from a call too (CCR-BR-071)<br>0.27 (2026-12-28): Source: what of BEH-BR-036 does not hold for work started from a call (CCR-BR-070)<br>0.26 (2026-12-28): BEH-BR-037 a failed interception fails the activation (CCR-BR-068)<br>0.25 (2026-12-28): BEH-BR-036 which of Effect's References survive (CCR-BR-065)<br>0.24 (2026-12-28): Source: children exist (CCR-BR-063)<br>0.23 (2026-12-28): BEH-BR-036 the current span survives too (CCR-BR-055)<br>0.22 (2026-12-28): Any operation makes a build stale (CCR-BR-050)<br>0.21 (2026-12-28): BEH-BR-039 exists, without `superseded` (CCR-BR-049)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-05) |
 
 ---
 
@@ -31,7 +31,7 @@ begins, and what becomes of it),
 `packages/core/src/Resolver.ts`, `packages/core/src/Places.ts` (the limit on
 builds) and `packages/core/src/CodeContext.ts` (what a plugin's code sees of whoever
 started it, BEH-BR-036). A build becomes stale by an operation, the
-stop of a provider or the close of the host (BEH-BR-039). `awaitSettled` and `requireActive` are in
+stop of a provider or the close of the host (BEH-BR-039). `awaitIdle` with `plugins` and `requireActive` are in
 `packages/core/src/Host.ts`. `afterPublish`, `superseded` and `whenSuperseded`
 are not implemented.
 
@@ -632,17 +632,16 @@ REQUIREMENT: `awaitIdle` called from a fiber that carries a plugin's
              after shutdown has begun it MUST fail with `HostClosed`.
 ```
 
-```ts
-// illustrative — not type-checked
-awaitSettled(refs: readonly PluginRef[], options?: { readonly timeout?: Duration.Input }):
-  Effect.Effect<readonly SettledPlugin[], SettleTimeout | WouldDeadlock | HostClosed>
-
-type SettledPlugin = PluginSnapshot | (PluginId & { readonly state: "uninstalled" })
+```
+REQUIREMENT: `Host.awaitIdle` MUST be about the plugins of the realm that it is
+             asked in, "default" for the application, and with `everyRealm`
+             about those of all realms. That of a `RealmHandle` MUST be about
+             its realm (CCR-BR-161).
 ```
 
 ```
-REQUIREMENT: `awaitSettled` MUST return what has become of each named plugin
-             in the first revision in which none of them changes by itself
+REQUIREMENT: With `plugins`, `awaitIdle` MUST return the first snapshot in which
+             none of the named plugins changes by itself
              any more: each is `active`, `failed`, `disabled` or `dormant`
              (nothing needs it, and a need would start it at once), its stop is
              parked (08, BEH-BR-074), or it is `waiting` for a service that
@@ -650,23 +649,11 @@ REQUIREMENT: `awaitSettled` MUST return what has become of each named plugin
              and that is itself still changing, MUST count; any other plugin
              MUST NOT, so unrelated churn, such as a background restart
              policy, cannot starve the call. For a group the members MUST be
-             waited for and returned as well, after it.
-```
-
-```
-REQUIREMENT: `awaitSettled` MUST follow the names, not the installations: a
-             plugin that is removed and installed again meanwhile counts as
-             what it then is, and one that is not installed MUST be returned
-             as `{ id, realm, state: "uninstalled" }`, which is no error.
-```
-
-```
-REQUIREMENT: With `timeout`, `awaitSettled` MUST fail with
-             `SettleTimeout { ids }` naming the plugins not yet settled, each
-             as `{ id, realm }`. It MUST fail with `WouldDeadlock` when one
-             that is not settled waits for the caller (09 — Leases,
-             BEH-BR-088), and with `HostClosed` once shutdown has begun
-             (report 01, R6).
+             waited for as well. It MUST follow the names, not the
+             installations: one that is not installed holds nothing up, and is
+             missing in the snapshot. `SettleTimeout` MUST name those that are not
+             settled, and the call MUST fail with `WouldDeadlock` when one of them
+             waits for the caller (09 — Leases, BEH-BR-088) (CCR-BR-161).
 ```
 
 ```ts
@@ -676,7 +663,7 @@ requireActive(refs: readonly PluginRef[], options?: { readonly timeout?: Duratio
 ```
 
 ```
-REQUIREMENT: `requireActive` MUST wait as `awaitSettled` does, and MUST
+REQUIREMENT: `requireActive` MUST wait as `awaitIdle` with `plugins` does, and MUST
              succeed only when every named plugin is then `active`, and of
              a group every member that nobody turned off. Otherwise it
              MUST fail with `NotActive { plugins }`, which holds each of
@@ -687,7 +674,7 @@ REQUIREMENT: `requireActive` MUST wait as `awaitSettled` does, and MUST
              plugin is not `active` (CCR-BR-128).
 ```
 
-`awaitSettled` and `awaitIdle` tell what has become of plugins and succeed
+`awaitIdle` tells what has become of plugins and succeeds
 whatever that is. A program that is about to say "I am ready" asks another
 question, and one that forgets to read the answer must not go on: so
 `requireActive` has its answer in the error.

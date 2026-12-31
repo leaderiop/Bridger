@@ -98,7 +98,7 @@ it.effect("INV-BR-046: a veto that its running plugin has not added refuses, and
   const rules = yield* makeRules, { host } = yield* closable()
   const limit = (added: string) => Plugin.define({
     id: "limit", meta: { version: "1.0.0" },
-    declares: { contributions: [{ registry: "rules", id: "limit", role: "veto" }, { registry: "rules", id: "hint", role: "advisory" }] }
+    declares: { contributions: [{ registry: "rules", id: "limit", role: "veto" }, { registry: "rules", id: "hint" }] }
   }, () => rules.add(added, allows, yes))
   const decided = Effect.andThen(host.awaitIdle(), host.use(Bridger.Events, () => Proposals.decide(rules, "judge", sale, { timeout: "1 second" })))
   yield* host.install(limit("limt"))

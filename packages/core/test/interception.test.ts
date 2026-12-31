@@ -2,7 +2,7 @@
 import { expect } from "@effect/vitest"
 import { Context, Deferred, Effect, Exit, Layer, Option, Schema, type Scope } from "effect"
 import { NextConfig, Contract, Interception, Plugin, PluginInspection } from "../src/index.js"
-import { A, B, brief, C, closable, D, entry, failureOf, installed, pass, recorder, service, settle, states, the, based, containing, withHealth } from "./support.js"
+import { A, B, brief, C, closable, D, entry, failureOf, installed, pass, recorder, service, settle, states, the, based, containing, withHealth, listed } from "./support.js"
 import { it } from "./watched.js"
 
 const tag = (id: string, key: Context.Key<unknown, string> = A): Interception<string> => Interception.make({ id, key, wrap: (inner) => `${id}(${inner})` })
@@ -72,7 +72,7 @@ it.effect("BEH-BR-151: those of the realm come first, then its own or, without a
   }))
   yield* inR.install(parent("p"), { interceptions: [tag("P1"), tag("other", B), tag("P2")] })
   yield* host.install(reader("plain", log))
-  yield* host.awaitIdle()
+  yield* host.awaitIdle({ everyRealm: true })
   expect(log.sort()).toEqual([
     "grand: P2(P1(R2(R1(a))))", "kid: P2(P1(R2(R1(a))))", "moved: P2(P1(S(a)))", "none: R2(R1(a))", "own: O(R2(R1(a)))", "p: P2(P1(R2(R1(a))))", "plain: a"
   ])
@@ -99,7 +99,7 @@ it.effect("BEH-BR-151: those of the host reach every plugin, closest to the serv
   yield* host.install(reader("p", log, (runtime) => runtime.install(reader("none", log), { interceptions: [] })), { interceptions: [tag("P")] })
   yield* inR.install(reader("q", log))
   yield* host.install(optional(given))
-  yield* host.awaitIdle()
+  yield* host.awaitIdle({ everyRealm: true })
   expect(log.sort()).toEqual(["none: M(H2(H1(a)))", "p: M(P(H2(H1(a))))", "q: M(R(H2(H1(a))))"])
   expect(yield* the(given[0]).a.use(value)).toEqual(Option.some("M(H2(H1(a)))"))
   expect(yield* host.use(A, value)).toBe("a")
@@ -120,16 +120,16 @@ it.effect("BEH-BR-151: wraps once per start, for this consumer, with the lists a
   const installing = inR.install(checked("p"), { interceptions: own })
   own.push(tag("late"))
   yield* installing
-  yield* host.awaitIdle()
+  yield* host.awaitIdle({ everyRealm: true })
   yield* pass("10 seconds")
   // The health check reads what the build was given.
   expect(log.splice(0)).toEqual(["p: own2(realm1(a))", "check: own2(realm1(a))"])
   expect(calls.splice(0)).toEqual(["realm for p@r", "own for p@r"])
   yield* host.restart({ id: "p", realm: "r" })
-  yield* host.awaitIdle()
+  yield* host.awaitIdle({ everyRealm: true })
   expect(log.splice(0)).toEqual(["p: own2(realm1(a))"])
   yield* inR.replace(reader("p", log), { config: NextConfig.source })
-  yield* host.awaitIdle()
+  yield* host.awaitIdle({ everyRealm: true })
   expect(log).toEqual(["p: own4(realm3(a))"])
   expect(yield* entry(host, "a")).toMatchObject({ state: "active" })
 }))
@@ -144,7 +144,7 @@ it.effect("BEH-BR-151: an optional service is wrapped at each use, and to ask wh
   expect([yield* a.use(value), yield* a.use(value), yield* b.use(value)]).toEqual([Option.some("mine(a)"), Option.some("mine(a)"), Option.some("b")])
   expect(calls).toEqual(["a", "a"])
   const seen: Array<unknown> = []
-  yield* Effect.scoped(Effect.andThen(runtime.whenAvailable({ b, a }, (services) => Effect.sync(() => { seen.push(services) })), settle))
+  yield* Effect.scoped(Effect.andThen(listed(A, listed(B, runtime.whenAvailable({ b: B, a: A }, (services) => Effect.sync(() => { seen.push(services) })))), settle))
   expect(seen).toEqual([{ b: "b", a: "mine(a)" }])
   // What code of the plugin asks of the host is no capture.
   expect(yield* host.use(A, value)).toBe("a")
@@ -180,7 +180,7 @@ it.effect("BEH-BR-038, 151: one under another key object than the provider's kee
   expect(yield* a.isThere).toBe(true)
   expect(yield* Effect.flip(a.use(() => Effect.die("ran")))).toMatchObject({ _tag: "KeyMismatch", serviceId: "test/A" })
   expect([log, wrapped]).toEqual([["good: W(a)"], 0])
-  yield* Effect.scoped(Effect.andThen(runtime.whenAvailable({ a }, () => Effect.die("ran"), { name: "x" }), settle))
+  yield* Effect.scoped(Effect.andThen(listed(A, runtime.whenAvailable({ a: A }, () => Effect.die("ran"), { name: "x" })), settle))
   expect(yield* entry(host, "ui")).toMatchObject({ state: "failed", failure: { phase: "runtime", message: containing("whenAvailable x: test/A") } })
 }))
 
@@ -193,7 +193,7 @@ it.effect("BEH-BR-151, 229: one for a version that the provider does not have: a
     yield* host.install(Plugin.fromLayer({ id: "p", requires: [at("2.1.0")], provides: [], build: Layer.effectDiscard(Audit) }), { interceptions })
     yield* host.install(Plugin.fromLayer({ id: "q", requires: [], provides: [], optional: [Audit], build: Layer.effectDiscard(Effect.gen(function* () {
       given.push(yield* Plugin.Optional(Audit))
-      yield* (yield* Plugin.Runtime).whenAvailable({ audit: the(given[0]) }, () => Effect.void)
+      yield* (yield* Plugin.Runtime).whenAvailable({ audit: Audit }, () => Effect.void)
     })) }), { interceptions })
     yield* host.awaitIdle()
     yield* settle
@@ -224,8 +224,8 @@ for (const [onFailure, state] of [["ignore", "active"], ["restart", "active"], [
     // The second time it works.
     yield* host.install(optional(given), { interceptions: [Interception.make({ key: A, wrap: (inner) => { if (++calls === 1) throw new Error("no wrapper"); return inner } })] })
     yield* host.awaitIdle()
-    const scope = yield* Deferred.make<void>(), { a, runtime } = the(given[0])
-    yield* Effect.forkChild(Effect.scoped(Effect.andThen(runtime.whenAvailable({ a }, () => Effect.sync(() => { ran++ }), { onFailure, name: "x" }), Deferred.await(scope))))
+    const scope = yield* Deferred.make<void>(), { runtime } = the(given[0])
+    yield* Effect.forkChild(Effect.scoped(Effect.andThen(listed(A, runtime.whenAvailable({ a: A }, () => Effect.sync(() => { ran++ }), { onFailure, name: "x" })), Deferred.await(scope))))
     yield* settle
     expect([ran, calls, (yield* host.inspect("a")).leases]).toEqual([0, 1, 0])
     const shown = yield* entry(host, "ui")

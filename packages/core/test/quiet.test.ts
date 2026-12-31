@@ -29,7 +29,7 @@ describe("BEH-BR-228: a provider without a method", () => {
       const { host } = yield* installed([old])
       yield* host.install(Plugin.define({ id: "user", optional: [payAt("2.1.0")], provides: { a: A } }, () => Effect.gen(function* () {
         const pay = yield* Plugin.Optional(payAt("2.1.0")), { whenAvailable } = yield* Plugin.Runtime
-        yield* whenAvailable({ pay }, () => Effect.void)
+        yield* whenAvailable({ pay: payAt("2.1.0") }, () => Effect.void)
         yield* pay.attempt((x) => x.pay(1))
         return { a: "a" }
       })))

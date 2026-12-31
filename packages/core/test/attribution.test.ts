@@ -174,7 +174,7 @@ it.effect("BEH-BR-187: also a failed build, a discarded one, and a cleanup that 
 
 it.effect("BEH-BR-187: also what still runs of a build that took too long, and is told to end", () => Effect.gen(function* () {
   const seen: Array<string> = []
-  const { host } = yield* closable({ buildTimeout: "1 second" })
+  const { host } = yield* closable({ timeouts: { build: "1 second" } })
   // Part of the change that wants it gone, if there is one.
   for (const [ask, expected] of [[Effect.void, "early"], [host.disable("a", correlate("late")), "late"]] as const) {
     yield* host.install(loaded({ id: "a", build: Layer.effectDiscard(Effect.never.pipe(Effect.onInterrupt(() => probe(seen, "ends")))) }), correlate("early"))
@@ -215,7 +215,7 @@ it.effect("BEH-BR-187: what follows a build whose plugin has to go is part of th
 it.effect("BEH-BR-187: a build that had to wait for its turn belongs to its own request, not to the one that made room", () => {
   const spans: Array<Tracer.Span> = []
   return Effect.gen(function* () {
-    const seen: Array<string> = [], gate = yield* Deferred.make<void>(), { host } = yield* closable({ concurrency: 1 })
+    const seen: Array<string> = [], gate = yield* Deferred.make<void>(), { host } = yield* closable({ limits: { concurrency: 1 } })
     const slow = (name: string) => Plugin.fromLayer({ id: name, requires: [], provides: [], build: Layer.effectDiscard(Effect.andThen(probe(seen, name), Deferred.await(gate))) })
     yield* Effect.withSpan(host.install(slow("a"), correlate("first")), "first")
     yield* Effect.withSpan(host.install(slow("b"), correlate("second")), "second")

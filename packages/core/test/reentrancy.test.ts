@@ -106,7 +106,7 @@ it.effect("BEH-BR-024: code that is done before what it waits for still waits: b
   const { host } = yield* installed([]), log: Array<unknown> = []
   const needs = yield* host.install(service("needs", A, [D])), other = yield* host.install(rising("other", B, Effect.never))
   yield* host.install(providing((runtime) => Effect.gen(function* () {
-    yield* runtime.background("waits", Effect.andThen(needs.requireActive(), Effect.sync(() => { log.push("needs is up") })))
+    yield* runtime.background("waits", Effect.andThen(needs.requireActive(), Effect.sync(() => { log.push("needs is up") })), { onFailure: "fail-plugin" })
     // It takes long, which has nothing to do with this build.
     log.push(yield* errorOf(other.requireActive({ timeout: "1 second" })))
   })))
@@ -128,7 +128,7 @@ it.effect("BEH-BR-088: a finalizer does not wait for a plugin that goes and come
 }))
 
 it.effect("BEH-BR-124: a build that waits for another plugin gives its place back", () => Effect.gen(function* () {
-  const { host } = yield* closable({ concurrency: 1 })
+  const { host } = yield* closable({ limits: { concurrency: 1 } })
   yield* host.install(providing(() => Effect.flatMap(host.install(service("a", A, [])), (a) => a.requireActive())))
   yield* settle
   expect(states(yield* host.snapshot)).toEqual({ app: "active", a: "active" })

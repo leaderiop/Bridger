@@ -11,7 +11,7 @@ it.effect("BEH-BR-013: a definition stands for the plugin of its id, wherever on
   yield* host.requireActive([a])
   yield* host.restart(a)
   yield* tenant.disable(a)
-  yield* host.awaitIdle()
+  yield* host.awaitIdle({ everyRealm: true })
   expect([(yield* host.inspect(a)).state, (yield* tenant.inspect(a)).state]).toEqual(["active", "disabled"])
   yield* host.remove(a)
   expect((yield* host.snapshot).plugins.map(({ id, realm }) => [id, realm])).toEqual([["a", "tenant"]])

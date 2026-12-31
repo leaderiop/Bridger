@@ -76,7 +76,7 @@ it.effect("BEH-BR-168: one of a realm extends the calls of that realm, and one o
   const { host } = yield* installed([owner]), acme = yield* host.defineRealm("acme", { isolate: [] }), globex = yield* host.defineRealm("globex", { isolate: [] })
   yield* acme.install(extender("vat", { of: (next, ...args) => Effect.map(next(...args), (x) => x + 20) }))
   yield* host.install(extender("fee", { of: (next, ...args) => Effect.map(next(...args), (x) => x + 1) }))
-  yield* host.awaitIdle()
+  yield* host.awaitIdle({ everyRealm: true })
   expect([yield* priceOf(acme), yield* priceOf(globex), yield* priceOf(host)]).toEqual([121, 101, 101])
 }))
 

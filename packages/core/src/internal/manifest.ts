@@ -40,7 +40,7 @@ export const PluginManifest = Schema.Struct({
   activation: Schema.optionalKey(Schema.Array(LazyTrigger)),
   /** `target` is for the registry to understand; `priority`, `before` and `after` are those of `add`. */
   contributions: Schema.optionalKey(Schema.Array(Schema.Struct({
-    registry: Schema.String, id: Schema.String, role: Schema.optionalKey(Schema.Literals(["veto", "enrich", "advisory"])), target: Schema.optionalKey(Schema.Unknown), priority: Schema.optionalKey(Schema.Finite), before: Texts, after: Texts
+    registry: Schema.String, id: Schema.String, role: Schema.optionalKey(Schema.Literal("veto")), target: Schema.optionalKey(Schema.Unknown), priority: Schema.optionalKey(Schema.Finite), before: Texts, after: Texts
   }))),
   /** The ids of the events that it listens to, and of those that it emits. */
   listens: Texts,

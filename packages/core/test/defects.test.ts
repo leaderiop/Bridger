@@ -36,7 +36,7 @@ const over = (host: Bridger.Host, scope: Scope.Closeable, calls: ReadonlyArray<F
 /** A provider, a user of it with a child, and a lease; then a removal, and a shutdown beside it. Tells how each call ended. */
 const removal = (arm: () => void, log: Array<string>) => Effect.gen(function* () {
   const scope = yield* Scope.make(), until = yield* Deferred.make<void>()
-  const host = yield* Scope.provide(Bridger.make({ drainTimeout: "1 second", shutdownTimeout: "5 seconds" }), scope)
+  const host = yield* Scope.provide(Bridger.make({ timeouts: { drain: "1 second", shutdown: "5 seconds" } }), scope)
   const parent = Plugin.fromLayer({ id: "b", requires: [A], provides: [B], build: Layer.effect(B, Effect.gen(function* () {
     yield* Effect.addFinalizer(() => Effect.sync(() => { log.push("b closed") }))
     yield* (yield* Plugin.Runtime).install(service("kid", C, [], log))
@@ -56,7 +56,7 @@ const removal = (arm: () => void, log: Array<string>) => Effect.gen(function* ()
 const repairs = (arm: () => void, log: Array<string>) => Effect.gen(function* () {
   const scope = yield* Scope.make(), until = yield* Deferred.make<void>()
   let tries = 0
-  const host = yield* audit().wired(Scope.provide(Bridger.make({ concurrency: 1, closeTimeout: "1 second" }), scope))
+  const host = yield* audit().wired(Scope.provide(Bridger.make({ timeouts: { close: "1 second" }, limits: { concurrency: 1 } }), scope))
   arm()
   const calls: Array<Fiber.Fiber<Exit.Exit<unknown, unknown>>> = [
     yield* fork(host.install(service("a", A, [], log, Effect.suspend(() => ++tries < 3 ? Effect.die("busy") : Effect.void)))),

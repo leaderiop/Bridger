@@ -18,7 +18,7 @@ const tenants = Effect.gen(function* () {
   const [acme, beta] = [yield* host.defineRealm("acme", { isolate: [Look] }), yield* host.defineRealm("beta", { isolate: [Look] })]
   yield* host.install(adds("shared", "home"))
   for (const realm of [acme, beta]) yield* realm.install(adds("pages", "settings"))
-  yield* host.awaitIdle()
+  yield* host.awaitIdle({ everyRealm: true })
   return { menu, host, acme, beta }
 })
 
@@ -44,7 +44,7 @@ it.effect("BEH-BR-165: a plugin sees what is there for its realm, and a shared o
   const look = Plugin.define({ id: "look", requires: [Menu], provides: { look: Look } }, () => Effect.map(Menu, (menu) => ({ look: { ids: valuesOf(menu) } })))
   yield* host.install(look)
   yield* acme.install(Plugin.define({ id: "reader", requires: [Menu] }, () => Effect.gen(function* () { seen.push(yield* valuesOf(yield* Menu)) })))
-  yield* host.awaitIdle()
+  yield* host.awaitIdle({ everyRealm: true })
   expect(seen).toEqual([["home of default", "settings of acme"]])
   expect(yield* host.use(Look, ({ ids }) => ids)).toEqual(["home of default"])
 }))
@@ -53,7 +53,7 @@ it.effect("BEH-BR-163: an id that is for all is taken in every realm, and the er
   const { acme, host, menu } = yield* tenants
   yield* acme.install(adds("twice", "home"))
   yield* host.install(adds("late", "settings"))
-  yield* host.awaitIdle()
+  yield* host.awaitIdle({ everyRealm: true })
   const failures = (yield* host.snapshot).plugins.flatMap((x) => x.state === "failed" ? [x.failure.message] : [])
   expect(failures).toEqual(expect.arrayContaining([expect.stringContaining("contribution home is there already, or is still being removed: it is of plugin shared"), expect.stringContaining("contribution settings is there already, or is still being removed: it is of plugin pages of realm acme")]))
   expect(failureOf(yield* Effect.exit(Effect.scoped(menu.add("settings", "x"))))).toMatchObject({ _tag: "DuplicateContribution", owner: { id: "pages", realm: "acme" } })
@@ -70,7 +70,7 @@ it.effect("BEH-BR-168: a broker sends a call to an implementation of the realm i
   }))
   const [acme, beta] = [yield* host.defineRealm("acme", { isolate: [] }), yield* host.defineRealm("beta", { isolate: [] })]
   for (const realm of [acme, beta]) yield* realm.install(pays)
-  yield* host.awaitIdle()
+  yield* host.awaitIdle({ everyRealm: true })
   const charge = ({ charge }: PayShape) => charge(1)
   expect([yield* acme.use(paying, charge), yield* beta.use(paying, charge)]).toEqual(["bank of acme", "bank of beta"])
   expect(failureOf(yield* Effect.exit(host.use(paying, charge)))).toMatchObject({ _tag: "ContributionUnavailable" })
@@ -86,7 +86,7 @@ it.effect("BEH-BR-236: only the contributions of a realm, and those for all, are
   const [acme, beta] = [yield* host.defineRealm("acme", { isolate: [] }), yield* host.defineRealm("beta", { isolate: [] })]
   yield* host.install(pays("all"))
   for (const realm of [acme, beta]) yield* realm.install(pays("bank"))
-  yield* host.awaitIdle()
+  yield* host.awaitIdle({ everyRealm: true })
   const collected = (from: ContributionRegistry.ContractReader<PayShape>) => Effect.map(Proposals.collect(from, "charge", 1, { timeout: "1 second" }), ({ proposals }) => proposals.map(({ value }) => value))
   expect([yield* collected(registry), yield* collected(registry.forRealm("beta"))]).toEqual([["all of default"], ["all of default", "bank of beta"]])
   // One that asks its own registry again, for whatever realm, would do so for ever.
@@ -137,11 +137,11 @@ it.effect("BEH-BR-250: a list shows what sleeping plugins declare in the place t
     expect(yield* now(menu)).toEqual(["home: home", "zoo: zoo"])
     const before = seen.length
     yield* host.install(adds("busy"))
-    yield* host.awaitIdle()
+    yield* host.awaitIdle({ everyRealm: true })
     yield* settle
     expect(seen).toHaveLength(before)
     yield* host.wake({ _tag: "OnContribution", registry: "menu", id: "late" })
-    yield* host.awaitIdle()
+    yield* host.awaitIdle({ everyRealm: true })
     yield* settle
     expect(seen.at(-1)).toEqual(["home: home", "late: page late", "zoo: zoo"])
     expect(seen.every((all) => all.length < 2 || all.some((x) => x.startsWith("zoo")))).toBe(true)

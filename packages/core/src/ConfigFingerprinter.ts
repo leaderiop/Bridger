@@ -23,7 +23,7 @@ export class ConfigFingerprintFailed extends Schema.TaggedError<ConfigFingerprin
  * Lets an approval and a record tell which value they are about without holding it, as a keyed hash does. Optional, and
  * there is no default: which fields may leave the host, the key, and whether a value can be guessed from its fingerprint are
  * the application's to decide. Asked for each new value that `install`, `replace` or `reconfigure` brings, before the gate; while it
- * fails or needs longer than `fingerprintTimeout`, those calls fail with `ConfigFingerprintUnavailable`.
+ * fails or needs longer than `timeouts.fingerprint`, those calls fail with `ConfigFingerprintUnavailable`.
  */
 export class ConfigFingerprinter extends Context.Service<ConfigFingerprinter, {
   /**

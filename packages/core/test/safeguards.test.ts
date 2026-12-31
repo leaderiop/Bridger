@@ -80,7 +80,7 @@ it.effect("BEH-BR-041: a listener that crashes in the middle of a dispatch is na
 it.effect("BEH-BR-212: an ordinary interception of a service that nobody provides is told too", () => Effect.gen(function* () {
   const { layer, lines } = logged()
   yield* Effect.gen(function* () {
-    const { host } = yield* closable({ interceptions: [Interception.make({ key: A, wrap: (x) => x }), Interception.make({ key: B, wrap: (x) => x })], stallWarning: "30 seconds" })
+    const { host } = yield* closable({ interceptions: [Interception.make({ key: A, wrap: (x) => x }), Interception.make({ key: B, wrap: (x) => x })], limits: { stallWarning: "30 seconds" } })
     yield* host.install(Plugin.fromLayer({ id: "a", requires: [], provides: [A], build: Layer.succeed(A, "a") }))
     yield* TestClock.adjust("31 seconds")
     expect(lines).toEqual([containing("an interception of the host is for test/B, which nobody provides")])

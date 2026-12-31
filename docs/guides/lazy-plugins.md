@@ -139,7 +139,7 @@ const program = Effect.scoped(Effect.gen(function* () {
   yield* Console.log(yield* monthly.pipe(Effect.catchTag("ServiceUnavailable", () => Effect.succeed("no reports yet"))))
 
   yield* host.wake({ _tag: "OnService", serviceId: Reports.key })
-  yield* host.awaitSettled(["example/reports"])
+  yield* host.requireActive(["example/reports"])
   yield* Console.log(yield* monthly)
 
   // The event wakes receipts, which then gets this same event
@@ -180,8 +180,8 @@ The last line comes from the end of the program, when the host closes.
   lazy plugin that requires it does so only once it is woken itself. A chain of
   lazy plugins loads as far as something needs it.
 - **`host.wake` does not wait.** It returns the plugins that it woke. Wait with
-  `awaitSettled`, as above, and look at the state it returns: the plugin may
-  have failed.
+  `requireActive`, as above, which fails with the reason when the plugin has
+  failed.
 - **`host.wake` looks in one realm.** That is "default" for the application, and
   the plugin's own for a plugin that requires `Bridger.Host`. For another tenant,
   use its handle: `acme.wake(trigger)`.
@@ -252,7 +252,7 @@ code came and then failed has the phase "build" or "activation", like any other.
 | `failure.message` | What to do |
 | ----------------- | ---------- |
 | `the load failed`, or `died` | Run `load` by itself to see why. The host does not repeat the error, which may hold a secret. |
-| `the load took longer than … ms` | It shares the `buildTimeout` of the host with the build. Give it more time, or load less. |
+| `the load took longer than … ms` | It shares `timeouts.build` of the host with the build. Give it more time, or load less. |
 | `the loaded definition is not what its manifest says: version` | The last word names the field that differs. Correct the manifest, or the code. |
 
 `host.retry(id)` runs `load` again. `host.wake` does not, as the plugin is no

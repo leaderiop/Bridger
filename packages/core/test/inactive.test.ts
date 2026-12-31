@@ -37,7 +37,7 @@ it.effect("BEH-BR-024: a wait for a group names its members that are not active"
 it.effect("BEH-BR-120: a plugin that waits too long is also in the log, with the reason", () => Effect.gen(function* () {
   const lines: Array<string> = [], logger = Logger.make(({ logLevel, message }) => { if (logLevel === "Warn") lines.push(String(message)) })
   yield* Effect.gen(function* () {
-    const host = yield* Bridger.make({ stallWarning: "10 seconds" })
+    const host = yield* Bridger.make({ limits: { stallWarning: "10 seconds" } })
     yield* host.install(service("c", C, [B]))
     yield* host.install(service("b", B, [A]))
     yield* host.awaitIdle()

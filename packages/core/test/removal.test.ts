@@ -31,12 +31,12 @@ it.effect("BEH-BR-041, 043, 044: dependents close first and may use their provid
 }))
 
 it.effect("BEH-BR-041, 071: a plugin that holds nothing goes at once; an unknown one, or one of a closed host, is refused", () => Effect.gen(function* () {
-  const { close, host } = yield* closable({ concurrency: 1 })
+  const { close, host } = yield* closable({ limits: { concurrency: 1 } })
   const gate = yield* Deferred.make<void>()
   yield* host.install(service("waits", B, [A]))
   yield* host.install(service("off", C, []), { disabled: true })
   yield* host.install(Plugin.fromLayer({ id: "bad", requires: [], provides: [], build: Layer.effectDiscard(Effect.fail("broken")) }))
-  yield* host.awaitIdle()
+  yield* host.awaitIdle({ everyRealm: true })
   yield* host.install(Plugin.fromLayer({ id: "slow", requires: [], provides: [], build: Layer.effectDiscard(Deferred.await(gate)) }))
   yield* host.install(service("queued", D, []))
   for (const name of ["waits", "off", "bad", "queued"]) yield* host.remove(name)
@@ -126,7 +126,7 @@ it.effect("BEH-BR-037, 046: removing a plugin whose discarded build leaks report
 it.effect("BEH-BR-035, 039, 043: a provider that leaves waits for a dependent's build, which comes up only to stop; a queued one just waits again", () => Effect.gen(function* () {
   const log: Array<string> = []
   const gate = yield* Deferred.make<void>()
-  const host = yield* Bridger.make({ concurrency: 1 })
+  const host = yield* Bridger.make({ limits: { concurrency: 1 } })
   yield* host.install(service("a", A, [], log))
   yield* host.awaitIdle()
   yield* host.install(Plugin.fromLayer({ id: "slow", requires: [A], provides: [B], build: Layer.effect(B, Effect.gen(function* () {
@@ -151,7 +151,7 @@ it.effect("BEH-BR-035, 039, 043: a provider that leaves waits for a dependent's 
 
 it.effect("BEH-BR-039: a build that keeps failing while its provider comes and goes does not become failed, but is reported", () => Effect.gen(function* () {
   let gate = yield* Deferred.make<void, string>()
-  const host = yield* Bridger.make({ staleFailureLimit: 2 })
+  const host = yield* Bridger.make({ limits: { staleFailureLimit: 2 } })
   yield* host.install(Plugin.fromLayer({ id: "x", requires: [A], provides: [], build: Layer.effectDiscard(Effect.suspend(() => Deferred.await(gate))) }))
   const seen = yield* recorder(host)
   for (const round of [1, 2]) {
@@ -193,7 +193,7 @@ it.effect("BEH-BR-042, 081: a running callback keeps its provider open, and what
 }))
 
 it.effect("BEH-BR-081: a service that is not there names the plugin that would provide it, and what that does instead", () => Effect.gen(function* () {
-  const { close, host } = yield* closable({ drainTimeout: "1 second" }), gate = yield* Deferred.make<void>()
+  const { close, host } = yield* closable({ timeouts: { drain: "1 second" } }), gate = yield* Deferred.make<void>()
   const why = Effect.map(Effect.flip(host.use(B, Effect.succeed)), (error) => [error._tag === "ServiceUnavailable" && error.provider, error.message])
   const nobody = [undefined, "test/B is not available: nobody provides it"], b = (state: string) => [{ ...id("b"), state }, `test/B is not available: plugin b, which provides it, is ${state}`]
   const needsA = "test/B is not available: plugin b, which provides it, waits for test/A, "
@@ -202,19 +202,19 @@ it.effect("BEH-BR-081: a service that is not there names the plugin that would p
   expect(yield* why).toEqual([{ ...id("b"), state: "waiting", waitsFor: [{ serviceId: "test/A" }] }, `${needsA}which nobody provides`])
   // The provider is there, but will not come up: something else has to be done about that.
   yield* host.install({ ...broken("a"), provides: [A] })
-  yield* host.awaitIdle()
+  yield* host.awaitIdle({ everyRealm: true })
   expect((yield* why)[1]).toBe(`${needsA}whose provider plugin a failed: broken`)
   yield* host.remove("a")
   yield* host.disable("b")
   expect(yield* why).toEqual(b("disabled"))
   // One that is disabled holds nothing: whoever would really provide it is named.
   yield* host.install({ ...broken("b2"), provides: [B] })
-  yield* host.awaitIdle()
+  yield* host.awaitIdle({ everyRealm: true })
   expect(yield* why).toEqual([{ ...id("b2"), state: "failed", failure: { phase: "build", code: "BuildFailed", message: "broken" } }, "test/B is not available: plugin b2, which provides it, failed: broken"])
   yield* host.remove("b2")
   yield* host.install(service("a", A, []))
   yield* host.enable("b")
-  yield* host.awaitIdle()
+  yield* host.awaitIdle({ everyRealm: true })
   yield* holding(host, B, gate)
   yield* settle
   yield* fork(host.remove("b"))
@@ -225,7 +225,7 @@ it.effect("BEH-BR-081: a service that is not there names the plugin that would p
   yield* settle
   // Of a host that closes no plugin is to blame, though one that provides it is still there.
   yield* host.install(service("b", B, []))
-  yield* host.awaitIdle()
+  yield* host.awaitIdle({ everyRealm: true })
   const last = yield* Deferred.make<void>()
   yield* holding(host, B, last)
   yield* settle
@@ -414,7 +414,7 @@ it.effect("BEH-BR-088: a wait for a plugin the caller holds, builds or closes fa
 it.effect("BEH-BR-045, 074, 079: a removal that runs out of time parks every stop it began; repeated, it goes on from there", () => Effect.gen(function* () {
   const log: Array<string> = []
   const gate = yield* Deferred.make<void>()
-  const { host } = yield* installed(chain(log), { drainTimeout: "5 seconds" })
+  const { host } = yield* installed(chain(log), { timeouts: { drain: "5 seconds" } })
   const seen = yield* recorder(host)
   const using = yield* holding(host, B, gate)
   const first = yield* Effect.forkChild(Effect.flip(host.remove("a", { onDrainTimeout: "park" })))
@@ -608,7 +608,7 @@ it.effect("BEH-BR-067: interrupting the caller ends its wait, not the removal", 
 // ---- the close of the host (behaviour 12)
 it.effect("BEH-BR-075, 105, 107: a closing host takes over running and parked stops, refuses leases, and takes back what is left after its limit", () => Effect.gen(function* () {
   const log: Array<string> = []
-  const { close, host } = yield* installed([...chain(log), service("c", C, [], log)], { shutdownTimeout: "20 seconds" })
+  const { close, host } = yield* installed([...chain(log), service("c", C, [], log)], { timeouts: { shutdown: "20 seconds" } })
   const using = [yield* holding(host, B, yield* Deferred.make<void>(), log), yield* holding(host, C, yield* Deferred.make<void>(), log)]
   yield* settle
   const parked = yield* Effect.forkChild(Effect.flip(host.remove("a", { drain: "1 second", onDrainTimeout: "park" })))
@@ -635,7 +635,7 @@ it.effect("BEH-BR-075, 105, 107: a closing host takes over running and parked st
 }))
 
 it.effect("BEH-BR-105: one limit covers the whole close, and nothing is granted meanwhile, not even a service of the application", () => Effect.gen(function* () {
-  const { close, host } = yield* installed(chain(), { shutdownTimeout: "10 seconds", base: based(C, "base") })
+  const { close, host } = yield* installed(chain(), { base: based(C, "base"), timeouts: { shutdown: "10 seconds" } })
   yield* holding(host, A, yield* Deferred.make<void>())
   yield* holding(host, B, yield* Deferred.make<void>())
   yield* settle
@@ -665,7 +665,7 @@ it.effect("BEH-BR-075: a scope that already closes when the host does is closed 
 
 it.effect("BEH-BR-039: a build that the close interrupts says nothing about the plugin", () => Effect.gen(function* () {
   const gate = yield* Deferred.make<void, string>()
-  const { close, host } = yield* closable({ staleFailureLimit: 1 })
+  const { close, host } = yield* closable({ limits: { staleFailureLimit: 1 } })
   yield* host.install(Plugin.fromLayer({ id: "slow", requires: [], provides: [], build: Layer.effectDiscard(Deferred.await(gate)) }))
   const seen = yield* recorder(host)
   yield* close
@@ -786,7 +786,7 @@ for (let first = FROM; first < FROM + RUNS; first += PART) it.effect(`INV-BR-005
         if (count(open, own, 1) > 1) wrong.push(`${name} runs twice`)
         yield* pause
         if (pick(8) === 0) return yield* Effect.fail("unlucky")
-        if (pick(8) === 0) yield* (yield* Plugin.Runtime).background("ends", Effect.andThen(Effect.sleep(pick(500)), Effect.fail("lost")))
+        if (pick(8) === 0) yield* (yield* Plugin.Runtime).background("ends", Effect.andThen(Effect.sleep(pick(500)), Effect.fail("lost")), { onFailure: "fail-plugin" })
         return name
       })) })
     }
@@ -815,13 +815,18 @@ for (let first = FROM; first < FROM + RUNS; first += PART) it.effect(`INV-BR-005
         yield* events.around(Wrapped, (next) => pick(5) === 0 ? hears : Effect.andThen(hears, Effect.ensuring(next, hears)))
         yield* events.observe(Wrapped, () => hears, { maxInFlight: 1 + pick(3), serialised: pick(2) === 0 })
         const runtime = yield* Plugin.Runtime
-        yield* runtime.background("loop", Effect.ensuring(
+        const loop = Effect.ensuring(
           Effect.andThen(Effect.suspend(() => Effect.sleep(pick(1500))), Effect.suspend(() => pick(3) === 0 ? Effect.fail("lost") : Effect.void)),
-          Effect.andThen(pause, Effect.sync(() => { if (open[n] !== 1) wrong.push(`p${n} worked while closed`) }))), the(([{ onFailure: "fail-plugin" }, { onFailure: "restart", schedule: Schedule.upTo(Schedule.spaced(50), { times: 2 }) }, { onFailure: "ignore" }] as const)[pick(3)]))
+          Effect.andThen(pause, Effect.sync(() => { if (open[n] !== 1) wrong.push(`p${n} worked while closed`) })))
+        switch (pick(3)) {
+          case 0: yield* runtime.background("loop", loop, { onFailure: "fail-plugin" }); break
+          case 1: yield* runtime.background("loop", loop, { onFailure: "restart", schedule: Schedule.upTo(Schedule.spaced(50), { times: 2 }) }); break
+          default: yield* runtime.background("loop", loop, { onFailure: "ignore" })
+        }
         // It uses what it likes while that is there: now and then, and for as long as it lasts.
         const liked = the(likes[n]), way = yield* Plugin.Optional(the(keys[liked])), liking = (work: Effect.Effect<void, string>) => Effect.acquireUseRelease(Effect.sync(() => { if (open[n] !== 1 || open[liked] !== 1) wrong.push(`p${n} uses p${liked} while one is closed`); count(users, liked, 1) }),
           () => work, () => Effect.andThen(pause, Effect.sync(() => { if (open[n] !== 1 || open[liked] !== 1) wrong.push(`p${n} used p${liked} for too long`); count(users, liked, -1) })))
-        yield* runtime.whenAvailable({ liked: way }, () => liking(Effect.andThen(pause, Effect.suspend(() => pick(6) === 0 ? Effect.fail("dim") : pick(2) === 0 ? Effect.never : Effect.void))), { onFailure: the((["fail-plugin", "restart", "ignore"] as const)[pick(3)]) })
+        yield* runtime.whenAvailable({ liked: the(keys[liked]) }, () => liking(Effect.andThen(pause, Effect.suspend(() => pick(6) === 0 ? Effect.fail("dim") : pick(2) === 0 ? Effect.never : Effect.void))), { onFailure: the((["fail-plugin", "restart", "ignore"] as const)[pick(3)]) })
         yield* runtime.background("now and then", Effect.forever(Effect.andThen(Effect.suspend(() => Effect.sleep(100 + pick(900))), Effect.exit(way.use(() => liking(Effect.suspend(() => Effect.sleep(pick(300)))))))), { onFailure: "restart" })
         const kid = yield* Effect.exit(runtime.install(child(n, 4 + n), { disabled: pick(8) === 0 }))
         if (Exit.isSuccess(kid)) kids.set(`p${n}/k`, kid.value)
@@ -839,7 +844,7 @@ for (let first = FROM; first < FROM + RUNS; first += PART) it.effect(`INV-BR-005
     // Every third has a gate that takes its time, refuses, fails or never answers.
     const { asked, guarded } = gate(() => !busy ? Effect.void : Effect.andThen(pause, Effect.suspend(() => [
       () => Effect.fail(new GateRefused({ reason: "no" })), () => Effect.die("broken"), () => Effect.never][pick(12)]?.() ?? Effect.void)))
-    const made = closable({ concurrency: 1 + pick(3), drainTimeout: 200, shutdownTimeout: 10_000, auditTimeout: "1 minute", gateTimeout: 500, fingerprintTimeout: 500, config: () => Effect.andThen(pause, Effect.sync(() => ({ a: pick(2), b: pick(2) }))) }), kept = seed % 2 === 0 ? wired(made) : made, asking = seed % 3 === 0 ? guarded(kept) : kept
+    const made = closable({ config: () => Effect.andThen(pause, Effect.sync(() => ({ a: pick(2), b: pick(2) }))), timeouts: { drain: 200, shutdown: 10_000, audit: "1 minute", gate: 500, fingerprint: 500 }, limits: { concurrency: 1 + pick(3) } }), kept = seed % 2 === 0 ? wired(made) : made, asking = seed % 3 === 0 ? guarded(kept) : kept
     // Every fifth has a fingerprinter that takes its time, fails or never answers.
     const { stamped } = fingerprints(({ value }) => Effect.andThen(pause, Effect.suspend(() => [() => Effect.die("broken"), () => Effect.never][pick(12)]?.() ?? Effect.succeed(stamp(value)))))
     const { close, host }: Effect.Success<typeof made> = yield* seed % 5 === 0 ? stamped(asking) : asking

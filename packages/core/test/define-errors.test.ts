@@ -183,7 +183,7 @@ const MISTAKES: Record<string, readonly [definition: string, ...messages: Readon
   ],
   "declares without a version": [
     `{ id: "mail", declares: {} }, () => Effect.void`,
-    /Property 'meta' is missing in type .* but required in type '\{ readonly declares: ManifestDetails; readonly meta: Meta & \{ readonly version: string; \}; \}'/
+    /Property 'meta' is missing in type .* but required in type '\{ readonly declares: OwnDetails; readonly meta: Meta & \{ readonly version: string; \}; \}'/
   ],
   "a misspelt volatile field": [
     `{ id: "mail", config: Settings, volatile: ["retrys"] }, () => Effect.void`,

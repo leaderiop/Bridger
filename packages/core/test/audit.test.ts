@@ -118,7 +118,7 @@ it.effect("BEH-BR-200: a call that joins says whose outcome it shares, one that 
 it.effect("BEH-BR-074, 200: whoever carries a parked operation on names it, and the parked call is not answered twice", () => Effect.gen(function* () {
   const plugin = Plugin.fromLayer({ id: "a", requires: [], provides: [A], config: Schema.Struct({ db: Schema.Struct({ pool: Schema.Number, host: Schema.String }), hosts: Schema.Array(Schema.String) }), build: Layer.succeed(A, "a") })
   const config = (pool: number, ...hosts: Array<string>) => ({ db: { pool, host: "h" }, hosts })
-  const { host, records } = yield* audited([plugin], { config: () => Effect.succeed(config(1, "x")), drainTimeout: "1 second" })
+  const { host, records } = yield* audited([plugin], { config: () => Effect.succeed(config(1, "x")), timeouts: { drain: "1 second" } })
   const gate = yield* Deferred.make<void>()
   yield* holding(host, A, gate)
   const parking = yield* Effect.forkChild(Effect.exit(host.reconfigure("a", NextConfig.value(config(2, "x", "y")), { onDrainTimeout: "park", ...by("one") })))
@@ -145,7 +145,7 @@ it.effect("BEH-BR-074, 200: whoever carries a parked operation on names it, and 
 
 it.effect("BEH-BR-199: a parked operation that will not happen ends on record, by abort, by cascade and by the close", () => Effect.gen(function* () {
   for (const how of ["abort", "cascade", "shutdown"] as const) {
-    const { host, records } = yield* audited([service("a", A, []), Plugin.fromLayer({ id: "b", requires: [A], provides: [B], config: Schema.Struct({ n: Schema.Number }), build: Layer.succeed(B, "b") })], { config: () => Effect.succeed({ n: 1 }), drainTimeout: "1 second", shutdownTimeout: "1 second" })
+    const { host, records } = yield* audited([service("a", A, []), Plugin.fromLayer({ id: "b", requires: [A], provides: [B], config: Schema.Struct({ n: Schema.Number }), build: Layer.succeed(B, "b") })], { config: () => Effect.succeed({ n: 1 }), timeouts: { drain: "1 second", shutdown: "1 second" } })
     yield* holding(host, B, yield* Deferred.make<void>())
     const parking = yield* Effect.forkChild(Effect.exit(host.reconfigure("b", NextConfig.value({ n: 2 }), { onDrainTimeout: "park", ...by("one") })))
     yield* settle
@@ -247,7 +247,7 @@ it.effect("INV-BR-023, 027, BEH-BR-202, 203: a request that cannot be written ch
   let broken = false
   const tries: Array<readonly [at: number, record: AuditRecord]> = []
   const store = audit((r) => Effect.flatMap(Clock.currentTimeMillis, (now) => { tries.push([now, r]); return broken ? Effect.fail(down()) : Effect.void }))
-  const { host, records } = yield* audited(chain(), { auditTimeout: "1 second" }, store)
+  const { host, records } = yield* audited(chain(), { timeouts: { audit: "1 second" } }, store)
   const before = yield* host.snapshot, seen = yield* recorder(host)
   broken = true
   tries.length = 0
@@ -269,7 +269,7 @@ it.effect("INV-BR-023, 027, BEH-BR-202, 203: a request that cannot be written ch
 it.effect("BEH-BR-202, 204: a sink that dies or does not answer counts as failing", () => Effect.gen(function* () {
   yield* plants("defects")
   let answer: Effect.Effect<void, AuditWriteFailed> = Effect.void, tries = 0
-  const { host, records } = yield* audited([service("a", A, [])], { auditTimeout: "1 second" }, audit(() => { tries++; return answer }))
+  const { host, records } = yield* audited([service("a", A, [])], { timeouts: { audit: "1 second" } }, audit(() => { tries++; return answer }))
   for (const [bad, at] of [[Effect.die("bug"), 100], [Effect.never, 1100], [Effect.interrupt, 100]] as const) {
     answer = bad
     tries = 0
@@ -287,7 +287,7 @@ it.effect("BEH-BR-202, 204: a sink that dies or does not answer counts as failin
 
 it.effect("INV-BR-029, BEH-BR-205, 206: once an outcome is not written every change is refused, until somebody who gives a name and a reason says so", () => Effect.gen(function* () {
   let broken = false
-  const { host, records } = yield* audited(chain(), { auditTimeout: "1 second" }, audit(() => broken ? Effect.fail(down()) : Effect.void))
+  const { host, records } = yield* audited(chain(), { timeouts: { audit: "1 second" } }, audit(() => broken ? Effect.fail(down()) : Effect.void))
   const seen = yield* recorder(host), blocked = yield* Deferred.make<void>()
   yield* holding(host, B, blocked)
   const call = yield* Effect.forkChild(host.remove("b", by("bad")))
@@ -329,7 +329,7 @@ it.effect("BEH-BR-202: with 1024 records waiting the next is lost, counted and t
   let wait = false, open = yield* Deferred.make<void>()
   const { lines, layer } = logged()
   yield* Effect.gen(function* () {
-    const { host, records } = yield* audited([service("a", A, [])], { auditTimeout: "1 hour" }, audit(() => wait ? Deferred.await(open) : Effect.void))
+    const { host, records } = yield* audited([service("a", A, [])], { timeouts: { audit: "1 hour" } }, audit(() => wait ? Deferred.await(open) : Effect.void))
     wait = true
     const calls = yield* Effect.forEach(Array.from({ length: 1025 }), () => Effect.forkChild(Effect.exit(host.retry("a"))))
     yield* settle
@@ -454,7 +454,7 @@ it.effect("BEH-BR-108, 110, 208, 213: a dead sink does not keep the host from cl
   let broken = false, tries = 0
   const { lines, layer } = logged()
   yield* Effect.gen(function* () {
-    const { close, host } = yield* audited([service("a", A, [])], { auditTimeout: "1 second" }, audit(() => { tries++; return broken ? Effect.fail(down()) : Effect.void }))
+    const { close, host } = yield* audited([service("a", A, [])], { timeouts: { audit: "1 second" } }, audit(() => { tries++; return broken ? Effect.fail(down()) : Effect.void }))
     const seen = yield* recorder(host)
     broken = true
     const call = yield* Effect.forkChild(host.shutdown())
@@ -480,7 +480,7 @@ it.effect("BEH-BR-108, 110, 208, 213: a dead sink does not keep the host from cl
 
 it.effect("BEH-BR-108, 205: what fails only after the last snapshot is told by the tail alone; a lost request of a call is no lost change", () => Effect.gen(function* () {
   for (const phase of ["completed", "requested"] as const) {
-    const { close, host } = yield* audited([service("a", A, [])], { auditTimeout: "1 second" }, audit((r) => r.phase === phase && (r.operation === "shutdown") === (phase === "completed") && r.auditSeq > 3 ? Effect.never : Effect.void))
+    const { close, host } = yield* audited([service("a", A, [])], { timeouts: { audit: "1 second" } }, audit((r) => r.phase === phase && (r.operation === "shutdown") === (phase === "completed") && r.auditSeq > 3 ? Effect.never : Effect.void))
     if (phase === "requested") yield* Effect.forkChild(Effect.exit(host.retry("a")))
     yield* settle
     const closing = yield* Effect.forkChild(close)
@@ -529,7 +529,7 @@ it.effect("BEH-BR-108: a scope that ends during a shutdown waits for the last re
 
 it.effect("BEH-BR-109, 205: a host whose trail is in doubt can be shut down; nothing changes its last snapshot", () => Effect.gen(function* () {
   let broken = false
-  const { close, host } = yield* audited([service("a", A, [])], { auditTimeout: "1 second", base: Bridger.base({ provides: [], build: Layer.effectDiscard(Effect.addFinalizer(() => Effect.sleep("1 minute"))) }) }, audit(() => broken ? Effect.fail(down()) : Effect.void))
+  const { close, host } = yield* audited([service("a", A, [])], { base: Bridger.base({ provides: [], build: Layer.effectDiscard(Effect.addFinalizer(() => Effect.sleep("1 minute"))) }), timeouts: { audit: "1 second" } }, audit(() => broken ? Effect.fail(down()) : Effect.void))
   const retrying = yield* Effect.forkChild(Effect.exit(host.retry("a")))
   yield* Fiber.join(retrying)
   broken = true
@@ -543,7 +543,7 @@ it.effect("BEH-BR-109, 205: a host whose trail is in doubt can be shut down; not
   yield* Effect.forkChild(close)
   yield* pass("1 minute")
   // Here it is only the outcome of the shutdown that comes too late, while the base is still being released.
-  const other = yield* audited([], { auditTimeout: "1 second", base: Bridger.base({ provides: [], build: Layer.effectDiscard(Effect.addFinalizer(() => Effect.sleep("1 minute"))) }) }, audit((r) => r.operation === "shutdown" && r.phase === "completed" ? Effect.fail(down()) : Effect.void))
+  const other = yield* audited([], { base: Bridger.base({ provides: [], build: Layer.effectDiscard(Effect.addFinalizer(() => Effect.sleep("1 minute"))) }), timeouts: { audit: "1 second" } }, audit((r) => r.operation === "shutdown" && r.phase === "completed" ? Effect.fail(down()) : Effect.void))
   yield* Effect.forkChild(other.close)
   yield* settle
   const last = yield* other.host.snapshot
@@ -701,9 +701,9 @@ it.effect("BEH-BR-205, 206: what goes wrong after an acknowledgement was asked f
   let ids = 0, slow = false
   const idHeld = yield* Deferred.make<void>(), first = yield* Deferred.make<void>(), later = yield* Deferred.make<void>(), breaks = yield* Deferred.make<void>(), builds = yield* Deferred.make<void>()
   const store = audit((r) => r.operation === "acknowledgeAuditDegraded" && r.phase === "requested" ? Deferred.await(first) : r.operation === "runtime-failure" ? Deferred.await(later) : Effect.void)
-  const a = Plugin.fromLayer({ id: "a", requires: [], provides: [], build: Layer.effectDiscard(Effect.flatMap(Plugin.Runtime, (runtime) => runtime.background("work", Effect.andThen(Deferred.await(breaks), Effect.fail("broke"))))) })
+  const a = Plugin.fromLayer({ id: "a", requires: [], provides: [], build: Layer.effectDiscard(Effect.flatMap(Plugin.Runtime, (runtime) => runtime.background("work", Effect.andThen(Deferred.await(breaks), Effect.fail("broke")), { onFailure: "fail-plugin" }))) })
   const c = Plugin.fromLayer({ id: "c", requires: [], provides: [], build: Layer.effectDiscard(Deferred.await(builds)) })
-  const { host } = yield* store.wired(installed([a], { auditTimeout: "1 second" })).pipe(Effect.provideServiceEffect(IdGenerator, Effect.succeed({ next: Effect.suspend(() => slow ? Effect.as(Deferred.await(idHeld), `id-${++ids}`) : Effect.sync(() => `id-${++ids}`)) })))
+  const { host } = yield* store.wired(installed([a], { timeouts: { audit: "1 second" } })).pipe(Effect.provideServiceEffect(IdGenerator, Effect.succeed({ next: Effect.suspend(() => slow ? Effect.as(Deferred.await(idHeld), `id-${++ids}`) : Effect.sync(() => `id-${++ids}`)) })))
   yield* host.install(c)
   yield* settle
   const seen = yield* recorder(host)

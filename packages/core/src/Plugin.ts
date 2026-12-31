@@ -2,7 +2,7 @@
 import type { ChildInstallError } from "./Errors.js"
 import type { ChildHandle, InstallOptions } from "./Handle.js"
 import type { PluginId } from "./Snapshot.js"
-import type { NamedKeys, NamedOptionals, OptionalService, OptionalServicesOf, ServicesOf } from "./internal/servicesOf.js"
+import type { NamedKeys, OptionalService, ServicesOf } from "./internal/servicesOf.js"
 import { Brand, Context, Effect, Layer, Predicate, type Cause, type Duration, type Schedule, type Schema, type Scope, type Stream } from "effect"
 import { declaredIn } from "./internal/declared.js"
 import { OPTIONAL } from "./internal/optional.js"
@@ -12,7 +12,7 @@ import type { Gives, GivesWork, Returned, Unrun, Whole } from "./internal/work.j
 import type { PluginPrincipal } from "./internal/principal.js"
 import type { FromJson, PluginManifest } from "./internal/manifest.js"
 
-export type { NamedKeys, NamedOptionals, OptionalService, OptionalServicesOf, ServicesOf }
+export type { NamedKeys, OptionalService, ServicesOf }
 
 export type Keys = ReadonlyArray<Context.Key<unknown, unknown>>
 
@@ -62,7 +62,7 @@ export interface RuntimeShape {
    * what it needs, such as a service taken from the build. The same goes for a `Context.Reference` that is not Effect's own,
    * which the compiler does not ask for.
    */
-  readonly background: <A, E, R>(name: string, effect: Effect.Effect<A, E, R> & Alone<R> & Whole<A>, options?: BackgroundOptions) => Effect.Effect<void, never, Scope.Scope>
+  readonly background: <A, E, R, const O extends BackgroundOptions = {}>(name: string, effect: Effect.Effect<A, E, R> & Alone<R> & Whole<A> & Decided<E, NoInfer<O>>, options?: O & { readonly [K in Exclude<keyof O, keyof BackgroundOptions>]: never }) => Effect.Effect<void, never, Scope.Scope>
   /**
    * `background` for a method of a service, which has no scope to end with: the work goes on until it ends or the plugin does, whoever
    * asked for it. Work that can fail needs an `onFailure`: with "fail-plugin" one bad call stops the service for everybody. In a build use `background`, whose work ends before what the build acquired is released, also when the build fails.
@@ -75,7 +75,7 @@ export interface RuntimeShape {
    */
   readonly start: Start
   /**
-   * Runs `run` with `services`, each got from `Plugin.Optional`, whenever all of them are there. What it acquires, such as a listener, stays when
+   * Runs `run` with the services of these keys, each of which the definition lists in `optional`, whenever all of them are there. What it acquires, such as a listener, stays when
    * it returns. As soon as one of them begins to leave, `run` is interrupted and what it acquired is released, while the services still
    * work; when they are back it runs again. The plugin itself stays as it is. A `run` that can fail needs an `onFailure`: with "fail-plugin" a service that
    * the plugin can do without takes it down with it. A service that is there under
@@ -83,11 +83,11 @@ export interface RuntimeShape {
    *
    * @example
    * ```ts
-   * const menu = yield* Plugin.Optional(Menu), { whenAvailable } = yield* Plugin.Runtime
-   * yield* whenAvailable({ menu }, ({ menu }) => menu.add("orders", { title: "Orders" }), { onFailure: "ignore" })
+   * const { whenAvailable } = yield* Plugin.Runtime
+   * yield* whenAvailable({ menu: Menu }, ({ menu }) => menu.add("orders", { title: "Orders" }), { onFailure: "ignore" })
    * ```
    */
-  readonly whenAvailable: <const K extends NamedOptionals, A, E, R, const O extends WhenAvailableOptions = {}>(services: K, run: (services: OptionalServicesOf<K>) => Effect.Effect<A, E, R> & Alone<R> & Whole<A> & Decided<E, NoInfer<O>>, options?: O & { readonly [N in Exclude<keyof O, keyof WhenAvailableOptions>]: never }) => Effect.Effect<void, never, Scope.Scope>
+  readonly whenAvailable: <const K extends NamedKeys, A, E, R, const O extends WhenAvailableOptions = {}>(services: K, run: (services: ServicesOf<K>) => Effect.Effect<A, E, R> & Alone<R> & Whole<A> & Decided<E, NoInfer<O>>, options?: O & { readonly [N in Exclude<keyof O, keyof WhenAvailableOptions>]: never }) => Effect.Effect<void, never, Scope.Scope | OptionalsOf<ReadonlyArray<K[keyof K]>>>
   /**
    * Installs `child` as a plugin of its own, "<parent>/<child>", for as long as the scope and this activation last: the host
    * removes it, after all that use it, before anything of this plugin closes. It returns before the child has built. The
@@ -171,7 +171,7 @@ export interface PluginDefinition<Requires extends Keys, Provides extends Keys, 
   readonly meta?: Meta
   /** The same as data, for those who decide about the plugin without its code: it has to agree with `id`, `meta` and the services here. */
   readonly manifest?: PluginManifest
-  /** How long the cleanup of this plugin may take. Default: the `closeTimeout` of the host, which is 30 seconds unless the application says otherwise. */
+  /** How long the cleanup of this plugin may take. Default: the `timeouts.close` of the host, which is 30 seconds unless the application says otherwise. */
   readonly closeTimeout?: Duration.Input | "forever"
   /**
    * Gets its services while it builds. A method of what it provides runs in the context of whoever calls it, where they are not:
@@ -302,14 +302,16 @@ type Explained<Why, M, Fits> = [Why] extends [`${string} ${"returns another type
  */
 type Given<T> = [T][T extends unknown ? 0 : never]
 
+/** The digest of a plugin is that of its `meta`. */
+interface OwnDetails extends Omit<ManifestDetails, "digest"> {}
 /** A manifest names a version. */
-type Versioned = { readonly declares?: never } | { readonly declares: ManifestDetails; readonly meta: Meta & { readonly version: string } }
+type Versioned = { readonly declares?: never } | { readonly declares: OwnDetails; readonly meta: Meta & { readonly version: string } }
 interface Declares {
   /**
    * What the plugin says of itself beyond this definition, for those who decide about it without its code, such as the contributions and events that it has. With it
    * the plugin gets a `manifest`, whose other fields are taken from here. It needs a `meta.version`.
    */
-  readonly declares?: ManifestDetails
+  readonly declares?: OwnDetails
 }
 export interface PluginSpec<Id extends string, Requires extends Keys, P extends ServicesByName, C, Raw, Optionals extends Keys, V extends string>
   extends Omit<PluginDefinition<Requires, ListOf<P>, unknown, C, Raw, Optionals>, "id" | "requires" | "provides" | "volatile" | "manifest" | "build">, Declares {

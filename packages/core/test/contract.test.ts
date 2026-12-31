@@ -245,7 +245,7 @@ it.effect("BEH-BR-229: an optional service of the wrong version is as good as ab
   yield* host.install(provider(audit("2.1.0")))
   yield* host.install(Plugin.fromLayer({ id: "consumer", requires: [], optional: [wants], provides: [], build: Layer.effectDiscard(Effect.gen(function* () {
     service = yield* Plugin.Optional(wants)
-    yield* (yield* Plugin.Runtime).whenAvailable({ service }, () => Effect.sync(() => { seen.push("there") }))
+    yield* (yield* Plugin.Runtime).whenAvailable({ service: wants }, () => Effect.sync(() => { seen.push("there") }))
   })) }))
   yield* host.awaitIdle()
   expect([yield* service.isThere, yield* service.use(({ append }) => append("four")), seen]).toEqual([false, Option.none(), []])

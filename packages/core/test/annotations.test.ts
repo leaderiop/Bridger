@@ -215,7 +215,7 @@ it.effect("BEH-BR-291: a deadline shortens the timeout of a use, and bounds none
 
 it.effect.each(["5 seconds", "forever"] as const)("BEH-BR-291: a deadline shortens the wait for the gate (%s), whoever set it; once past, nobody is asked", (gateTimeout) => Effect.gen(function* () {
   let answer: Effect.Effect<void> = Effect.void
-  const { asked, guarded } = gate(() => answer), { host } = yield* guarded(installed([service("a", A, [])], { gateTimeout }))
+  const { asked, guarded } = gate(() => answer), { host } = yield* guarded(installed([service("a", A, [])], { timeouts: { gate: gateTimeout } }))
   yield* next(asked)
   answer = Effect.never
   const now = yield* Clock.currentTimeMillis
@@ -233,7 +233,7 @@ it.effect.each(["5 seconds", "forever"] as const)("BEH-BR-291: a deadline shorte
 
 it.effect("BEH-BR-291: a deadline ends neither a drain, nor the wait for the trail, nor the way back of a replace", () => Effect.gen(function* () {
   let wait: Effect.Effect<void> = Effect.void
-  const labels = Annotations.add(one(Annotation.Taint, new Set(["web"])), Ticket, "T-1"), { asked, guarded } = gate(), slow = audit(() => wait), { host } = yield* guarded(slow.wired(installed([service("a", A, [])], { drainTimeout: "10 seconds" })))
+  const labels = Annotations.add(one(Annotation.Taint, new Set(["web"])), Ticket, "T-1"), { asked, guarded } = gate(), slow = audit(() => wait), { host } = yield* guarded(slow.wired(installed([service("a", A, [])], { timeouts: { drain: "10 seconds" } })))
   yield* next(asked)
   wait = Effect.sleep("2 seconds")
   const now = yield* Clock.currentTimeMillis, held = yield* Deferred.make<void>()

@@ -4,7 +4,7 @@ import { Context, Deferred, Effect, Exit, Fiber, Layer, Option, Queue, Schema, S
 import { NextConfig, Actor, Annotation, Bridger, CapabilityDenied, CapabilityPolicy, CurrentActor, CurrentAnnotations, CurrentPlugin, Grant, Interception, Plugin, ResolutionRefused, type CapabilityPolicyShape, type ResolutionRequest, type Flow, type ResolveAgain } from "../src/index.js"
 import { TestHost } from "../src/testing/TestHost.js"
 import { Price, PriceKey, priced, Stock, stock, stocked, taker, type StockShape } from "./calls.js"
-import { A, ann, B, brief, closable, entry, failureOf, fork, logged, pass, recorder, service, settle, states, the, untyped } from "./support.js"
+import { A, ann, B, brief, closable, entry, failureOf, fork, logged, pass, recorder, service, settle, states, the, untyped, listed } from "./support.js"
 import { it } from "./watched.js"
 
 const label = (id: string, flows: ReadonlyArray<Flow>) => Annotation.key<string, false>(id, { schema: Schema.String, combine: (_, b) => b, monotonic: false, flows })
@@ -34,7 +34,7 @@ it.effect("BEH-BR-273, 274: the policy is asked once for each service that anybo
   const { runtime, stock } = the(given[0])
   yield* stock.isThere
   yield* stock.use(() => Effect.void)
-  yield* Effect.scoped(Effect.andThen(runtime.whenAvailable({ stock }, () => Effect.void), settle))
+  yield* Effect.scoped(Effect.andThen(listed(Stock, runtime.whenAvailable({ stock: Stock }, () => Effect.void)), settle))
   const provider = { kind: "plugin", id: "stock", realm: "default", version: "1.2.0", digest: "sha-1" }, application = { kind: "application", realm: "default" }
   const asked = yield* requests
   expect(asked.map(({ annotations, consumer, ...x }) => ({ ...x, by: consumer.kind === "plugin" ? consumer.principal.id : consumer, labels: annotations.keys }))).toEqual([
@@ -121,10 +121,10 @@ it.effect("BEH-BR-274: a refused `whenAvailable` run does not start, and is aske
   yield* host.install(stocked())
   yield* host.install(wanting(given))
   yield* host.awaitIdle()
-  const events = yield* recorder(host), { runtime, stock } = the(given[0])
+  const events = yield* recorder(host), { runtime } = the(given[0])
   let runs = 0
   yield* Effect.scoped(Effect.gen(function* () {
-    yield* runtime.whenAvailable({ stock }, () => Effect.sync(() => { runs++ }))
+    yield* listed(Stock, runtime.whenAvailable({ stock: Stock }, () => Effect.sync(() => { runs++ })))
     yield* pass("1 minute")
     expect([runs, (yield* requests).length, (yield* host.inspect("stock")).leases, states(yield* host.snapshot).ui]).toEqual([0, 1, 0, "active"])
     expect(events.map(brief)).toContain("resolution-refused ui")
@@ -139,9 +139,9 @@ it.effect("BEH-BR-274: a `whenAvailable` run is no run while the policy decides,
   yield* host.install(stocked())
   yield* host.install(wanting(given))
   yield* host.awaitIdle()
-  const { runtime, stock } = the(given[0])
+  const { runtime } = the(given[0])
   yield* Effect.scoped(Effect.gen(function* () {
-    yield* runtime.whenAvailable({ stock }, () => Effect.void, { name: "x" })
+    yield* listed(Stock, runtime.whenAvailable({ stock: Stock }, () => Effect.void, { name: "x" }))
     yield* settle
     expect((yield* host.inspect("ui")).whenAvailable).toMatchObject([{ name: "x", running: false }])
     yield* host.remove("stock")
@@ -177,7 +177,7 @@ it.effect("BEH-BR-274: a policy that fails with something else, or throws, has r
 }))
 
 it.effect("BEH-BR-274: the time to decide ends with `resolutionTimeout`, or the caller's deadline if that is earlier", () => Effect.gen(function* () {
-  const { host } = yield* guardedBy(() => "hang", { resolutionTimeout: "2 seconds" })
+  const { host } = yield* guardedBy(() => "hang", { timeouts: { capability: "2 seconds" } })
   yield* host.install(stocked())
   yield* host.awaitIdle()
   const own = yield* fork(host.use(Stock, () => Effect.void)), soon = yield* fork(host.use(Stock, () => Effect.void).pipe(Annotation.add(Annotation.Deadline, { at: 500 }))), past = yield* fork(host.use(Stock, () => Effect.void).pipe(Annotation.add(Annotation.Deadline, { at: 0 })))
@@ -188,7 +188,7 @@ it.effect("BEH-BR-274: the time to decide ends with `resolutionTimeout`, or the 
   expect(over()).toEqual([true, true, false])
   yield* pass("1500 millis")
   expect(over()).toEqual([true, true, true])
-  for (const resolutionTimeout of [0, -1, Infinity]) expect(String(failureOf(yield* Effect.exit(Effect.scoped(Bridger.make({ resolutionTimeout })))))).toContain("BridgerOptions.resolutionTimeout must be")
+  for (const resolutionTimeout of [0, -1, Infinity]) expect(String(failureOf(yield* Effect.exit(Effect.scoped(Bridger.make({ timeouts: { capability: resolutionTimeout } })))))).toContain("BridgerOptions.timeouts.capability must be")
 }))
 
 it.effect("BEH-BR-274: a caller that is interrupted while the policy decides holds nothing", () => Effect.gen(function* () {

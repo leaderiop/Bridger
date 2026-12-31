@@ -52,7 +52,7 @@ export interface EventOptions<in Payload> {
   readonly realm?: (payload: Payload) => string
 }
 export interface ParallelOptions {
-  /** How many listeners run at once. Default: the host's `listenerConcurrency`. */
+  /** How many listeners run at once. Default: the host's `limits.listenerConcurrency`. */
   readonly concurrency?: number
   /**
    * "settle", the default: every listener runs to its end, the first failure in their order fails the dispatch, and the others are
@@ -170,7 +170,7 @@ export interface OrderOptions {
 }
 /** Of a listener that nobody waits for: one of `emit`, or one that observes. The others hold up the dispatch, so that nothing piles up. */
 export interface ListenerOptions extends OrderOptions {
-  /** How many of its calls may run or wait for their turn; one more is dropped, and reported. Default: the host's `listenerConcurrency`. */
+  /** How many of its calls may run or wait for their turn; one more is dropped, and reported. Default: the host's `limits.listenerConcurrency`. */
   readonly maxInFlight?: number
   /** One call at a time, in the order of the dispatches. */
   readonly serialised?: boolean
@@ -389,7 +389,7 @@ export const makeBus = ({ dispatched, drainTimeout, emitDepthCap, isRealm, link,
   }))
   const drained = (listener: Listener) => Effect.gen(function* () {
     if (Option.isSome(yield* Effect.timeoutOption(noLeases(listener), drainTimeout))) return true
-    yield* Effect.logWarning(`Bridger: a listener of ${listener.key.id} is interrupted: it was removed, and still runs at the host's drainTimeout`)
+    yield* Effect.logWarning(`Bridger: a listener of ${listener.key.id} is interrupted: it was removed, and still runs once the host's drain time has passed`)
     return false
   })
 

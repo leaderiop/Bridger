@@ -118,9 +118,8 @@ export const mailer = Plugin.define({
 }))
 
 export const notifier = Plugin.define({ id: "example/notifier", optional: [Mailer] }, () => Effect.gen(function* () {
-  const mailer = yield* Plugin.Optional(Mailer)
   const { whenAvailable } = yield* Plugin.Runtime
-  yield* whenAvailable({ mailer }, ({ mailer }) => Effect.andThen(
+  yield* whenAvailable({ mailer: Mailer }, ({ mailer }) => Effect.andThen(
     Effect.addFinalizer(() => Console.log("mail is off")),
     Effect.flatMap(mailer.send("ada"), (text) => Console.log(`mail is on: ${text}`))
   ))
@@ -236,7 +235,8 @@ A shell cannot set a variable with a `/` in its name. Give the plugin an id with
 environment in a function, which can take the names that you like.
 
 `reconcile` brings the host to a list: it installs what is missing, replaces
-what changed, and removes only what this `scope` installed earlier. The order
+what changed, and removes only what this `scope` installed earlier. **Two parts of an
+application that each apply a list need a `scope` each:** without one both speak for "default", and each removes what only the other names. The order
 of the list does not matter for what starts when. It reports a rejected entry
 in `rejected` and goes on with the others.
 
@@ -445,8 +445,8 @@ nothing,nothing
 database closed
 ```
 
-On `host` itself, `reconcile`, `removeAll` and `awaitSettled` are about the "default" realm alone. `awaitIdle`, `snapshot`,
-`changes` and `shutdown` are about all of them.
+On `host` itself, the operations are about the "default" realm alone. `snapshot`, `changes`, `events` and `shutdown` are about all
+of them, and so is `awaitIdle({ everyRealm: true })`.
 
 A handle also has the `snapshot` of its realm and the `changes` of that, for a page that
 shows one tenant, and an `awaitIdle` that waits for no other tenant. A tenant whose plugins hang while they start does not keep those of
@@ -478,7 +478,7 @@ const program = Effect.scoped(Effect.gen(function* () {
   yield* menu.add("home", "Home")
   yield* acme.requireApplied(yield* acme.reconcile([{ plugin: page("example/page", "Settings of Acme") }]))
   yield* globex.install(page("example/page", "Settings of Globex"))
-  yield* host.awaitIdle()
+  yield* host.awaitIdle({ everyRealm: true })
 
   console.log(String(yield* acme.use(Menu, titles)))
   console.log(String(yield* titles(menu.forRealm("globex"))))
@@ -591,7 +591,7 @@ const web = Plugin.define({
 }))
 
 const app = Effect.scoped(Effect.gen(function* () {
-  const host = yield* Bridger.make({ shutdownTimeout: "20 seconds" })
+  const host = yield* Bridger.make({ timeouts: { shutdown: "20 seconds" } })
   const report = yield* host.reconcile([
     { plugin: mailer, config: { host: "smtp.example", retries: 2 } },
     { plugin: web, config: { port: 8080 } }
@@ -607,10 +607,10 @@ for (const signal of ["SIGINT", "SIGTERM"] as const) process.once(signal, () => 
 - **`NodeRuntime.runMain(app)`** of `@effect/platform-node` does what the last two lines do, and also
   ends the process with an error code when `app` fails. Take it if you have that package.
 - **With layers,** provide `Bridger.layer(…)` and start the program with `Layer.launch`.
-- **`shutdownTimeout` limits the whole end.** Set it below the time after which your platform kills the
+- **`timeouts.shutdown` limits the whole end.** Set it below the time after which your platform kills the
   process, often 30 seconds. `host.shutdown()` ends the host earlier, with a reason for the audit trail.
 - **A plugin that still starts is interrupted when the host closes,** and what it has acquired is released. `remove`, `disable` and
-  `replace` wait for such a build to end, for its `buildTimeout` at most.
+  `replace` wait for such a build to end, for `timeouts.build` at most.
 - **A plugin that fails later does not end the application.** Follow `host.events`, or look at
   `host.snapshot` where your platform asks whether the process is well.
 

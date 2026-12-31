@@ -25,14 +25,14 @@ const made = Effect.gen(function* () {
     configurations: { fits: () => Effect.void },
     // It is up at once, and no build has a place to lend.
     builds: { firstStatus: () => world().add("kid", B).status, lend: () => identity, leave: () => identity },
-    handleOf: (r): PluginHandle => ({ plugin: nameOf(r), state: Effect.succeed("active"), requireActive: () => Effect.void, remove: () => Effect.void, reconfigure: () => Effect.void, restart: () => Effect.void, disable: () => Effect.void, enable: () => Effect.void, retry: () => Effect.void, abort: () => Effect.void, retryCleanup: () => Effect.void, inspect: Effect.die("not asked") })
+    handleOf: (r): PluginHandle => ({ ...nameOf(r), state: Effect.succeed("active"), requireActive: () => Effect.void, remove: () => Effect.void, reconfigure: () => Effect.void, restart: () => Effect.void, disable: () => Effect.void, enable: () => Effect.void, retry: () => Effect.void, abort: () => Effect.void, retryCleanup: () => Effect.void, inspect: Effect.die("not asked") })
   })
   const parent = add("app", A), scope = yield* Scope.make(), mounted = Scope.provide(mount({ registration: parent, running: the(runOf(parent)) }, origin)(service("kid", B, [])), scope)
   /** Without the news of the mount in the log. */
   const install = Effect.tap(mounted, () => Effect.andThen(settle, Effect.sync(() => { log.length = 0 })))
   /** Mounts what no realm would take, in one that there is not. */
   const wrong = Scope.provide(mount({ registration: parent, running: the(runOf(parent)) }, origin)(service("", B, []), { realm: "nowhere" }), scope)
-  return { causes, install, wrong, kidOf: ({ plugin }: PluginHandle) => the(plugins.get(keyOf(plugin))), log, parent, registry, revisions, scope, stops }
+  return { causes, install, wrong, kidOf: (plugin: PluginHandle) => the(plugins.get(keyOf(plugin))), log, parent, registry, revisions, scope, stops }
 })
 
 it.effect("BEH-BR-121: an unmount that finds its parent stopping waits, and begins again once that stop is taken back", () => Effect.gen(function* () {
@@ -74,7 +74,7 @@ it.effect("BEH-BR-199: what completes the change that an unmount makes follows f
 
 it.effect("BEH-BR-121: the end of the scope that a child was mounted in removes it, and its parent goes on", () => Effect.gen(function* () {
   const { install, kidOf, log, parent, registry, scope } = yield* made, handle = yield* install, kid = kidOf(handle)
-  expect(handle.plugin.id).toBe("app/kid")
+  expect(handle.id).toBe("app/kid")
   yield* Scope.close(scope, Exit.void)
   yield* settle
   expect([isInstalled(registry, kid), parent.status.state]).toEqual([false, "active"])

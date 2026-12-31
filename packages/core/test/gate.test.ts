@@ -93,7 +93,7 @@ it.effect("BEH-BR-221: a gate that takes too long has refused, and is stopped; `
   expect(failureOf(yield* Fiber.join(call))).toMatchObject({ _tag: "OperationRejected", refusal: { by: "host", reason: "gate-timeout" } })
   yield* settle
   expect([stopped, records.map((r) => r.error)]).toEqual([1, [{ _tag: "OperationRejected", message: "gate-timeout", refusedBy: "host" }]])
-  const patient = yield* guardedHost(chain(), () => slow, { options: { gateTimeout: "forever" } })
+  const patient = yield* guardedHost(chain(), () => slow, { options: { timeouts: { gate: "forever" } } })
   const waiting = yield* Effect.forkChild(patient.host.remove("b"))
   yield* pass("5 minutes")
   yield* Fiber.join(waiting)
@@ -102,7 +102,7 @@ it.effect("BEH-BR-221: a gate that takes too long has refused, and is stopped; `
 
 it.effect("BEH-BR-221: a gate that does not let itself be interrupted holds up nobody", () => Effect.gen(function* () {
   yield* plants("fibers")
-  const { host } = yield* guardedHost(chain(), () => Effect.uninterruptible(Effect.never), { options: { gateTimeout: "1 second" } })
+  const { host } = yield* guardedHost(chain(), () => Effect.uninterruptible(Effect.never), { options: { timeouts: { gate: "1 second" } } })
   const call = yield* Effect.forkChild(Effect.exit(host.remove("b")))
   yield* pass("1 second")
   expect(failureOf(yield* Fiber.join(call))).toMatchObject({ refusal: { by: "host", reason: "gate-timeout" } })
@@ -160,7 +160,7 @@ it.effect("BEH-BR-067: once approved, a caller that leaves cannot undo the appro
 }))
 
 it.effect("BEH-BR-108: a closing host waits for no gate, and what it was asked is on record before the last record", () => Effect.gen(function* () {
-  const { host, records } = yield* guardedHost(chain(), () => Effect.never, { options: { gateTimeout: "forever" } })
+  const { host, records } = yield* guardedHost(chain(), () => Effect.never, { options: { timeouts: { gate: "forever" } } })
   const call = yield* Effect.forkChild(Effect.exit(host.remove("b")))
   yield* settle
   yield* host.shutdown()
@@ -195,7 +195,7 @@ it.effect.each([
 
 it.effect.each(["restart", "abort"] as const)("BEH-BR-218: an approval holds for the definition the gate was told of (%s)", (operation) => Effect.gen(function* () {
   const open = yield* Deferred.make<void>(), lease = yield* Deferred.make<void>()
-  const { host, records } = yield* guardedHost([digested("1")], (r) => r.operation === operation ? Deferred.await(open) : Effect.void, { options: { drainTimeout: "1 second" } })
+  const { host, records } = yield* guardedHost([digested("1")], (r) => r.operation === operation ? Deferred.await(open) : Effect.void, { options: { timeouts: { drain: "1 second" } } })
   const call = yield* Effect.forkChild(Effect.exit<void, unknown, never>(host[operation]("a", by("1"))))
   yield* settle
   yield* host.replace(digested("2"), { config: NextConfig.source })

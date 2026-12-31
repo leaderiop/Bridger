@@ -173,7 +173,7 @@ it.effect("BEH-BR-151: an interception given with an installation that wraps not
   expect(lines).toEqual([containing("plugin a was installed with an interception for test/Mail, which neither it nor a child of it uses")])
 }))
 it.effect("BEH-BR-105: a shutdown by code that uses a plugin says for whom it waits", () => Effect.gen(function* () {
-  const { layer, lines } = logged(), { host } = yield* installed([shell], { shutdownTimeout: "1 second" }).pipe(Effect.provide(layer))
+  const { layer, lines } = logged(), { host } = yield* installed([shell], { timeouts: { shutdown: "1 second" } }).pipe(Effect.provide(layer))
   const closing = yield* Effect.forkChild(Effect.exit(host.use(Menu, () => host.shutdown())).pipe(Effect.provide(layer)))
   yield* settle
   yield* TestClock.adjust("1 second")

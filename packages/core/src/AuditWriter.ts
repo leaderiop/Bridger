@@ -19,7 +19,7 @@ interface Pending {
 }
 export interface AuditWriter {
   /** `make` runs when the record asks for its place in the order. Undefined when there was no room: the record is lost. */
-  readonly add: (make: () => RecordDraft, recordId?: string) => Effect.Effect<{ readonly recordId: string; /** False once `auditTimeout` has passed. */ readonly written: Effect.Effect<boolean> } | undefined>
+  readonly add: (make: () => RecordDraft, recordId?: string) => Effect.Effect<{ readonly recordId: string; /** False once `timeouts.audit` has passed. */ readonly written: Effect.Effect<boolean> } | undefined>
   /** A record is lost that never came here: records may be missing from now on. Says nothing to the log. */
   readonly lose: (why: string) => Effect.Effect<void>
   /**

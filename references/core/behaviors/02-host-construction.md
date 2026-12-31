@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-BEH-02                                               |
-> | Revision       | 0.52                                                         |
+> | Revision       | 0.53                                                         |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.52 (2026-12-30): BEH-BR-013: `PluginRef` takes a definition; `requireActive` with `dependents`; `declaredContributions` is on `link` alone (CCR-BR-158)<br>0.51 (2026-12-30): BEH-BR-013: `awaitIdle` fails with `SettleTimeout`, and a `RealmHandle` has one (CCR-BR-157)<br>0.50 (2026-12-30): BEH-BR-011: `arrange`; BEH-BR-013: `config` is an option of `replace`, a `RealmHandle` has a snapshot (CCR-BR-156)<br>0.49 (2026-12-30): BEH-BR-013: `removeAll` (CCR-BR-155)<br>0.48 (2026-12-30): BEH-BR-013: `replace` gives a handle; `InstallError` is all that `install` fails with (CCR-BR-154)<br>0.47 (2026-12-30): BEH-BR-010: `HeldPlugins` holds `Hold`s (CCR-BR-152)<br>0.46 (2026-12-30): BEH-BR-013: what `rollback` waits for (CCR-BR-150)<br>0.45 (2026-12-30): BEH-BR-013: `requireApplied`; `wake` acts in one realm (CCR-BR-149)<br>0.44 (2026-12-29): `interceptions`, `mandatoryInterceptions`, `interceptionCatalog`, `mandatoryInterceptionIds` (CCR-BR-136)<br>0.43 (2026-12-29): BEH-BR-013: a `RealmHandle` takes a `PluginRef` (CCR-BR-133)<br>0.42 (2026-12-29): BEH-BR-011, BEH-BR-014: an unknown option is refused (CCR-BR-131)<br>0.41 (2026-12-29): BEH-BR-009, BEH-BR-011: `requires` (CCR-BR-130)<br>0.40 (2026-12-29): `requireActive` (CCR-BR-128)<br>0.39 (2026-12-29): BEH-BR-011: `interceptors` (CCR-BR-126)<br>0.38 (2026-12-29): BEH-BR-011: `ConfigSource` is told the realm (CCR-BR-117)<br>0.37 (2026-12-29): BEH-BR-011 and 012: `Bridger.base({ provides, build })` in place of a context or layer and of `baseContracts`; BEH-BR-013: `StopOptions`, `NextConfig`, `rollback`, `awaitSettled`, `abort` and `retryCleanup`, `KeyMismatch` on `use`, `useAll` and `lease`; `reconcile` and `awaitSettled` on a realm (CCR-BR-110, CCR-BR-112, CCR-BR-113)<br>0.36 (2026-12-29): `resolutionTimeout`, `callLogTimeout` and `offerCallEntry` exist (CCR-BR-108)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-02) |
+> | Change History | 0.53 (2026-12-30): BEH-BR-011: `timeouts` and `limits` in groups; BEH-BR-013: `awaitIdle` is of one realm, and `awaitSettled` is gone (CCR-BR-161)<br>0.52 (2026-12-30): BEH-BR-013: `PluginRef` takes a definition; `requireActive` with `dependents`; `declaredContributions` is on `link` alone (CCR-BR-158)<br>0.51 (2026-12-30): BEH-BR-013: `awaitIdle` fails with `SettleTimeout`, and a `RealmHandle` has one (CCR-BR-157)<br>0.50 (2026-12-30): BEH-BR-011: `arrange`; BEH-BR-013: `config` is an option of `replace`, a `RealmHandle` has a snapshot (CCR-BR-156)<br>0.49 (2026-12-30): BEH-BR-013: `removeAll` (CCR-BR-155)<br>0.48 (2026-12-30): BEH-BR-013: `replace` gives a handle; `InstallError` is all that `install` fails with (CCR-BR-154)<br>0.47 (2026-12-30): BEH-BR-010: `HeldPlugins` holds `Hold`s (CCR-BR-152)<br>0.46 (2026-12-30): BEH-BR-013: what `rollback` waits for (CCR-BR-150)<br>0.45 (2026-12-30): BEH-BR-013: `requireApplied`; `wake` acts in one realm (CCR-BR-149)<br>0.44 (2026-12-29): `interceptions`, `mandatoryInterceptions`, `interceptionCatalog`, `mandatoryInterceptionIds` (CCR-BR-136)<br>0.43 (2026-12-29): BEH-BR-013: a `RealmHandle` takes a `PluginRef` (CCR-BR-133)<br>0.42 (2026-12-29): BEH-BR-011, BEH-BR-014: an unknown option is refused (CCR-BR-131)<br>0.41 (2026-12-29): BEH-BR-009, BEH-BR-011: `requires` (CCR-BR-130)<br>0.40 (2026-12-29): `requireActive` (CCR-BR-128)<br>0.39 (2026-12-29): BEH-BR-011: `interceptors` (CCR-BR-126)<br>0.38 (2026-12-29): BEH-BR-011: `ConfigSource` is told the realm (CCR-BR-117)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-02) |
 
 ---
 
@@ -31,7 +31,7 @@ Source: `packages/core/src/Bridger.ts`, which implements BEH-BR-009, 012 and
 `closeTimeout`, `drainTimeout`, `shutdownTimeout`, `onClose`, `attribution`, `auditTimeout`, `auditMessage`, `gateTimeout`, `fingerprintTimeout`, `staleFailureLimit`,
 `listenerConcurrency`, `emitDepthCap`, `eventBuffer`, `resolutionTimeout`, `callLogTimeout` and `stallWarning` of BEH-BR-011, and
 `packages/core/src/Host.ts`, which implements `install`, `remove`, `replace`,
-`reconfigure`, `restart`, `disable`, `enable`, `retry`, `abort`, `retryCleanup`, `acknowledgeAuditDegraded`, `defineRealm`, `realm`, `reconcile`, `awaitSettled`, `requireActive`, `use`, `useAll`, `lease`, `snapshot`, `changes`, `events`, `inspect`, `shutdown`, `controls`, `offerCallEntry` and `awaitIdle` of BEH-BR-013, with `OperationOptions` on
+`reconfigure`, `restart`, `disable`, `enable`, `retry`, `abort`, `retryCleanup`, `acknowledgeAuditDegraded`, `defineRealm`, `realm`, `reconcile`, `requireActive`, `use`, `useAll`, `lease`, `snapshot`, `changes`, `events`, `inspect`, `shutdown`, `controls`, `offerCallEntry` and `awaitIdle` of BEH-BR-013, with `OperationOptions` on
 each that changes something. The
 other members and options are not implemented, and `BridgerOptions` does not accept
 an option before it has an effect (CCR-BR-047).
@@ -145,31 +145,35 @@ interface BridgerOptions<EBase = never, Requires extends readonly Port[] = reado
   readonly base?: Base<EBase>                          // stable application services; default: none (BEH-BR-012)
   readonly shared?: readonly Context.Key<any, any>[]   // what plugins may provide in the default realm; default: anything (17, BEH-BR-146)
   readonly config?: ConfigSource                       // default: the ambient ConfigProvider (11)
-  readonly concurrency?: number | "unbounded"          // concurrent builds only; stops take no slot; default 4 (05, 06)
-  readonly buildTimeout?: Duration.Input               // per build; default 60 seconds (05)
-  readonly staleFailureLimit?: number                  // consecutive discarded stale build failures that raise `build-flapping`; default 3 (05, BEH-BR-039)
-  readonly drainTimeout?: Duration.Input | "forever"   // lease drain on stop; default 30 seconds (09)
-  readonly closeTimeout?: Duration.Input | "forever"   // closing one activation scope; default 30 seconds (06, BEH-BR-046)
-  readonly listenerConcurrency?: number                // default bound on one listener's invocations in flight, and on `parallel` fan-out; default 64 (16, BEH-BR-141, 142)
-  readonly emitDepthCap?: number                       // the deepest nest of listener re-dispatches; default 16 (16, BEH-BR-144)
-  readonly shutdownTimeout?: Duration.Input            // host close; default 60 seconds (12)
-  readonly eventBuffer?: number                        // events PubSub capacity; default 1024 (13)
-  readonly stallWarning?: Duration.Input | "never"     // waiting-too-long report; default 30 seconds (13)
+  readonly timeouts?: {
+    readonly build?: Duration.Input                    // buildTimeout: per build; default 60 seconds (05)
+    readonly drain?: Duration.Input | "forever"        // drainTimeout: lease drain on stop; default 30 seconds (09)
+    readonly close?: Duration.Input | "forever"        // closeTimeout: closing one activation scope; default 30 seconds (06, BEH-BR-046)
+    readonly shutdown?: Duration.Input                 // shutdownTimeout: host close; default 60 seconds (12)
+    readonly audit?: Duration.Input                    // auditTimeout: per audit write; default 10 seconds (23)
+    readonly gate?: Duration.Input | "forever"         // gateTimeout: per OperationGate.authorize; default 60 seconds (25)
+    readonly fingerprint?: Duration.Input              // fingerprintTimeout: per ConfigFingerprinter call; default 5 seconds (22)
+    readonly capability?: Duration.Input               // resolutionTimeout: per CapabilityPolicy decision; default 5 seconds (29)
+    readonly callLog?: Duration.Input                  // callLogTimeout: per CallLog.record; default 1 second (29)
+    readonly handoff?: Duration.Input                  // handoffTimeout: per handoff export, upgrade and import; default 5 seconds (34)
+  }
+  readonly limits?: {                                  // what an application seldom has to change
+    readonly concurrency?: number | "unbounded"        // concurrent builds only; stops take no slot; default 4 (05, 06)
+    readonly staleFailureLimit?: number                // consecutive discarded stale build failures that raise `build-flapping`; default 3 (05, BEH-BR-039)
+    readonly listenerConcurrency?: number              // default bound on one listener's invocations in flight, and on `parallel` fan-out; default 64 (16, BEH-BR-141, 142)
+    readonly emitDepthCap?: number                     // the deepest nest of listener re-dispatches; default 16 (16, BEH-BR-144)
+    readonly eventBuffer?: number                      // events PubSub capacity; default 1024 (13)
+    readonly stallWarning?: Duration.Input | "never"   // waiting-too-long report; default 30 seconds (13)
+  }
   readonly arrange?: readonly Arrangement[]            // what the application makes of the entries of registries (19, BEH-BR-163)
   readonly onClose?: (report: CloseReport) => Effect.Effect<void>   // (12)
   readonly attribution?: {                             // (22)
     readonly require?: boolean                         // default false
     readonly requireReason?: readonly Operation[]      // default []
   }
-  readonly auditTimeout?: Duration.Input               // per audit write; default 10 seconds (23)
-  readonly gateTimeout?: Duration.Input | "forever"    // per OperationGate.authorize; default 60 seconds (25)
-  readonly fingerprintTimeout?: Duration.Input         // per ConfigFingerprinter call; default 5 seconds (22)
   readonly interceptions?: readonly Interception<any>[]                // for every plugin of every realm; default [] (17, BEH-BR-151)
   readonly mandatoryInterceptions?: readonly MandatoryInterception<any>[]          // host-wide mandatory interceptions; default [] (28)
   readonly interceptionCatalog?: readonly NamedInterception<any>[]  // interceptions a desired list names by id; default [] (18, BEH-BR-153)
-  readonly resolutionTimeout?: Duration.Input          // per CapabilityPolicy decision; default 5 seconds (29)
-  readonly callLogTimeout?: Duration.Input             // per CallLog.record; default 1 second (29)
-  readonly handoffTimeout?: Duration.Input             // per handoff export, upgrade and import; default 5 seconds (34)
 }
 
 // The only way to a Base: branded, so that no literal passes for one.
@@ -210,7 +214,7 @@ REQUIREMENT: Construction MUST reject an option value outside its domain —
 
 ```
 REQUIREMENT: Construction MUST fail with a defect that names the option when
-             `BridgerOptions`, or its `attribution`, has a name that is not
+             `BridgerOptions`, or its `attribution`, `timeouts` or `limits`, has a name that is not
              shown above. A name whose value is `undefined` MUST count as
              absent (CCR-BR-131).
 ```
@@ -231,6 +235,11 @@ REQUIREMENT: `drainTimeout: "forever"`, `closeTimeout: "forever"` and
              explicitly; no default and no
              computed value may produce either.
 ```
+
+The names in the comments, such as `buildTimeout` for `timeouts.build`, are those that the
+other files of this specification and of its companions use for the same value. Until
+CCR-BR-161 each was an option of its own, and nine time limits stood between what an
+application has to decide.
 
 Each option bounds something that could otherwise hang or grow without limit,
 and each is specified where it acts. Rejecting an out-of-domain value at
@@ -418,10 +427,8 @@ interface Host {
   readonly snapshot: Effect.Effect<HostSnapshot>                                                 // 04
   readonly changes: Stream.Stream<HostSnapshot>                                                  // 04
   readonly events: Stream.Stream<HostEvent>                                                      // 13
-  awaitIdle(options?: { readonly timeout?: Duration.Input }):
-    Effect.Effect<HostSnapshot, SettleTimeout | WouldDeadlock | HostClosed>                      // 05
-  awaitSettled(refs: readonly PluginRef[], options?: { readonly timeout?: Duration.Input }):
-    Effect.Effect<readonly SettledPlugin[], SettleTimeout | WouldDeadlock | HostClosed>          // 05, BEH-BR-040
+  awaitIdle(options?: { readonly timeout?: Duration.Input; readonly plugins?: readonly PluginRef[]; readonly everyRealm?: boolean }):
+    Effect.Effect<HostSnapshot, SettleTimeout | WouldDeadlock | HostClosed>                      // 05, BEH-BR-040
   requireActive(refs: readonly PluginRef[], options?: { readonly timeout?: Duration.Input; readonly dependents?: boolean }):
     Effect.Effect<void, NotActive | WouldDeadlock | HostClosed>                                  // 05, BEH-BR-040
   requireApplied(report: ReconcileReport, options?: { readonly timeout?: Duration.Input }):
@@ -453,13 +460,13 @@ interface Host {
 
 // One realm of the host (17, BEH-BR-147). Its members are those of Host with the same names, for the plugins and
 // services of that realm: a bare string means that realm, and a PluginId of another one is a defect. Those that need the realm to be there, `install`, `reconcile`,
-// `awaitSettled`, `requireActive`, `use`, `useAll` and `lease`, also fail with UnknownRealm.
+// `requireActive`, `use`, `useAll` and `lease`, also fail with UnknownRealm.
 interface RealmHandle extends Pick<Host, "install" | "remove" | "replace" | "reconfigure" | "restart" | "disable"
-    | "enable" | "retry" | "abort" | "retryCleanup" | "reconcile" | "awaitSettled" | "requireActive" | "use" | "useAll" | "lease" | "inspect"> {
+    | "enable" | "retry" | "abort" | "retryCleanup" | "reconcile" | "requireActive" | "use" | "useAll" | "lease" | "inspect"> {
   readonly id: string
   readonly snapshot: Effect.Effect<RealmSnapshot, UnknownRealm>   // 17, BEH-BR-149
   readonly changes: Stream.Stream<RealmSnapshot>
-  awaitIdle(options?: { readonly timeout?: Duration.Input }):   // 05, BEH-BR-040: of the plugins of this realm
+  awaitIdle(options?: { readonly timeout?: Duration.Input; readonly plugins?: readonly PluginRef[] }):   // 05, BEH-BR-040: of the plugins of this realm
     Effect.Effect<RealmSnapshot, SettleTimeout | WouldDeadlock | HostClosed | UnknownRealm>
 }
 
@@ -677,7 +684,7 @@ REQUIREMENT: The error union of every mutating operation MUST include
 
 ```
 REQUIREMENT: `snapshot`, `changes`, `events`, `awaitIdle`,
-             `awaitSettled`, `requireActive`, `inspect`, `controls`, `plan`, `offerCallEntry`,
+             `requireActive`, `inspect`, `controls`, `plan`, `offerCallEntry`,
              `use`, `useAll` and `lease` are not mutating operations. They
              MUST NOT require attribution, consult the `OperationGate`, or
              write audit records.

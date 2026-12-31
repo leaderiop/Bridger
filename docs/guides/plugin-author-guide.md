@@ -145,7 +145,7 @@ that is its own, such as a nightly clean-up, wrap that in `asSelf` of
 | a method takes something else | the same, with `read takes other parameters` |
 | a method returns something else, or a member has another type | the comparison of the compiler itself, which ends at the field that differs |
 | `yield* Pay` where `sometimes` says that members may be missing | `"example/shop: make uses example/Pay@2, of which members may be missing: get it with the key that range gives"` |
-| `start` with work that can fail, and no `onFailure` | `"it can fail: say in the options, with onFailure, what happens to the plugin then"` |
+| `background`, `start` or `whenAvailable` with work that can fail, and no `onFailure` | `"it can fail: say in the options, with onFailure, what happens to the plugin then"` |
 | a member of the type `any` | `"example/store: make returns reader with a type that is not known: say its type, or correct the other errors first"` |
 | something in `make` has a type that is wrong or unknown | `"example/store: make has a type that is not known: correct the other errors first"` |
 | two of `requires`, `optional` and `provides` name one service | no message: `install` refuses it, with `InvalidDefinition` |
@@ -205,9 +205,8 @@ export const notifier = Plugin.define({
   id: "example/notifier",
   optional: [Mailer]
 }, () => Effect.gen(function* () {
-  const mailer = yield* Plugin.Optional(Mailer)
   const { whenAvailable } = yield* Plugin.Runtime
-  yield* whenAvailable({ mailer }, ({ mailer }) => Effect.andThen(
+  yield* whenAvailable({ mailer: Mailer }, ({ mailer }) => Effect.andThen(
     Effect.addFinalizer(() => Console.log("mail is off")),
     Effect.flatMap(mailer.send("ada"), (text) => Console.log(`mail is on: ${text}`))
   ))
@@ -217,7 +216,7 @@ export const notifier = Plugin.define({
 `whenAvailable` runs its function each time the service comes, and releases
 what it acquired when the service begins to leave.
 
-For a single call there is `mailer.attempt(...)`. It gives `Option.none()` when the
+For a single call, `yield* Plugin.Optional(Mailer)` gives the way to it, here `mailer`, and `mailer.attempt(...)` makes the call. It gives `Option.none()` when the
 service is not there, still starts, leaves during the call, or takes longer than the `timeout`
 that you give. It fails only as the call itself does. `mailer.use(...)` is the same
 with those cases kept apart, as the errors `LeaseRevoked` and `LeaseTimeout`.
@@ -283,10 +282,10 @@ export const digest = Plugin.define({
 }))
 ```
 
-When the work of `background` fails, the plugin fails. With `onFailure: "restart"` it begins
-again after 1, 2, 4, 8 and 16 seconds, and the next failure is the plugin's; a run that has lasted a minute begins the count anew.
-`schedule` and `resetAfter` say otherwise. With `"ignore"` the failure is only logged. `whenAvailable` takes the same. For `start` you have to say which of the
-three when the work can fail (`"fail-plugin"` is the first): one failed job among many is seldom the end of the plugin. `host.inspect` lists all
+When the work can fail, `onFailure` says what happens to the plugin, and the compiler asks for it: with `"fail-plugin"` it
+fails too, and with `"ignore"` the failure is only logged. With `"restart"` the work begins again after 1, 2, 4, 8 and 16 seconds, and the
+next failure is the plugin's; a run that has lasted a minute begins the count anew. `schedule` and `resetAfter` say otherwise.
+`start` and `whenAvailable` ask for the same. One failed job among many is seldom the end of the plugin. `host.inspect` lists all
 of it. A bare fork has none of this. Do not wrap `background` in
 `Effect.scoped` inside a method: that scope ends with the call, and the work
 with it. The log then says that it was cut short.

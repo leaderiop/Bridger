@@ -163,7 +163,7 @@ describe("BEH-BR-267: work of a plugin that would run again", () => {
     const work = Effect.andThen(Effect.sync(() => { runs++ }), Effect.andThen(Deferred.await(breaks), Effect.fail("broke")))
     const a = given(Plugin.fromLayer({ id: "a", requires: [], provides: [A], optional: [B], build: Layer.effect(A, Effect.gen(function* () {
       const runtime = yield* Plugin.Runtime
-      yield* kind === "background" ? runtime.background("work", work, { onFailure: "restart", schedule: Schedule.forever }) : runtime.whenAvailable({ b: yield* Plugin.Optional(B) }, () => work, { name: "work", onFailure: "restart" })
+      yield* kind === "background" ? runtime.background("work", work, { onFailure: "restart", schedule: Schedule.forever }) : runtime.whenAvailable({ b: B }, () => work, { name: "work", onFailure: "restart" })
       yield* Effect.addFinalizer(() => Effect.sync(() => { log.push("a closed") }))
       return "a"
     })) }), "one")
@@ -189,7 +189,7 @@ describe("BEH-BR-267: work of a plugin that would run again", () => {
   it.effect("whenAvailable: only a run that follows a failed one is asked about", () => Effect.gen(function* () {
     let runs = 0
     const a = given(Plugin.fromLayer({ id: "a", requires: [], provides: [A], optional: [B], build: Layer.effect(A, Effect.gen(function* () {
-      yield* (yield* Plugin.Runtime).whenAvailable({ b: yield* Plugin.Optional(B) }, () => ++runs === 1 ? Effect.fail("broke") : Effect.void, { onFailure: "restart" })
+      yield* (yield* Plugin.Runtime).whenAvailable({ b: B }, () => ++runs === 1 ? Effect.fail("broke") : Effect.void, { onFailure: "restart" })
       return "a"
     })) }), "one")
     const { host, subjects } = yield* guarded([a]), asked = Effect.map(subjects, (all) => all.length), before = yield* asked
@@ -227,7 +227,7 @@ describe("BEH-BR-267: work of a plugin that would run again", () => {
     const a = given(Plugin.fromLayer({ id: "a", requires: [], provides: [A], build: Layer.effect(A, Effect.gen(function* () {
       const { background } = yield* Plugin.Runtime
       yield* background("again", broken, { onFailure: "restart", schedule: Schedule.forever })
-      yield* background("once", broken)
+      yield* background("once", broken, { onFailure: "fail-plugin" })
       return "a"
     })) }), "one")
     const { bad, host, records } = yield* guarded([a])

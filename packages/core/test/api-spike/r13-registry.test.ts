@@ -81,8 +81,8 @@ it.effect("problem 2, solved also there by a contributor that takes the menu as 
     id: "orders", requires: [], provides: [], optional: [Menu],
     build: Layer.effectDiscard(Effect.gen(function* () {
       builds++
-      const items = yield* Plugin.Optional(Menu), { whenAvailable } = yield* Plugin.Runtime
-      yield* whenAvailable({ items }, ({ items }) => items.add("orders/open", { label: "orders", run: Effect.succeed("saved") }), { onFailure: "fail-plugin" })
+      const { whenAvailable } = yield* Plugin.Runtime
+      yield* whenAvailable({ items: Menu }, ({ items }) => items.add("orders/open", { label: "orders", run: Effect.succeed("saved") }), { onFailure: "fail-plugin" })
     }))
   })
   yield* installed(host, [orders])
@@ -162,7 +162,7 @@ it.effect("an entry that removes its own plugin is refused at once, as a listene
 it.effect("a registry of the application serves all tenants, and each sees its own entries (it was gap 3)", () => Effect.gen(function* () {
   const host = yield* Bridger.make({ base: Bridger.base({ provides: [Menu], build: Layer.effect(Menu, ContributionRegistry.make<MenuItem>({ name: "menu" })) }) })
   for (const name of ["acme", "globex"]) yield* (yield* host.defineRealm(name, { isolate: [] })).install(contributor("orders"))
-  yield* host.awaitIdle()
+  yield* host.awaitIdle({ everyRealm: true })
   expect(yield* states(host)).toEqual({ "acme:orders": "active", "globex:orders": "active" })
   const seen = yield* (yield* host.realm("globex")).use(Menu, (items) => items.view)
   expect(seen.entries.map((x) => x.owner?.realm)).toEqual(["globex"])
@@ -174,7 +174,7 @@ it.effect("tenants, with the registry provided by a plugin in each realm: nothin
     yield* realm.install(menu())
     yield* realm.install(contributor("orders"))
   }
-  yield* host.awaitIdle()
+  yield* host.awaitIdle({ everyRealm: true })
   yield* (yield* host.realm("acme")).remove("orders")
   const items = (name: string) => Effect.flatMap(host.realm(name), (realm) => realm.use(Menu, (m) => Effect.map(m.view, ({ entries }) => entries.map((x) => x.owner?.realm))))
   expect([yield* items("acme"), yield* items("globex")]).toEqual([[], ["globex"]])

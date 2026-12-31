@@ -13,11 +13,11 @@ it.effect("finds a provider after a replace by a definition that provides someth
   const realm = yield* host.defineRealm("acme", { isolate: [A] })
   yield* host.install(Plugin.define({ id: "x", provides: { a: A } }, () => Effect.succeed({ a: { name: "default" } })))
   yield* realm.install(Plugin.define({ id: "x", provides: { a: A } }, () => Effect.succeed({ a: { name: "acme" } })))
-  yield* host.awaitIdle()
+  yield* host.awaitIdle({ everyRealm: true })
   expect([yield* nameOf(host, A), yield* Effect.orDie(realm.use(A, ({ name }) => Effect.succeed(name)))]).toEqual(["default", "acme"])
 
   yield* host.replace(Plugin.define({ id: "x", provides: { b: B } }, () => Effect.succeed({ b: { name: "new" } })))
-  yield* host.awaitIdle()
+  yield* host.awaitIdle({ everyRealm: true })
   expect([yield* nameOf(host, A), yield* nameOf(host, B)]).toEqual(["ServiceUnavailable", "new"])
   const { availableServiceIds, realms } = yield* host.snapshot
   expect(availableServiceIds).toContain("test/B")
@@ -25,6 +25,6 @@ it.effect("finds a provider after a replace by a definition that provides someth
   // The service that it gave up is free for another.
   yield* host.install(Plugin.define({ id: "y", provides: { a: A } }, () => Effect.succeed({ a: { name: "y" } })))
   yield* host.remove("x")
-  yield* host.awaitIdle()
+  yield* host.awaitIdle({ everyRealm: true })
   expect([yield* nameOf(host, A), yield* nameOf(host, B)]).toEqual(["y", "ServiceUnavailable"])
 })))
