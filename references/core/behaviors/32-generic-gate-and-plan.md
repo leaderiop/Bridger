@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-BEH-32                                               |
-> | Revision       | 0.32                                                         |
+> | Revision       | 0.33                                                         |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.32 (2026-12-31): BEH-BR-322: the same of an undo, which also names what has failed (CCR-BR-175)<br>0.31 (2026-12-31): BEH-BR-322: the same of an undo (CCR-BR-174)<br>0.30 (2026-12-31): BEH-BR-322, 323: an undo also for a plugin that the list has broken, which then runs again (CCR-BR-172)<br>0.29 (2026-12-31): BEH-BR-322: `waited` in place of `timedOut` (CCR-BR-170)<br>0.28 (2026-12-30): BEH-BR-326: "undo" for a caller that holds a plugin (CCR-BR-169)<br>0.27 (2026-12-31): BEH-BR-322: `atomic` is `onFailure: "undo"`, with a `timeout` (CCR-BR-167)<br>0.26 (2026-12-30): BEH-BR-322: `awaitSettled` is gone (CCR-BR-161)<br>0.25 (2026-12-30): BEH-BR-322: the failure is told once what ran before runs again (CCR-BR-159)<br>0.24 (2026-12-30): `ReplaceError` is gone (CCR-BR-158)<br>0.23 (2026-12-30): `DefinitionError` in place of `InstallError` (CCR-BR-154)<br>0.22 (2026-12-30): decisions with `Proposals.decide` in place of hook points (CCR-BR-148)<br>0.21 (2026-12-30): BEH-BR-322: what had failed before counts (CCR-BR-139)<br>0.20 (2026-12-29): `interceptions`, `mandatoryInterceptions`, `interceptionCatalog`, `mandatoryInterceptionIds` (CCR-BR-136)<br>0.19 (2026-12-29): BEH-BR-322: a listed plugin that comes to wait for good did not start (CCR-BR-128)<br>0.18 (2026-12-29): BEH-BR-322 to 326 are implemented: `atomic` waits for the listed plugins and undoes when one does not start, and `settle` is dropped; one undo action per change; the errors carry tagged reasons (CCR-BR-122)<br>0.17 (2026-12-29): BEH-BR-317 to 319, 323 and 326: a plan is of one realm (CCR-BR-112); `drain` and `onDrainTimeout` in place of `pruneDrain` and `pruneForce`, and a forward action out of time is undone unless it was to park (CCR-BR-109, CCR-BR-110)<br>0.16 (2026-12-29): BEH-BR-315: maps to and from `GateRefused` (CCR-BR-081)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-32) |
+> | Change History | 0.33 (2026-12-31): BEH-BR-322: when it is decided what an undo starts again (CCR-BR-182)<br>0.32 (2026-12-31): BEH-BR-322: the same of an undo, which also names what has failed (CCR-BR-175)<br>0.31 (2026-12-31): BEH-BR-322: the same of an undo (CCR-BR-174)<br>0.30 (2026-12-31): BEH-BR-322, 323: an undo also for a plugin that the list has broken, which then runs again (CCR-BR-172)<br>0.29 (2026-12-31): BEH-BR-322: `waited` in place of `timedOut` (CCR-BR-170)<br>0.28 (2026-12-30): BEH-BR-326: "undo" for a caller that holds a plugin (CCR-BR-169)<br>0.27 (2026-12-31): BEH-BR-322: `atomic` is `onFailure: "undo"`, with a `timeout` (CCR-BR-167)<br>0.26 (2026-12-30): BEH-BR-322: `awaitSettled` is gone (CCR-BR-161)<br>0.25 (2026-12-30): BEH-BR-322: the failure is told once what ran before runs again (CCR-BR-159)<br>0.24 (2026-12-30): `ReplaceError` is gone (CCR-BR-158)<br>0.23 (2026-12-30): `DefinitionError` in place of `InstallError` (CCR-BR-154)<br>0.22 (2026-12-30): decisions with `Proposals.decide` in place of hook points (CCR-BR-148)<br>0.21 (2026-12-30): BEH-BR-322: what had failed before counts (CCR-BR-139)<br>0.20 (2026-12-29): `interceptions`, `mandatoryInterceptions`, `interceptionCatalog`, `mandatoryInterceptionIds` (CCR-BR-136)<br>0.19 (2026-12-29): BEH-BR-322: a listed plugin that comes to wait for good did not start (CCR-BR-128)<br>0.18 (2026-12-29): BEH-BR-322 to 326 are implemented: `atomic` waits for the listed plugins and undoes when one does not start, and `settle` is dropped; one undo action per change; the errors carry tagged reasons (CCR-BR-122)<br>0.17 (2026-12-29): BEH-BR-317 to 319, 323 and 326: a plan is of one realm (CCR-BR-112); `drain` and `onDrainTimeout` in place of `pruneDrain` and `pruneForce`, and a forward action out of time is undone unless it was to park (CCR-BR-109, CCR-BR-110)<br>0.16 (2026-12-29): BEH-BR-315: maps to and from `GateRefused` (CCR-BR-081)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-32) |
 
 ---
 
@@ -47,7 +47,8 @@ BEH-BR-313–328 and uses all of them.
 
 Planned source: `packages/core/src/Gate.ts` and `packages/core/src/Plan.ts`
 *(Planned)*; `Host.plan` and the `expect` option in
-`packages/core/src/Reconcile.ts`, which holds the diff that `plan` will share.
+`packages/core/src/Reconcile.ts`, which holds the diff that `plan` will share, and
+`packages/core/src/Aftermath.ts`, which says what a call has broken.
 
 ## BEH-BR-313: Gate<Req> and its three decisions
 
@@ -863,6 +864,12 @@ REQUIREMENT: Once all is undone, the host MUST issue one `retry` for each plugin
              has `failed` during it, as a step of the undo (BEH-BR-325). One that has failed and does not depend on what
              the list changed MUST be left as it is. One that does not run then either MUST be in `notUndone`, with `action` "retry", so that the call
              ends with `PartialApply` (CCR-BR-172).
+```
+
+```
+REQUIREMENT: Which these are MUST be decided once all that was undone is at rest. One that failed only while the list was
+             taken back is one of them, also when the list had changed it itself. One that is in `notUndone` already
+             MUST be left as it is (CCR-BR-182).
 ```
 
 "Every plugin is again what it was before" did not hold for one that had failed while the new version of its provider stood: it stayed `failed`

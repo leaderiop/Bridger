@@ -43,7 +43,7 @@ export interface Call extends Found {
   readonly approved?: Approval | undefined
   /** Around every wait of which the call may still be interrupted: nothing is decided yet. */
   readonly waits: <A, E>(wait: Effect.Effect<A, E>) => Effect.Effect<A, E>
-  /** Told of the plugin just before it is decided what the call does with it: of a call that has to wait and look again, the last time counts. */
+  /** Told of the plugin just before it is decided what the call does with it, or just after an `install` has brought it: of a call that has to wait and look again, the last time counts. */
   readonly finds?: (r: Registration) => void
 }
 /** One that is refused may as well just fail: there is nothing more to tell. */

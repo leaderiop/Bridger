@@ -7,7 +7,7 @@ import { triggersOf } from "./internal/manifest.js"
 import { originOf } from "./Configuration.js"
 import * as Plugin from "./Plugin.js"
 import { codeOf, holdersOf, incoming, isOver, isParked, isBuilding, nameOf, pendingIn, pendingOf, runOf, turnedOffBy, type Provider, type Registration, type Stopping, type Unnumbered } from "./Registration.js"
-import { childrenOf, fateOf, find, holderOf, inactiveOf, isRequiredBy, missing, relyingOn, resolve, successorOf, stopEndsAfter, type Registry } from "./Resolver.js"
+import { childrenOf, fateOf, find, holderOf, inactiveOf, isRequiredBy, missing, relyingOn, resolve, stopEndsAfter, type Registry } from "./Resolver.js"
 import { keyOf } from "./Realm.js"
 import type { InactivePlugin, PluginId, PluginInspection, PluginSnapshot, ProviderId, StopNext, StopReason } from "./Snapshot.js"
 import { interceptionsOf, serviceIdsOf } from "./Wrapping.js"
@@ -185,12 +185,15 @@ export const listensTo = (r: Registration, eventId: string): boolean => {
 export const owesRule = (registry: Registry, r: Registration, eventId: string): boolean => listensTo(r, eventId) && turnedOffBy(r.status) !== "operator" && isToStay(registry, r)
 /** Whether it has stopped, or does, only to run again. */
 export const isComingBack = (registry: Registry) => (r: Registration): boolean => {
+  // A stop of what it needs may be for good.
+  const needsComeBack = () => r.def.requires.every(({ key }) => {
+    const provider = holderOf(registry, r.realm, key, keyOf(nameOf(r)))
+    return provider ? isToStay(registry, provider) && (provider.status.state === "active" || isComingBack(registry)(provider)) : resolve(registry, r.realm, key) !== undefined
+  })
   switch (r.status.state) {
-    case "starting": case "waiting": return isUnsettled(registry)(r)
-    case "stopping": return isUnsettled(registry)(r) && r.status.course.kind === "asked" && isToStay(registry, r) && r.def.requires.every(({ key }) => {
-      const provider = holderOf(registry, r.realm, key, keyOf(nameOf(r)))
-      return provider ? isToStay(registry, provider) && (provider.status.state === "active" || isComingBack(registry)(provider)) : resolve(registry, r.realm, key) !== undefined
-    })
+    case "starting": return true
+    case "waiting": return isUnsettled(registry)(r) && needsComeBack()
+    case "stopping": return isUnsettled(registry)(r) && r.status.course.kind === "asked" && isToStay(registry, r) && needsComeBack()
     case "dormant": case "active": case "failed": case "disabled": return false
   }
 }
@@ -213,13 +216,3 @@ export const isHeldUp = (registry: Registry, held: HashSet.HashSet<PluginId>): (
   }
   return isUpHeld
 }
-/** What needs one of `changed` and runs, or is about to again: what a change of these can break. One that can do without looks the service up at each use, so it goes on. */
-export const runningWith = (registry: Registry, changed: ReadonlyArray<Registration>): ReadonlyArray<Registration> =>
-  [...new Set(changed.flatMap((r) => relyingOn(registry, r)))].filter((x) => !changed.includes(x) && (x.status.state === "active" || isComingBack(registry)(x)))
-/** Which of those that ran `before` a change have not come up again, once they are settled. One that is gone is none of them. Nor is one that was turned off, by an operator or the refusal list: no change of another plugin brings that back. */
-export const brokenAmong = (registry: Registry, before: ReadonlyArray<Registration>): ReadonlyArray<Registration> => before.flatMap((x) => successorOf(registry, x) ?? []).filter(({ status }) => {
-  switch (status.state) {
-    case "waiting": case "starting": case "stopping": case "failed": return true
-    case "active": case "dormant": case "disabled": return false
-  }
-})

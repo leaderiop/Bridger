@@ -1,5 +1,6 @@
 // How an operation on an installed plugin goes, from the check before its request is recorded to its outcome (references/core behaviours 07, 08 and 22). `Legality` says what it comes to, `Configuration` what becomes of the value it brings; `Stops` does what stops something for it.
 import { Deferred, Effect, Equal, Exit, Fiber, type HashSet, Option, Stream, type Duration } from "effect"
+import { brokenBy, changeOf, type Change } from "./Aftermath.js"
 import type { Builds } from "./Builds.js"
 import { CurrentTransition, heldHere } from "./CodeContext.js"
 import { asFound, askedOf, broughtBack, keep, moveOf, type Configurations, type Found, type Reads } from "./Configuration.js"
@@ -21,15 +22,15 @@ import type { PluginId } from "./Snapshot.js"
 import type { Settling } from "./Settling.js"
 import { stepOf, type Stops } from "./Stops.js"
 import { about, type Transitions } from "./Transitions.js"
-import { brokenAmong, isHeldUp, isUnsettled, runningWith } from "./Observation.js"
+import { isHeldUp, isUnsettled } from "./Observation.js"
 
 export interface Operations {
   /** Has an operation approved, recorded and carried out, whatever has to stop or be waited for first. `find` is asked again after every wait: by then the plugin may be gone, or be another installation. */
   readonly operate: <R extends Given>(ask: Ask, request: R, find: () => Registration | undefined, target: PluginId, options?: StopOptions) => Effect.Effect<Registration, ErrorOf<R["operation"]>>
   /** Undoes a parked stop, of which nothing has closed yet. It decides and changes in one step, so it waits for nothing (BEH-BR-074). */
   readonly abort: (ask: Ask, target: PluginId, find: () => Registration | undefined) => Effect.Effect<void, Refusal | UnknownPlugin | Conflict | HostClosed>
-  /** Starts again what has failed because of a change that is taken back. Of one that cannot start its state tells. */
-  readonly revive: (ask: Ask, failed: ReadonlyArray<Registration>) => Effect.Effect<void>
+  /** For a change that is taken back: once all is at `rest`, starts those again that have `failed` meanwhile, and waits for what comes of that. Of one that cannot start its state tells. */
+  readonly revive: (ask: Ask, failed: () => ReadonlyArray<Registration>, rest: Effect.Effect<void, HostClosed>) => Effect.Effect<void, HostClosed>
   /** For the end of a stop: does what the operation in flight comes to. The plugin is as the stop has left it. */
   readonly fulfil: (w: Writer, r: Registration, verdict: AtRest, unchecked?: Request) => Exit.Exit<void, OperationError>
 }
@@ -110,8 +111,10 @@ export const makeOperations = ({ configurations, drainTimeout, enter, land, lend
     /** Held while it reads that: later calls on the plugin wait for it. */
     turn: { readonly r: Registration; readonly done: Deferred.Deferred<void> } | undefined
   }
-  /** The same once there is such a plugin. `before`: what ran with it, for one that is rolled back when it breaks that. */
-  interface AskingOf extends Asking { readonly request: Asked; readonly before: ReadonlyArray<Registration> }
+  /** The way back of a `replace` that names one, and what decides whether it is taken. */
+  interface Guarded { readonly fallback: NonNullable<Replacing["fallback"]>; readonly change: Change }
+  /** The same once there is such a plugin. */
+  interface AskingOf extends Asking { readonly request: Asked; readonly guarded: Guarded | undefined }
   type Attempt = Effect.Effect<Outcome<void, OperationError>, OperationError>
   /** Yields what is left to wait for once the operation is recorded: from there on it no longer depends on the caller. */
   type Decided = Effect.Effect<Attempt, OperationError>
@@ -165,11 +168,10 @@ export const makeOperations = ({ configurations, drainTimeout, enter, land, lend
     return Effect.as(Effect.forkDetach(cleanAgain(r, of, leaks, cleaned, outcome)), Deferred.await(outcome))
   }
   /** Whatever follows the operation is the host's to finish, like the operation itself. */
-  const accepted = ({ before, call, limits, request }: AskingOf, r: Registration, then: Attempt): Decided => {
-    const fallback = request.operation === "replace" ? request.fallback : undefined
-    if (!fallback) return Effect.succeed(then)
-    const guarded = Effect.flatMap(then, (outcome) => Exit.isFailure(outcome.exit) ? Effect.succeed(outcome) : Effect.map(Effect.exit(guard(call, r, fallback, limits, before)), (exit) => ({ ...outcome, exit })))
-    return Effect.map(Effect.forkDetach(guarded), Fiber.join)
+  const accepted = ({ call, guarded, limits }: AskingOf, r: Registration, then: Attempt): Decided => {
+    if (!guarded) return Effect.succeed(then)
+    const followed = Effect.flatMap(then, (outcome) => Exit.isFailure(outcome.exit) ? Effect.succeed(outcome) : Effect.map(Effect.exit(guard(call, r, guarded, limits)), (exit) => ({ ...outcome, exit })))
+    return Effect.map(Effect.forkDetach(followed), Fiber.join)
   }
   const carriedOut = ({ commit }: UnderLock, asking: AskingOf, r: Registration, write: (w: Writer) => void, then: Attempt): Decided => Effect.andThen(commit((w) => Effect.sync(() => write(w))), accepted(asking, r, then))
   const flightOf = ({ call, limits: { drain, onDrainTimeout }, outcome }: Asking, r: Registration, request: Request): Flight =>
@@ -216,7 +218,7 @@ export const makeOperations = ({ configurations, drainTimeout, enter, land, lend
       if (r === undefined) return notThere(asking, asked)
       call.finds?.(r)
       // What a rollback brings back keeps what was recorded of it when it was stored.
-      const request = by === "system" ? askedOf(r, given) : asFound(r, given, call), now: AskingOf = Object.assign(asking, { found: r, request, before: request.operation === "replace" && request.fallback ? runningWith(registry, [r]) : [] })
+      const request = by === "system" ? askedOf(r, given) : asFound(r, given, call), now: AskingOf = Object.assign(asking, { found: r, request, guarded: request.operation === "replace" && request.fallback ? { fallback: request.fallback, change: changeOf(registry, r, "replace") } : undefined })
       /** For what an earlier call does with the plugin, or a stop or a cleanup that has to end first. */
       const waits = (wait: Effect.Effect<void>) => call.waits(scheduler.waits(nameOf(r), nameOf(r), operation, wait))
       const reason = outdated(call, r)
@@ -286,11 +288,14 @@ export const makeOperations = ({ configurations, drainTimeout, enter, land, lend
   const restOf = (r: Registration, isStill: () => boolean, held: HashSet.HashSet<PluginId>): Effect.Effect<ReplaceRolledBack["failure"] | undefined> => revisions.changes.pipe(
     Stream.filter(() => !isInstalled(registry, r) || !isStill() || !isUndecided(r, held)), Stream.runHead,
     Effect.map(() => isInstalled(registry, r) && isStill() ? failureOf(r) : undefined))
-  /** Starts again those that failed while a change stood that is taken back now, once each: nobody else would, and it was no failure of theirs. */
-  const revive = (ask: Ask, failed: ReadonlyArray<Registration>): Effect.Effect<void> => Effect.forEach(failed, (r) => Effect.exit(
-    operate(ask, { operation: "retry" }, () => isInstalled(registry, r) && r.status.state === "failed" ? r : undefined, nameOf(r))), { discard: true })
-  /** Follows a `replace` that names a fallback: should `def` fail to start, or break one of those that ran `before`, that takes its place, once (BEH-BR-049). */
-  const guard = Effect.fnUntraced(function* (call: Call, r: Registration, asked: NonNullable<Replacing["fallback"]>, limits: StopOptions, before: ReadonlyArray<Registration>): Effect.fn.Return<void, OperationError> {
+  /** Once each: nobody else would, and it was no failure of theirs. */
+  const revive: Operations["revive"] = (ask, failed, rest) => Effect.andThen(rest, Effect.suspend(() => {
+    const all = failed(), again = Effect.forEach(all, (r) => Effect.exit(
+      operate(ask, { operation: "retry" }, () => isInstalled(registry, r) && r.status.state === "failed" ? r : undefined, nameOf(r))), { discard: true })
+    return all.length === 0 ? Effect.void : Effect.andThen(again, rest)
+  }))
+  /** Follows a `replace` that names a fallback: should `def` fail to start, or break one of those that ran with the old one, that takes its place, once (BEH-BR-049). */
+  const guard = Effect.fnUntraced(function* (call: Call, r: Registration, { change, fallback: asked }: Guarded, limits: StopOptions): Effect.fn.Return<void, OperationError> {
     const isMine = () => r.fallback?.asked === asked, override = isMine() ? r.fallback?.override : undefined, held = yield* heldHere
     /** The plugin has its outcome; this waits for what comes up after it (BEH-BR-049), unless the run is over. Without a run nothing does. One that waits for a plugin that the caller holds comes up only after the call. */
     const followed = Effect.suspend(() => {
@@ -298,7 +303,7 @@ export const makeOperations = ({ configurations, drainTimeout, enter, land, lend
       return running ? settling.restOfFree(() => isOver({ registration: r, running }) ? [] : relyingOn(registry, r)) : Effect.void
     })
     /** Without those that still move: they wait for the caller, and what becomes of them shows only after the call. */
-    const broken = () => brokenAmong(registry, before).filter((x) => !isUnsettled(registry)(x))
+    const broken = () => brokenBy(registry, [change]).forGood
     const toldOf = (all: ReadonlyArray<Registration>) => all.flatMap((x) => inactiveOf(registry, x) ?? [])
     /** Why the new definition does not stand, as things are. */
     const amiss = (): ReplaceRolledBack["failure"] | undefined => {
@@ -311,7 +316,6 @@ export const makeOperations = ({ configurations, drainTimeout, enter, land, lend
     const failure = own ?? (isMine() ? amiss() : undefined), free = () => { if (isMine()) delete r.fallback }
     if (isClosing(registry)) return yield* new HostClosed()
     if (!failure) return free()
-    const failed = broken().filter(({ status }) => status.state === "failed")
     // Only while it is still this failure: what others have done to the plugin meanwhile stands.
     const target = nameOf(r), find = () => isInstalled(registry, r) && isMine() && amiss() ? r : undefined
     // The wait begins with the swap: until the outcome is on record the plugin may long have been up, and gone on from there.
@@ -332,9 +336,7 @@ export const makeOperations = ({ configurations, drainTimeout, enter, land, lend
     }
     const message = problem()
     if (message !== undefined || r.def !== asked.def) return yield* new ReplaceRolledBack({ ...target, failure, rollback: message === undefined ? { state: "restored" } : { state: "failed", message } })
-    yield* followed
-    yield* revive(undoing(call), failed)
-    yield* followed
+    yield* revive(undoing(call), () => broken().filter(({ status }) => status.state === "failed"), followed)
     if (isClosing(registry)) return yield* new HostClosed()
     const broke = broken()
     return yield* new ReplaceRolledBack({ ...target, failure, rollback: broke.length === 0 ? { state: "restored" } : { state: "failed", message: whyBroken(toldOf(broke)) } })

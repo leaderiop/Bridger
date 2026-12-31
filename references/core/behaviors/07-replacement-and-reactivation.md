@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-BEH-07                                               |
-> | Revision       | 0.38                                                        |
+> | Revision       | 0.39                                                        |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.38 (2026-12-31): BEH-BR-049: what ran is read when the change is decided; Source: `Settling.ts` (CCR-BR-174)<br>0.37 (2026-12-31): BEH-BR-049: a rollback also when the new version breaks a plugin that ran (CCR-BR-172)<br>0.36 (2026-12-31): BEH-BR-049, 050, 054: `config`, or `configFrom`, in place of `NextConfig` (CCR-BR-171)<br>0.35 (2026-12-31): The calls that start a plugin wait for it, and fail when it does not run: BEH-BR-049, 053, 056, 058, 062 (CCR-BR-170)<br>0.34 (2026-12-31): BEH-BR-059: there is one `restart` (CCR-BR-167)<br>0.33 (2026-12-30): BEH-BR-049: a version that waits for what nobody brings is rolled back; BEH-BR-050: a refused definition fails with its own error (CCR-BR-158)<br>0.32 (2026-12-30): BEH-BR-049: a build that is rolled back is a warning (CCR-BR-157)<br>0.31 (2026-12-30): BEH-BR-049, 054: `config` is an option of `replace`, and `NextConfig.current` keeps what the plugin has (CCR-BR-156)<br>0.30 (2026-12-30): BEH-BR-049: `replace` gives the handle, and lists `ReplaceRolledBack` only with `rollback` (CCR-BR-154)<br>0.29 (2026-12-30): BEH-BR-049, 050, 054: a rollback keeps the configuration, and ends once the dependents are at rest (CCR-BR-150)<br>0.28 (2026-12-30): `requireActive` of a handle (CCR-BR-146)<br>0.27 (2026-12-29): `replace` names the next configuration by `NextConfig` and its fallback by `rollback`; BEH-BR-050: the source's configuration is checked too while the plugin runs; `StopOptions` (CCR-BR-110)<br>0.26 (2026-12-29): The `RefusalList` exists (CCR-BR-107)<br>0.25 (2026-12-29): Lazy definitions exist (CCR-BR-106)<br>0.24 (2026-12-29): BEH-BR-049: what follows the first outcome of a rollback does not count (CCR-BR-098)<br>0.23 (2026-12-29): Source: `Builds.ts` (CCR-BR-095)<br>0.22 (2026-12-29): Source: `Operations.ts` (CCR-BR-094)<br>0.21 (2026-12-29): BEH-BR-049: the realm is that of the `RealmHandle`, not an option (CCR-BR-086)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-07) |
+> | Change History | 0.39 (2026-12-31): BEH-BR-049: when it is decided what a rollback starts again (CCR-BR-182)<br>0.38 (2026-12-31): BEH-BR-049: what ran is read when the change is decided; Source: `Settling.ts` (CCR-BR-174)<br>0.37 (2026-12-31): BEH-BR-049: a rollback also when the new version breaks a plugin that ran (CCR-BR-172)<br>0.36 (2026-12-31): BEH-BR-049, 050, 054: `config`, or `configFrom`, in place of `NextConfig` (CCR-BR-171)<br>0.35 (2026-12-31): The calls that start a plugin wait for it, and fail when it does not run: BEH-BR-049, 053, 056, 058, 062 (CCR-BR-170)<br>0.34 (2026-12-31): BEH-BR-059: there is one `restart` (CCR-BR-167)<br>0.33 (2026-12-30): BEH-BR-049: a version that waits for what nobody brings is rolled back; BEH-BR-050: a refused definition fails with its own error (CCR-BR-158)<br>0.32 (2026-12-30): BEH-BR-049: a build that is rolled back is a warning (CCR-BR-157)<br>0.31 (2026-12-30): BEH-BR-049, 054: `config` is an option of `replace`, and `NextConfig.current` keeps what the plugin has (CCR-BR-156)<br>0.30 (2026-12-30): BEH-BR-049: `replace` gives the handle, and lists `ReplaceRolledBack` only with `rollback` (CCR-BR-154)<br>0.29 (2026-12-30): BEH-BR-049, 050, 054: a rollback keeps the configuration, and ends once the dependents are at rest (CCR-BR-150)<br>0.28 (2026-12-30): `requireActive` of a handle (CCR-BR-146)<br>0.27 (2026-12-29): `replace` names the next configuration by `NextConfig` and its fallback by `rollback`; BEH-BR-050: the source's configuration is checked too while the plugin runs; `StopOptions` (CCR-BR-110)<br>0.26 (2026-12-29): The `RefusalList` exists (CCR-BR-107)<br>0.25 (2026-12-29): Lazy definitions exist (CCR-BR-106)<br>0.24 (2026-12-29): BEH-BR-049: what follows the first outcome of a rollback does not count (CCR-BR-098)<br>0.23 (2026-12-29): Source: `Builds.ts` (CCR-BR-095)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-07) |
 
 ---
 
@@ -32,8 +32,8 @@ Source: `packages/core/src/Operations.ts` implements `replace`, `restart`,
 `disable`, `enable` and `retry`, and `restart` on a handle;
 `packages/core/src/Legality.ts` decides what each comes to; `packages/core/src/Builds.ts` has a
 plugin start or wait (BEH-BR-057); `packages/core/src/Resolver.ts`
-holds the checks and the reservations of BEH-BR-050, and `packages/core/src/Settling.ts` waits for
-what comes up after a replacement (BEH-BR-049). Not implemented:
+holds the checks and the reservations of BEH-BR-050, `packages/core/src/Settling.ts` waits for
+what comes up after a replacement, and `packages/core/src/Aftermath.ts` says what that has broken (BEH-BR-049). Not implemented:
 the option `cold` (it arrives with the handoffs of 34, without which it
 would do nothing).
 
@@ -223,7 +223,9 @@ REQUIREMENT: With `rollback`, a new definition that comes up MUST count as faile
 ```
 REQUIREMENT: Once the previous definition runs again, the host MUST issue one `retry` for each plugin
              that ran before and has `failed` since, as a system step of the same call, gated and recorded as the
-             rollback is. It MUST NOT do so for any other, nor a second time. When one of them does not run
+             rollback is. Which these are MUST be decided once nothing that needs the plugin changes by itself any
+             more, so that one that fails only beside the previous definition is one of them (CCR-BR-182).
+             It MUST NOT do so for any other, nor a second time. When one of them does not run
              then, `rollback` MUST be "failed" with a `message` that names it (CCR-BR-172).
 ```
 

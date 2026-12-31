@@ -1,7 +1,7 @@
 // What a change breaks beside its own plugin, and what is told of what does not fit (references/core BEH-BR-049, 068, 141, 142, 159, 241, 322).
 import { describe, expect } from "@effect/vitest"
 import { Context, Deferred, Effect, Fiber, Layer, Option, Result, Schema } from "effect"
-import { Bridger, Contract, ContributionRegistry, Event, MandatoryInterception, Manifest, Plugin, type DesiredPlugin } from "../src/index.js"
+import { Bridger, Contract, ContributionRegistry, Event, GateRefused, MandatoryInterception, Manifest, Plugin, type DesiredPlugin } from "../src/index.js"
 import { A, B, C, audit, containing, errorOf, failureOf, gate, id, installed, logged, next, pass, problemOf, service, settle, states, untyped } from "./support.js"
 import { it } from "./watched.js"
 
@@ -131,6 +131,56 @@ describe("BEH-BR-322: a list that is undone", () => {
       expect([yield* one(host, "user"), yield* one(host, "last")]).toEqual(["active", "active"])
       yield* host.reconcile("app", off, { onFailure })
       expect(states(yield* host.snapshot)).toEqual({ ...(off.length > 0 && { outer: "disabled" }), user: "waiting", last: "waiting" })
+    }
+  }))
+})
+
+describe("BEH-BR-049, 157, 322: what is broken is the same for a call, a rollback and a list", () => {
+  const list = (...plugins: ReadonlyArray<Plugin.Any>): ReadonlyArray<DesiredPlugin> => plugins.map((plugin) => ({ plugin }))
+  /** Works with the `a` of its own version alone. */
+  const paired = (version: string): Plugin.Any => ({ ...Plugin.fromLayer({ id: "user", requires: [A], provides: [B], meta: { version: `${version}.0.0` } }, () => Layer.effect(B, Effect.flatMap(A, (a) => a === version ? Effect.succeed(a) : Effect.fail(`not with ${a}`)))) })
+  /** The one who approves takes a while for each step back, so what can fail in between does. */
+  const slowBack = (refused?: string) => gate(({ target, undo }) => undo ? settle : target?.id === refused ? Effect.fail(new GateRefused({ reason: "no" })) : Effect.void).guarded(installed([]))
+  it.effect("an undo starts again what has failed only while it was taken back, also a plugin of the list", () => Effect.gen(function* () {
+    const { host } = yield* slowBack()
+    yield* host.reconcile("app", list(provider("1"), paired("1")))
+    const error = yield* errorOf(host.reconcile("app", list(provider("2"), paired("2"), { ...service("z", C, []), build: Layer.effect(C, Effect.fail("boom")) }), { onFailure: "undo" }))
+    // The user comes back first, beside the second version of a.
+    expect(error).toMatchObject({ _tag: "ApplyRolledBack", failed: [{ id: "z" }] })
+    expect(states(yield* host.snapshot)).toEqual({ a: "active", user: "active" })
+  }))
+  it.effect("and one that the list does not name, when a later change is refused before that has failed", () => Effect.gen(function* () {
+    const { host } = yield* slowBack("z")
+    yield* host.reconcile("app", list(provider("1")))
+    yield* host.install(picky())
+    expect(yield* errorOf(host.reconcile("app", list(provider("2"), service("z", C, [])), { onFailure: "undo" }))).toMatchObject({ _tag: "ApplyRolledBack", failed: [{ id: "z" }] })
+    expect(states(yield* host.snapshot)).toEqual({ a: "active", user: "active" })
+  }))
+  it.effect("a rollback also starts again, once, what fails beside the old version only then", () => Effect.gen(function* () {
+    let builds = 0
+    const shaky = Plugin.fromLayer({ id: "shaky", requires: [A], provides: [] }, () => Layer.effectDiscard(Effect.suspend(() => ++builds === 2 ? Effect.fail("not yet") : Effect.void)))
+    const { host } = yield* installed([provider("1"), shaky])
+    expect(yield* errorOf(host.plugin("a").replace(failing, { ...same, rollback: provider("1") }))).toMatchObject({ _tag: "ReplaceRolledBack", rollback: { state: "restored" } })
+    expect([builds, yield* one(host, "shaky")]).toEqual([3, "active"])
+  }))
+  it.effect.each([["fail", "ListNotApplied", "failed"], ["undo", "ApplyRolledBack", "active"]] as const)("a list with \"%s\" tells of a lazy plugin that it names, and that ran", ([onFailure, _tag, user]) => Effect.gen(function* () {
+    const code = paired("1"), lazy = Plugin.lazy({ manifest: Manifest.of(code), load: Effect.succeed(code) }), { host } = yield* installed([])
+    yield* host.reconcile("app", [{ plugin: provider("1") }, { plugin: lazy }])
+    yield* host.wake({ _tag: "OnService", serviceId: B.key })
+    yield* host.awaitIdle()
+    expect(yield* one(host, "user")).toBe("active")
+    expect(yield* errorOf(host.reconcile("app", [{ plugin: provider("2") }, { plugin: lazy }], { onFailure }))).toMatchObject({ _tag })
+    expect(yield* one(host, "user")).toBe(user)
+  }))
+  it.effect("whatever has waited for a plugin counts, whether a call installs that or a list", () => Effect.gen(function* () {
+    for (const [change, error, user] of [
+      [(host: Bridger.Host) => host.install(provider("2")), { _tag: "NotActive", plugins: [{ id: "user", state: "failed" }] }, { a: "active", user: "failed" }],
+      [(host: Bridger.Host) => host.reconcile("app", list(provider("2"))), { _tag: "ListNotApplied", inactive: [{ id: "user", state: "failed" }] }, { a: "active", user: "failed" }],
+      [(host: Bridger.Host) => host.reconcile("app", list(provider("2")), { onFailure: "undo" }), { _tag: "ApplyRolledBack", failed: [{ id: "user" }] }, { user: "waiting" }]
+    ] as const) {
+      const { host } = yield* installed([picky()])
+      expect(yield* errorOf(change(host))).toMatchObject(error)
+      expect(states(yield* host.snapshot)).toEqual(user)
     }
   }))
 })
