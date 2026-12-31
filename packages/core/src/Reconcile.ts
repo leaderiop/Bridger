@@ -21,9 +21,9 @@ import type { Operations } from "./Operations.js"
 import { done, finding, type Ask, type ListCall, type Oversight } from "./Oversight.js"
 import * as Plugin from "./Plugin.js"
 import { policyWithin, UNBOUND, type Policy } from "./Policy.js"
-import { keyOf, type Realm } from "./Realm.js"
+import { admitting, isOpen, keyOf, type Realm } from "./Realm.js"
 import { configOf, isSameConfig, nameOf, OFF, pendingOf, turnedOffBy, type Own, type Registration } from "./Registration.js"
-import { checkAgain, checkInstall, childrenOf, closesAfter, familyOf, find, inactiveOf, isClosing, isInstalled, isRequiredBy, missing, type Defined, type Registry, admitting } from "./Resolver.js"
+import { checkAgain, checkInstall, childrenOf, closesAfter, familyOf, find, inactiveOf, isClosing, isInstalled, isRequiredBy, missing, type Defined, type Registry } from "./Resolver.js"
 import type { Revisions } from "./Revisions.js"
 import type { Settling } from "./Settling.js"
 import type { PluginId } from "./Snapshot.js"
@@ -582,7 +582,7 @@ export const makeReconcile = ({ between, byList, fits, install, operate, refusal
       /** The report on a list that leaves nothing to do or to wait for. */
       const inPlace = between(() => Effect.sync((): ReconcileReport | undefined => {
         const found = now(), isUp = found.expectedActive.every((id) => { const r = find(registry, id); return r !== undefined && inactiveIn(registry, r).length === 0 })
-        return !isClosing(registry) && realm.state === "open" && found.steps.length === 0 && found.rejected.length === 0 && isUp ? reportOf(found) : undefined
+        return !isClosing(registry) && isOpen(realm) && found.steps.length === 0 && found.rejected.length === 0 && isUp ? reportOf(found) : undefined
       }))
       const unlessInPlace = <E>(call: Effect.Effect<ReconcileReport, E>): Effect.Effect<ReconcileReport, E> => {
         switch (onUnchanged) {

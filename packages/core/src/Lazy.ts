@@ -2,7 +2,7 @@
 import { Clock, Deferred, Duration, Effect, Option } from "effect"
 import { following, origin, type Origin } from "./Attribution.js"
 import type { Builds } from "./Builds.js"
-import { HostClosed, UnknownRealm } from "./Errors.js"
+import { HostClosed } from "./Errors.js"
 import type { DeclaredContribution } from "./Arrangement.js"
 import type { Wake } from "./HostLink.js"
 import { byCodeUnit } from "./internal/byCodeUnit.js"
@@ -12,7 +12,7 @@ import { isSameTrigger, type LazyTrigger } from "./internal/manifest.js"
 import { listensTo } from "./Observation.js"
 import * as Plugin from "./Plugin.js"
 import { actingOwner, callingRealm, refOf } from "./Principal.js"
-import { hears, sharesSlot, type Realm } from "./Realm.js"
+import { hears, realmNamed, sharesSlot, type Realm } from "./Realm.js"
 import { become, isIdling, nameOf, turnedOffBy, type Activation, type Active, type HeldEvent, type Owner, type Registration, type Status, type Woken } from "./Registration.js"
 import { childrenOf, isClosing, neededBy, type Registry } from "./Resolver.js"
 import type { Revisions, UnderLock, Writer } from "./Revisions.js"
@@ -160,8 +160,7 @@ export const makeLazies = ({ builds, clock, deliver, nextId, nextRecordId, regis
   const correlationOf = (given: string | undefined) => given ? Effect.succeed(given) : nextId
   const wake: Lazies["wake"] = (trigger, { context, realm: given } = {}) => Effect.flatMap(given === undefined ? callingRealm : Effect.succeed(given), (id) => Effect.flatMap(actingOwner, (owner) => revisions.locked((under) => Effect.gen(function* () {
     if (isClosing(registry)) return yield* new HostClosed()
-    const realm = registry.realms.get(id)
-    if (!realm) return yield* new UnknownRealm({ id })
+    const realm = yield* realmNamed(registry, id)
     return { triggered: yield* applied(under, Array.from(plugins.values()).filter(isNamedBy(trigger, realm)), trigger, yield* correlationOf(context?.correlationId), owner) }
   }))))
   const dispatched: Lazies["dispatched"] = (event) => Effect.suspend(() => {

@@ -75,8 +75,9 @@ if has smaller; then
   (
     module=BuildWork; tlc build-work build-work.cfg 1 -coverage 1
     for m in unknown-jobs forgets-inner; do mutant "$m" build-work.cfg; tlc "$m" "$out/$m.cfg" 1; done
-    module=RealmRetire; tlc retire retire.cfg 1 -coverage 1
-    for m in one-look from-outside early-find unseen-caller blind-end by-name reopens still-lent; do mutant "$m" retire.cfg; tlc "$m" "$out/$m.cfg" 1; done
+    module=RealmRetire; tlc retire retire.cfg 1 -coverage 1; tlc retire-closing retire-closing.cfg 1
+    for m in one-look from-outside early-find unseen-caller blind-end by-name reopens still-lent late-begin late-end; do mutant "$m" retire.cfg; tlc "$m" "$out/$m.cfg" 1; done
+    mutant no-limit retire-closing.cfg; tlc no-limit "$out/no-limit.cfg" 1
   ) &
 fi
 wait
@@ -104,7 +105,7 @@ if has stop-protocol; then
   breaks patient-revoke "Temporal properties were violated"
 fi
 if has smaller; then
-  for case in turns turns-two turns-limited build-work retire; do passes "$case"; done
+  for case in turns turns-two turns-limited build-work retire retire-closing; do passes "$case"; done
   never="$(comm -12 <(idle turns-two) <(idle turns-limited))"
   [ -z "$never" ] || bad turns-two "actions that never happen: $never"
   for case in build-work retire; do [ -z "$(idle "$case")" ] || bad "$case" "actions that never happen: $(idle "$case")"; done
@@ -124,6 +125,9 @@ if has smaller; then
   breaks by-name "Action property OwnRealmOnly is violated"
   breaks reopens "Action property NeverOpensAgain is violated"
   breaks still-lent "Temporal properties were violated"
+  breaks late-begin "Action property ClosedStays is violated"
+  breaks late-end "Action property ClosedStays is violated"
+  breaks no-limit "Temporal properties were violated"
 fi
 echo "formal: $fail failure(s)"
 exit $((fail > 0))

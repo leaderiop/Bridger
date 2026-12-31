@@ -7,7 +7,7 @@ plugins and calls.
     pnpm formal:check
 
 This needs Java 11 or later, and the first run downloads TLC. It is not part of `pnpm check`; CI runs it as two
-jobs of its own: `bash formal/check.sh stop-protocol`, and `smaller` for the three models below.
+jobs of its own: `bash formal/check.sh stop-protocol`, and `smaller` for the smaller models below.
 
 ## What it checks
 
@@ -77,7 +77,7 @@ gives up on a cleanup that takes too long: here it ends. `disable` and
 | --- | --- | --- |
 | `ListTurns.tla` | Lists of one realm take turns while their callers hold plugins, and wait for what they have changed to come to rest (`inTurn`, `awaiting`, `heldAgainst`, `applyWhole` in `Reconcile.ts`; `rest` and `stuckOn` in `Settling.ts`). Other callers restart a plugin, and so does somebody who holds none. `turns.cfg` has three callers and one plugin, `turns-two.cfg` two of each, both with drains that have no limit; `turns-limited.cfg` is the second with a limit. What a caller holds, what its list stops and waits for, and whether it is applied as a whole is any | `CallsEnd`: with a limit every call ends (BEH-BR-156). `CallsEndUnlessCrossed`: without one, all but those of callers that wait for each other. `ToldAtRest`: a list tells only once no other than those that wait for its caller still moves (BEH-BR-068, 157, 322). `OneAtATime`. `WholeSeesItself`: a list that is applied as a whole does not find out halfway that its caller is in its way (BEH-BR-326). `RefusedChangesNothing`, `NoCloseUnderLease` |
 | `BuildWork.tla` | The jobs that a build begins with `Plugin.Runtime.start`, against what it acquires (`internal/layerWork.ts`); `build-work.cfg` has three jobs and two resources | `JobsHaveWhatTheyUse`: no job runs on once anything is released (BEH-BR-090). `FailedBuildCloses` |
-| `RealmRetire.tla` | Calls that retire a realm (`retires` in `Host.ts`) while others install into it, mount children there, use it, remove from it and open its name again (`installs`, `opens`, `Children.ts`). `retire.cfg` has two such calls and two installs, two plugins with a child of one, a child of a plugin elsewhere, and a name that is used twice | `NothingNew`: once `retire` has begun nothing comes in but children of the realm's own plugins. `NeverOpensAgain`. `NothingMissed`: a call that could remove all that it found fails only for a child of a plugin elsewhere. `CallerSeenFirst`: a caller in its own way hears of it before anything has begun. `OwnRealmOnly`: an install meant for a realm that is gone does not reach the next one of that name. `RetiresEnd` (all BEH-BR-335). `GoneIsEmpty` (INV-BR-044) |
+| `RealmRetire.tla` | Calls that retire a realm (`retire` in `Realms.ts`) while others install into it, mount children there, use it, remove from it and open its name again (`installs` in `Host.ts`, `Children.ts`, `open` in `Realms.ts`), and while the host closes. `retire.cfg` has two such calls and two installs, two plugins with a child of one, a child of a plugin elsewhere, and a name that is used twice; `retire-closing.cfg` has one install, and nobody has to let a plugin go | `NothingNew`: once `retire` has begun nothing comes in but children of the realm's own plugins. `NeverOpensAgain`. `NothingMissed`: a call that could remove all that it found fails only for a child of a plugin elsewhere. `CallerSeenFirst`: a caller in its own way hears of it before anything has begun. `OwnRealmOnly`: an install meant for a realm that is gone does not reach the next one of that name. `RetiresEnd` (all BEH-BR-335). `GoneIsEmpty` (INV-BR-044). `ClosedStays`: no realm changes any more once the host has closed (BEH-BR-107). `ClosingEnds`: a host that closes ends each call, also with a holder that never ends (BEH-BR-107, 335) |
 
 `ListTurns` takes for granted that a caller lets go once its call has ended. It leaves out what a list installs, builds that call `reconcile`, and a
 call that is interrupted: `packages/core/test/in-force.test.ts` has these. What needs a plugin that starts again is no plugin of its own there: a
@@ -88,9 +88,9 @@ restarts x with `drain: "forever"`. The host sees only that a caller is in its o
 this stays true or is changed here. With a limit the restart gives up, and both calls end. In
 `BuildWork` the end of all jobs is one step, and a job that begins another while it ends is left out: the code asks again until none is left.
 
-`RealmRetire` takes for granted that whoever uses a plugin lets it go at some time, though no limit has to pass. The removal of a plugin with its
+`RealmRetire` takes for granted that whoever uses a plugin lets it go at some time, though no limit has to pass; in `retire-closing.cfg` only that the close of the host takes a plugin from who still uses it. The removal of a plugin with its
 children is one step in it, as `StopProtocol` has what happens within. It leaves out the order in which the plugins go, "park", approvals that are
-refused, a host that closes, and cleanups that fail. A list is no more in it than the installs that it makes, also those that take it back.
+refused, and cleanups that fail. A list is no more in it than the installs that it makes, also those that take it back.
 
 ## What a pass means
 
