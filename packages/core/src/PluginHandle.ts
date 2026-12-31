@@ -35,7 +35,8 @@ export interface PluginHandle<Raw = unknown> extends PluginControl<Raw> {
    * The definition and its configuration are checked before anything stops, that of the source only for a plugin
    * that runs; the build reads the source again. Should it fail to build, the plugin is `failed`: the
    * old one does not come back by itself, unless `rollback` names it: then the call fails with
-   * `ReplaceRolledBack`, and else with `NotActive`. The new definition may want another configuration, so unless it has no schema
+   * `ReplaceRolledBack`, and else with `NotActive`. The same holds when it does build and a plugin that ran before cannot run with it; after a rollback
+   * the host starts that one again. The new definition may want another configuration, so unless it has no schema
    * the call says what it gets: `configFrom: "current"` for what the plugin has, else as with `reconfigure`. A rollback brings back what the plugin was
    * configured with. A disabled plugin stays disabled. The handle is that of the installation, which stays the same.
    */

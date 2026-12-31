@@ -9,8 +9,8 @@ const joined = <X, E>(fiber: Fiber.Fiber<Exit.Exit<X, E>>) => Effect.flatten(Fib
 const May = Event.check<number, string>("test/may")
 
 describe("BEH-BR-141: a rule of a plugin that is on its way back", () => {
-  const rule = (delay: number) => Plugin.define({ id: "rule", requires: [Bridger.Events] }, () => Effect.flatMap(Bridger.Events, (events) => Effect.andThen(Effect.sleep(`${delay} seconds`), events.on(May, () => Effect.fail("no")))))
-  it.effect("is waited for while it restarts or is replaced, and not once it is off, gone or failed", () => Effect.gen(function* () {
+  const rule = (delay: number) => Plugin.define({ id: "rule", requires: [Bridger.Events], listens: [May] }, () => Effect.flatMap(Bridger.Events, (events) => Effect.andThen(Effect.sleep(`${delay} seconds`), events.on(May, () => Effect.fail("no")))))
+  it.effect("is waited for while it restarts or is replaced, and not once it is off or gone", () => Effect.gen(function* () {
     const { host } = yield* installed([]), check = host.use(Bridger.Events, (events) => events.check(May, 1))
     yield* host.install(rule(0))
     yield* host.requireActive(["rule"])
@@ -95,9 +95,9 @@ describe("BEH-BR-168, 239: an extension", () => {
 it.effect("BEH-BR-244: the code of a lazy plugin takes part in more than its manifest says", () => Effect.gen(function* () {
   const { layer, lines } = logged()
   yield* Effect.gen(function* () {
-    const code = Plugin.define({ id: "lazy", requires: [Bridger.Events], provides: { a: A }, meta: { version: "1.0.0" } }, () => Effect.flatMap(Bridger.Events, (events) => Effect.as(events.on(May, () => Effect.void), { a: "a" })))
+    const code = Plugin.define({ id: "lazy", requires: [Bridger.Events], provides: { a: A }, listens: [May], meta: { version: "1.0.0" } }, () => Effect.flatMap(Bridger.Events, (events) => Effect.as(events.on(May, () => Effect.void), { a: "a" })))
     const { host } = yield* installed([])
-    yield* host.install(Plugin.lazy({ manifest: { manifestVersion: 1, id: "lazy", version: "1.0.0", provides: [{ serviceId: A.key }], requires: [{ serviceId: Bridger.Events.key }] }, load: Effect.succeed(code) }))
+    yield* host.install(Plugin.lazy({ manifest: { manifestVersion: 1, id: "lazy", version: "1.0.0", provides: [{ serviceId: A.key }], requires: [{ serviceId: Bridger.Events.key }], listens: [May.id] }, load: Effect.succeed(code) }))
     yield* host.wake({ _tag: "OnService", serviceId: A.key })
     yield* host.requireActive(["lazy"])
     yield* settle

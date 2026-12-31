@@ -94,7 +94,7 @@ it.effect("BEH-BR-088, 124: a build does not wait for itself, nor for what needs
   const far = yield* host.install(service("far", B, [A])), group = yield* host.install(Plugin.group({ id: "suite" }, [{ plugin: service("one", C, [D]) }]))
   yield* host.install(service("near", A, [D]))
   yield* Deferred.succeed(own, yield* host.install(providing((runtime) => Effect.gen(function* () {
-    const kid = yield* runtime.install(Plugin.fromLayer({ id: "kid", requires: [D], provides: [] }, () => Layer.empty))
+    const kid = yield* runtime.mount(Plugin.fromLayer({ id: "kid", requires: [D], provides: [] }, () => Layer.empty))
     for (const handle of [yield* Deferred.await(own), kid, far, group]) seen.push(yield* errorOf(handle.requireActive({ timeout: "1 second" })))
   })), { onFailure: "report" }))
   yield* settle

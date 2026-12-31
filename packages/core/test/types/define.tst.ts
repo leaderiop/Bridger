@@ -70,8 +70,8 @@ test("a plugin goes wherever plugins go, with a configuration of its own type, w
   for (const plugin of [made, layered]) {
     expect(host.install).type.toBeCallableWith(plugin, { config: given })
     expect(host.install).type.not.toBeCallableWith(plugin, { config: wrong })
-    expect(runtime.install).type.toBeCallableWith(plugin, { config: given })
-    expect(runtime.install).type.not.toBeCallableWith(plugin, { config: wrong })
+    expect(runtime.mount).type.toBeCallableWith(plugin, { config: given })
+    expect(runtime.mount).type.not.toBeCallableWith(plugin, { config: wrong })
     expect(host.plugin("a").replace).type.toBeCallableWith(plugin, { config: given })
     expect(host.plugin("a").replace).type.not.toBeCallableWith(plugin, { config: wrong })
     expect(host.reconcile).type.toBeCallableWith("shop", [{ plugin, config: given }, { plugin: bare }])

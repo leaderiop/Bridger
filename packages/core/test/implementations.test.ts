@@ -212,7 +212,7 @@ it.effect("BEH-BR-235: whoever declares a way to write may not propose, nor may 
     yield* host.awaitIdle()
     expect(yield* entry(host, name)).toMatchObject({ state: "failed", failure: { message: `plugin ${name} may not contribute reviews/${name}: whoever proposes must not declare ${barred}: put this in a plugin of its own, or have the contract say \`participants: "open"\`` } })
   }
-  const parent = Plugin.fromLayer({ id: "parent", requires: [Db], provides: [] }, () => Layer.effectDiscard(Effect.flatMap(Plugin.Runtime, ({ install }) => install(proposer("kid", [])))))
+  const parent = Plugin.fromLayer({ id: "parent", requires: [Db], provides: [] }, () => Layer.effectDiscard(Effect.flatMap(Plugin.Runtime, ({ mount }) => mount(proposer("kid", [])))))
   yield* host.install(parent)
   yield* host.install(proposer("fine", []))
   yield* host.awaitIdle()

@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-BEH-21                                               |
-> | Revision       | 0.57                                                         |
+> | Revision       | 0.58                                                         |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.57 (2026-12-31): the operations have their places (ADR-BR-059) (CCR-BR-167)<br>0.56 (2026-12-30): BEH-BR-180: a fault is at work when `inject` returns (CCR-BR-159)<br>0.55 (2026-12-30): `ReplaceError` is gone (CCR-BR-158)<br>0.54 (2026-12-30): BEH-BR-177, 178: `TestHost` goes on by itself, `SteppedHost` is stepped (CCR-BR-157)<br>0.53 (2026-12-30): BEH-BR-178: a `TestHost` that goes on by itself, and a hint after one second (CCR-BR-156)<br>0.52 (2026-12-30): BEH-BR-177: `TestHost.layer` provides the host as `TestHost` too (CCR-BR-154)<br>0.51 (2026-12-30): checks 77 to 79 and 93 to 95 withdrawn, 80, 92 and 118 changed (CCR-BR-148)<br>0.50 (2026-12-30): BEH-BR-178: a test that steps nothing is told so (CCR-BR-146)<br>0.49 (2026-12-29): `interceptions`, `mandatoryInterceptions`, `interceptionCatalog`, `mandatoryInterceptionIds` (CCR-BR-136)<br>0.48 (2026-12-29): `TestHost.make` takes `requires` (CCR-BR-130)<br>0.47 (2026-12-29): Check 26: the interceptors of the host (CCR-BR-126)<br>0.46 (2026-12-29): Check 96: a stop right after the start (CCR-BR-125)<br>0.45 (2026-12-29): Check 119, `Plugin.define`; check 90 names both functions that make a definition (CCR-BR-124)<br>0.44 (2026-12-29): Checks 99 and 116: a plugin that does not start begins the undo (CCR-BR-122)<br>0.43 (2026-12-29): BEH-BR-180: a fault reaches the plugin whoever installed it, and one that met no plugin is a defect (CCR-BR-115); BEH-BR-183, 184: the checks follow the stop in two phases, the options of a stop, the event modes, the list of one realm, `Bridger.base` and the leases of contributions (CCR-BR-109 to 110, CCR-BR-116)<br>0.42 (2026-12-29): `scriptedCapabilityPolicy` and `memoryCallLog` exist; its `behave` has no "fail" (CCR-BR-108)<br>0.41 (2026-12-29): `scriptedAccessPolicy` and `scriptedRefusalList` exist (CCR-BR-107)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-21) |
+> | Change History | 0.58 (2026-12-31): `mount` of `Plugin.Runtime` (CCR-BR-172)<br>0.57 (2026-12-31): the operations have their places (ADR-BR-059) (CCR-BR-167)<br>0.56 (2026-12-30): BEH-BR-180: a fault is at work when `inject` returns (CCR-BR-159)<br>0.55 (2026-12-30): `ReplaceError` is gone (CCR-BR-158)<br>0.54 (2026-12-30): BEH-BR-177, 178: `TestHost` goes on by itself, `SteppedHost` is stepped (CCR-BR-157)<br>0.53 (2026-12-30): BEH-BR-178: a `TestHost` that goes on by itself, and a hint after one second (CCR-BR-156)<br>0.52 (2026-12-30): BEH-BR-177: `TestHost.layer` provides the host as `TestHost` too (CCR-BR-154)<br>0.51 (2026-12-30): checks 77 to 79 and 93 to 95 withdrawn, 80, 92 and 118 changed (CCR-BR-148)<br>0.50 (2026-12-30): BEH-BR-178: a test that steps nothing is told so (CCR-BR-146)<br>0.49 (2026-12-29): `interceptions`, `mandatoryInterceptions`, `interceptionCatalog`, `mandatoryInterceptionIds` (CCR-BR-136)<br>0.48 (2026-12-29): `TestHost.make` takes `requires` (CCR-BR-130)<br>0.47 (2026-12-29): Check 26: the interceptors of the host (CCR-BR-126)<br>0.46 (2026-12-29): Check 96: a stop right after the start (CCR-BR-125)<br>0.45 (2026-12-29): Check 119, `Plugin.define`; check 90 names both functions that make a definition (CCR-BR-124)<br>0.44 (2026-12-29): Checks 99 and 116: a plugin that does not start begins the undo (CCR-BR-122)<br>0.43 (2026-12-29): BEH-BR-180: a fault reaches the plugin whoever installed it, and one that met no plugin is a defect (CCR-BR-115); BEH-BR-183, 184: the checks follow the stop in two phases, the options of a stop, the event modes, the list of one realm, `Bridger.base` and the leases of contributions (CCR-BR-109 to 110, CCR-BR-116)<br>0.42 (2026-12-29): `scriptedCapabilityPolicy` and `memoryCallLog` exist; its `behave` has no "fail" (CCR-BR-108)<br>0.41 (2026-12-29): `scriptedAccessPolicy` and `scriptedRefusalList` exist (CCR-BR-107)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-21) |
 
 ---
 
@@ -399,7 +399,7 @@ REQUIREMENT: An injected fault MUST travel the same path as the real failure
 ```
 REQUIREMENT: A fault MUST reach the plugin of its id and realm in this host,
              whoever installed it: the test, a `reconcile`, a plugin through
-             `Bridger.Host`, or a parent through `Plugin.Runtime.install`,
+             `Bridger.Host`, or a parent through `Plugin.Runtime.mount`,
              whose child is named "<parent>/<child>" (CCR-BR-115). It MUST
              NOT change the definition, so that `reconcile` still finds the
              same definition the same (18 — Reconciliation and Confluence,
@@ -1045,7 +1045,7 @@ REQUIREMENT: The core test suite MUST also contain at least one test for each
                  ones; a throwing mandatory wrap fails the activation or
                  kills the call with the lease released (BEH-BR-260 to
                  BEH-BR-262).
-             70. `allowChildren: false` refuses `Plugin.Runtime.install`
+             70. `allowChildren: false` refuses `Plugin.Runtime.mount`
                  with `ChildNotAllowed`, registers nothing, writes no record
                  and publishes `child-refused`; a child cannot widen it; an
                  `AccessPolicy` denies listen, emit, contribute and child
@@ -1230,7 +1230,7 @@ REQUIREMENT: The core test suite MUST also contain at least one test for each
                  and a replace into `dormant`, export nothing and write no
                  record (BEH-BR-347, BEH-BR-349, BEH-BR-350, BEH-BR-351,
                  BEH-BR-352).
-             89. A child mounted by `Plugin.Runtime.install` under a sub-scope
+             89. A child mounted by `Plugin.Runtime.mount` under a sub-scope
                  of its parent's activation scope is removed when that
                  sub-scope closes, its dependents first, drained under
                  `drainTimeout` and revoked on expiry, never parked; the
@@ -1311,7 +1311,7 @@ REQUIREMENT: The core test suite MUST also contain at least one test for each
                  `Plugin.fromLayer`,
                  including one with `provides: []`, is assignable to
                  `Plugin.Any` and accepted by `install`, `replace`, group
-                 members, `Plugin.Runtime.install` and `DesiredPlugin.plugin`
+                 members, `Plugin.Runtime.mount` and `DesiredPlugin.plugin`
                  without a cast; an object literal not produced by
                  one of them is not assignable; neither adds a brand as a
                  property at run time (a compile-time test plus one run-time

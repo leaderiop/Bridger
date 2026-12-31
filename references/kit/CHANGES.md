@@ -72,6 +72,7 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `kit/behaviors/07-error-catalog.md`
 
+- 0.48 (2026-12-29): `GenerationDrainTimeout`; `DrainTimeout.stop`; `Conflict`, `ReplaceRolledBack`, `ServiceUnavailable`, `LeaseRevoked`, `LeaseTimeout`, `KeyMismatch`, `CleanupError`, `UndeclaredCallTimeUse` (CCR-KT-027) (CCR-BR-109, CCR-BR-110, CCR-BR-113, CCR-BR-116)
 - 0.47 (2026-12-29): `ResolutionRefused`: the reasons of core; `InvalidCallEntry`: what to give (CCR-KT-026)
 - 0.46 (2026-12-29): `ChildNotAllowed`: "undeclared child"; `AccessDenied` is not for a child; what mends a `PolicyMismatch` (CCR-KT-025)
 - 0.45 (2026-12-29): `IncompatibleContract`: `dependent` and `provider`; `ContributionUnavailable`: who raises it (CCR-KT-024)

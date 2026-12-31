@@ -14,7 +14,8 @@ import { checkNames, type Names } from "./internal/options.js"
 import { RuleMissing } from "./Errors.js"
 import { giveUp, holdingAs, holdingNothing, leasing, noLeases, reserve, revoke, type Reserved } from "./Lease.js"
 import { messagesOf } from "./Lifecycle.js"
-import { ActivePlugin, isOver, nameOf, type Activation, type Held, type HeldEvent, type Lease, type Owner } from "./Registration.js"
+import { ActivePlugin, isOver, nameOf, type Activation, type Held, type HeldEvent, type Lease, type Owner, type Registration } from "./Registration.js"
+import { listensTo } from "./Observation.js"
 import { hears } from "./Realm.js"
 import { DEFAULT } from "./Snapshot.js"
 import { identified } from "./Telemetry.js"
@@ -38,8 +39,8 @@ export interface EventKey<Args extends EventArgs, Result, E, Mode extends EventM
   readonly concurrency?: number
   readonly failure?: "settle" | "fail-fast"
   readonly realm?: (...args: Args) => string
-  /** Of a `check` event with `requiredFrom`: those plugins, and the error for the ones that are missing. */
-  readonly required?: { readonly from: RuleOptions["requiredFrom"]; readonly missing: (plugins: RuleMissing["plugins"]) => E }
+  /** Of a `check` event. */
+  readonly requiredFrom?: RuleOptions["requiredFrom"]
   readonly "~types"?: { readonly args: Types.Invariant<Args>; readonly result: Types.Invariant<Result>; readonly error: Types.Invariant<E> }
 }
 /** Of an event with a payload. */
@@ -81,11 +82,11 @@ export interface DescribedAnswer<Success extends AnySchema, Failure extends AnyS
 type AnySchema = Schema.Codec<unknown, unknown>
 type Described = Partial<Omit<DescribedOptions<AnySchema>, "realm"> & DescribedAnswer<AnySchema, AnySchema>>
 
-/** Of a rule that must not be passed over. */
+/** Of a rule without which the event makes no sense. */
 export interface RuleOptions {
   /**
-   * The ids of the plugins whose rule has to take part. While one of them has no listener that hears the dispatch, because it is not
-   * installed, waits, has failed or is `dormant`, `check` fails with `RuleMissing` and asks nobody. Without this a rule that is not there lets everything pass.
+   * The ids of the plugins whose rule has to take part. A plugin that is installed and lists the event in its `listens` is missed in any case; one of these also when
+   * nobody has installed it, or somebody has turned it off: `check` then fails with `RuleMissing` and asks nobody.
    */
   readonly requiredFrom: readonly [plugin: string, ...others: ReadonlyArray<string>]
 }
@@ -93,10 +94,8 @@ export interface RuleOptions {
 type OfRealm<Args extends EventArgs> = Pick<EventKey<Args, unknown, unknown>, "realm">
 const OF_REALM: Names<OfRealm<[]>> = { realm: true }
 const DESCRIBED: Names<Described> = { version: true, payload: true, digest: true, success: true, error: true }
-const RULE: Names<OfRealm<[]> & RuleOptions & Described> = { ...OF_REALM, ...DESCRIBED, requiredFrom: true }
-/** `required` is what `check` makes of its `requiredFrom`. */
 const KEY: Readonly<Record<EventMode, Readonly<Record<string, true>>>> = {
-  emit: OF_REALM, ask: OF_REALM, waterfall: OF_REALM, check: { ...OF_REALM, required: true }, parallel: { ...OF_REALM, concurrency: true, failure: true }
+  emit: OF_REALM, ask: OF_REALM, waterfall: OF_REALM, check: { ...OF_REALM, requiredFrom: true }, parallel: { ...OF_REALM, concurrency: true, failure: true }
 }
 /** Its schemas as they are compared, if it has any. */
 const describedBy = (id: string, { digest, error, payload, success, version }: Described): EventDescriptor | undefined => {
@@ -106,7 +105,7 @@ const describedBy = (id: string, { digest, error, payload, success, version }: D
   if (typeof found === "string") throw new Error(`event ${id}: ${found}`)
   return found
 }
-const declare = <Args extends EventArgs, Result, E, Mode extends EventMode>(id: string, mode: Mode, given: ParallelOptions & OfRealm<Args> & Pick<EventKey<Args, Result, E>, "required"> & Described = {}): EventKey<Args, Result, E, Mode> => {
+const declare = <Args extends EventArgs, Result, E, Mode extends EventMode>(id: string, mode: Mode, given: ParallelOptions & OfRealm<Args> & Pick<EventKey<Args, Result, E>, "requiredFrom"> & Described = {}): EventKey<Args, Result, E, Mode> => {
   checkNames(`event ${id}`, { ...KEY[mode], ...DESCRIBED }, given)
   const { digest: _digest, error: _error, payload: _payload, success: _success, version: _version, ...options } = given, described = describedBy(id, given)
   return Object.freeze({ ...options, id, mode, ...(described && { described }) })
@@ -126,18 +125,12 @@ function parallel<Args extends EventArgs, Result, E>(id: string, options?: Paral
   return declare(id, "parallel", options)
 }
 
-function check<Payload extends AnySchema, Failure extends AnySchema = typeof Schema.Never>(id: string, options: DescribedOptions<Payload> & DescribedError<Failure> & RuleOptions): EventKey<[payload: Payload["Type"]], unknown, Failure["Type"] | RuleMissing, "check">
-function check<Payload extends AnySchema, Failure extends AnySchema = typeof Schema.Never>(id: string, options: DescribedOptions<Payload> & DescribedError<Failure>): EventKey<[payload: Payload["Type"]], unknown, Failure["Type"], "check">
-function check<_Payload extends void = void, E = never>(id: string, options: RuleOptions): EventKey<[], unknown, E | RuleMissing, "check">
-function check<_Payload extends void = void, E = never>(id: string): EventKey<[], unknown, E, "check">
-function check<Payload, E = never>(id: string, options: RuleOptions & EventOptions<Payload>): EventKey<[payload: Payload], unknown, E | RuleMissing, "check">
-function check<Payload, E = never>(id: string, options?: EventOptions<Payload>): EventKey<[payload: Payload], unknown, E, "check">
-function check<Args extends EventArgs, E>(id: string, given: OfRealm<Args> & Partial<RuleOptions> & Described = {}): EventKey<Args, unknown, E | RuleMissing, "check"> {
-  checkNames(`event ${id}`, RULE, given)
-  const { requiredFrom: from, ...options } = given
-  if (from === undefined) return declare(id, "check", options)
-  if (from.length === 0) throw new Error(`event ${id}: requiredFrom must name a plugin`)
-  return declare<Args, unknown, E | RuleMissing, "check">(id, "check", { ...options, required: { from, missing: (plugins) => new RuleMissing({ event: id, plugins }) } })
+function check<Payload extends AnySchema, Failure extends AnySchema = typeof Schema.Never>(id: string, options: DescribedOptions<Payload> & DescribedError<Failure> & Partial<RuleOptions>): EventKey<[payload: Payload["Type"]], unknown, Failure["Type"], "check">
+function check<_Payload extends void = void, E = never>(id: string, options?: Partial<RuleOptions>): EventKey<[], unknown, E, "check">
+function check<Payload, E = never>(id: string, options?: Partial<RuleOptions> & EventOptions<Payload>): EventKey<[payload: Payload], unknown, E, "check">
+function check<Args extends EventArgs, E>(id: string, options: OfRealm<Args> & Partial<RuleOptions> & Described = {}): EventKey<Args, unknown, E, "check"> {
+  if (options.requiredFrom?.length === 0) throw new Error(`event ${id}: requiredFrom must name a plugin`)
+  return declare(id, "check", options)
 }
 
 function ask<Payload extends AnySchema, Success extends AnySchema, Failure extends AnySchema = typeof Schema.Never>(id: string, options: DescribedOptions<Payload> & DescribedAnswer<Success, Failure>): EventKey<[payload: Payload["Type"]], Option.Option<Success["Type"]>, Failure["Type"], "ask">
@@ -214,8 +207,11 @@ export interface EventBus {
   readonly emit: <Args extends EventArgs>(event: EventKey<Args, unknown, unknown, "emit">, ...args: NoInfer<Args>) => Effect.Effect<void>
   /** Every result, in the order of the listeners. */
   readonly parallel: <Args extends EventArgs, Result, E>(event: EventKey<Args, Result, E, "parallel">, ...args: NoInfer<Args>) => Effect.Effect<ReadonlyArray<Result>, E>
-  /** One after the other, up to the first that fails. With nobody to ask it succeeds, unless the event has `requiredFrom`. */
-  readonly check: <Args extends EventArgs, E>(event: EventKey<Args, unknown, E, "check">, ...args: NoInfer<Args>) => Effect.Effect<void, E>
+  /**
+   * One after the other, up to the first that fails. With nobody to ask it succeeds. It fails with `RuleMissing`, and asks nobody, while an installed plugin that lists the event in its
+   * `listens` does not hear it, as it has failed or waits, or one that `requiredFrom` names.
+   */
+  readonly check: <Args extends EventArgs, E>(event: EventKey<Args, unknown, E, "check">, ...args: NoInfer<Args>) => Effect.Effect<void, E | RuleMissing>
   /** One after the other, up to the first that answers with `Option.some`, or fails. `Option.none()` when nobody answers. */
   readonly ask: <Args extends EventArgs, Answer, E>(event: EventKey<Args, Option.Option<Answer>, E, "ask">, ...args: NoInfer<Args>) => Effect.Effect<Option.Option<Answer>, E>
   /** `post.pipe(events.waterfall(Posting, { invoiceId }))` runs `post` inside the listeners, the first outermost. `events.waterfall(...)(post)` is the same, and infers literals in `post`. */
@@ -229,7 +225,7 @@ interface Chain { readonly events: ReadonlyArray<string>; readonly listeners: Re
 const CurrentDispatchChain = Context.Reference<Chain>("@bridger/core/CurrentDispatchChain", { defaultValue: () => ({ events: [], listeners: [] }) })
 
 /** What the bus reads of a key that it does not have to call. */
-interface Declared extends EventIdentity { readonly mode: EventMode; readonly realm?: unknown; readonly required?: unknown }
+interface Declared extends EventIdentity { readonly mode: EventMode; readonly realm?: unknown; readonly requiredFrom?: unknown }
 interface Registered extends Held, ListenerOptions {
   readonly id: string
   readonly key: Declared
@@ -289,11 +285,14 @@ const heardUnderOtherKey = ({ key: { described, id }, owner }: Listener, other: 
   return new Error(described && other.described ? `event ${id}: ${who} listens for version ${described.version}, whose schemas do not fit those of version ${other.described.version}`
     : `event ${id} has two keys, which may differ in their payload: ${who} listens with another one than this; is a package bundled twice?`)
 }
+/** The plugin of a listener that was built with another version of the event, whose schemas do not fit. */
+const outdated = ({ key, owner }: Listener, dispatched: EventIdentity): RuleMissing["plugins"][number] | undefined => owner && key.described && dispatched.described && !isSameKey(key, dispatched)
+  ? { ...nameOf(owner.registration), state: "other-version", listensFor: key.described.version, dispatched: dispatched.described.version } : undefined
 /** Whether the listener hears a dispatch that concerns `realm`, or, when that is undefined, every realm. */
 const isConcerned = ({ owner }: Listener, realm: string | undefined) => hears(owner?.registration.realm.id ?? DEFAULT, realm)
 
 /** `scope` is that of the host: its end interrupts what `emit` started. */
-export const makeBus = ({ dispatched, drainTimeout, emitDepthCap, isRealm, link, listenerConcurrency, listenersUp, policy, scope, tell, unheard }: {
+export const makeBus = ({ dispatched, drainTimeout, emitDepthCap, isRealm, link, listenerConcurrency, listenersUp, policy, scope, silent, tell, unheard }: {
   readonly policy: AccessPolicyShape | undefined
   readonly link: HostLink
   /** Told of every `emit`, for the plugins that it wakes: they hear it once they run. */
@@ -308,6 +307,8 @@ export const makeBus = ({ dispatched, drainTimeout, emitDepthCap, isRealm, link,
   readonly tell: Tell
   /** The plugins named `id` that would hear what concerns `realm`, of which none listens, and why; or that there is none. */
   readonly unheard: (id: string, realm: string | undefined) => RuleMissing["plugins"]
+  /** The installed plugins whose rule has to be heard in what concerns `realm`, but for those that `has` one, and why it is not. */
+  readonly silent: (eventId: string, realm: string | undefined, has: (r: Registration) => boolean) => RuleMissing["plugins"]
 }): {
   readonly bus: EventBus
   /**
@@ -321,7 +322,7 @@ export const makeBus = ({ dispatched, drainTimeout, emitDepthCap, isRealm, link,
 
   /** The types say all this already, to whoever does not go around them. */
   const claim = (key: Declared, used: string, accepts: ReadonlyArray<EventMode>) => {
-    const { id, mode, realm, required } = key, ofRealm = realm !== undefined, hasRequired = required !== undefined, known = declared.get(id) ?? { mode, ofRealm, hasRequired }, first = known.mode
+    const { id, mode, realm, requiredFrom } = key, ofRealm = realm !== undefined, hasRequired = requiredFrom !== undefined, known = declared.get(id) ?? { mode, ofRealm, hasRequired }, first = known.mode
     if (!accepts.includes(mode) || first !== mode) throw new Error(`event ${id} is of mode "${first}", not for ${used}${first === mode ? "" : ` with a key of mode "${mode}"`}`)
     if (known.ofRealm !== ofRealm) throw new Error(`event ${id} has two keys, and only one says which realm it concerns`)
     if (known.hasRequired !== hasRequired) throw new Error(`event ${id} has two keys, and only one says whose rules it requires`)
@@ -365,6 +366,7 @@ export const makeBus = ({ dispatched, drainTimeout, emitDepthCap, isRealm, link,
     if (maxInFlight !== undefined && !isCount(maxInFlight)) throw new Error(`event ${key.id}: maxInFlight must be a positive integer`)
     yield* permitted(policy, { kind: "listen", event: key.id, style: used })
     const n = ++registered, owner = Option.getOrUndefined(yield* ActivePlugin)
+    if (owner && key.mode === "check" && !listensTo(owner.registration, key.id)) throw new Error(`event ${key.id}: plugin ${owner.registration.def.id} has a rule for it, and its definition does not say so: list the event in \`listens\`, or nobody would miss the rule when the plugin fails`)
     const listener = make({
       id: String(n), key, owner, priority, prepend, number: n, leases: new Set(), removed: false, inFlight: 0, overflow: 0, dropped: 0,
       ...(serialised && { serialised }), ...(maxInFlight !== undefined && { maxInFlight })
@@ -404,7 +406,8 @@ export const makeBus = ({ dispatched, drainTimeout, emitDepthCap, isRealm, link,
     if (mode !== "emit") yield* listenersUp(key.id, realm)
     const listeners = of(key.id).filter((listener) => isConcerned(listener, realm))
     // Without them a rule would not be asked, or an answer be missing. `emit` waits for nobody: there they only fail themselves.
-    if (mode !== "emit") refuseOtherKey(key, listeners)
+    // One that only has to be brought up to date is told of by `check` itself, with its plugin.
+    if (mode !== "emit") refuseOtherKey(key, mode === "check" ? listeners.filter((x) => !outdated(x, key)) : listeners)
     if (mode === "emit") yield* dispatched({ key, args, realm, annotations: dispatch.annotations, correlationId: dispatch.correlationId })
     return { dispatch, listeners, realm }
   })
@@ -479,10 +482,11 @@ export const makeBus = ({ dispatched, drainTimeout, emitDepthCap, isRealm, link,
     }),
     check: (event, ...args) => Effect.gen(function* () {
       const { dispatch, listeners: heard, realm } = yield* begin(event, "check", args), listeners = heard.filter(isOn(event))
-      if (event.required) {
-        const { from, missing } = event.required, plugins = from.flatMap((id) => listeners.some(({ owner }) => owner?.registration.def.id === id) ? [] : unheard(id, realm))
-        if (plugins.length > 0) return yield* Effect.fail(missing(plugins))
-      }
+      const has = (r: Registration) => heard.some(({ owner }) => owner?.registration === r)
+      const absent = [...heard.flatMap((x) => outdated(x, event) ?? []), ...silent(event.id, realm, has), ...(event.requiredFrom ?? []).flatMap((id) => heard.some(({ owner }) => owner?.registration.def.id === id) ? [] : unheard(id, realm))]
+      // One can be missed for two reasons.
+      const plugins = absent.filter((x, i) => absent.findIndex(({ id, realm }) => id === x.id && realm === x.realm) === i)
+      if (plugins.length > 0) return yield* new RuleMissing({ event: event.id, plugins })
       for (const listener of listeners) {
         const returned = yield* blamed(listener, invoke(dispatch, listener, () => listener.run(args)))
         // It may mean a refusal by it, such as `false`.

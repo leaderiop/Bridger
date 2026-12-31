@@ -1,11 +1,12 @@
 import { Schema, type Context } from "effect"
-import { providedBy, requiredBy } from "../Contract.js"
+import { providedBy, requiredBy, type EventIdentity } from "../Contract.js"
 import type { PluginManifest, Ref } from "./manifest.js"
 import { only } from "./only.js"
 
 /** What only its author knows of a plugin. The rest is in the definition, and its `config` too, unless you give another here. */
-export type ManifestDetails = Omit<PluginManifest, "manifestVersion" | "id" | "version" | "description" | "provides" | "requires" | "optional">
-const referenceOf = ({ key: serviceId }: Context.Key<unknown, unknown>, contract: ReturnType<typeof providedBy>): Ref => contract ? { serviceId, version: contract.version, methods: contract.methods } : { serviceId }
+export type ManifestDetails = Omit<PluginManifest, "manifestVersion" | "id" | "version" | "description" | "provides" | "requires" | "optional" | "listens" | "emits">
+const referenceOf = ({ key: serviceId }: Context.Key<unknown, unknown>, contract: ReturnType<typeof providedBy>): Ref => contract
+  ? { serviceId, version: contract.version, methods: contract.methods, ...(contract.schemas.length > 0 && { schemas: { version: contract.schemaVersion, methods: contract.schemas } }) } : { serviceId }
 const neededBy = (key: Context.Key<unknown, unknown>): Ref => {
   const needed = requiredBy(key)
   return { ...referenceOf(key, needed?.contract), ...only("range", needed?.range), ...(needed && needed.sometimes.length > 0 && { sometimes: needed.sometimes }) }
@@ -21,6 +22,8 @@ interface Described {
   readonly requires: ReadonlyArray<Context.Key<unknown, unknown>>
   readonly provides: ReadonlyArray<Context.Key<unknown, unknown>>
   readonly optional?: ReadonlyArray<Context.Key<unknown, unknown>>
+  readonly listens?: ReadonlyArray<EventIdentity>
+  readonly emits?: ReadonlyArray<EventIdentity>
   readonly meta?: { readonly version?: string; readonly digest?: string; readonly description?: string }
   readonly manifest?: PluginManifest
   readonly config?: Schema.Codec<unknown, unknown>
@@ -28,11 +31,12 @@ interface Described {
   readonly group?: ReadonlyArray<{ readonly plugin: { readonly id: string } }>
 }
 /** Not checked: it may lack a version, or have a detail that no manifest has. */
-export const manifestOf = ({ config, group, id, manifest, meta, optional = [], provides, requires, volatile }: Described, given: ManifestDetails): PluginManifest => {
+export const manifestOf = ({ config, emits = [], group, id, listens = [], manifest, meta, optional = [], provides, requires, volatile }: Described, given: ManifestDetails): PluginManifest => {
   const details = { ...manifest, ...given }
   return {
     ...(config && configOf(config, volatile)), ...(group && { mounts: group.map(({ plugin }) => plugin.id) }), ...details, manifestVersion: 1, id, version: meta?.version ?? "", ...only("description", meta?.description),
     provides: provides.map((key) => referenceOf(key, providedBy(key))), requires: requires.map(neededBy),
-    ...(optional.length > 0 && { optional: optional.map(neededBy) }), ...only("digest", given.digest ?? meta?.digest)
+    ...(optional.length > 0 && { optional: optional.map(neededBy) }), 
+    ...(listens.length > 0 && { listens: listens.map(({ id }) => id) }), ...(emits.length > 0 && { emits: emits.map(({ id }) => id) }), ...only("digest", given.digest ?? meta?.digest)
   }
 }

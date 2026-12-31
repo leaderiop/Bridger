@@ -2,7 +2,7 @@
 // key or a cause. Everything here is a Schema, so that a tool can decode what another process printed.
 import { Option, Schema, Tuple } from "effect"
 import { wellFormed } from "./internal/wellFormed.js"
-import { LazyTrigger, PluginManifest } from "./internal/manifest.js"
+import { LazyTrigger, MethodSchemas, PluginManifest } from "./internal/manifest.js"
 
 const Strings = Schema.Array(Schema.String)
 const Id = { id: Schema.String, realm: Schema.String }
@@ -53,7 +53,7 @@ const PluginFailure = Schema.Struct({
   /** "load": the code of a lazy plugin did not come, or is not what its manifest says. "build": the plugin's own code. "activation": the host could not set it up. "runtime": it broke while it ran. */
   phase: Schema.Literals(["load", "build", "activation", "runtime"]),
   /** What went wrong, for programs; `message` is for people and its text may change. */
-  code: Schema.Literals(["LoadFailed", "InvalidDefinition", "ManifestMismatch", "BuildFailed", "BuildTimeout", "UndeclaredAccess", "ConfigInvalid", "KeyMismatch", "InterceptionFailed", "ResolutionRefused", "NotProvided", "RuntimeFailed"]),
+  code: Schema.Literals(["LoadFailed", "InvalidDefinition", "ManifestMismatch", "BuildFailed", "BuildTimeout", "UndeclaredAccess", "ConfigInvalid", "KeyMismatch", "IncompatibleContract", "InterceptionFailed", "ResolutionRefused", "NotProvided", "RuntimeFailed"]),
   message: Schema.String
 })
 export type PluginFailure = typeof PluginFailure.Type
@@ -211,8 +211,6 @@ export const CloseReport = Schema.Struct({
 })
 export type CloseReport = typeof CloseReport.Type
 
-/** A JSON Schema of what goes over the wire, without titles, descriptions and examples. */
-const Shape = Schema.Struct({ schema: Schema.Json, definitions: Schema.JsonObject })
 /** What a contract says of its service, as plain data. */
 export const ContractDescriptor = Schema.Struct({
   serviceId: Schema.String,
@@ -223,11 +221,8 @@ export const ContractDescriptor = Schema.Struct({
   methods: Schema.Array(Schema.String),
   /** Of the methods that declare one, for whoever serves the contract to another host. */
   timeouts: Schema.Array(Schema.Struct({ method: Schema.String, millis: Schema.Finite })),
-  /**
-   * What each method takes and gives, once encoded, and a stable hash of that. Where two hashes differ, the shapes tell whether the
-   * later version only added to the earlier. A method that is missing here is not compared; one without shapes gave its own hash.
-   */
-  schemas: Schema.Array(Schema.Struct({ method: Schema.String, digest: Schema.String, shapes: Schema.optionalKey(Schema.Struct({ payload: Shape, success: Shape, error: Schema.optionalKey(Shape), stream: Schema.Boolean })) })),
+  /** A method that is missing here is not compared. */
+  schemas: Schema.Array(MethodSchemas),
   /** The version of the copy that `schemas` are from: above `version` for what `Contract.at` gives. */
   schemaVersion: Schema.String,
   /** It must not be served to another host, nor provided from one. */
@@ -263,7 +258,7 @@ export const PluginInspection = PluginSnapshot.mapMembers(Tuple.map(Schema.field
   interceptions: Schema.Array(Schema.Struct({ key: Schema.String, source: Schema.Literals(["host", "realm", "install", "inherited", "mandatory"]), id: Schema.optionalKey(Schema.String) })),
   /** Whether `reconfigure` or `install` gave it a configuration of its own, "caller", or it has that of the source. Never the value. */
   configFrom: ConfigOrigin,
-  /** What it has mounted with `Plugin.Runtime.install` and is still installed. */
+  /** What it has mounted with `Plugin.Runtime.mount` and is still installed. */
   children: Schema.Array(PluginId),
   /** What it listens to on the event bus. `dropped`: the calls it had no room for, ever. */
   listeners: Schema.Array(Schema.Struct({ event: Schema.String, id: Schema.String, priority: Schema.Finite, dropped: Schema.Natural })),

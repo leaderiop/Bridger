@@ -50,8 +50,8 @@ describe("BEH-BR-244: dormant", () => {
   it.effect("another plugin cannot mount one, nor install one", () => Effect.gen(function* () {
     const kid = lazily(service("kid", B, [])).plugin, seen: Array<unknown> = []
     const app = Plugin.fromLayer({ id: "app", requires: [], provides: [] }, () => Layer.effectDiscard(Effect.gen(function* () {
-      const { install } = yield* Plugin.Runtime
-      seen.push(yield* errorOf(Effect.scoped(install(untyped<Plugin.Any>(kid)))))
+      const { mount } = yield* Plugin.Runtime
+      seen.push(yield* errorOf(Effect.scoped(mount(untyped<Plugin.Any>(kid)))))
     })))
     yield* installed([app])
     expect(seen).toMatchObject([{ _tag: "InvalidDefinition", reason: "a child cannot be lazy" }])
@@ -59,9 +59,9 @@ describe("BEH-BR-244: dormant", () => {
   it.effect("a child may have a manifest, which knows it by its own name", () => Effect.gen(function* () {
     const kid = { ...service("kid", B, []), meta: { version: "1.0.0" } }, seen: Array<unknown> = []
     const app = Plugin.fromLayer({ id: "app", requires: [], provides: [] }, () => Layer.effectDiscard(Effect.gen(function* () {
-      const { install } = yield* Plugin.Runtime
-      for (const bad of [untyped<Plugin.Any>(lazily(kid, { manifest: untyped<Fields>({ provides: 1 }) }).plugin), { ...kid, manifest: manifestOf(kid, { id: "app/kid" }) }]) seen.push(yield* errorOf(Effect.scoped(install(bad))))
-      yield* install({ ...kid, manifest: manifestOf(kid) })
+      const { mount } = yield* Plugin.Runtime
+      for (const bad of [untyped<Plugin.Any>(lazily(kid, { manifest: untyped<Fields>({ provides: 1 }) }).plugin), { ...kid, manifest: manifestOf(kid, { id: "app/kid" }) }]) seen.push(yield* errorOf(Effect.scoped(mount(bad))))
+      yield* mount({ ...kid, manifest: manifestOf(kid) })
     }))), { host } = yield* installed([app])
     expect(seen).toMatchObject([{ reason: "manifest: provides is missing, or not what it should be" }, { reason: "manifest: id is not that of the definition" }])
     expect(yield* entry(host, "app/kid")).toMatchObject({ state: "active" })
@@ -433,24 +433,26 @@ describe("BEH-BR-251: the event that wakes a plugin", () => {
     expect(heard).toEqual([5])
   }))
   const May = Event.check<number, string>("test/may")
-  const ruling = (fields: Parameters<typeof lazily>[1] = {}) => lazily(Plugin.fromLayer({ id: "rule", requires: [Bridger.Events], provides: [] }, () => Layer.effectDiscard(Effect.flatMap(Bridger.Events, (events) => events.on(May, () => Effect.fail("no"))))), { manifest: { activation: [{ _tag: "OnEvent", eventId: "test/may" }] }, ...fields }).plugin
+  const ruling = (fields: Parameters<typeof lazily>[1] = {}) => lazily(Plugin.fromLayer({ id: "rule", requires: [Bridger.Events], provides: [], listens: [May] }, () => Layer.effectDiscard(Effect.flatMap(Bridger.Events, (events) => events.on(May, () => Effect.fail("no"))))), { manifest: { listens: [May.id], activation: [{ _tag: "OnEvent", eventId: "test/may" }] }, ...fields }).plugin
   it.effect("a rule that sleeps refuses the first dispatch as it does the next", () => Effect.gen(function* () {
     const { bus, host } = yield* hearing()
     yield* host.install(ruling())
     expect(yield* Effect.flip(bus.check(May, 1))).toBe("no")
     expect(yield* Effect.flip(bus.check(May, 1))).toBe("no")
   }))
-  it.effect("a rule that cannot start holds up nobody", () => Effect.gen(function* () {
+  it.effect("a rule that cannot start lets nothing pass, and holds up nobody", () => Effect.gen(function* () {
     const { bus, host } = yield* hearing()
     yield* host.install(ruling({ load: () => Effect.fail("gone") }))
-    yield* bus.check(May, 1)
+    expect(yield* Effect.flip(bus.check(May, 1))).toMatchObject({ _tag: "RuleMissing", plugins: [{ id: "rule", state: "failed" }] })
     expect(states(yield* host.snapshot)).toMatchObject({ rule: "failed" })
   }))
-  it.effect("a rule that can start only after the caller is passed over, with a warning", () => Effect.gen(function* () {
-    const { layer, lines } = logged(), { bus, host } = yield* hearing(), gated = lazily(Plugin.fromLayer({ id: "rule", requires: [Bridger.Events, A], provides: [] }, () => Layer.effectDiscard(Effect.flatMap(Bridger.Events, (events) => events.on(May, () => Effect.fail("no"))))), { manifest: { activation: [{ _tag: "OnEvent", eventId: "test/may" }] } })
+  it.effect("a rule that can start only after the caller refuses it, with a warning", () => Effect.gen(function* () {
+    const refused: Array<unknown> = [], { layer, lines } = logged(), { bus, host } = yield* hearing(), gated = lazily(Plugin.fromLayer({ id: "rule", requires: [Bridger.Events, A], provides: [], listens: [May] }, () => Layer.effectDiscard(Effect.flatMap(Bridger.Events, (events) => events.on(May, () => Effect.fail("no"))))), { manifest: { listens: [May.id], activation: [{ _tag: "OnEvent", eventId: "test/may" }] } })
     yield* host.install(gated.plugin)
     // The rule waits for the service whose build asks.
-    yield* host.install(Plugin.fromLayer({ id: "a", requires: [Bridger.Events], provides: [A] }, () => Layer.effect(A, Effect.flatMap(Bridger.Events, (events) => Effect.as(Effect.provide(Effect.orDie(events.check(May, 1)), layer), "a")))))
+    yield* host.install(Plugin.fromLayer({ id: "a", requires: [Bridger.Events], provides: [A] }, () => Layer.effect(A, Effect.flatMap(Bridger.Events, (events) => Effect.as(Effect.provide(Effect.catch(events.check(May, 1), (error) => Effect.sync(() => { refused.push(error) })), layer), "a")))))
+    // Unless it says that it can do without: then the rule comes up after it.
+    expect(refused).toMatchObject([{ _tag: "RuleMissing", plugins: [{ id: "rule" }] }])
     yield* host.requireActive(["a", "rule"])
     expect(lines.join()).toContain("plugin rule does not hear this dispatch of test/may")
     expect(yield* Effect.flip(bus.check(May, 1))).toBe("no")
@@ -587,8 +589,8 @@ describe("BEH-BR-252: an idle return", () => {
     expect(yield* at).toBe("dormant")
     const kids = yield* Deferred.make<void>()
     const app = lazily(Plugin.fromLayer({ id: "app", requires: [], provides: [A] }, () => Layer.effect(A, Effect.gen(function* () {
-      const { background, install } = yield* Plugin.Runtime
-      yield* background("kids", Effect.scoped(Effect.andThen(install(service("kid", B, [])), Deferred.await(kids))).pipe(Effect.ignore))
+      const { background, mount } = yield* Plugin.Runtime
+      yield* background("kids", Effect.scoped(Effect.andThen(mount(service("kid", B, [])), Deferred.await(kids))).pipe(Effect.ignore))
       return "a"
     }))), { idle: "10 seconds", manifest: { mounts: ["kid"] } }), up = Effect.map(entry(host, "app"), (x) => x?.state)
     yield* host.install(app.plugin)

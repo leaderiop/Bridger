@@ -65,10 +65,10 @@ it.effect("BEH-BR-074: nothing closes before all of it has drained, so all of it
 
 it.effect("BEH-BR-074, 125: a plugin with children is undone like any other: they are as they were, whatever they did", () => Effect.gen(function* () {
   const { host, runtime } = yield* parent, log: Array<string> = []
-  yield* (yield* runtime.install(service("kid", A, [], log))).requireActive()
-  yield* runtime.install(service("off", B, [], log), { disabled: true })
-  yield* runtime.install(service("waits", C, [Missing], log))
-  yield* Effect.exit((yield* runtime.install(broken("bad"))).requireActive())
+  yield* (yield* runtime.mount(service("kid", A, [], log))).requireActive()
+  yield* runtime.mount(service("off", B, [], log), { disabled: true })
+  yield* runtime.mount(service("waits", C, [Missing], log))
+  yield* Effect.exit((yield* runtime.mount(broken("bad"))).requireActive())
   const before = (yield* host.snapshot).plugins, seen = yield* recorder(host)
   expect(before).toHaveLength(5)
   // Only the parent is held.
@@ -87,7 +87,7 @@ it.effect("BEH-BR-074, 125: a plugin with children is undone like any other: the
 it.effect("BEH-BR-039, 074: a build that ends while what it needs, or its parent, only drains is not lost: it comes up when that is undone", () => Effect.gen(function* () {
   for (const [onDrainTimeout, ends] of [["abort", "before the limit"], ["abort", "after it"], ["park", "after it"]] as const) {
     const { host, runtime } = yield* parent, built = yield* Deferred.make<void>(), slow = (name: string, requires: Plugin.Keys): Plugin.Any => Plugin.fromLayer({ id: name, requires, provides: [] }, () => Layer.effectDiscard(Deferred.await(built)))
-    yield* runtime.install(slow("kid", []))
+    yield* runtime.mount(slow("kid", []))
     yield* host.install(slow("user", [D]), { onFailure: "report" })
     yield* holding(host, D, yield* Deferred.make<void>())
     yield* settle
@@ -247,7 +247,7 @@ it.effect("BEH-BR-088: whoever holds a plugin that drains is not left waiting fo
 
 it.effect("BEH-BR-074, 125: a child whose parent goes is not undone: it goes with it", () => Effect.gen(function* () {
   const { host, runtime } = yield* parent, gate = yield* Deferred.make<void>()
-  yield* (yield* runtime.install(service("kid", A, []))).requireActive()
+  yield* (yield* runtime.mount(service("kid", A, []))).requireActive()
   yield* holding(host, A, gate)
   yield* settle
   const restarting = yield* fork(host.plugin("app/kid").restart(abort)), removing = yield* fork(host.plugin("app").remove())
@@ -485,7 +485,7 @@ it.effect("INV-BR-005, BEH-BR-125: a build that fails waits for its child to clo
     const kid = Plugin.fromLayer({ id: "kid", requires: [...needs], provides: [B] }, () => Layer.effect(B, Effect.as(closes("kid"), "kid")))
     const app = Plugin.fromLayer({ id: "app", requires: [A], provides: [D] }, () => Layer.effect(D, Effect.gen(function* () {
       yield* closes("app")
-      yield* (yield* Plugin.Runtime).install(kid)
+      yield* (yield* Plugin.Runtime).mount(kid)
       yield* Deferred.await(gate)
       return yield* Effect.fail("unlucky")
     })))

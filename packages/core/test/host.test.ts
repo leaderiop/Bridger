@@ -334,7 +334,7 @@ it.effect("BEH-BR-098: a function is told the plugin with its realm, at the buil
     yield* realm.install(configured("p", seen))
     yield* host.awaitIdle({ everyRealm: true })
   }
-  yield* acme.install(Plugin.fromLayer({ id: "parent", requires: [], provides: [] }, () => Layer.effectDiscard(Effect.flatMap(Plugin.Runtime, ({ install }) => install(configured("kid", seen))))))
+  yield* acme.install(Plugin.fromLayer({ id: "parent", requires: [], provides: [] }, () => Layer.effectDiscard(Effect.flatMap(Plugin.Runtime, ({ mount }) => mount(configured("kid", seen))))))
   yield* host.awaitIdle({ everyRealm: true })
   expect(seen).toEqual([1, 2, 3, 4].map((port) => [port, "s3cret", true, "Some"]))
   // The check of a call reads for the same plugin as the build after it.

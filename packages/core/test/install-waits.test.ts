@@ -73,7 +73,7 @@ it.effect("BEH-BR-068: a plugin installs one that needs it, in its own build", (
 it.effect("BEH-BR-121: a mount does not wait for the child, which may need what its parent provides", () => Effect.gen(function* () {
   const { host } = yield* closable()
   yield* host.install(Plugin.define({ id: "boss", provides: { a: A } }, () => Effect.gen(function* () {
-    yield* (yield* Plugin.Runtime).install(service("kid", B, [A]))
+    yield* (yield* Plugin.Runtime).mount(service("kid", B, [A]))
     return { a: "boss" }
   })))
   yield* host.awaitIdle()

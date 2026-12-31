@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-BEH-16                                               |
-> | Revision       | 0.42                                                         |
+> | Revision       | 0.43                                                         |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.42 (2026-12-30): BEH-BR-141, 142: a rule is waited for while its plugin is on its way back (CCR-BR-160)<br>0.41 (2026-12-30): BEH-BR-141: a dispatch that waits for its listeners starts those that sleep (CCR-BR-159)<br>0.40 (2026-12-30): BEH-BR-142: a crash of a listener is told as one of its plugin (CCR-BR-158)<br>0.39 (2026-12-30): BEH-BR-138: an event may say its version and its schemas (CCR-BR-156)<br>0.38 (2026-12-30): BEH-BR-142: a rule returns nothing (CCR-BR-149)<br>0.37 (2026-12-30): decisions with `Proposals.decide` in place of hook points (CCR-BR-148)<br>0.36 (2026-12-30): BEH-BR-138, 141: a listener with another key fails alone under `emit` (CCR-BR-141)<br>0.35 (2026-12-29): BEH-BR-138: an unknown option is refused (CCR-BR-131)<br>0.34 (2026-12-29): BEH-BR-138, BEH-BR-142: `requiredFrom` of a `check` event (CCR-BR-129)<br>0.33 (2026-12-29): BEH-BR-140: among equals the application goes first, then plugins by id, whenever they started (CCR-BR-121)<br>0.32 (2026-12-29): BEH-BR-138: another key object of the same identifier is refused while somebody listens (CCR-BR-118)<br>0.31 (2026-12-29): BEH-BR-137 to 144: `check` and `ask` in place of `serial`; `observe` beside `around`, without roles; `realm` of an event (CCR-BR-111)<br>0.30 (2026-12-29): The `AccessPolicy` and `CurrentPlugin` exist (CCR-BR-107)<br>0.29 (2026-12-29): `OnEvent` triggers and held events exist (CCR-BR-106)<br>0.28 (2026-12-29): BEH-BR-137, 138, 141 and 143: one named payload, and one constructor for each dispatch mode (CCR-BR-077)<br>0.27 (2026-12-28): Source: `CodeContext.ts` (CCR-BR-070)<br>0.26 (2026-12-28): Source: `defineRealm` exists (CCR-BR-067)<br>0.25 (2026-12-28): BEH-BR-141 whose failure a removed listener is (CCR-BR-064)<br>0.24 (2026-12-28): BEH-BR-140: whether a listener may be called is decided in the step that takes its lease (CCR-BR-062)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-16) |
+> | Change History | 0.43 (2026-12-31): BEH-BR-138: `IncompatibleEvent`; BEH-BR-141, 142: a rule is part of the definition, and one that is installed is missed (CCR-BR-172)<br>0.42 (2026-12-30): BEH-BR-141, 142: a rule is waited for while its plugin is on its way back (CCR-BR-160)<br>0.41 (2026-12-30): BEH-BR-141: a dispatch that waits for its listeners starts those that sleep (CCR-BR-159)<br>0.40 (2026-12-30): BEH-BR-142: a crash of a listener is told as one of its plugin (CCR-BR-158)<br>0.39 (2026-12-30): BEH-BR-138: an event may say its version and its schemas (CCR-BR-156)<br>0.38 (2026-12-30): BEH-BR-142: a rule returns nothing (CCR-BR-149)<br>0.37 (2026-12-30): decisions with `Proposals.decide` in place of hook points (CCR-BR-148)<br>0.36 (2026-12-30): BEH-BR-138, 141: a listener with another key fails alone under `emit` (CCR-BR-141)<br>0.35 (2026-12-29): BEH-BR-138: an unknown option is refused (CCR-BR-131)<br>0.34 (2026-12-29): BEH-BR-138, BEH-BR-142: `requiredFrom` of a `check` event (CCR-BR-129)<br>0.33 (2026-12-29): BEH-BR-140: among equals the application goes first, then plugins by id, whenever they started (CCR-BR-121)<br>0.32 (2026-12-29): BEH-BR-138: another key object of the same identifier is refused while somebody listens (CCR-BR-118)<br>0.31 (2026-12-29): BEH-BR-137 to 144: `check` and `ask` in place of `serial`; `observe` beside `around`, without roles; `realm` of an event (CCR-BR-111)<br>0.30 (2026-12-29): The `AccessPolicy` and `CurrentPlugin` exist (CCR-BR-107)<br>0.29 (2026-12-29): `OnEvent` triggers and held events exist (CCR-BR-106)<br>0.28 (2026-12-29): BEH-BR-137, 138, 141 and 143: one named payload, and one constructor for each dispatch mode (CCR-BR-077)<br>0.27 (2026-12-28): Source: `CodeContext.ts` (CCR-BR-070)<br>0.26 (2026-12-28): Source: `defineRealm` exists (CCR-BR-067)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-16) |
 
 ---
 
@@ -135,7 +135,7 @@ interface EventKey<Args extends EventArgs, Result, E, Mode extends EventMode> {
   readonly concurrency?: number; readonly failure?: "settle" | "fail-fast"   // `parallel` keys only (BEH-BR-142)
   readonly realm?: (...args: Args) => string                               // the realm a dispatch concerns (BEH-BR-140)
   readonly described?: { readonly version: string; readonly schemas: MethodSchemas }   // from `version` and the schemas (26, BEH-BR-225)
-  readonly required?: { readonly from: readonly [string, ...string[]]; readonly missing: (plugins: RuleMissing["plugins"]) => E }   // `check` keys only, from `requiredFrom` (BEH-BR-142)
+  readonly requiredFrom?: readonly [string, ...string[]]                   // `check` keys only (BEH-BR-142)
 }
 
 const InvoicePosted = Event.emit<{ readonly invoiceId: string }>("billing/invoice-posted")
@@ -278,6 +278,17 @@ Packages that are released on their own each bring a copy of the key. That was
 always a defect, as nothing told whether the copies mean the same; the schemas tell it
 now. Either side may be the later one, and either may read an answer, so an answer
 may not differ at all.
+
+```
+REQUIREMENT: When a definition that is installed, replaced or enabled lists an event in `listens` or
+             `emits`, and another plugin of the host lists one of that identifier, in any realm, the two keys MUST be compared
+             as above when both are described. When they do not fit, the call MUST fail with
+             `IncompatibleEvent { id, realm, event, version, other, otherVersion }` and change nothing.
+             Of keys without schemas, and of a listener that no list names, only the bus can tell (CCR-BR-172).
+```
+
+Before that a plugin with an old copy of a key was installed without a word, and each dispatch of the plugin that owns the
+event then ended with a defect: whoever came last broke whoever was there.
 
 ## BEH-BR-139: Listener lifetime is the registering scope
 
@@ -552,8 +563,8 @@ removed (BEH-BR-140) has not failed: it is not reported as `listener-failed`
 REQUIREMENT: A `check`, `ask`, `parallel` or `waterfall` MUST apply the `OnEvent` triggers and
              then wait until each plugin that these name, and that would hear the event, is
              `active` or cannot be, before it takes the list of its listeners. It MUST
-             hold no event. One that can start only after the caller has ended MUST be passed
-             over with a warning (CCR-BR-159).
+             hold no event. For these a plugin names the event also by `listens` of its manifest (CCR-BR-172). One that can start only after the caller has ended MUST be passed
+             over with a warning (CCR-BR-159), but for a `check` it is missed (BEH-BR-142).
 ```
 
 Before CCR-BR-159 no dispatch waited, so a rule in a plugin that slept let the first action
@@ -604,9 +615,7 @@ REQUIREMENT: `Event.check` MUST accept the option `requiredFrom`, the ids of
              `InactivePlugin` (09, BEH-BR-081), as `{ id, realm, state:
              "active" }` when it runs and does not listen, or as `{ id,
              realm, state: "uninstalled" }`. The dispatch MUST wake
-             `dormant` plugins as any other (27, BEH-BR-251). The error of
-             such a key MUST include `RuleMissing`, and that of a key
-             without the option MUST NOT. An empty list MUST be refused when
+             `dormant` plugins as any other (27, BEH-BR-251). An empty list MUST be refused when
              the key is made, and for two key objects of one identifier, of
              which only one has the option, the bus MUST fail as it does for
              two modes (CCR-BR-129).
@@ -658,6 +667,26 @@ mistake in the rule, and the action does not happen. A type that hides the
 value, such as an explicit `Effect<void>` around `Array.push`, leads to the
 same defect: whoever writes the rule sees it at the first dispatch.
 
+```
+REQUIREMENT: `on` for a `check` event, called in the activation of a plugin whose
+             definition does not have the event in `listens`, MUST be a defect that says so. A dispatch
+             of `check` MUST run no listener and MUST fail with `RuleMissing`
+             while a plugin that lists the event, of a realm that hears the
+             dispatch, has no listener that hears it: it has
+             `failed`, waits, is off by the refusal list, or runs and has not
+             registered one. One that an operator has turned off, or that is being
+             removed, MUST NOT be missed. A listener whose key does not fit the one of the dispatch MUST be
+             in `plugins` with `state: "other-version"`, `listensFor` and `dispatched`.
+             The error type of every `check` MUST include `RuleMissing` (CCR-BR-172).
+```
+
+**Settled here (CCR-BR-172).** Until now a rule whose plugin had failed let everything pass, unless the
+owner of the event had thought of it. The host could not tell a rule that was never wanted from one that is
+broken, as only the build of a plugin says what it listens to. Now the definition says it. A plugin that is
+installed is wanted; whoever wants to go on without its rule turns it off, which leaves a record.
+**Rejected:** to miss a plugin only because an earlier run of it had listened, since a rule that fails at the first start
+has never been heard. **Known limit:** the rule of a child is not missed while its parent restarts, as the child is not installed then.
+
 **Settled here (CCR-BR-129).** A `check` nobody listens to succeeds: most
 rules are optional, and the owner of an event cannot know them. It does know
 the ones without which it must not go on, and names them on the key, next to
@@ -684,7 +713,7 @@ REQUIREMENT: A `check`, `ask`, `parallel` or `waterfall` MUST also wait for each
 ```
 
 Before that a rule let everything pass between the stop of its plugin and the next start, and nobody
-heard of it. A plugin that has failed is still not missed, unless the event names it in `requiredFrom`.
+heard of it.
 
 ## BEH-BR-143: waterfall composes around listeners
 

@@ -15,7 +15,7 @@ const parent = (build: Build, log: Array<string> = [], more: Partial<Plugin.Any>
     yield* build(yield* Plugin.Runtime)
     return "app"
   }))), ...more })
-const mounting = (...children: ReadonlyArray<Plugin.Any>) => (runtime: Plugin.RuntimeShape) => Effect.forEach(children, (child) => runtime.install(child), { discard: true })
+const mounting = (...children: ReadonlyArray<Plugin.Any>) => (runtime: Plugin.RuntimeShape) => Effect.forEach(children, (child) => runtime.mount(child), { discard: true })
 /** An active parent's runtime, for mounts that come after its build. */
 const running = (more: ReadonlyArray<Plugin.Any> = [], options?: Bridger.BridgerOptions, log: Array<string> = []) => Effect.gen(function* () {
   let runtime!: Plugin.RuntimeShape
@@ -25,7 +25,7 @@ const running = (more: ReadonlyArray<Plugin.Any> = [], options?: Bridger.Bridger
 /** Mounts a child in a scope of its own; `end` closes that. */
 const mounted = (runtime: Plugin.RuntimeShape, child: Plugin.Any, options?: Plugin.MountOptions) => Effect.gen(function* () {
   const scope = yield* Scope.make()
-  return { handle: yield* Scope.provide(runtime.install(child, options), scope), end: Scope.close(scope, Exit.void) }
+  return { handle: yield* Scope.provide(runtime.mount(child, options), scope), end: Scope.close(scope, Exit.void) }
 })
 const slow = <E = never>(name: string, until: Deferred.Deferred<void, E>, requires: Plugin.Keys = []): Plugin.Any => ({ ...Plugin.fromLayer({ id: name, requires: [], provides: [] }, () => Layer.effectDiscard(Deferred.await(until))), requires })
 const context = { actor: { id: "ada", kind: "user" as const, display: "Ada" }, reason: "not needed", correlationId: "req-9" }
@@ -54,7 +54,7 @@ it.effect("BEH-BR-122: a child is configured under its full name, or by its pare
   const seen: Array<string> = []
   const asked: Array<string> = []
   const kid = (name: string) => Plugin.fromLayer({ id: name, requires: [], provides: [], config: Schema.String }, () => Layer.effectDiscard(Effect.map(Plugin.Config<string>(), ({ config: value }) => { seen.push(value) })))
-  const { host } = yield* installed([parent((runtime) => Effect.andThen(runtime.install(kid("one")), Effect.andThen(runtime.install(kid("two"), { config: "given" }), runtime.install(kid("three"), { disabled: true }))))], { config: ({ id }) => Effect.sync(() => { asked.push(id); return `from ${id}` }) })
+  const { host } = yield* installed([parent((runtime) => Effect.andThen(runtime.mount(kid("one")), Effect.andThen(runtime.mount(kid("two"), { config: "given" }), runtime.mount(kid("three"), { disabled: true }))))], { config: ({ id }) => Effect.sync(() => { asked.push(id); return `from ${id}` }) })
   expect(seen.toSorted()).toEqual(["from app/one", "given"])
   expect(asked).toEqual(["app/one"])
   expect(states(yield* host.snapshot)).toMatchObject({ "app/three": "disabled" })
@@ -80,7 +80,7 @@ it.effect("BEH-BR-124: a child that uses its parent's services waits until they 
   const log: Array<string> = []
   const until = yield* Deferred.make<void>()
   const { host } = yield* closable()
-  yield* host.install(parent((runtime) => Effect.andThen(runtime.install(service("kid", A, [D], log)), Deferred.await(until)), log), { onFailure: "report" })
+  yield* host.install(parent((runtime) => Effect.andThen(runtime.mount(service("kid", A, [D], log)), Deferred.await(until)), log), { onFailure: "report" })
   yield* settle
   expect(yield* host.snapshot).toMatchObject({ plugins: [{ state: "starting" }, { id: "app/kid", state: "waiting", missingServiceIds: ["test/D"] }] })
   yield* Deferred.succeed(until, undefined)
@@ -109,10 +109,10 @@ it.effect("BEH-BR-125: every new start mounts afresh, whatever had become of the
 
 it.effect("BEH-BR-121: a child is checked like any plugin, and a refused one leaves nothing behind", () => Effect.gen(function* () {
   const { host, runtime } = yield* running([service("a", A, [])])
-  yield* runtime.install(service("kid", B, []))
+  yield* runtime.mount(service("kid", B, []))
   yield* host.awaitIdle()
   const before = yield* host.snapshot
-  const refused = (child: Plugin.Any) => Effect.flip(runtime.install(child))
+  const refused = (child: Plugin.Any) => Effect.flip(runtime.mount(child))
   expect(yield* refused(service("", C, []))).toMatchObject({ _tag: "InvalidDefinition" })
   expect(yield* refused(service("kid", C, []))).toMatchObject({ _tag: "DuplicatePlugin", ...id("app/kid") })
   expect(yield* refused(service("other", A, []))).toMatchObject({ _tag: "DuplicateProvider", provider: id("a") })
@@ -123,7 +123,7 @@ it.effect("BEH-BR-121: a child is checked like any plugin, and a refused one lea
 
 it.effect("BEH-BR-121: a child that closes a cycle is refused; the path begins with it", () => Effect.gen(function* () {
   const { host, runtime } = yield* running([service("a", A, [B])])
-  expect(yield* Effect.flip(runtime.install(service("kid", B, [A])))).toMatchObject({ _tag: "DependencyCycle", path: [id("app/kid"), id("a")] })
+  expect(yield* Effect.flip(runtime.mount(service("kid", B, [A])))).toMatchObject({ _tag: "DependencyCycle", path: [id("app/kid"), id("a")] })
   expect(states(yield* host.snapshot)).toEqual({ app: "active", a: "waiting" })
 }))
 it.effect("BEH-BR-121, 052: a plugin cannot be replaced by one that uses a child of a user of it", () => Effect.gen(function* () {
@@ -134,7 +134,7 @@ it.effect("BEH-BR-121, 052: a plugin cannot be replaced by one that uses a child
 it.effect("BEH-BR-121: a parent that stops, has failed or has ended mounts nothing more", () => Effect.gen(function* () {
   const { close, host, runtime } = yield* running()
   const until = yield* Deferred.make<void>()
-  const late = Effect.flip(runtime.install(service("late", A, [])))
+  const late = Effect.flip(runtime.mount(service("late", A, [])))
   yield* holding(host, D, until)
   yield* settle
   yield* fork(host.plugin("app").restart())
@@ -159,7 +159,7 @@ it.effect("BEH-BR-121: a parent that stops, has failed or has ended mounts nothi
   yield* holding(again.host, D, yield* Deferred.make<void>())
   yield* settle
   yield* again.runtime.reportFailure(Cause.empty)
-  expect(yield* Effect.flip(again.runtime.install(service("late", A, [])))).toMatchObject({ pending: "runtime-failure" })
+  expect(yield* Effect.flip(again.runtime.mount(service("late", A, [])))).toMatchObject({ pending: "runtime-failure" })
 }))
 
 // ---- the scope of a mount
@@ -295,7 +295,7 @@ it.effect("BEH-BR-073: calls that wait for a child's removal are decided by it: 
 
 it.effect("BEH-BR-073, 047: a remove that waits for a child's removal is told what the child leaked", () => Effect.gen(function* () {
   const { host, runtime } = yield* running()
-  const first = yield* runtime.install(service("kid", A, [], [], Effect.die("disk full")))
+  const first = yield* runtime.mount(service("kid", A, [], [], Effect.die("disk full")))
   yield* first.requireActive()
   const until = yield* Deferred.make<void>()
   yield* holding(host, A, until)
@@ -306,7 +306,7 @@ it.effect("BEH-BR-073, 047: a remove that waits for a child's removal is told wh
   expect(failureOf(yield* Fiber.join(removing))).toMatchObject({ _tag: "CleanupError", ...id("app/kid"), causes: [{ message: "disk full" }] })
   expect(states(yield* host.snapshot)).toEqual({ app: "active" })
   // The same when the stop was its own.
-  const second = yield* runtime.install(service("kid", A, [], [], Effect.die("disk full")))
+  const second = yield* runtime.mount(service("kid", A, [], [], Effect.die("disk full")))
   yield* second.requireActive()
   const released = yield* Deferred.make<void>()
   yield* holding(host, A, released)
@@ -404,7 +404,7 @@ it.effect("BEH-BR-121, 125: a child whose removal waits for the stop of another 
 it.effect("BEH-BR-126: unmount removes a child of this run, once, and says for whom", () => Effect.gen(function* () {
   const { records, wired } = audit()
   const { close, host, runtime } = yield* running([service("other", C, []), service("user", B, [A])]).pipe(wired)
-  const kid = yield* runtime.install(service("kid", A, []))
+  const kid = yield* runtime.mount(service("kid", A, []))
   yield* host.awaitIdle()
   yield* settle
   const before = records.length
@@ -420,7 +420,7 @@ it.effect("BEH-BR-126: unmount removes a child of this run, once, and says for w
   expect(asked).toMatchObject({ operation: "unmount-requested", phase: "system", target: id("app/kid"), actor: { id: "bridger:system" }, requestedBy: { actor: context.actor, reason: "not needed" }, correlationId: "req-9", causationId: the(records.find((r) => r.target?.id === "app/kid")).recordId })
   expect(stops.map((r) => [told(r), r.causationId, r.correlationId])).toEqual([["system-stop user >waiting", the(asked).recordId, "req-9"], ["system-stop app/kid", the(asked).recordId, "req-9"]])
   // The next of its name is not the one that this handle speaks for.
-  yield* runtime.install(service("kid", A, []))
+  yield* runtime.mount(service("kid", A, []))
   const after = records.length
   expect(yield* Effect.flip(kid.unmount({ context }))).toMatchObject({ _tag: "UnknownPlugin", ...id("app/kid") })
   expect(records.length).toBe(after)
@@ -451,7 +451,7 @@ it.effect("BEH-BR-121, 047: a leak of a child fails its unmount, is acknowledged
     const { records, wired } = audit()
     const { host, runtime } = yield* running().pipe(wired)
     const leaky = service("kid", A, [], [], Effect.die("disk full"))
-    const kid = yield* runtime.install(leaky)
+    const kid = yield* runtime.mount(leaky)
     yield* kid.requireActive()
     const seen = yield* recorder(host)
     expect(yield* Effect.flip(kid.unmount({ context }))).toMatchObject({ _tag: "CleanupError", ...id("app/kid"), causes: [{ message: "disk full" }] })
@@ -463,7 +463,7 @@ it.effect("BEH-BR-121, 047: a leak of a child fails its unmount, is acknowledged
     expect(leak).not.toHaveProperty("after")
     expect(lines.some((l) => /^Warn.*app\/kid.*disk full/.test(l))).toBe(true)
     // One that had leaked before is met, not closed again.
-    yield* (yield* runtime.install(leaky)).requireActive()
+    yield* (yield* runtime.mount(leaky)).requireActive()
     expect(yield* Effect.flip(host.plugin("app/kid").remove())).toMatchObject({ _tag: "CleanupError" })
     expect(yield* entry(host, "app/kid")).toMatchObject({ state: "failed" })
     yield* host.plugin("app").remove()
@@ -477,7 +477,7 @@ it.effect("BEH-BR-121, 047: a leak of a child fails its unmount, is acknowledged
 // ---- the parent's stop
 it.effect("BEH-BR-125: a child parked by its parent's stop can only go on: its removal, or the parent's", () => Effect.gen(function* () {
   const { host, runtime } = yield* running([], { timeouts: { drain: "1 second" } })
-  yield* (yield* runtime.install(service("kid", A, []))).requireActive()
+  yield* (yield* runtime.mount(service("kid", A, []))).requireActive()
   const until = yield* Deferred.make<void>()
   yield* holding(host, A, until)
   yield* settle
@@ -496,7 +496,7 @@ it.effect("BEH-BR-125: a child parked by its parent's stop can only go on: its r
 
 it.effect("BEH-BR-125: that a child can only go on is told before what is wrong with the call", () => Effect.gen(function* () {
   const { host, runtime } = yield* running([], { timeouts: { drain: "1 second" } })
-  yield* (yield* runtime.install({ ...service("kid", A, []), config: Schema.String }, { config: "x" })).requireActive()
+  yield* (yield* runtime.mount({ ...service("kid", A, []), config: Schema.String }, { config: "x" })).requireActive()
   const until = yield* Deferred.make<void>()
   yield* holding(host, A, until)
   yield* settle
@@ -510,11 +510,11 @@ it.effect("BEH-BR-125: that a child can only go on is told before what is wrong 
 class Extra extends Context.Service<Extra, string>()("test/Extra") {}
 it.effect("BEH-BR-074, 125: an abort brings back every child with the parent, but one that was removed before", () => Effect.gen(function* () {
   const log: Array<string> = [], { host, runtime } = yield* running([], { timeouts: { drain: "1 second" } })
-  yield* (yield* runtime.install(service("gone", Extra, []))).requireActive()
+  yield* (yield* runtime.mount(service("gone", Extra, []))).requireActive()
   yield* host.plugin("app/gone").remove()
-  yield* (yield* runtime.install(service("kid", A, []))).requireActive()
-  yield* runtime.install(service("waits", B, [C]))
-  yield* (yield* runtime.install(service("slow", Extra, [], log, Effect.sleep("1 minute")))).requireActive()
+  yield* (yield* runtime.mount(service("kid", A, []))).requireActive()
+  yield* runtime.mount(service("waits", B, [C]))
+  yield* (yield* runtime.mount(service("slow", Extra, [], log, Effect.sleep("1 minute")))).requireActive()
   const until = yield* Deferred.make<void>(), before = (yield* host.snapshot).plugins
   yield* holding(host, A, until)
   yield* settle
@@ -525,16 +525,16 @@ it.effect("BEH-BR-074, 125: an abort brings back every child with the parent, bu
   expect(yield* Effect.flip(host.plugin("app/waits").disable())).toMatchObject({ _tag: "Conflict", ...id("app/waits"), pending: "remove" })
   yield* host.plugin("app").abort()
   expect([(yield* host.snapshot).plugins, log]).toEqual([before, []])
-  yield* runtime.install(service("more", C, []))
+  yield* runtime.mount(service("more", C, []))
   expect(states(yield* host.awaitIdle())).toEqual({ app: "active", "app/kid": "active", "app/waits": "active", "app/slow": "active", "app/more": "active" })
   yield* Deferred.succeed(until, undefined)
 }))
 
 it.effect("BEH-BR-074, 125: a child that could start waits for its parent to come back, and one that ends meanwhile stays what it is", () => Effect.gen(function* () {
   const { host, runtime } = yield* running([service("c", C, [])], { timeouts: { drain: "1 second" } })
-  yield* (yield* runtime.install(service("kid", A, []))).requireActive()
-  yield* (yield* runtime.install(service("own", B, [], [], Effect.sleep("400 millis")))).requireActive()
-  yield* runtime.install(service("waits", Extra, [C]), { disabled: true })
+  yield* (yield* runtime.mount(service("kid", A, []))).requireActive()
+  yield* (yield* runtime.mount(service("own", B, [], [], Effect.sleep("400 millis")))).requireActive()
+  yield* runtime.mount(service("waits", Extra, [C]), { disabled: true })
   yield* host.plugin("c").disable()
   yield* host.plugin("app/waits").enable({ onFailure: "report" })
   yield* holding(host, A, yield* Deferred.make<void>())
@@ -552,7 +552,7 @@ it.effect("BEH-BR-074, 125: a child that could start waits for its parent to com
 it.effect("BEH-BR-039, 125: a child that is being built when its parent stops is never up", () => Effect.gen(function* () {
   const { records, wired } = audit(), until = yield* Deferred.make<void>()
   const { host, runtime } = yield* running().pipe(wired)
-  yield* runtime.install(slow("kid", until))
+  yield* runtime.mount(slow("kid", until))
   yield* settle
   const seen = yield* recorder(host), removing = yield* fork(host.plugin("app").remove())
   yield* Deferred.succeed(until, undefined)
@@ -567,7 +567,7 @@ it.effect("BEH-BR-039, 125: a child that is being built when its parent stops is
 it.effect("BEH-BR-039, 073, 125: a child's build that an operation waits for is discarded for that one, though its parent stops too", () => Effect.gen(function* () {
   const until = yield* Deferred.make<void>()
   const { host, runtime } = yield* running()
-  yield* runtime.install(slow("kid", until))
+  yield* runtime.mount(slow("kid", until))
   yield* settle
   const disabling = yield* fork(host.plugin("app/kid").disable()), removing = yield* fork(host.plugin("app").remove()), seen = yield* recorder(host)
   yield* Deferred.succeed(until, undefined)
@@ -582,7 +582,7 @@ it.effect("BEH-BR-125, 190: a child whose build failed before its parent began t
   const { records, wired } = audit(), until = yield* Deferred.make<void>()
   const { host, runtime } = yield* running().pipe(wired)
   // Not one that fails: Effect closes its layers as part of the build.
-  yield* runtime.install({ ...broken("kid"), build: Layer.effectDiscard(Effect.gen(function* () {
+  yield* runtime.mount({ ...broken("kid"), build: Layer.effectDiscard(Effect.gen(function* () {
     yield* Effect.addFinalizer(() => Deferred.await(until))
     yield* (yield* Plugin.Runtime).reportFailure(Cause.fail("broken"))
   })) })
@@ -625,7 +625,7 @@ it.effect("BEH-BR-074, 125: an abort of a provider brings back a child whose par
 it.effect("BEH-BR-080, 125: the parent's stop ends an operation parked on a child, under its own limits", () => Effect.gen(function* () {
   const log: Array<string> = [], { records, wired } = audit()
   const { host, runtime } = yield* running([], {}, log).pipe(wired)
-  yield* (yield* runtime.install(service("kid", A, [], log))).requireActive()
+  yield* (yield* runtime.mount(service("kid", A, [], log))).requireActive()
   yield* holding(host, A, yield* Deferred.make<void>(), log)
   yield* settle
   yield* fork(host.plugin("app/kid").restart({ drain: "1 second", onDrainTimeout: "park" }))
@@ -651,7 +651,7 @@ it.effect("BEH-BR-121, 125: children of a build that fails go before it closes, 
     const outer = Layer.effectDiscard(Effect.map(Effect.scope, (x) => { scope = x }))
     yield* host.install({ ...parent(() => Effect.void), build: Layer.effect(D, Effect.gen(function* () {
       const runtime = yield* Plugin.Runtime
-      yield* Scope.provide(Effect.andThen(Effect.addFinalizer(() => Effect.sync(() => { log.push("app closed") })), runtime.install(service("kid", A, [], log))), scope)
+      yield* Scope.provide(Effect.andThen(Effect.addFinalizer(() => Effect.sync(() => { log.push("app closed") })), runtime.mount(service("kid", A, [], log))), scope)
       yield* Deferred.await(until)
       return "app"
     })).pipe(Layer.provide(outer)) }, { onFailure: "report" })
@@ -673,7 +673,7 @@ it.effect("BEH-BR-074, 125: a child whose cleanup is being tried again goes afte
   let tries = 0
   const until = yield* Deferred.make<void>(), log: Array<string> = []
   const { host, runtime } = yield* running([], {}, log)
-  yield* (yield* runtime.install(service("kid", A, [], log, Effect.suspend(() => ++tries === 1 ? Effect.die("busy") : Deferred.await(until))))).requireActive()
+  yield* (yield* runtime.mount(service("kid", A, [], log, Effect.suspend(() => ++tries === 1 ? Effect.die("busy") : Deferred.await(until))))).requireActive()
   yield* Effect.exit(host.plugin("app/kid").remove())
   const again = yield* fork(host.plugin("app/kid").retryCleanup()), removing = yield* fork(host.plugin("app").remove())
   expect(states(yield* host.snapshot)).toEqual({ app: "stopping", "app/kid": "failed" })
@@ -703,7 +703,7 @@ it.effect("BEH-BR-122, 125: children have children, and all of them go from the 
   const log: Array<string> = []
   const middle: Plugin.Any = { ...parent(mounting(service("leaf", A, [], log)), log), id: "mid", provides: [C], build: Layer.effect(C, Effect.gen(function* () {
     yield* Effect.addFinalizer(() => Effect.sync(() => { log.push("mid closed") }))
-    yield* (yield* Plugin.Runtime).install(service("leaf", A, [], log))
+    yield* (yield* Plugin.Runtime).mount(service("leaf", A, [], log))
     return "mid"
   })) }
   const { host } = yield* installed([parent(mounting(middle), log)])
@@ -723,7 +723,7 @@ it.effect("BEH-BR-088: whoever uses a child cannot wait for its parent to stop",
 it.effect("BEH-BR-105, 121: a closing host stops children first, keeps their leaks, and whoever waits for a child is told", () => Effect.gen(function* () {
   const log: Array<string> = []
   const { host, runtime } = yield* running([], { timeouts: { drain: "1 second", shutdown: "6 seconds" } }, log)
-  yield* (yield* runtime.install(service("bad", B, [], log, Effect.die("stuck")))).requireActive()
+  yield* (yield* runtime.mount(service("bad", B, [], log, Effect.die("stuck")))).requireActive()
   const { end, handle } = yield* mounted(runtime, service("kid", A, [], log))
   yield* handle.requireActive()
   yield* holding(host, A, yield* Deferred.make<void>(), log)
@@ -750,7 +750,7 @@ it.effect("BEH-BR-107, 121: a close takes over the removals that run, under its 
   yield* handle.requireActive()
   yield* host.install({ ...parent(() => Effect.void), id: "other", provides: [], build: Layer.effectDiscard(Effect.gen(function* () {
     const own = yield* Plugin.Runtime
-    yield* Scope.provide(Effect.andThen(own.install(service("inner", B, [], log)), Effect.addFinalizer(() => Effect.sync(() => { log.push("other closed") }))), scope)
+    yield* Scope.provide(Effect.andThen(own.mount(service("inner", B, [], log)), Effect.addFinalizer(() => Effect.sync(() => { log.push("other closed") }))), scope)
     yield* Deferred.await(over)
     yield* own.reportFailure(Cause.fail("broken"))
   })).pipe(Layer.provide(Layer.effectDiscard(Effect.map(Effect.scope, (x) => { scope = x })))) }, { onFailure: "report" })
@@ -778,7 +778,7 @@ it.effect("BEH-BR-105, 126: while the host closes no removal of a child begins, 
   yield* host.install(parent(mounting(service("bad", B, [], [], Effect.die("stuck")))))
   yield* host.install({ ...parent(() => Effect.void), id: "other", provides: [], build: Layer.effectDiscard(Effect.gen(function* () {
     const own = yield* Plugin.Runtime
-    const kid = yield* own.install(service("kid", A, []))
+    const kid = yield* own.mount(service("kid", A, []))
     yield* Deferred.await(go)
     yield* kid.unmount({ context })
   })) }, { onFailure: "report" })
@@ -814,13 +814,13 @@ it.effect("BEH-BR-124: a build that has failed gives its place back before its c
   let until = yield* Deferred.make<void>()
   const { host } = yield* closable({ limits: { concurrency: 1 } })
   const kid = { ...parent(() => Effect.void), id: "kid", provides: [], build: Layer.effectDiscard(Effect.gen(function* () {
-    yield* (yield* (yield* Plugin.Runtime).install(service("grand", B, [C]))).requireActive()
+    yield* (yield* (yield* Plugin.Runtime).mount(service("grand", B, [C]))).requireActive()
   })) }
   // The child goes while the layer that failed closes, or before the host closes what a build that had reported a failure left.
   for (const fails of [true, false]) {
     yield* host.install({ ...parent(() => Effect.void), build: Layer.effect(D, Effect.gen(function* () {
       const runtime = yield* Plugin.Runtime
-      yield* Effect.exit((yield* runtime.install(kid)).requireActive({ timeout: "1 second" }))
+      yield* Effect.exit((yield* runtime.mount(kid)).requireActive({ timeout: "1 second" }))
       if (fails) return yield* Effect.fail("broken")
       yield* runtime.reportFailure(Cause.fail("broken"))
       return "app"
@@ -840,7 +840,7 @@ it.effect("BEH-BR-124: a build that waits for a child gives its place to others,
   const log: Array<string> = [], first = yield* Deferred.make<void>(), second = yield* Deferred.make<void>()
   const { host } = yield* closable({ limits: { concurrency: 1 } })
   yield* host.install(parent((runtime) => Effect.gen(function* () {
-    const kid = yield* runtime.install(slow("kid", first))
+    const kid = yield* runtime.mount(slow("kid", first))
     log.push("waits")
     yield* kid.requireActive()
     log.push("goes on")
@@ -868,7 +868,7 @@ it.effect("BEH-BR-124: a build that still waits for one child does not take its 
   const { host } = yield* closable({ limits: { concurrency: 2 } })
   yield* host.install(rising("late", C, Deferred.await(until)), { onFailure: "report" })
   yield* host.install(parent((runtime) => Effect.gen(function* () {
-    const kids = [yield* runtime.install(service("one", A, [])), yield* runtime.install(service("two", B, [C]))]
+    const kids = [yield* runtime.mount(service("one", A, [])), yield* runtime.mount(service("two", B, [C]))]
     yield* Effect.forEach(kids, (kid) => Effect.andThen(kid.requireActive(), Effect.sync(() => { log.push(kid.id) })), { concurrency: "unbounded" })
   })), { onFailure: "report" })
   yield* settle
@@ -882,7 +882,7 @@ it.effect("BEH-BR-124: a build that still waits for one child does not take its 
 it.effect("BEH-BR-124: a build that is over while it waits for its place takes none", () => Effect.gen(function* () {
   const kid = yield* Deferred.make<void>(), other = yield* Deferred.make<void>()
   const { host } = yield* closable({ timeouts: { build: "10 seconds" }, limits: { concurrency: 1 } })
-  yield* host.install(parent((runtime) => Effect.flatMap(runtime.install(slow("kid", kid)), (one) => one.requireActive())), { onFailure: "report" })
+  yield* host.install(parent((runtime) => Effect.flatMap(runtime.mount(slow("kid", kid)), (one) => one.requireActive())), { onFailure: "report" })
   yield* settle
   yield* pass("5 seconds")
   yield* host.install(slow("other", other), { onFailure: "report" })
@@ -902,7 +902,7 @@ it.effect("BEH-BR-124: builds take their places back in the order in which they 
   const { host } = yield* closable({ limits: { concurrency: 2 } })
   yield* host.install(rising("late", C, Effect.never), { onFailure: "report" })
   for (const [id, key, timeout] of [["one", A, 1000], ["two", B, 2000]] as const) yield* host.install({ ...parent(() => Effect.void), id, provides: [], build: Layer.effectDiscard(Effect.gen(function* () {
-    yield* Effect.exit((yield* (yield* Plugin.Runtime).install(service<A | B>("kid", key, [C]))).requireActive({ timeout }))
+    yield* Effect.exit((yield* (yield* Plugin.Runtime).mount(service<A | B>("kid", key, [C]))).requireActive({ timeout }))
     log.push(id)
   })) }, { onFailure: "report" })
   yield* settle
@@ -920,7 +920,7 @@ it.effect("BEH-BR-124: a build that comes back twice takes one place, and goes o
   const log: Array<string> = [], kid = yield* Deferred.make<void>(), then = yield* Deferred.make<void>(), first = yield* Deferred.make<void>(), second = yield* Deferred.make<void>(), never = yield* Deferred.make<void>()
   const { host } = yield* closable({ limits: { concurrency: 2 } })
   yield* host.install(parent((runtime) => Effect.gen(function* () {
-    const one = yield* runtime.install(slow("kid", kid)), back = (name: string) => Effect.andThen(one.requireActive(), Effect.sync(() => { log.push(name) }))
+    const one = yield* runtime.mount(slow("kid", kid)), back = (name: string) => Effect.andThen(one.requireActive(), Effect.sync(() => { log.push(name) }))
     yield* Effect.all([back("a"), Effect.andThen(Deferred.await(then), back("b"))], { concurrency: "unbounded" })
     yield* Deferred.await(never)
   })), { onFailure: "report" })
@@ -946,7 +946,7 @@ it.effect("BEH-BR-124: waits that end while every place is taken bring one place
   const kid = yield* Deferred.make<void>(), others = yield* Deferred.make<void>(), over = yield* Deferred.make<void>(), never = yield* Deferred.make<void>()
   const { host } = yield* closable({ timeouts: { build: "10 seconds" }, limits: { concurrency: 2 } })
   yield* host.install(parent((runtime) => Effect.gen(function* () {
-    const one = yield* runtime.install(slow("kid", kid))
+    const one = yield* runtime.mount(slow("kid", kid))
     yield* Effect.all([one.requireActive(), one.requireActive()], { concurrency: "unbounded" })
     yield* Deferred.await(over)
   })), { onFailure: "report" })
@@ -972,7 +972,7 @@ it.effect("BEH-BR-124: giving up the wait keeps the count of places right, and b
   const seen = yield* recorder(host)
   yield* host.install(parent((runtime) => Effect.gen(function* () {
     // It has the place of its parent.
-    const kid = yield* runtime.install(slow("kid", never))
+    const kid = yield* runtime.mount(slow("kid", never))
     // Two waits at once give up one place.
     yield* Effect.all([Effect.exit(kid.requireActive({ timeout: "1 second" })), Effect.exit(kid.requireActive({ timeout: "2 seconds" }))], { concurrency: "unbounded" })
     yield* Effect.timeoutOption(kid.requireActive(), "1 second")
@@ -1001,8 +1001,8 @@ it.effect("BEH-BR-126, 190: what goes with a child that is unmounted during its 
   const { records, wired } = audit(), over = yield* Deferred.make<void>()
   const { runtime } = yield* running().pipe(wired)
   let scope!: Scope.Scope
-  const mid = yield* runtime.install({ ...parent(() => Effect.void), id: "mid", provides: [], build: Layer.effectDiscard(Effect.gen(function* () {
-    yield* Scope.provide((yield* Plugin.Runtime).install(service("leaf", A, [])), scope)
+  const mid = yield* runtime.mount({ ...parent(() => Effect.void), id: "mid", provides: [], build: Layer.effectDiscard(Effect.gen(function* () {
+    yield* Scope.provide((yield* Plugin.Runtime).mount(service("leaf", A, [])), scope)
     yield* Deferred.await(over)
   })).pipe(Layer.provide(Layer.effectDiscard(Effect.map(Effect.scope, (x) => { scope = x })))) })
   yield* settle
@@ -1102,5 +1102,5 @@ it.effect.each(["remove", "disable", "restart"] as const)("BEH-BR-125: to code o
   const { host, runtime } = yield* running()
   yield* host.plugin("app")[operation]()
   yield* settle
-  expect(yield* Effect.flip(Effect.scoped(runtime.install(service("kid", B, []))))).toMatchObject({ _tag: "Conflict", ...id("app"), pending: "activation-over" })
+  expect(yield* Effect.flip(Effect.scoped(runtime.mount(service("kid", B, []))))).toMatchObject({ _tag: "Conflict", ...id("app"), pending: "activation-over" })
 }))

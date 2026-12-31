@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-ADR-023                                              |
-> | Revision       | 0.7                                                          |
+> | Revision       | 0.8                                                          |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Proposed — amended by ADR-BR-051                             |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Architecture Decision Record                                 |
-> | Change History | 0.7 (2026-12-31): amended by ADR-BR-059 (CCR-BR-167)<br>0.6 (2026-12-29): An entry takes its id from its plugin (CCR-BR-079)<br>0.5 (2026-12-29): A new version and its configuration are one action (CCR-BR-076)<br>0.4 (2026-11-10): The `rejected` union defers to BEH-BR-157 instead of restating it (C24) (CCR-BR-034)<br>0.3 (2026-11-08): Amended by ADR-BR-051 (CCR-BR-025)<br>0.2 (2026-10-02): Consistency fixes from independent review (CCR-BR-002)<br>0.1 (2026-10-02): Initial draft (CCR-BR-001) |
+> | Change History | 0.8 (2026-12-31): `onUnchanged` (CCR-BR-172)<br>0.7 (2026-12-31): amended by ADR-BR-059 (CCR-BR-167)<br>0.6 (2026-12-29): An entry takes its id from its plugin (CCR-BR-079)<br>0.5 (2026-12-29): A new version and its configuration are one action (CCR-BR-076)<br>0.4 (2026-11-10): The `rejected` union defers to BEH-BR-157 instead of restating it (C24) (CCR-BR-034)<br>0.3 (2026-11-08): Amended by ADR-BR-051 (CCR-BR-025)<br>0.2 (2026-10-02): Consistency fixes from independent review (CCR-BR-002)<br>0.1 (2026-10-02): Initial draft (CCR-BR-001) |
 
 ---
 
@@ -60,6 +60,10 @@ Applications usually keep the plugin set as data: a configuration file, a module
 **Amendments (2026-12-31, CCR-BR-167)**:
 
 - The name of a list is the first argument, in place of `options.scope`; and a list that is not applied fails, unless the call says `onFailure: "report"` ([ADR-BR-059](./059-one-place-per-operation.md)). Errors are still per entry: the other changes are made.
+
+**Amendments (2026-12-31, CCR-BR-172)**:
+
+- `onUnchanged: "skip"` lets a list that is in place end without a record, for one that is applied with each request. The default stays "record".
 
 ## References
 

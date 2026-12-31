@@ -526,8 +526,8 @@ it.effect("a plugin knows its own name, as the host shows it: also a child, a me
   const told: Array<PluginId> = []
   const who = (name: string, then: Run = () => Effect.void) => Plugin.fromLayer({ id: name, requires: [], provides: [] }, () => Layer.effectDiscard(Effect.flatMap(Plugin.Runtime, (runtime) => { told.push(runtime.plugin); return then(runtime) })))
   const { host } = yield* closable(), tenant = yield* host.realms.open("tenant", { isolate: [] })
-  yield* host.install(who("app", ({ install }) => Effect.andThen(install(who("kid")), install(who("guest"), { realm: "tenant" }))))
-  yield* tenant.install(Plugin.group({ id: "suite" }, [{ plugin: who("one", ({ install }) => install(who("deep"))) }]))
+  yield* host.install(who("app", ({ mount }) => Effect.andThen(mount(who("kid")), mount(who("guest"), { realm: "tenant" }))))
+  yield* tenant.install(Plugin.group({ id: "suite" }, [{ plugin: who("one", ({ mount }) => mount(who("deep"))) }]))
   yield* host.awaitIdle({ everyRealm: true })
   const names = (all: ReadonlyArray<PluginId>) => all.map((x) => `${x.realm} ${x.id}`).toSorted()
   expect(names(told)).toEqual(["default app", "default app/kid", "tenant app/guest", "tenant suite/one", "tenant suite/one/deep"])

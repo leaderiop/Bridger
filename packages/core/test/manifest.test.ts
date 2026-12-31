@@ -13,6 +13,7 @@ class Other extends Context.Service<Other, string>()("acme/Other") {}
 const text = { payload: Schema.String, success: Schema.String }
 const StoreAt = Contract.make(Store, { version: "2.1.0", methods: { get: text, put: { payload: Schema.String, success: Schema.Void } } })
 
+const schemas = { version: "2.1.0", methods: StoreAt.descriptor.schemas }
 const code: Plugin.Any = { ...Plugin.fromLayer({ id: "shop", requires: [], provides: [] }, () => Layer.empty), requires: [StoreAt.range("^2.0")], provides: [Plain, Second], optional: [Other], meta: { version: "1.2.3", digest: "sha-1" } }
 const sound: Manifest.PluginManifest = {
   manifestVersion: 1, id: "shop", version: "1.2.3", provides: [{ serviceId: "acme/Second" }, { serviceId: "acme/Plain" }], requires: [{ serviceId: "acme/Store@2", version: "2.1.0", range: "^2.0", methods: ["put", "get"] }], optional: [{ serviceId: "acme/Other" }]
@@ -34,6 +35,7 @@ describe("BEH-BR-241: a manifest that is no manifest", () => {
     ["a required version without a range", { requires: [unranged] }, "manifest: requires[0].range: missing beside a version"],
     ["an optional version without a range", { optional: [unranged] }, "manifest: optional[0].range: missing beside a version"],
     ["a provided version without a range", { provides: [unranged], requires: [] }, undefined],
+    ["schemas without a version", { requires: [{ serviceId: "a", schemas }] }, "manifest: requires[0].schemas: without a version"],
     ["methods without a version", { requires: [unversioned] }, "manifest: requires[0].methods: without a version"],
     ["a range without a version", { requires: [{ serviceId: "a", range: "^1" }] }, "manifest: requires[0].range: without a version"],
     ["an internal service with a version", { requires: [{ ...store, internal: true }] }, "manifest: requires[0].internal: with a version"],
@@ -116,8 +118,8 @@ describe("BEH-BR-243: what a new version asks for", () => {
     expect(diff(sound, { ...sound, provides: [] })).toEqual({ unclassified: [{ path: "provides" }], requiresConsent: true })
   })
   it("a first version: all that it asks for", () => {
-    expect(diff(undefined, ask({ permissions: ["a"] }, { hostOps: ["install"], emits: ["e"], publisher: "acme", hint: 1 }))).toEqual({
-      widened: [{ path: "emits", added: ["e"] }, { path: "hostOps", added: ["install"] }, { path: "optional", added: ["acme/Other"] }, { path: "requested.permissions", added: ["a"] }, { path: "requires", added: ["acme/Store@2"] }],
+    expect(diff(undefined, ask({ permissions: ["a"] }, { hostOps: ["mount"], emits: ["e"], publisher: "acme", hint: 1 }))).toEqual({
+      widened: [{ path: "emits", added: ["e"] }, { path: "hostOps", added: ["mount"] }, { path: "optional", added: ["acme/Other"] }, { path: "requested.permissions", added: ["a"] }, { path: "requires", added: ["acme/Store@2"] }],
       relabelled: [{ path: "publisher", to: "acme" }], requiresConsent: true
     })
   })
@@ -128,7 +130,7 @@ describe("BEH-BR-241: the manifest of a definition", () => {
     const made = Manifest.of(code, { activation: [{ _tag: "OnEvent", eventId: "acme/ordered" }] })
     expect(made).toEqual({
       manifestVersion: 1, id: "shop", version: "1.2.3", digest: "sha-1", provides: [{ serviceId: "acme/Plain" }, { serviceId: "acme/Second" }],
-      requires: [{ serviceId: "acme/Store@2", version: "2.1.0", range: "^2.0", methods: StoreAt.descriptor.methods }], optional: [{ serviceId: "acme/Other" }], activation: [{ _tag: "OnEvent", eventId: "acme/ordered" }]
+      requires: [{ serviceId: "acme/Store@2", version: "2.1.0", range: "^2.0", methods: StoreAt.descriptor.methods, schemas }], optional: [{ serviceId: "acme/Other" }], activation: [{ _tag: "OnEvent", eventId: "acme/ordered" }]
     })
     expect(JSON.parse(JSON.stringify(made))).toEqual(made)
     expect(problemOf(Object.assign({}, code, { manifest: made }))).toBeUndefined()
@@ -136,7 +138,7 @@ describe("BEH-BR-241: the manifest of a definition", () => {
   it("names a contract that is provided, and one that is required without a range", () => {
     const { provides } = Manifest.of({ ...code, requires: [], provides: [StoreAt] }), { requires } = Manifest.of({ ...code, requires: [StoreAt] })
     expect([provides, requires]).toEqual([
-      [{ serviceId: "acme/Store@2", version: "2.1.0", methods: StoreAt.descriptor.methods }], [{ serviceId: "acme/Store@2", version: "2.1.0", methods: StoreAt.descriptor.methods, range: "^2.1.0" }]
+      [{ serviceId: "acme/Store@2", version: "2.1.0", methods: StoreAt.descriptor.methods, schemas }], [{ serviceId: "acme/Store@2", version: "2.1.0", methods: StoreAt.descriptor.methods, schemas, range: "^2.1.0" }]
     ])
   })
   it("is refused without a version, and with a detail that no manifest may have", () => {

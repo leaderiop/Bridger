@@ -17,8 +17,10 @@ import { watchedContext } from "./internal/watchedContext.js"
 import { OptionalLookup, undeclared } from "./internal/optional.js"
 import * as Plugin from "./Plugin.js"
 import { codeOf, isUnderOtherKey, nameOf, type Activation, type Broken, type Building, type Built, type Course, type Leaked, type Leak, type Owner, type Registration, type Woken, type TurnedOff } from "./Registration.js"
-import { accepts } from "./Resolver.js"
+import { accepts, misfit } from "./Resolver.js"
 import type { PluginFailure } from "./Snapshot.js"
+import { MADE_BY } from "./internal/pointName.js"
+import { isMadeByPoint } from "./Contract.js"
 import { identified, traced } from "./Telemetry.js"
 import type { Delivery } from "./Captures.js"
 import { offered } from "./Wrapping.js"
@@ -136,7 +138,9 @@ export const build = (
     const provider = present(providers.get(key.key), `the provider of ${key.key}`)
     const keys = options.delivery.keysFor(key)
     if (keys.some((used) => isUnderOtherKey(provider, used))) return yield* activation("KeyMismatch", new KeyMismatch({ serviceId: key.key }).message)
-    // That of the plugin itself was compared before it was installed.
+    // Compared before either was installed, but for code that a lazy plugin has loaded since, whose manifest need not have the schemas.
+    const unfit = misfit(nameOf(registration), key, provider.owner === "base" ? "base" : nameOf(provider.owner.registration), provider.key)
+    if (unfit) return yield* activation("IncompatibleContract", unfit.message)
     if (!keys.every((used) => accepts(used, provider))) return yield* activation("InterceptionFailed", `an interception of ${key.key} is for another version than its provider has`)
     const given = yield* Effect.exit(Effect.map(options.delivery.deliver(key, provider, "required", scope), (service) => Context.make(key, service)))
     const refusal = Option.getOrUndefined(Exit.findErrorOption(given))
@@ -191,6 +195,8 @@ export const build = (
   if (unseen.length > 0) yield* Effect.logWarning(`Bridger: plugin ${def.id} looked for ${unseen.join(", ")} and was told that there is none, as its definition does not list it: list it in \`requires\`, or in \`optional\` and use \`Plugin.Optional\``)
   const absent = def.provides.filter((key) => !services.mapUnsafe.has(key.key)).map((key) => key.key)
   if (absent.length > 0) return yield* activation("NotProvided", `the build did not provide ${absent.join(", ")}`)
+  const foreign = def.provides.filter((key) => isMadeByPoint(key)).find(({ key }) => { const given: unknown = services.mapUnsafe.get(key); return !(Predicate.hasProperty(given, MADE_BY) && given[MADE_BY] === key) })
+  if (foreign) return yield* activation("NotProvided", `the build provides ${foreign.key} with a registry that this extension point has not made, and which may take what the point does not allow: get it with \`make\` of the point`)
   const unlisted = [...services.mapUnsafe.keys()].filter((id) => !captured.mapUnsafe.has(id) && id !== Layer.CurrentMemoMap.key && !def.provides.some((key) => key.key === id))
   if (unlisted.length > 0) yield* Effect.logWarning(`Bridger: plugin ${def.id} also builds ${unlisted.join(", ")}, which its definition does not list in \`provides\`: no other plugin can use it`)
   return { services, offered: offered(building, def.provides, services), captured: required, config: current }

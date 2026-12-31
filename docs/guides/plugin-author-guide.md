@@ -132,6 +132,7 @@ These parts of a definition are optional too:
 | `declares: { contributions, … }` | what the plugin says of itself in its manifest: for [lazy plugins](./lazy-plugins.md), and lists of what a plugin adds. It needs a `meta.version` |
 | `closeTimeout` | how long the plugin may take to clean up, if that is not the 30 seconds of the host |
 | `volatile` | [settings that change without a restart](#configuration) |
+| `listens`, `emits` | the keys of the events that it hears and sends. A [rule](#letting-other-plugins-refuse) must be in `listens`; for the others it lets the host [compare versions](#events) before the plugin starts |
 
 A plugin that acts on the host does so on behalf of whoever called it. For work
 that is its own, such as a nightly clean-up, wrap that in `asSelf` of
@@ -355,7 +356,7 @@ once.
 ### Plugins that a plugin starts
 
 A plugin can bring plugins of its own, such as one for each device it finds.
-`install` of `Plugin.Runtime` starts one, and it is gone when its parent stops:
+`mount` of `Plugin.Runtime` starts one, and it is gone when its parent stops:
 
 ```ts product
 // devices.ts
@@ -366,8 +367,8 @@ const device = (name: string) => Plugin.define({ id: name }, () =>
   Effect.acquireRelease(Console.log(`${name} is on`), () => Console.log(`${name} is off`)))
 
 const devices = Plugin.define({ id: "devices" }, () => Effect.gen(function* () {
-  const { install } = yield* Plugin.Runtime
-  yield* install(device("lamp"))
+  const { mount } = yield* Plugin.Runtime
+  yield* mount(device("lamp"))
 }))
 
 const program = Effect.scoped(Effect.gen(function* () {
@@ -518,6 +519,10 @@ table [above](#versions-of-a-service), but what a listener answers must be the s
 sides. Without a version, or when the schemas do not fit, two keys of one id are a
 mistake that the host reports.
 
+Let both say so in their definitions, the one with `listens: [Paid]` and the other with
+`emits: [NewPaid]`. A version that does not fit is then refused with `IncompatibleEvent` when the
+second is installed, and not found by whoever sends the event. For a change that does not fit, give the event a new id.
+
 ### Which kind of event
 
 An event is declared by the one way in which it is dispatched. Choose by what
@@ -545,7 +550,7 @@ const DueIn = Event.ask<Invoice, number>("example/due-in")
 const Links = Event.parallel<Invoice, string>("example/invoice-links")
 const Post = Event.waterfall<Invoice, string>("example/post-invoice")
 
-const listener = Plugin.define({ id: "example/listener", requires: [Bridger.Events] }, () => Effect.gen(function* () {
+const listener = Plugin.define({ id: "example/listener", requires: [Bridger.Events], listens: [MayPost] }, () => Effect.gen(function* () {
   const events = yield* Bridger.Events
   yield* events.on(MayPost, ({ total }) => total > 250 ? Effect.fail("over 250") : Effect.void)
   yield* events.on(DueIn, ({ customer }) => Effect.succeed(customer === "ada" ? Option.some(60) : Option.none()))
@@ -581,7 +586,7 @@ mail to ada
 The mail comes last because nobody waited for it; the host did when it closed.
 
 **With no listener at all, every kind succeeds.** `check` lets the action pass
-(unless [`requiredFrom`](#letting-other-plugins-refuse) names who must be there),
+(unless [a rule is missing](#letting-other-plugins-refuse)),
 `ask` answers `Option.none()`, `parallel` gives an empty list, and `waterfall`
 runs the operation as it is.
 
@@ -610,7 +615,8 @@ export const Posting = Event.check<{ readonly total: number }, string>("example/
 
 export const limits = Plugin.define({
   id: "example/limits",
-  requires: [Bridger.Events]
+  requires: [Bridger.Events],
+  listens: [Posting]
 }, () => Effect.flatMap(Bridger.Events, (events) =>
   events.on(Posting, ({ total }) => total > 250 ? Effect.fail("over the limit of 250") : Effect.void)))
 
@@ -627,7 +633,7 @@ await Effect.runPromise(Effect.scoped(Effect.gen(function* () {
 ```
 
 ```text output of posting.ts
-event example/posting lacks a rule that it requires: plugin example/limits is not installed
+event example/posting lacks a rule that has to be heard: plugin example/limits is not installed
 100 is posted
 over the limit of 250
 ```
@@ -636,9 +642,15 @@ over the limit of 250
 as `Effect.succeed(total <= 250)`, does not compile. In code that is not typed it
 ends the `check` with a defect, so nothing passes by mistake.
 
-`requiredFrom` names the plugins that the event cannot do without. **Leave it
-out and a rule that is not running lets everything pass:** `check` succeeds
-when nobody objects. A [lazy](./lazy-plugins.md) plugin that names the event in `activation` is started and asked first. For rules that may or may not be installed that is right.
+**A rule that is installed is never passed over.** `listens` of the definition says
+that the plugin has one; without it the rule is refused. While that plugin has failed, or waits
+for something, `check` fails with `RuleMissing`, which names it and says why. A
+[lazy](./lazy-plugins.md) plugin is started and asked first. When an operator removes the plugin or
+turns it off, its rule no longer counts.
+
+`requiredFrom` names the plugins that the event cannot do without, installed or
+not. Leave it out for rules that an application may or may not have: `check`
+succeeds when nobody has one.
 
 When you need every objection at once, a time limit, or rules with a version of
 their own, ask them with `Proposals.decide`: [Take one decision with several

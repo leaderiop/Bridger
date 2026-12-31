@@ -52,7 +52,7 @@ it.effect("BEH-BR-168: one that calls itself through the service, in place of `n
 it.effect("BEH-BR-041: a listener that crashes in the middle of a dispatch is named, once, as the dispatcher cannot see whose it is; a refusal is none of that", () => Effect.gen(function* () {
   const { layer, lines } = logged(), Rule = Event.check<string, string>("t/rule"), Asked = Event.ask<string, string>("t/asked"), Around = Event.waterfall<string, string>("t/around"), All = Event.parallel<string>("t/all")
   yield* Effect.gen(function* () {
-    const bad = Plugin.define({ id: "bad", requires: [Bridger.Events] }, () => Effect.gen(function* () {
+    const bad = Plugin.define({ id: "bad", requires: [Bridger.Events], listens: [Rule] }, () => Effect.gen(function* () {
       const events = yield* Bridger.Events
       yield* events.on(Rule, (x) => x === "no" ? Effect.fail("refused") : Effect.die("rule"))
       yield* events.on(Asked, () => Effect.die("asked"))

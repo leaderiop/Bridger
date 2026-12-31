@@ -63,7 +63,7 @@ const WHEN_AVAILABLE: Names<Plugin.WhenAvailableOptions> = { name: true, onFailu
 const BACKGROUND: Names<Plugin.BackgroundOptions> = { onFailure: true, schedule: true, resetAfter: true }
 const HEALTH: Names<Plugin.HealthOptions> = { every: true, timeout: true, failureThreshold: true }
 
-export const makeRuntime = (registration: Registration, running: Activation, { fail, mayRunAgain }: Watch, leases: Leases, changes: Stream.Stream<unknown>, install: Plugin.RuntimeShape["install"], { def } = registration): Context.Context<Plugin.Runtime> => {
+export const makeRuntime = (registration: Registration, running: Activation, { fail, mayRunAgain }: Watch, leases: Leases, changes: Stream.Stream<unknown>, mount: Plugin.RuntimeShape["mount"], { def } = registration): Context.Context<Plugin.Runtime> => {
   /** Runs `work` until it ends, or the activation does. */
   const besideUntilStop = <E>(work: Effect.Effect<void, E>) => Effect.flatMap(layerWork, (layer) => Effect.forkIn(runAs({ kind: "beside", owner: { registration, running } })(forLayer(layer)(work)), running.scope))
   /** The same, but what a build began ends before that lets go of what it has acquired, as when it fails. */
@@ -147,7 +147,7 @@ export const makeRuntime = (registration: Registration, running: Activation, { f
   }
 
   const runtime: Plugin.RuntimeShape = {
-    plugin: nameOf(registration), install, principal: running.principal, asSelf: actingAs({ registration, running }),
+    plugin: nameOf(registration), mount, principal: running.principal, asSelf: actingAs({ registration, running }),
     reportFailure: (cause) => fail(messageOf(cause), cause),
     checkHealth: (check, options = {}) => Effect.sync(() => {
       const { every = "30 seconds", failureThreshold = 3, timeout = "5 seconds" } = options, what = `plugin ${def.id}, checkHealth`

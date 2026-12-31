@@ -6,11 +6,12 @@ import type { NamedKeys, OptionalService, ServicesOf } from "./internal/services
 import { Brand, Context, Effect, Layer, Predicate, type Cause, type Duration, type Schedule, type Schema, type Scope, type Stream } from "effect"
 import { declaredIn } from "./internal/declared.js"
 import { OPTIONAL } from "./internal/optional.js"
-import type { Partly } from "./Contract.js"
+import type { EventRef, Partly } from "./Contract.js"
 import { manifestOf, type ManifestDetails } from "./internal/manifestOf.js"
 import type { GivesWork, Returned, Unrun, Whole } from "./internal/work.js"
 import type { PluginPrincipal } from "./internal/principal.js"
 import type { FromJson, PluginManifest } from "./internal/manifest.js"
+import type { MADE_BY } from "./internal/pointName.js"
 
 export type { NamedKeys, OptionalService, ServicesOf }
 
@@ -96,7 +97,7 @@ export interface RuntimeShape {
    * child's failure is its own. It may require what this plugin provides, and then waits until this plugin is active: a build
    * must not wait for such a child. It goes into the realm of this plugin, unless `options` name another.
    */
-  readonly install: <Raw>(child: Configured<Raw>, options?: MountOptions<NoInfer<Raw>>) => Effect.Effect<ChildHandle<Raw>, ChildInstallError, Scope.Scope>
+  readonly mount: <Raw>(child: Configured<Raw>, options?: MountOptions<NoInfer<Raw>>) => Effect.Effect<ChildHandle<Raw>, ChildInstallError, Scope.Scope>
   /**
    * Asks `check` again and again while the plugin is active: it fails when the plugin is not well, and gives nothing, as nobody looks at a `false`. It is for the build, which has the state
    * to look at. A plugin has one check, of as many things as you like. As with `background`, it sees none of the services of the build.
@@ -170,6 +171,13 @@ export interface PluginDefinition<Requires extends Keys, Provides extends Keys, 
   readonly volatile?: ReadonlyArray<Volatile & FieldOf<NoInfer<C>>>
   /** Used when present, with `yield* Plugin.Optional(Key)` in the build; never holds back activation. Never with `Effect.serviceOption`: that has nothing in the build, and in a method it asks what the caller has. */
   readonly optional?: Optionals
+  /**
+   * The keys of the events that it listens to. A rule, which is a listener of a `check` event, has to be here: as long as the plugin is installed and its rule is not heard, `check`
+   * lets nothing pass. The version of an event is compared with that in `listens` and `emits` of the others before anything changes.
+   */
+  readonly listens?: ReadonlyArray<EventRef>
+  /** The keys of the events that it dispatches, in whatever way. Whoever listens for a version that does not fit is then refused, in place of breaking the dispatch. */
+  readonly emits?: ReadonlyArray<EventRef>
   readonly meta?: Meta
   /** The same as data, for those who decide about the plugin without its code: it has to agree with `id`, `meta` and the services here. */
   readonly manifest?: PluginManifest
@@ -195,6 +203,8 @@ export interface Declared {
   readonly requires: Keys
   readonly provides: Keys
   readonly optional?: Keys
+  readonly listens?: ReadonlyArray<EventRef>
+  readonly emits?: ReadonlyArray<EventRef>
   readonly meta?: Meta
   readonly manifest?: PluginManifest
 }
@@ -244,7 +254,7 @@ type Undeclared<I, Uses> = I extends Optional<infer J> ? `Plugin.Optional(${Name
   : I extends Config<infer _C, infer _V> ? "a Plugin.Config of another type than config decodes to, or with other fields than volatile lists"
   : [Extract<Uses, Partly<I, string>>] extends [never] ? [Optional<I>] extends [Uses] ? `${Named<I>}, which is optional: get it with Plugin.Optional` : `${Named<I>}, which requires does not list`
   : `${Named<I>}, of which members may be missing: get it with the key that range gives`
-type Text<N> = N extends string ? N : "a member"
+type Text<N> = N extends string ? N : N extends typeof MADE_BY ? "the mark of its extension point, whose own `make` gives the registry," : "a member"
 type ErrorsOf<X> = X extends Effect.Effect<unknown, infer E, unknown> ? E : X extends Stream.Stream<unknown, infer E, unknown> ? E : never
 type NeedsOf<X> = X extends Effect.Effect<unknown, unknown, infer R> ? R : X extends Stream.Stream<unknown, unknown, infer R> ? R : never
 type Needed<I> = I extends Optional<infer J> ? `Plugin.Optional(${Named<J>})` : I extends Config<infer _C, infer _V> ? "Plugin.Config" : I extends Scope.Scope ? "Scope.Scope" : Named<I>
@@ -448,7 +458,7 @@ export const lazy = <Raw>({ digest, holdTimeout = "60 seconds", idle, load, mani
 export type Installable = Any | Lazy
 export const isLazy = (plugin: Installable): plugin is Lazy => "_tag" in plugin && plugin._tag === "LazyPlugin"
 
-/** A plugin of a group, with what `Runtime.install` takes for it. `Raw` is the encoded form of its configuration. */
+/** A plugin of a group, with what `Runtime.mount` takes for it. `Raw` is the encoded form of its configuration. */
 export interface Member<Raw = unknown> extends MountOptions<NoInfer<Raw>> { readonly plugin: Configured<Raw> }
 /**
  * A plugin that provides nothing and mounts `members` as its children, all of them or none: one name to remove, restart,
@@ -460,7 +470,7 @@ export interface Member<Raw = unknown> extends MountOptions<NoInfer<Raw>> { read
 export const group = <const Raws extends ReadonlyArray<unknown>>(definition: { readonly id: string; readonly meta?: Meta; /** A group has no code: these are for its members to say. */ readonly requires?: never; readonly provides?: never; readonly optional?: never; readonly config?: never }, members: { readonly [I in keyof Raws]: Member<Raws[I]> }): Plugin<readonly [], readonly [], ChildInstallError, void> => {
   const { id, meta, ...unknown } = definition, listed: ReadonlyArray<Member> = [...members]
   const grouped: Plugin<readonly [], readonly [], ChildInstallError, void> & { readonly group: ReadonlyArray<Member> } = {
-    ...unknown, ...fromLayer({ id, ...(meta && { meta }), requires: [], provides: [] }, () => Layer.effectDiscard(Effect.flatMap(Runtime, ({ install }) => Effect.forEach(listed, ({ plugin, ...options }) => install(plugin, options), { discard: true })))),
+    ...unknown, ...fromLayer({ id, ...(meta && { meta }), requires: [], provides: [] }, () => Layer.effectDiscard(Effect.flatMap(Runtime, ({ mount }) => Effect.forEach(listed, ({ plugin, ...options }) => mount(plugin, options), { discard: true })))),
     group: listed
   }
   return grouped

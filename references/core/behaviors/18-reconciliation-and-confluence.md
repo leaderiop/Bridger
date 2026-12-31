@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-BEH-18                                               |
-> | Revision       | 0.42                                                         |
+> | Revision       | 0.43                                                         |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.42 (2026-12-31): BEH-BR-155: `configFrom` in place of `NextConfig` (CCR-BR-171)<br>0.41 (2026-12-31): BEH-BR-156: a plugin stays when what was to take its place is refused; BEH-BR-157: `waited` of `NotActive` (CCR-BR-170)<br>0.40 (2026-12-30): BEH-BR-156: a list that waits for its turn behind one that waits for its caller (CCR-BR-169)<br>0.39 (2026-12-30): BEH-BR-157: `ListNotApplied` has the whole report, and what does not run (CCR-BR-168)<br>0.38 (2026-12-31): BEH-BR-153, 155: a list has a name; BEH-BR-157: `onFailure`, and a list that is not applied fails; the two warnings are gone (CCR-BR-167)<br>0.37 (2026-12-30): BEH-BR-155: `NotOwned` in place of `DuplicatePlugin`; an empty list is told of (CCR-BR-159)<br>0.36 (2026-12-30): BEH-BR-154: a list that removes all that another left says so; `ReplaceError` is gone (CCR-BR-158)<br>0.35 (2026-12-30): BEH-BR-154, 157: words for a replacement without a version, and for a refused entry (CCR-BR-157)<br>0.34 (2026-12-30): BEH-BR-153, 154: `retryFailed`; BEH-BR-156: removals that need not wait for each other do not (CCR-BR-156)<br>0.33 (2026-12-30): `DefinitionError` in place of `InstallError` (CCR-BR-154)<br>0.32 (2026-12-30): BEH-BR-157: `requireApplied` (CCR-BR-149)<br>0.31 (2026-12-30): BEH-BR-155: when two groups are the same definition (CCR-BR-145)<br>0.30 (2026-12-30): BEH-BR-157: `expectedActive` (CCR-BR-139)<br>0.29 (2026-12-29): `interceptions`, `mandatoryInterceptions`, `interceptionCatalog`, `mandatoryInterceptionIds` (CCR-BR-136)<br>0.28 (2026-12-29): BEH-BR-153: an entry with an unknown field is rejected (CCR-BR-131)<br>0.27 (2026-12-29): `atomic` is implemented and waits for the listed plugins; `settle` is dropped (CCR-BR-122)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-18) |
+> | Change History | 0.43 (2026-12-31): BEH-BR-157: a list tells of what it has broken; BEH-BR-159: `onUnchanged` (CCR-BR-172)<br>0.42 (2026-12-31): BEH-BR-155: `configFrom` in place of `NextConfig` (CCR-BR-171)<br>0.41 (2026-12-31): BEH-BR-156: a plugin stays when what was to take its place is refused; BEH-BR-157: `waited` of `NotActive` (CCR-BR-170)<br>0.40 (2026-12-30): BEH-BR-156: a list that waits for its turn behind one that waits for its caller (CCR-BR-169)<br>0.39 (2026-12-30): BEH-BR-157: `ListNotApplied` has the whole report, and what does not run (CCR-BR-168)<br>0.38 (2026-12-31): BEH-BR-153, 155: a list has a name; BEH-BR-157: `onFailure`, and a list that is not applied fails; the two warnings are gone (CCR-BR-167)<br>0.37 (2026-12-30): BEH-BR-155: `NotOwned` in place of `DuplicatePlugin`; an empty list is told of (CCR-BR-159)<br>0.36 (2026-12-30): BEH-BR-154: a list that removes all that another left says so; `ReplaceError` is gone (CCR-BR-158)<br>0.35 (2026-12-30): BEH-BR-154, 157: words for a replacement without a version, and for a refused entry (CCR-BR-157)<br>0.34 (2026-12-30): BEH-BR-153, 154: `retryFailed`; BEH-BR-156: removals that need not wait for each other do not (CCR-BR-156)<br>0.33 (2026-12-30): `DefinitionError` in place of `InstallError` (CCR-BR-154)<br>0.32 (2026-12-30): BEH-BR-157: `requireApplied` (CCR-BR-149)<br>0.31 (2026-12-30): BEH-BR-155: when two groups are the same definition (CCR-BR-145)<br>0.30 (2026-12-30): BEH-BR-157: `expectedActive` (CCR-BR-139)<br>0.29 (2026-12-29): `interceptions`, `mandatoryInterceptions`, `interceptionCatalog`, `mandatoryInterceptionIds` (CCR-BR-136)<br>0.28 (2026-12-29): BEH-BR-153: an entry with an unknown field is rejected (CCR-BR-131)<br>0.27 (2026-12-29): `atomic` is implemented and waits for the listed plugins; `settle` is dropped (CCR-BR-122)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-18) |
 
 ---
 
@@ -76,6 +76,7 @@ class PolicyMismatch extends Schema.TaggedError<PolicyMismatch>()("PolicyMismatc
 interface ReconcileOptions<Mode extends "fail" | "report" | "undo" = "fail"> extends StopOptions {   // `drain`, `onDrainTimeout`: for each plugin the list stops, whatever for (09, BEH-BR-085)
   readonly onFailure?: Mode              // what the call does about a plugin that is not as the list wants it; default "fail" (BEH-BR-157)
   readonly timeout?: Mode extends "report" ? never : Duration.Input   // for the wait until the listed plugins run
+  readonly onUnchanged?: "record" | "skip"   // what a call leaves behind that has nothing to do; default "record" (BEH-BR-159)
   readonly prune?: boolean               // default true
   readonly retryFailed?: boolean         // also start those that have failed and are as the list wants them; default false
   readonly pruneAcknowledgeLeaks?: boolean   // a prune remove whose own target's cleanup fails ends in the
@@ -843,6 +844,13 @@ REQUIREMENT: Each entry in `rejected` MUST also be logged as a warning (CCR-BR-1
 rejected, and that named the entry alone. A list that had also removed one plugin and brought another down
 said neither, so whoever corrected the entry missed the outage.
 
+```
+REQUIREMENT: With "fail", a plugin that the list does not name, that needs one that the list has changed, and that was
+             `active` or on its way back before, MUST be in `inactive` when it is `failed` or `waiting`
+             once nothing changes by itself any more. One that waits because the list has removed or disabled its
+             provider, or for one that waits for that reason, MUST NOT (CCR-BR-172).
+```
+
 ## BEH-BR-158: Each entry action is gated and audited on its own
 
 > **Invariant:** [INV-BR-022](../invariants.md#inv-br-022-one-requested-and-one-terminal-record-per-mutating-call), [INV-BR-027](../invariants.md#inv-br-027-a-refused-or-unauditable-mutation-changes-nothing)
@@ -977,7 +985,7 @@ REQUIREMENT: After `reconcile(D, o)` completes and the host is idle, the set
 
 ```
 REQUIREMENT: When an `AuditSink` is wired, the second run of an idempotent
-             pair MUST still write its parent `requested` and terminal
+             pair MUST, unless it has `onUnchanged: "skip"`, still write its parent `requested` and terminal
              records; the terminal record MUST carry `noop: true` and
              `children: 0`.
 ```
@@ -990,6 +998,17 @@ every run; that is the conservative outcome, not a violation.
 A second run that changes nothing is still a request someone made, so it
 still leaves a record. That keeps "who ran the profile, when" answerable
 even when the answer is "and nothing changed".
+
+```
+REQUIREMENT: With `onUnchanged: "skip"`, `reconcile` MUST first compare the list with the
+             host. When there is no action and no rejection, the realm is open, and each plugin that the list wants to run does, it MUST
+             give its report without a request, a gate or a record. In every other case it MUST do as
+             without the option, with a comparison of its own (CCR-BR-172).
+```
+
+An application that applies the list of a tenant with each request wrote two records for each, which say that nothing happened.
+The default stays: a list that a person applies is a request that someone made. **Rejected:** a second method for it, which would
+have had all the options of the first.
 
 ## BEH-BR-160: Confluence — the settled state does not depend on operation order
 

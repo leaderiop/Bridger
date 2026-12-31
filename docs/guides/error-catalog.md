@@ -10,7 +10,7 @@ Kinds: **error** — a typed error a caller can catch with `Effect.catchTag`; **
 Origin `event-delivery` is the companion package `@bridger/durable-bus` (its name is intent, not a claim).
 
 **If you use `@bridger/core`, these are all the errors that you can meet:**
-[`AccessDenied`](#accessdenied), [`AccessRefused`](#accessrefused), [`ActivationFailed`](#activationfailed), [`AdmissionClosed`](#admissionclosed), [`ApplyRolledBack`](#applyrolledback), [`AuditUnavailable`](#auditunavailable), [`AuditWriteFailed`](#auditwritefailed), [`CallLogUnavailable`](#calllogunavailable), [`CapabilityDenied`](#capabilitydenied), [`ChildNotAllowed`](#childnotallowed), [`CleanupError`](#cleanuperror), [`ConfigFingerprintFailed`](#configfingerprintfailed), [`ConfigFingerprintUnavailable`](#configfingerprintunavailable), [`ConfigInvalid`](#configinvalid), [`Conflict`](#conflict), [`ContributionUnavailable`](#contributionunavailable), [`DependencyCycle`](#dependencycycle), [`DigestRefused`](#digestrefused), [`DrainTimeout`](#draintimeout), [`DuplicateAnnotationKey`](#duplicateannotationkey), [`DuplicateContribution`](#duplicatecontribution), [`DuplicatePlugin`](#duplicateplugin), [`DuplicateProvider`](#duplicateprovider), [`GateRefused`](#gaterefused), [`GenerationDrainTimeout`](#generationdraintimeout), [`HostClosed`](#hostclosed), [`IncompatibleContract`](#incompatiblecontract), [`IncompatibleEngine`](#incompatibleengine), [`Interrupted`](#interrupted), [`InvalidCallEntry`](#invalidcallentry), [`InvalidDefinition`](#invaliddefinition), [`InvalidRealm`](#invalidrealm), [`KeyMismatch`](#keymismatch), [`LeaseRevoked`](#leaserevoked), [`LeaseTimeout`](#leasetimeout), [`ListNotApplied`](#listnotapplied), [`LoadFailed`](#loadfailed), [`ManifestMismatch`](#manifestmismatch), [`MonotonicAnnotation`](#monotonicannotation), [`NoPluginPrincipal`](#nopluginprincipal), [`NotActive`](#notactive), [`NotOwned`](#notowned), [`OperationRejected`](#operationrejected), [`PartialApply`](#partialapply), [`PolicyMismatch`](#policymismatch), [`PrincipalForged, PrincipalRetired`](#principalforged-principalretired), [`ProposalsFailed`](#proposalsfailed), [`RealmInUse`](#realminuse), [`RealmMismatch`](#realmmismatch), [`ReasonRequired`](#reasonrequired), [`ReplaceRolledBack`](#replacerolledback), [`ResolutionRefused`](#resolutionrefused), [`RuleMissing`](#rulemissing), [`ServiceEnded`](#serviceended), [`ServiceUnavailable`](#serviceunavailable), [`SettleTimeout`](#settletimeout), [`Superseded`](#superseded), [`Unattributed`](#unattributed), [`UnknownPlugin`](#unknownplugin), [`UnknownRealm`](#unknownrealm), [`WouldDeadlock`](#woulddeadlock).
+[`AccessDenied`](#accessdenied), [`AccessRefused`](#accessrefused), [`ActivationFailed`](#activationfailed), [`AdmissionClosed`](#admissionclosed), [`ApplyRolledBack`](#applyrolledback), [`AuditUnavailable`](#auditunavailable), [`AuditWriteFailed`](#auditwritefailed), [`CallLogUnavailable`](#calllogunavailable), [`CapabilityDenied`](#capabilitydenied), [`ChildNotAllowed`](#childnotallowed), [`CleanupError`](#cleanuperror), [`ConfigFingerprintFailed`](#configfingerprintfailed), [`ConfigFingerprintUnavailable`](#configfingerprintunavailable), [`ConfigInvalid`](#configinvalid), [`Conflict`](#conflict), [`ContributionUnavailable`](#contributionunavailable), [`DependencyCycle`](#dependencycycle), [`DigestRefused`](#digestrefused), [`DrainTimeout`](#draintimeout), [`DuplicateAnnotationKey`](#duplicateannotationkey), [`DuplicateContribution`](#duplicatecontribution), [`DuplicatePlugin`](#duplicateplugin), [`DuplicateProvider`](#duplicateprovider), [`GateRefused`](#gaterefused), [`GenerationDrainTimeout`](#generationdraintimeout), [`HostClosed`](#hostclosed), [`IncompatibleContract`](#incompatiblecontract), [`IncompatibleEvent`](#incompatibleevent), [`IncompatibleEngine`](#incompatibleengine), [`Interrupted`](#interrupted), [`InvalidCallEntry`](#invalidcallentry), [`InvalidDefinition`](#invaliddefinition), [`InvalidRealm`](#invalidrealm), [`KeyMismatch`](#keymismatch), [`LeaseRevoked`](#leaserevoked), [`LeaseTimeout`](#leasetimeout), [`ListNotApplied`](#listnotapplied), [`LoadFailed`](#loadfailed), [`ManifestMismatch`](#manifestmismatch), [`MonotonicAnnotation`](#monotonicannotation), [`NoPluginPrincipal`](#nopluginprincipal), [`NotActive`](#notactive), [`NotOwned`](#notowned), [`OperationRejected`](#operationrejected), [`PartialApply`](#partialapply), [`PolicyMismatch`](#policymismatch), [`PrincipalForged, PrincipalRetired`](#principalforged-principalretired), [`ProposalsFailed`](#proposalsfailed), [`RealmInUse`](#realminuse), [`RealmMismatch`](#realmmismatch), [`ReasonRequired`](#reasonrequired), [`ReplaceRolledBack`](#replacerolledback), [`ResolutionRefused`](#resolutionrefused), [`RuleMissing`](#rulemissing), [`ServiceEnded`](#serviceended), [`ServiceUnavailable`](#serviceunavailable), [`SettleTimeout`](#settletimeout), [`Superseded`](#superseded), [`Unattributed`](#unattributed), [`UnknownPlugin`](#unknownplugin), [`UnknownRealm`](#unknownrealm), [`WouldDeadlock`](#woulddeadlock).
 
 An entry that is not in this list, and everything from [Companions](#companions) on, is specified and not released.
 
@@ -23,9 +23,9 @@ definition that was not taken.
 
 *error* · origin: core · raised by: `install`
 
-- **Cause.** A plugin with this id is already registered in the realm.
+- **Cause.** A plugin with this id is already registered in the realm. When that one has failed, `failure` says why: an `install` that fails with `NotActive` leaves the plugin installed.
 - **Example.** `host.install(logger)` twice in the default realm.
-- **Fix.** `replace` it, `remove` it first, or install into another realm.
+- **Fix.** `replace` it, `remove` it first, or install into another realm. To try a failed one again, call `retry` of its handle, `host.plugin(id)`, and not `install`.
 
 ### NotOwned
 
@@ -61,7 +61,7 @@ definition that was not taken.
 
 ### UnknownRealm
 
-*error* · origin: core · raised by: `realms.get`, `wake`, `Plugin.Runtime.install`; `install`, `use`, `useAll`, `lease` of a `RealmHandle`
+*error* · origin: core · raised by: `realms.get`, `wake`, `Plugin.Runtime.mount`; `install`, `use`, `useAll`, `lease` of a `RealmHandle`
 
 - **Cause.** The realm was never defined, or was retired.
 - **Example.** `host.realms.get("tenant-a")` before `host.realms.open("tenant-a", …)`.
@@ -71,7 +71,7 @@ definition that was not taken.
 
 *error* · origin: core · raised by: `replace` with `rollback` (BEH-BR-049)
 
-- **Cause.** The new build failed, or the new version waits for a service that nobody is about to bring, and the rollback `replace` ran; the error carries `id`, `realm`, the `failure` and `rollback`: `restored` when the previous definition is running again, or `failed` with a `message`.
+- **Cause.** The new build failed, or the new version waits for a service that nobody is about to bring, or it runs and a plugin that ran before cannot run with it, and the rollback `replace` ran; the error carries `id`, `realm`, the `failure` and `rollback`: `restored` when the previous definition is running again and so is what it broke, or `failed` with a `message`. `failure.state` is "active" when the new version did start; `broke` names the others.
 - **Example.** `host.plugin("mail").replace(broken, { rollback: working })` where `broken`'s build fails: the old plugin runs again and the call fails with this tag.
 - **Fix.** Fix the new definition's build, or install what it waits for; read `rollback.state` to know whether the old one is serving.
 
@@ -85,17 +85,17 @@ definition that was not taken.
 
 ### RuleMissing
 
-*error* · origin: core · raised by: `check` of an event with `requiredFrom` (BEH-BR-142)
+*error* · origin: core · raised by: `check` of an event (BEH-BR-142)
 
-- **Cause.** A plugin whose rule the event requires has no listener that hears this dispatch. Nobody was asked. `plugins` says of each why.
-- **Example.** `events.check(Posting, invoice)`: "event billing/posting lacks a rule that it requires: plugin limits waits for app/Rates, which nobody provides".
-- **Fix.** Do what the message asks for. A plugin that "is starting" is on its way: try again.
+- **Cause.** A plugin that lists the event in its `listens`, or that the event names in `requiredFrom`, has no listener that hears this dispatch, or one for a version that does not fit. Nobody was asked. `plugins` says of each why.
+- **Example.** `events.check(Posting, invoice)`: "event billing/posting lacks a rule that has to be heard: plugin limits waits for app/Rates, which nobody provides".
+- **Fix.** Do what the message asks for. A plugin that "is starting" is on its way: try again. To go on without its rule, `disable` or remove the plugin; one in `requiredFrom` has to be there.
 
 ### NotActive
 
 *error* · origin: core · raised by: `requireActive` of the host (BEH-BR-040) and of a handle; `install`, `replace`, `restart`, `reconfigure`, `enable` and `retry` (BEH-BR-068); in `failed` of `ApplyRolledBack` and `PartialApply`
 
-- **Cause.** Not all of the named plugins run. `plugins` holds each one that does not, with why.
+- **Cause.** Not all of the named plugins run, or one that ran before a change does not run after it. `plugins` holds each one that does not, with why.
 - **Example.** `host.requireActive(["tasks", "mail"])`: "plugin tasks waits for app/Store, whose provider plugin store failed: no disk; plugin mail is not installed".
 - **Fix.** Do what the message asks for. A `dormant` plugin has to be woken first. `waited` says why the call waited no longer: with "timeout" one was still on its way, so wait longer; with "deadlock" it waits for what the caller holds, so make the call from outside of that. After an `install`, a `replace` or another change that change stays made: repair it, or name a `rollback` of the `replace`. The handle of a plugin whose `install` failed is `host.plugin(id)`.
 
@@ -381,6 +381,14 @@ definition that was not taken.
 - **Example.** A dependent requires `Audit.range("^2.3")`; the installed provider provides 2.1.0.
 - **Fix.** Install a provider of a satisfying version, or widen the dependent's range only if it truly works with the older version. For a mismatched method, take back the change or release it under a new major; two copies of one version have to be the same.
 
+### IncompatibleEvent
+
+*error* · origin: core/16 · raised by: `install`, `replace`, `enable` (BEH-BR-138)
+
+- **Cause.** Two plugins list the event in `listens` or `emits`, each with a version and schemas, and these do not fit: one is of another major, or the later version did more than add optional fields.
+- **Example.** `ledger` was built with version 1.0.0 of `example/paid`, and `shop` sends version 1.1.0, in which `sum` became required.
+- **Fix.** Bring the plugin with the older version up to date. For a change that does not fit, give the event a new id, and send both for a while.
+
 ### ProposalsFailed
 
 *error* · origin: core/26 · raised by: `Proposals.collect`
@@ -406,10 +414,10 @@ definition that was not taken.
 
 ### ChildNotAllowed
 
-*error* · origin: core/28 · raised by: `Plugin.Runtime.install`
+*error* · origin: core/28 · raised by: `Plugin.Runtime.mount`
 
 - **Cause.** `allowChildren: false`, the parent's manifest has a list `mounts` without the child ("undeclared child"), the `AccessPolicy` refused, or a wired `RefusalList` refused the child's digest (`reason` "refused-digest: …"); the error names the parent as `parentId` and the child as `childId`, each a `{ id, realm }` record (the child's prefixed id and realm), with a `reason`.
-- **Example.** A plugin calls `Plugin.Runtime.install(child)` though the integrator set `allowChildren: false`.
+- **Example.** A plugin calls `Plugin.Runtime.mount(child)` though the integrator set `allowChildren: false`.
 - **Fix.** Add the child to `mounts`, or ask the integrator to allow children for this plugin; for "refused-digest", mount a child whose digest is not revoked.
 
 ### PrincipalForged, PrincipalRetired
@@ -2305,7 +2313,7 @@ Tags of adapters documented in `docs/`, not in a companion tree; proposed, not s
 
 Missing a tag? The kit treats an uncatalogued tag as a failure of its own catalog test ([BEH-KT-051](../../references/kit/behaviors/07-error-catalog.md#beh-kt-051-the-catalog-is-checked-against-the-specifications)).
 
-Change log: 2026-12-31 — `NotActive` of `install` (core CCR-BR-171; CCR-KT-048). 2026-11-08, round 2 — entries for the core tags `PolicyMismatch`, `AccessRefused`, `DigestRefused`, `CallLogUnavailable`, `InvalidCallEntry`, `ApplyRolledBack`, `PartialApply`; the command, loader, audit-chain, remote, federation, event delivery, event-store, sequence and keyring tags of round 2; the React adapter's `InvalidContribution`; `CommandVetoed`, `ToolChanged`, `CommandRefused`, `SignatureRejected`, `Revoked` and `EntitlementConfigError` updated (CCR-BR-027).
+Change log: 2026-12-31 — `IncompatibleEvent`; `RuleMissing` of any `check`; `failure` of `DuplicatePlugin`; what a change breaks, in `NotActive` and `ReplaceRolledBack` (core CCR-BR-172; CCR-KT-049). 2026-12-31 — `NotActive` of `install` (core CCR-BR-171; CCR-KT-048). 2026-11-08, round 2 — entries for the core tags `PolicyMismatch`, `AccessRefused`, `DigestRefused`, `CallLogUnavailable`, `InvalidCallEntry`, `ApplyRolledBack`, `PartialApply`; the command, loader, audit-chain, remote, federation, event delivery, event-store, sequence and keyring tags of round 2; the React adapter's `InvalidContribution`; `CommandVetoed`, `ToolChanged`, `CommandRefused`, `SignatureRejected`, `Revoked` and `EntitlementConfigError` updated (CCR-BR-027).
 
 Change log: 2026-11-08, round-2 agent review — entries `RevocationListMalformed`, `TaskStoreUnavailable`, `TaskLost`; `IdempotencyConflict` ("definition-differs", "mode-differs"), `CommandRefused` ("long-in-batch") and the taint-floor wording of `CommandRefused`/`CommandDeferred` (commands not declared `readOnly`) updated; `PackageRefused` (data-pack "rollback" and "equivocation"), `SignatureRejected` ("revocation-list" verified only by the revocation source), `Revoked` (statement-digest revocation) and `SeriesConfigInvalid` ("resume-and-continue", "resume-mismatch") updated (CCR-BR-029).
 

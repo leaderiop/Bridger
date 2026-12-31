@@ -28,8 +28,8 @@ import { identified } from "./Telemetry.js"
 import type { Transitions } from "./Transitions.js"
 
 export interface Children {
-  /** What `Plugin.Runtime` installs with, for one run and as part of `cause`. The end of the scope it is called in removes the child again, and so does `unmount` of the handle it gives. */
-  readonly mount: (owner: Owner, cause: Origin) => Plugin.RuntimeShape["install"]
+  /** What `Plugin.Runtime` mounts with, for one run and as part of `cause`. The end of the scope it is called in removes the child again, and so does `unmount` of the handle it gives. */
+  readonly mount: (owner: Owner, cause: Origin) => Plugin.RuntimeShape["mount"]
 }
 const { context: _, onFailure: __, ...MOUNTED } = INSTALL
 /** A mount names nobody and does not wait, so it has neither `context` nor `onFailure`. */
@@ -70,7 +70,7 @@ export const makeChildren = ({ access, builds, configurations, handleOf, link, n
     return yield* new ChildNotAllowed({ parentId, childId, reason })
   })
   const mount: Children["mount"] = (owner, cause) => (def, { config, disabled = false, interceptions, realm: into = owner.registration.realm.id, ...own } = {}) => Effect.uninterruptible(Effect.gen(function* () {
-    checkNames(`plugin ${owner.registration.def.id} installs ${def.id}`, MOUNT, own)
+    checkNames(`plugin ${owner.registration.def.id} mounts ${def.id}`, MOUNT, own)
     const { registration: parent, running } = owner, given = ownOf(config), { override } = given, childId = `${parent.def.id}/${def.id}`
     const wraps: Registration["interceptions"] = interceptions ? { source: "install", list: [...interceptions] } : { source: "inherited", list: parent.interceptions.list }
     const policy = policyWithin(parent.policy, own)

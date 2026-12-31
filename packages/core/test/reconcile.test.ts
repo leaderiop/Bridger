@@ -126,7 +126,7 @@ it.effect("BEH-BR-155: the host and the handle of the default realm keep one lis
 
 it.effect("BEH-BR-155: a child in another realm goes with its parent, not by the list of the realm it is in", () => Effect.gen(function* () {
   const { host } = yield* closable(), acme = yield* host.realms.open("acme", { isolate: [A] })
-  const parent = Plugin.fromLayer({ id: "p", requires: [], provides: [] }, () => Layer.effectDiscard(Effect.flatMap(Plugin.Runtime, ({ install }) => install(a, { realm: "acme" }))))
+  const parent = Plugin.fromLayer({ id: "p", requires: [], provides: [] }, () => Layer.effectDiscard(Effect.flatMap(Plugin.Runtime, ({ mount }) => mount(a, { realm: "acme" }))))
   yield* host.reconcile("default", [listing(parent)], { onFailure: "report" })
   yield* host.awaitIdle({ everyRealm: true })
   expect(shown(yield* acme.reconcile("default", [], { onFailure: "report" }))).toEqual({})

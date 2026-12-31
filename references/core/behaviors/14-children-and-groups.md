@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-BEH-14                                               |
-> | Revision       | 0.36                                                         |
+> | Revision       | 0.37                                                         |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.36 (2026-12-31): BEH-BR-121: a mount does not wait for the child (CCR-BR-171)<br>0.35 (2026-12-30): BEH-BR-121: `ChildInstallError` (CCR-BR-154)<br>0.34 (2026-12-30): BEH-BR-127: a wait for a group names every member that does not run (CCR-BR-146)<br>0.33 (2026-12-30): BEH-BR-127: a group has `meta` (CCR-BR-145)<br>0.32 (2026-12-30): BEH-BR-127, 128: a member whose configuration does not fit is not mounted (CCR-BR-144)<br>0.31 (2026-12-29): `interceptions`, `mandatoryInterceptions`, `interceptionCatalog`, `mandatoryInterceptionIds` (CCR-BR-136)<br>0.30 (2026-12-29): BEH-BR-127: a group takes an entry for each member, with what a mount takes, and does not wait for one that is disabled (CCR-BR-123)<br>0.29 (2026-12-29): BEH-BR-121, 125: children are removed only once their parent's stop is final, and come back with a parent whose stop is undone; a stop that only drains for another plugin is taken along at once; a failed build waits for its children to close; `onDrainTimeout` in place of `force` (CCR-BR-109)<br>0.28 (2026-12-29): BEH-BR-121: `pending` when the parent stops for a refused digest; `ChildNotAllowed`, mandatory interceptions and the `RefusalList` exist (CCR-BR-107)<br>0.27 (2026-12-29): A lazy child is refused (CCR-BR-106)<br>0.26 (2026-12-29): BEH-BR-124: a build that waits for a plugin that waits for it is refused; any `awaitActive` gives the place back (CCR-BR-101)<br>0.25 (2026-12-29): Source: `Children.ts` (CCR-BR-096)<br>0.24 (2026-12-29): BEH-BR-121: `realm` is an option of a mount alone (CCR-BR-086)<br>0.23 (2026-12-29): BEH-BR-121 and 126: `unmount` belongs to the handle of the child (CCR-BR-078)<br>0.22 (2026-12-29): the `config` of a child has the type of its schema (CCR-BR-076)<br>0.21 (2026-12-28): Source: `Places.ts` and `Registration.ts` (CCR-BR-070)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-14) |
+> | Change History | 0.37 (2026-12-31): `mount` of `Plugin.Runtime` (CCR-BR-172)<br>0.36 (2026-12-31): BEH-BR-121: a mount does not wait for the child (CCR-BR-171)<br>0.35 (2026-12-30): BEH-BR-121: `ChildInstallError` (CCR-BR-154)<br>0.34 (2026-12-30): BEH-BR-127: a wait for a group names every member that does not run (CCR-BR-146)<br>0.33 (2026-12-30): BEH-BR-127: a group has `meta` (CCR-BR-145)<br>0.32 (2026-12-30): BEH-BR-127, 128: a member whose configuration does not fit is not mounted (CCR-BR-144)<br>0.31 (2026-12-29): `interceptions`, `mandatoryInterceptions`, `interceptionCatalog`, `mandatoryInterceptionIds` (CCR-BR-136)<br>0.30 (2026-12-29): BEH-BR-127: a group takes an entry for each member, with what a mount takes, and does not wait for one that is disabled (CCR-BR-123)<br>0.29 (2026-12-29): BEH-BR-121, 125: children are removed only once their parent's stop is final, and come back with a parent whose stop is undone; a stop that only drains for another plugin is taken along at once; a failed build waits for its children to close; `onDrainTimeout` in place of `force` (CCR-BR-109)<br>0.28 (2026-12-29): BEH-BR-121: `pending` when the parent stops for a refused digest; `ChildNotAllowed`, mandatory interceptions and the `RefusalList` exist (CCR-BR-107)<br>0.27 (2026-12-29): A lazy child is refused (CCR-BR-106)<br>0.26 (2026-12-29): BEH-BR-124: a build that waits for a plugin that waits for it is refused; any `awaitActive` gives the place back (CCR-BR-101)<br>0.25 (2026-12-29): Source: `Children.ts` (CCR-BR-096)<br>0.24 (2026-12-29): BEH-BR-121: `realm` is an option of a mount alone (CCR-BR-086)<br>0.23 (2026-12-29): BEH-BR-121 and 126: `unmount` belongs to the handle of the child (CCR-BR-078)<br>0.22 (2026-12-29): the `config` of a child has the type of its schema (CCR-BR-076)<br>0.21 (2026-12-28): Source: `Places.ts` and `Registration.ts` (CCR-BR-070)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-14) |
 
 ---
 
@@ -55,13 +55,13 @@ interface MountOptions<Raw = unknown> extends Omit<InstallOptions<Raw>, "context
 ```
 
 ```
-REQUIREMENT: `Plugin.Runtime.install(child, options)` MUST install `child` for
+REQUIREMENT: `Plugin.Runtime.mount(child, options)` MUST install `child` for
              the lifetime of the calling plugin's activation, and MUST
              require the activation `Scope`.
 ```
 
 ```
-REQUIREMENT: When `Plugin.Runtime.install` is run under a scope that is a
+REQUIREMENT: When `Plugin.Runtime.mount` is run under a scope that is a
              sub-scope of the calling plugin's activation scope (for example
              inside `Effect.scoped` within a `background` fiber), the child
              MUST be removed when that sub-scope closes, exactly as it is
@@ -290,7 +290,7 @@ REQUIREMENT: When the child's cleanup fails during a removal of it not under
              `unmount` fails with `CleanupError { id, realm, message, causes }`
              naming the child, keeping the records its removal wrote
              (BEH-BR-126). A later mount of the same id — by the parent's
-             next activation or any other `Plugin.Runtime.install` —
+             next activation or any other `Plugin.Runtime.mount` —
              succeeds. A system removal of the child that meets it already
              `failed` with phase "cleanup" — left so, for example, by an
              operator `remove` of it that failed with `CleanupError` —
@@ -300,7 +300,7 @@ REQUIREMENT: When the child's cleanup fails during a removal of it not under
 ```
 
 ```
-REQUIREMENT: `Plugin.Runtime.install` MUST fail with `ChildNotAllowed` when
+REQUIREMENT: `Plugin.Runtime.mount` MUST fail with `ChildNotAllowed` when
              the parent's `allowChildren`, a wired `AccessPolicy` or a wired
              `RefusalList` (BEH-BR-267) refuses the mount
              ([28 — Plugin Principal and Mandatory Policy](./28-plugin-principal-and-mandatory-policy.md),
@@ -368,7 +368,7 @@ REQUIREMENT: When the parent stops, each child MUST be removed — stopped,
 ```
 REQUIREMENT: Once the parent's stop has begun — the parent is `stopping`,
              or a runtime failure of the parent is being handled — a call to
-             `Plugin.Runtime.install` MUST fail with
+             `Plugin.Runtime.mount` MUST fail with
              `Conflict { id: <parent ID>, pending }`, `pending` naming the
              stop's reason — "activation-over" for an idle return (27) and
              for a refused digest (28, BEH-BR-267; CCR-BR-107) — and once shutdown has begun with `HostClosed`;
@@ -526,7 +526,7 @@ the undoing had to be refused. Now nothing is removed before everything has
 drained, so parent and children always come back together.
 
 ```
-REQUIREMENT: `Plugin.Runtime.install` MUST end once the child is registered, and MUST NOT wait for its build: a child
+REQUIREMENT: `Plugin.Runtime.mount` MUST end once the child is registered, and MUST NOT wait for its build: a child
              may need what its parent provides, which is there only after the parent's own build. Whether it runs is told by
              `requireActive` of its handle (CCR-BR-171).
 ```
@@ -789,7 +789,7 @@ REQUIREMENT: The mount record's `after.state` MUST be the state in which the
 
 ```ts
 // illustrative — not type-checked
-// what Plugin.Runtime.install gives back (BEH-BR-121)
+// what Plugin.Runtime.mount gives back (BEH-BR-121)
 interface ChildHandle extends PluginHandle {                       // 03 — Installation, BEH-BR-024
   readonly unmount: (options: { readonly context: OperationContext }) =>
     Effect.Effect<void, UnknownPlugin | HostClosed | WouldDeadlock | CleanupError>
@@ -962,7 +962,7 @@ says of its members.
 One mechanism means one set of removal, ordering and audit rules. A group
 that had its own lifecycle would need its own answers to every question this
 file already answers for children. For the same reason an entry of a group
-is what `Plugin.Runtime.install` takes, in the form of an entry of
+is what `Plugin.Runtime.mount` takes, in the form of an entry of
 `reconcile` (18, BEH-BR-153), and a group has no configuration of its own to
 hand on (CCR-BR-123). A member that is `disabled` was meant to be off,
 and is no reason for `requireActive` to fail.

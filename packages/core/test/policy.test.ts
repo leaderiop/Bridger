@@ -24,8 +24,8 @@ describe("BEH-BR-260, 261: what is mandatory", () => {
     yield* host.realms.open("s", { isolate: [], mandatoryInterceptions: [must("S")] })
     yield* host.install(service("a", A, []))
     yield* inR.install(reader("p", log, (runtime) => Effect.gen(function* () {
-      yield* runtime.install(reader("bare", log, (inner) => inner.install(reader("grand", log), { mandatoryInterceptions: [must("G")] })), { interceptions: [], mandatoryInterceptions: [must("C")] })
-      yield* runtime.install(reader("moved", log), { realm: "s" })
+      yield* runtime.mount(reader("bare", log, (inner) => inner.mount(reader("grand", log), { mandatoryInterceptions: [must("G")] })), { interceptions: [], mandatoryInterceptions: [must("C")] })
+      yield* runtime.mount(reader("moved", log), { realm: "s" })
     })), { interceptions: [may("p")], mandatoryInterceptions: [must("P1"), must("P2")] })
     yield* host.install(reader("plain", log))
     yield* host.awaitIdle({ everyRealm: true })
@@ -125,18 +125,18 @@ describe("BEH-BR-263: whether a plugin may mount others", () => {
     yield* host.install(open(runtimes), { allowChildren: false })
     yield* host.awaitIdle()
     yield* Effect.all([next(records), next(events)])
-    const { revision } = yield* host.snapshot, mount = Effect.scoped(the(runtimes[0]).install(service("a", A, []), { allowChildren: true })).pipe(Effect.provide(layer))
+    const { revision } = yield* host.snapshot, mount = Effect.scoped(the(runtimes[0]).mount(service("a", A, []), { allowChildren: true })).pipe(Effect.provide(layer))
     expect(yield* errorOf(mount)).toMatchObject({ _tag: "ChildNotAllowed", parentId: id("app"), childId: id("app/a"), reason: "allowChildren: false" })
     expect(yield* next(events)).toMatchObject([{ type: "child-refused", plugin: id("app"), childId: id("app/a") }])
     expect([yield* next(records), states(yield* host.snapshot), (yield* host.snapshot).revision]).toEqual([[], { app: "active" }, revision])
     expect(lines).toEqual(["Warn Bridger: plugin app may not mount app/a"])
     // What is wrong with the child is told first.
-    expect(yield* errorOf(Effect.scoped(the(runtimes[0]).install(service(" ", A, []))))).toMatchObject({ _tag: "InvalidDefinition" })
+    expect(yield* errorOf(Effect.scoped(the(runtimes[0]).mount(service(" ", A, []))))).toMatchObject({ _tag: "InvalidDefinition" })
   }))
 
   it.effect("a child has less than its parent, never more; a group that may not have members fails", () => Effect.gen(function* () {
     const outer: Array<Plugin.RuntimeShape> = [], inner: Array<Plugin.RuntimeShape> = [], { host } = yield* installed([open(outer)])
-    const scope = yield* Effect.scope, mount = (from: ReadonlyArray<Plugin.RuntimeShape>, child: Plugin.Any, options?: Plugin.MountOptions) => Effect.provideService(the(from[0]).install(child, options), Scope.Scope, scope)
+    const scope = yield* Effect.scope, mount = (from: ReadonlyArray<Plugin.RuntimeShape>, child: Plugin.Any, options?: Plugin.MountOptions) => Effect.provideService(the(from[0]).mount(child, options), Scope.Scope, scope)
     yield* mount(outer, open(inner, "kid"), { allowChildren: false })
     yield* host.awaitIdle()
     expect(yield* errorOf(mount(inner, service("a", A, []), { allowChildren: true }))).toMatchObject({ _tag: "ChildNotAllowed", parentId: id("app/kid") })
@@ -150,7 +150,7 @@ describe("BEH-BR-263: whether a plugin may mount others", () => {
   it.effect("a parent whose manifest names children mounts those and no others; one that says nothing of them mounts any", () => Effect.gen(function* () {
     const runtimes: Array<Plugin.RuntimeShape> = [], manifest = (id: string, more: Partial<Manifest.PluginManifest> = {}): Manifest.PluginManifest => ({ manifestVersion: 1, id, version: "1.0.0", provides: [], requires: [], ...more })
     const { host } = yield* installed([open(runtimes, "app", { meta: { version: "1.0.0" }, manifest: manifest("app", { mounts: ["a"] }) }), open(runtimes, "none", { meta: { version: "1.0.0" }, manifest: manifest("none", { mounts: [] }) }), open(runtimes, "silent", { meta: { version: "1.0.0" }, manifest: manifest("silent") })]), scope = yield* Effect.scope
-    const [app, none, silent] = runtimes, mount = (from: Plugin.RuntimeShape | undefined, child: Plugin.Any) => Effect.provideService(the(from).install(child), Scope.Scope, scope)
+    const [app, none, silent] = runtimes, mount = (from: Plugin.RuntimeShape | undefined, child: Plugin.Any) => Effect.provideService(the(from).mount(child), Scope.Scope, scope)
     yield* mount(app, service("a", A, []))
     for (const [from, child] of [[app, service("b", B, [])], [none, service("d", D, [])]] as const) expect(yield* errorOf(mount(from, child))).toMatchObject({ _tag: "ChildNotAllowed", reason: "undeclared child" })
     yield* mount(silent, service("c", C, []))

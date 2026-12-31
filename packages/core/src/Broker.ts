@@ -16,7 +16,7 @@ export interface Call { readonly method: string; readonly args: ReadonlyArray<un
 export type Select<A> = (view: ContributionRegistry.RegistryView<A, ContributionRegistry.ImplementationEntry<A>>, call: Call) => Effect.Effect<Option.Option<string>>
 export interface Broker<Shape> {
   /** What the implementations are added to. To exchange one restarts nobody who uses the service. */
-  readonly registry: ContributionRegistry.ContractRegistry<Shape>
+  readonly registry: ContributionRegistry.ContractRegistry<Shape> & ContributionRegistry.MadeByPoint
   /**
    * The service to provide, in `base` or by one plugin. Each call keeps the implementation that it goes to until it has ended, or its
    * stream has. A lazy plugin whose manifest declares an implementation is started first. It fails with what the contract declares and nothing else: `BrokerOptions.unavailable` says how when nobody answers.

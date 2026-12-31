@@ -139,7 +139,7 @@ it.effect("BEH-BR-187, 199: a child that goes with its scope closes as part of i
   yield* host.awaitIdle()
   const kid = loaded({ id: "kid", build: Layer.effectDiscard(Effect.addFinalizer(() => probe(seen, "closes"))) })
   for (const by of ["scope", "unmount"] as const) {
-    const scope = yield* Scope.make(), handle = yield* Scope.provide(runtime.install(kid), scope)
+    const scope = yield* Scope.make(), handle = yield* Scope.provide(runtime.mount(kid), scope)
     yield* handle.requireActive()
     yield* CurrentCorrelation.with("closer")(by === "scope" ? Scope.close(scope, Exit.void) : handle.unmount({ context: { actor: ann, correlationId: "request" } }))
     expect(seen.splice(0)).toEqual([`closes: nobody, ${by === "scope" ? "mount" : "request"}`])

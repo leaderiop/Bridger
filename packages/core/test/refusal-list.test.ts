@@ -278,7 +278,7 @@ describe("BEH-BR-267: work of a plugin that would run again", () => {
     bad.add("one")
     yield* Deferred.succeed(breaks, undefined)
     yield* settle
-    expect(yield* errorOf(Effect.scoped(the(runtimes[0]).install(service("kid", B, []))))).toMatchObject({ _tag: "Conflict", ...id("a"), pending: "activation-over" })
+    expect(yield* errorOf(Effect.scoped(the(runtimes[0]).mount(service("kid", B, []))))).toMatchObject({ _tag: "Conflict", ...id("a"), pending: "activation-over" })
     yield* Deferred.succeed(open, undefined)
     yield* host.awaitIdle()
   }))
@@ -288,7 +288,7 @@ it.effect("BEH-BR-267, 263: a child that is refused is not mounted: one event, a
   const runtimes: Array<Plugin.RuntimeShape> = [], app = Plugin.fromLayer({ id: "app", requires: [], provides: [] }, () => Layer.effectDiscard(Effect.map(Plugin.Runtime, (runtime) => { runtimes.push(runtime) })))
   const { bad, host, records } = yield* guarded([app]), heard = yield* recorder(host), revision = (yield* host.snapshot).revision
   bad.add("kid")
-  expect(yield* errorOf(Effect.scoped(the(runtimes[0]).install(given(service("kid", A, []), "kid"))))).toMatchObject({ _tag: "ChildNotAllowed", parentId: id("app"), childId: id("app/kid"), reason: REASON })
+  expect(yield* errorOf(Effect.scoped(the(runtimes[0]).mount(given(service("kid", A, []), "kid"))))).toMatchObject({ _tag: "ChildNotAllowed", parentId: id("app"), childId: id("app/kid"), reason: REASON })
   const [refused, ...more] = yield* next(records)
   expect([refused, more]).toMatchObject([{ operation: "start-refused", phase: "system", target: id("app/kid"), error: { _tag: "DigestRefused" } }, []])
   expect(refused).not.toHaveProperty("before")
