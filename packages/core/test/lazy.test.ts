@@ -2,7 +2,7 @@
 import { describe, expect } from "@effect/vitest"
 import { Context, Deferred, Effect, Fiber, Layer, Option, References, Schema, Stream, type Scope } from "effect"
 import { NextConfig, IdGenerator, Annotation, Bridger, Broker, Contract, ContributionRegistry, Event, Extensible, HostLink, Plugin, type EventBus, type Host, type HostEvent, type Manifest } from "../src/index.js"
-import { closable, problemOf, heldIds, A, B, C, D, audit, brief, by, entry, errorOf, fingerprints, fork, gate, holding, id, installed, next, pass, recorder, service, settle, states, the, untyped } from "./support.js"
+import { closable, logged, problemOf, heldIds, A, B, C, D, audit, brief, by, entry, errorOf, fingerprints, fork, gate, holding, id, installed, next, pass, recorder, service, settle, states, the, untyped } from "./support.js"
 import { it } from "./watched.js"
 
 const Ping = Event.emit<number>("test/ping")
@@ -425,14 +425,35 @@ describe("BEH-BR-251: the event that wakes a plugin", () => {
     expect(heard).toEqual([])
     expect((yield* told(events)).filter((x) => x.startsWith("listener-failed"))).toEqual(["listener-failed ear"])
   }))
-  it.effect("of a dispatch that waits, delays nothing and changes no answer", () => Effect.gen(function* () {
+  it.effect("of a dispatch that waits is asked for its answer too, once", () => Effect.gen(function* () {
     const heard: Array<number> = [], Sum = Event.parallel<number, string, never>("test/sum"), { bus, host } = yield* hearing()
     yield* host.install(lazily(Plugin.fromLayer({ id: "sum", requires: [Bridger.Events], provides: [], build: Layer.effectDiscard(Effect.flatMap(Bridger.Events, (events) => events.on(Sum, (n) => Effect.sync(() => { heard.push(n); return "late" })))) }), { manifest: { activation: [{ _tag: "OnEvent", eventId: "test/sum" }] } }).plugin)
-    expect(yield* bus.parallel(Sum, 5)).toEqual([])
-    expect(heard).toEqual([])
-    yield* host.awaitIdle()
+    expect(yield* bus.parallel(Sum, 5)).toEqual(["late"])
     yield* settle
     expect(heard).toEqual([5])
+  }))
+  const May = Event.check<number, string>("test/may")
+  const ruling = (fields: Parameters<typeof lazily>[1] = {}) => lazily(Plugin.fromLayer({ id: "rule", requires: [Bridger.Events], provides: [], build: Layer.effectDiscard(Effect.flatMap(Bridger.Events, (events) => events.on(May, () => Effect.fail("no")))) }), { manifest: { activation: [{ _tag: "OnEvent", eventId: "test/may" }] }, ...fields }).plugin
+  it.effect("a rule that sleeps refuses the first dispatch as it does the next", () => Effect.gen(function* () {
+    const { bus, host } = yield* hearing()
+    yield* host.install(ruling())
+    expect(yield* Effect.flip(bus.check(May, 1))).toBe("no")
+    expect(yield* Effect.flip(bus.check(May, 1))).toBe("no")
+  }))
+  it.effect("a rule that cannot start holds up nobody", () => Effect.gen(function* () {
+    const { bus, host } = yield* hearing()
+    yield* host.install(ruling({ load: () => Effect.fail("gone") }))
+    yield* bus.check(May, 1)
+    expect(states(yield* host.snapshot)).toMatchObject({ rule: "failed" })
+  }))
+  it.effect("a rule that can start only after the caller is passed over, with a warning", () => Effect.gen(function* () {
+    const { layer, lines } = logged(), { bus, host } = yield* hearing(), gated = lazily(Plugin.fromLayer({ id: "rule", requires: [Bridger.Events, A], provides: [], build: Layer.effectDiscard(Effect.flatMap(Bridger.Events, (events) => events.on(May, () => Effect.fail("no")))) }), { manifest: { activation: [{ _tag: "OnEvent", eventId: "test/may" }] } })
+    yield* host.install(gated.plugin)
+    // The rule waits for the service whose build asks.
+    yield* host.install(Plugin.fromLayer({ id: "a", requires: [Bridger.Events], provides: [A], build: Layer.effect(A, Effect.flatMap(Bridger.Events, (events) => Effect.as(Effect.provide(Effect.orDie(events.check(May, 1)), layer), "a"))) }))
+    yield* host.requireActive(["a", "rule"])
+    expect(lines.join()).toContain("plugin rule sleeps, and does not hear this dispatch of test/may")
+    expect(yield* Effect.flip(bus.check(May, 1))).toBe("no")
   }))
   const drops: ReadonlyArray<readonly [string, Parameters<typeof lazily>[1], (host: Bridger.Host) => Effect.Effect<unknown, unknown>]> = [
     ["no-listener", { load: (code) => Effect.succeed({ ...code, build: Layer.empty }) }, () => Effect.void],

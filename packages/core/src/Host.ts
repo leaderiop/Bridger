@@ -17,9 +17,9 @@ import type { Arrangement } from "./Arrangement.js"
 import { CONTRIBUTORS, LINK_WAKE, WAKE, type HostLink, type WakeOptions, type WakeReport } from "./HostLink.js"
 import { CurrentInjection } from "./Injection.js"
 import { Plugins } from "./Installed.js"
-import { contributorsToCome, declaredIn, makeLazies, type Lazies } from "./Lazy.js"
+import { contributorsToCome, declaredIn, listenersToCome, makeLazies, type Lazies } from "./Lazy.js"
 import { HeldPlugins, makeLeases, stillHeld, type UseOptions } from "./Lease.js"
-import { type AttributionPolicy, type OperationContext, type OperationOptions } from "./Attribution.js"
+import { CurrentCorrelation, type AttributionPolicy, type OperationContext, type OperationOptions } from "./Attribution.js"
 import type { ConfigFingerprinter } from "./ConfigFingerprinter.js"
 import type { ConfigSource } from "./ConfigSource.js"
 import { makeConfigurations, ownAsFound, ownFrom, ownOf, type Found } from "./Configuration.js"
@@ -55,7 +55,7 @@ import { available, checkInstall, find, inactiveOf, isClosing, isInstalled, isPr
 import { makeRevisions, type Revisions, type Writer } from "./Revisions.js"
 import { CurrentScheduler } from "./Scheduler.js"
 import { makeStops, type Stops } from "./Stops.js"
-import { makeTelemetry } from "./Telemetry.js"
+import { identified, makeTelemetry } from "./Telemetry.js"
 import { makeTransitions, type Transitions } from "./Transitions.js"
 import { DEFAULT, isMoving, type CloseReport, type HostSnapshot, type PluginId, type PluginInspection, type PluginRef, type RealmSnapshot, type SettledPlugin, snapshotOfRealm } from "./Snapshot.js"
 import { serviceIdsOf, toCaller, toPlugin } from "./Wrapping.js"
@@ -362,11 +362,7 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
     awaitContributors: (name, options = {}) => withNames("awaitContributors", CONTRIBUTORS, options)(Effect.flatMap(options.realm === undefined ? callingRealm : Effect.succeed(options.realm), (realm) => Effect.suspend(() => {
       const toCome = contributorsToCome(registry, name, realm, options.id)
       if (toCome.length === 0) return Effect.void
-      const wakes = toCome.flatMap((r) => (r.def.manifest?.contributions ?? []).filter((x) => x.registry === name).slice(0, 1).map(({ id }) =>
-        Effect.catchTag(lazies.wake({ _tag: "OnContribution", registry: name, id }, { realm: r.realm.id }), "UnknownRealm", () => Effect.void)))
-      // One that waits for the caller comes up only after the call.
-      const awaited = Effect.flatMap(heldHere, (held) => settledOf(() => toCome.filter((r) => isInstalled(registry, r) && !isHeldUp(registry, held)(r)), () => undefined, undefined, () => Effect.void))
-      return Effect.andThen(Effect.all(wakes, { discard: true }), Effect.catchTag(awaited, "WouldDeadlock", () => Effect.void))
+      return broughtUp(toCome, (r) => (r.def.manifest?.contributions ?? []).filter((x) => x.registry === name).slice(0, 1).map(({ id }) => ({ _tag: "OnContribution", registry: name, id })))
     })))
   }
   const changes: Host["changes"] = Stream.suspend(() => revisions.changes)
@@ -407,6 +403,22 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
     const settled = changes.pipe(Stream.mapEffect(() => now), Stream.map(({ told }) => told), Stream.filter(Option.isSome), Stream.runHead, Effect.map((end) => Option.getOrThrow(end).value))
     return timeout === undefined ? settled : Effect.timeoutOrElse(settled, { duration: timeout, orElse: () => Effect.flatMap(now, ({ moving, told }): Effect.Effect<A, E> => Option.isSome(told) ? Effect.succeed(told.value) : late(moving)) })
   }))
+
+  /** Starts those that sleep, each by the first of its triggers here, and waits until all of them run or cannot. A closing host starts nobody. */
+  const broughtUp = (toCome: ReadonlyArray<Registration>, triggers: (r: Registration) => ReadonlyArray<LazyTrigger>) => {
+    const wakes = Effect.flatMap(CurrentCorrelation.get, (correlationId) => Effect.forEach(toCome, (r) => Effect.forEach(triggers(r), (trigger) =>
+      Effect.catchTag(lazies.wake(trigger, { realm: r.realm.id, context: only("correlationId", Option.getOrUndefined(correlationId)) }), "UnknownRealm", () => Effect.void)), { discard: true }))
+    // One that waits for the caller comes up only after the call.
+    const awaited = Effect.flatMap(heldHere, (held) => settledOf(() => toCome.filter((r) => isInstalled(registry, r) && !isHeldUp(registry, held)(r)), () => undefined, undefined, () => Effect.void))
+    return Effect.andThen(wakes, Effect.catchTag(awaited, "WouldDeadlock", () => Effect.void))
+  }
+  const listenersUp = (eventId: string, realm: string | undefined) => Effect.suspend(() => {
+    const toCome = listenersToCome(registry, eventId, realm)
+    if (toCome.length === 0) return Effect.void
+    const passedOver = Effect.flatMap(heldHere, (held) => Effect.forEach(toCome.filter((r) => isInstalled(registry, r) && isHeldUp(registry, held)(r)), (r) =>
+      Effect.logWarning(`Bridger: plugin ${r.def.id} sleeps, and does not hear this dispatch of ${eventId}: it can start only once the caller has ended`).pipe(identified(nameOf(r))), { discard: true }))
+    return Effect.catchTag(Effect.andThen(broughtUp(toCome, () => [{ _tag: "OnEvent", eventId }]), passedOver), "HostClosed", () => Effect.void)
+  })
 
   /** What a call names, by its name or by its installation. */
   interface Named { readonly id: PluginId; readonly find: () => Registration | undefined }
@@ -631,7 +643,7 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
   // Closed after the plugins have stopped, as a scope closes last in, first out; like theirs, its cleanup may not hold up the host for ever.
   const busScope = yield* Scope.make()
   yield* Effect.addFinalizer(() => Effect.flatMap(Effect.forkDetach(Scope.close(busScope, Exit.void)), (closing) => awaitWithin(closing, options.closeTimeout)))
-  const { bus, deliver } = makeBus({ ...options, isRealm: (id) => realms.has(id), policy: options.access, link, scope: busScope, dispatched: (event) => lazies.dispatched(event), tell: (event) => revisions.report((w) => { w.event(event) }),
+  const { bus, deliver } = makeBus({ ...options, isRealm: (id) => realms.has(id), policy: options.access, link, scope: busScope, dispatched: (event) => lazies.dispatched(event), listenersUp, tell: (event) => revisions.report((w) => { w.event(event) }),
     unheard: (id, realm) => {
       const there = [...plugins.values()].filter((r) => r.def.id === id && hears(r.realm.id, realm))
       return there.length === 0 ? [{ id, realm: realm ?? DEFAULT, state: "uninstalled" }] : there.map((r) => inactiveOf(registry, r) ?? { ...nameOf(r), state: "active" })

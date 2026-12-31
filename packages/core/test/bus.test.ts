@@ -860,16 +860,15 @@ describe("BEH-BR-142: a rule with requiredFrom", () => {
     expect(yield* Effect.flip(events.check(Rule, { realm: "globex" }))).toMatchObject({ plugins: [{ id: "limits", realm: "globex", state: "uninstalled" }] })
     expect(yield* Effect.flip(events.check(Rule, main))).toMatchObject({ plugins: [{ ...id("limits"), state: "uninstalled" }] })
   }))
-  it.effect("refuses while one of them is dormant, and wakes it", () => Effect.gen(function* () {
+  it.effect("starts one of them that is dormant, and asks it", () => Effect.gen(function* () {
     const { build, ...rest } = ruling("limits"), limits = Plugin.lazy({
       manifest: { manifestVersion: 1, id: "limits", version: "1.0.0", provides: [], requires: [{ serviceId: Bridger.Events.key }], activation: [{ _tag: "OnEvent", eventId: Rule.id }] },
       load: Effect.succeed({ ...rest, build, meta: { version: "1.0.0" } })
     })
     const { events, host } = yield* bus({}, [ruling("period")])
     yield* host.install(limits)
-    expect(yield* Effect.flip(events.check(Rule, main))).toMatchObject({ plugins: [{ ...id("limits"), state: "starting" }] })
-    yield* host.awaitIdle()
     yield* events.check(Rule, main)
+    expect(states(yield* host.snapshot)).toMatchObject({ limits: "active" })
   }))
   it.effect("is one key: it names a plugin, and another key of its id does not drop that", () => Effect.gen(function* () {
     const { events } = yield* bus()

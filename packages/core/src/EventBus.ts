@@ -293,11 +293,13 @@ const heardUnderOtherKey = ({ key: { described, id }, owner }: Listener, other: 
 const isConcerned = ({ owner }: Listener, realm: string | undefined) => hears(owner?.registration.realm.id ?? DEFAULT, realm)
 
 /** `scope` is that of the host: its end interrupts what `emit` started. */
-export const makeBus = ({ dispatched, drainTimeout, emitDepthCap, isRealm, link, listenerConcurrency, policy, scope, tell, unheard }: {
+export const makeBus = ({ dispatched, drainTimeout, emitDepthCap, isRealm, link, listenerConcurrency, listenersUp, policy, scope, tell, unheard }: {
   readonly policy: AccessPolicyShape | undefined
   readonly link: HostLink
-  /** Told of every dispatch, for the plugins that it wakes. */
+  /** Told of every `emit`, for the plugins that it wakes: they hear it once they run. */
   readonly dispatched: (event: HeldEvent) => Effect.Effect<void>
+  /** Starts whoever sleeps and listens to the event, and waits until they run or cannot: else a rule that sleeps would be passed over. */
+  readonly listenersUp: (eventId: string, realm: string | undefined) => Effect.Effect<void>
   readonly listenerConcurrency: number
   readonly emitDepthCap: number
   readonly drainTimeout: Duration.Duration
@@ -398,10 +400,11 @@ export const makeBus = ({ dispatched, drainTimeout, emitDepthCap, isRealm, link,
     const realm = key.realm?.(...args)
     if (realm !== undefined && !isRealm(realm)) throw new Error(`event ${key.id} concerns realm "${realm}", which is not defined`)
     const dispatch: Dispatch = { chain, annotations: Annotations.filter(yield* Annotation.current, "events"), correlationId: yield* CurrentCorrelation.get }
+    if (mode !== "emit") yield* listenersUp(key.id, realm)
     const listeners = of(key.id).filter((listener) => isConcerned(listener, realm))
     // Without them a rule would not be asked, or an answer be missing. `emit` waits for nobody: there they only fail themselves.
     if (mode !== "emit") refuseOtherKey(key, listeners)
-    yield* dispatched({ key, args, realm, annotations: dispatch.annotations, correlationId: dispatch.correlationId })
+    if (mode === "emit") yield* dispatched({ key, args, realm, annotations: dispatch.annotations, correlationId: dispatch.correlationId })
     return { dispatch, listeners, realm }
   })
   /** What one call of a listener holds: itself, and the run of its plugin. */

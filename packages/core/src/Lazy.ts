@@ -57,6 +57,10 @@ const isComingUp = (r: Registration): boolean => {
 export const contributorsToCome = ({ plugins }: Registry, registry: string, realm: string, id?: string): ReadonlyArray<Registration> => Array.from(plugins.values()).filter((r) =>
   isComingUp(r) && hears(r.realm.id, realm) && (r.def.manifest?.contributions ?? []).some((x) => x.registry === registry && (id === undefined || x.id === id)))
 
+/** The lazy plugins that do not run yet and say that they listen to that event, for a dispatch that concerns `realm`. */
+export const listenersToCome = ({ plugins }: Registry, eventId: string, realm: string | undefined): ReadonlyArray<Registration> =>
+  Array.from(plugins.values()).filter((r) => isComingUp(r) && hears(r.realm.id, realm) && isWokenByEvent(eventId)(r))
+
 const statusOf = (r: Registration): DeclaredContribution["status"] => {
   switch (r.status.state) {
     case "active": return "active"
@@ -78,7 +82,7 @@ export interface Lazies {
   /** Hands a plugin that is active now the event that woke it, and watches for when nothing needs it any more. */
   readonly follows: (w: Writer, r: Registration, status: Status) => void
   readonly wake: Wake
-  /** For every dispatch, which does not wait for what this begins. */
+  /** For an `emit`, which does not wait for what this begins. */
   readonly dispatched: (event: HeldEvent) => Effect.Effect<void>
 }
 /** Of an active plugin with an `idle`: since when nothing has used it, unless something still does. */
