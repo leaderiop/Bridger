@@ -2,7 +2,7 @@
 import { describe, expect } from "@effect/vitest"
 import { Context, Deferred, Effect, Exit, Fiber, Layer, Option, Scope, Stream } from "effect"
 import { ContributionRegistry, Interception, MandatoryInterception, GateRefused, Bridger, RealmMismatch, HostClosed, HostSnapshot, InvalidDefinition, Plugin, RealmInUse, ServiceUnavailable, UnknownPlugin, UnknownRealm, RealmRetiring, WouldDeadlock } from "../src/index.js"
-import { A, audit, B, brief, by, C, closable, failureOf, fork, gate, holding, recorder, service, settle, told, containing, D, based } from "./support.js"
+import { A, audit, B, brief, by, C, closable, failureOf, fork, gate, holding, pass, recorder, service, settle, told, containing, D, based } from "./support.js"
 import { it } from "./watched.js"
 
 /** Says which provider it was built with. */
@@ -410,6 +410,37 @@ it.effect("BEH-BR-335, 196, 210: the end of a realm is approved before anything 
   expect(port.asked.map(({ correlationId, operation, target }) => [operation, target, correlationId])).toEqual([["retireRealm", tenant("tenant"), "one"], ["remove", tenant("db"), "one"], ["retireRealm", { id: "blocked", realm: "blocked" }, "two"]])
   expect(store.records.map(told)).toEqual(["retireRealm tenant requested", "remove db requested", "system-stop db", "remove db completed", "retireRealm tenant completed", "retireRealm blocked rejected OperationRejected"])
   yield* Scope.close(scope, Exit.void)
+}))
+
+it.effect("BEH-BR-335, 107: a `retire` whose request is on record only once the host has closed changes nothing any more", () => Effect.gen(function* () {
+  const open = yield* Deferred.make<void>(), store = audit((r) => r.operation === "defineRealm" ? Effect.void : Deferred.await(open)), scope = yield* Scope.make()
+  const host = yield* store.wired(Scope.provide(Bridger.make({ timeouts: { audit: "10 seconds" } }), scope)), inTenant = yield* host.realms.open("tenant", { isolate: [A] }, by("one"))
+  yield* fork(host.shutdown(by("two")))
+  yield* pass("5 seconds")
+  // The host is open: the shutdown waits for its own record, and goes on without it.
+  const retiring = yield* fork(inTenant.retire(by("three")))
+  yield* pass("6 seconds")
+  const last = yield* host.snapshot
+  yield* Deferred.succeed(open, undefined)
+  yield* pass("1 second")
+  expect(failureOf(yield* Fiber.join(retiring))).toEqual(new HostClosed())
+  expect(yield* host.snapshot).toEqual(last)
+  const late = yield* fork(Stream.runCollect(host.changes))
+  expect(late.pollUnsafe()).toMatchObject(Exit.succeed(Exit.succeed([last])))
+  yield* Scope.close(scope, Exit.void)
+}))
+
+it.effect("BEH-BR-335, 107: a host that closes ends a `retire` without a limit of its own, though somebody never lets go", () => Effect.gen(function* () {
+  const { host } = yield* closable(), inTenant = yield* host.realms.open("tenant", { isolate: [A] })
+  yield* inTenant.install(named("db", "x"))
+  yield* fork(inTenant.use(A, () => Effect.never))
+  const retiring = yield* fork(inTenant.retire({ drain: "forever" }))
+  yield* pass("1 hour")
+  expect(retiring.pollUnsafe()).toBeUndefined()
+  yield* fork(host.shutdown({ timeout: "1 minute" }))
+  yield* pass("1 minute")
+  expect(failureOf(yield* Fiber.join(retiring))).toEqual(new HostClosed())
+  expect(yield* host.snapshot).toMatchObject({ plugins: [], realms: [{ id: "default" }, { id: "tenant", state: "retiring" }] })
 }))
 
 it.effect("BEH-BR-107: a closing host stops every realm, users first", () => Effect.gen(function* () {

@@ -1,6 +1,8 @@
 // Which provider a service means, by where it is asked for (references/core behaviour 17).
+import { Effect } from "effect"
 import type { Arrangement } from "./Arrangement.js"
 import type { ConfigSource } from "./ConfigSource.js"
+import { RealmRetiring, UnknownRealm } from "./Errors.js"
 import type { Interceptions, MandatoryInterceptions } from "./Interception.js"
 import type { Keys } from "./Plugin.js"
 import { only } from "./internal/only.js"
@@ -42,7 +44,7 @@ export const REALM: Names<RealmOptions> = { isolate: true, provideNonIsolated: t
 /** Fixed when it is defined, but for its state. */
 export interface Realm {
   readonly id: string
-  /** "retiring" from the moment that `retire` begins to take it apart: nothing new comes in, and it never opens again. The host alone changes it. One that is gone is in no registry. */
+  /** "retiring" from the moment that `retire` begins to take it apart: nothing new comes in, and it never opens again. `Realms` alone changes it. One that is gone is in no registry, so ask the functions below and not this field. */
   state: "open" | "retiring"
   readonly isolated: ReadonlySet<string>
   readonly provideNonIsolated: "allow" | "refuse"
@@ -65,6 +67,32 @@ export const differingIn = (a: Realm, b: Realm): ReadonlyArray<string> => {
 }
 /** The one that every host has. All that its plugins provide is for every realm. */
 export const defaultRealm = realmOf(DEFAULT, { isolate: [], provideNonIsolated: "allow" })
+
+// ---- how one stands
+/** Those that are there, by name. */
+interface Defined { readonly realms: ReadonlyMap<string, Realm> }
+/** The one that has the name now. */
+export const realmNamed = ({ realms }: Defined, id: string): Effect.Effect<Realm, UnknownRealm> => Effect.suspend(() => {
+  const realm = realms.get(id)
+  return realm ? Effect.succeed(realm) : Effect.fail(new UnknownRealm({ id }))
+})
+/** Whether it is there, open or not: once it is retired, its name may be that of another. */
+export const isDefined = ({ realms }: Defined, realm: Realm): boolean => realms.get(realm.id) === realm
+/** Whether it still takes something new, and will be there for it. */
+export const isOpen = (realm: Realm): boolean => {
+  switch (realm.state) {
+    case "open": return true
+    // One that is gone was retired, and stays like that.
+    case "retiring": return false
+  }
+}
+/** The realm, as long as it is defined. */
+export const standing = (registry: Defined, realm: Realm): Effect.Effect<Realm, UnknownRealm> =>
+  Effect.suspend(() => isDefined(registry, realm) ? Effect.succeed(realm) : Effect.fail(new UnknownRealm({ id: realm.id })))
+/** A realm that is there, for whoever brings something into it. */
+export const whenOpen = (realm: Realm): Effect.Effect<Realm, RealmRetiring> => isOpen(realm) ? Effect.succeed(realm) : Effect.fail(new RealmRetiring({ id: realm.id }))
+/** Both: it is there, and takes something new. */
+export const admitting = (registry: Defined, realm: Realm): Effect.Effect<Realm, UnknownRealm | RealmRetiring> => Effect.flatMap(standing(registry, realm), whenOpen)
 
 /** The realm whose provider the service means for a plugin of `realm`, and for which such a plugin provides it. */
 export const scopeOf = ({ id, isolated }: Realm, serviceId: string): string => isolated.has(serviceId) ? id : DEFAULT

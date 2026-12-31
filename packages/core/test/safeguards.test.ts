@@ -1,9 +1,9 @@
 // What keeps one plugin's mistake from being everybody's riddle: who hangs, who calls itself, who crashed, what is misspelt (references/core BEH-BR-168, 212; ADR-BR-056).
 import { expect } from "@effect/vitest"
-import { Context, Deferred, Effect, Exit, Fiber, Layer, Schema, Stream } from "effect"
+import { Context, Deferred, Effect, Exit, Fiber, Layer, Schema, Scope, Stream } from "effect"
 import { TestClock } from "effect/testing"
 import { Bridger, Broker, Contract, ContributionRegistry, Event, Extensible, Interception, Plugin } from "../src/index.js"
-import { A, B, closable, containing, fork, installed, logged, pass, service } from "./support.js"
+import { A, B, closable, containing, fork, gate, installed, logged, pass, service } from "./support.js"
 import { it } from "./watched.js"
 
 interface PricesShape { readonly of: (item: string) => Effect.Effect<number>; readonly list: Stream.Stream<number> }
@@ -95,6 +95,19 @@ it.effect("BEH-BR-212: one of a realm is looked for in that realm, and told with
     yield* host.realms.open("acme", { isolate: [A], interceptions: [Interception.replace(A, (x) => x)] })
     yield* TestClock.adjust("31 seconds")
     expect(lines).toEqual([containing("an interception of realm acme is for test/A, which nobody provides")])
+  }).pipe(Effect.provide(layer))
+}))
+
+it.effect("BEH-BR-145, 265: of two calls that define a realm at the same time one does, and what is wrong with it is told once", () => Effect.gen(function* () {
+  const { layer, lines } = logged(), open = yield* Deferred.make<void>(), port = gate(() => Deferred.await(open)), scope = yield* Scope.make()
+  yield* Effect.gen(function* () {
+    const host = yield* port.guarded(Scope.provide(Bridger.make({ limits: { stallWarning: "30 seconds" } }), scope)), given = { isolate: [A], interceptions: [Interception.replace(A, (x: string) => x)] }
+    const calls = yield* fork(Effect.all([host.realms.open("acme", given), host.realms.open("acme", given)], { concurrency: "unbounded" }))
+    yield* Deferred.succeed(open, undefined)
+    yield* Fiber.join(calls)
+    yield* pass("31 seconds")
+    expect(lines).toEqual([containing("an interception of realm acme is for test/A, which nobody provides")])
+    yield* Scope.close(scope, Exit.void)
   }).pipe(Effect.provide(layer))
 }))
 

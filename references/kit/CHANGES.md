@@ -23,6 +23,8 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `kit/README.md`
 
+- 0.27 (2026-12-29): CCR-KT-025 registered (CCR-KT-025)
+- 0.26 (2026-12-29): CCR-KT-024 registered (CCR-KT-024)
 - 0.25 (2026-12-29): CCR-KT-023 registered (CCR-KT-023)
 - 0.24 (2026-12-29): CCR-KT-022 registered (CCR-KT-022)
 - 0.23 (2026-12-29): CCR-KT-021 registered (coupling answer to core CCR-BR-088) (CCR-KT-021)

@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-BEH-33                                               |
-> | Revision       | 0.23                                                         |
+> | Revision       | 0.24                                                         |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.23 (2026-12-31): `mount` of `Plugin.Runtime` (CCR-BR-172)<br>0.22 (2026-12-31): BEH-BR-335: a realm that is retired takes nothing in (CCR-BR-170)<br>0.21 (2026-12-31): BEH-BR-335: `retire` of a handle removes the plugins first; `retireRealm` is the step that takes an empty realm out (CCR-BR-167)<br>0.20 (2026-12-30): BEH-BR-335: `removeAll` names all that failed (CCR-BR-157)<br>0.19 (2026-12-30): BEH-BR-335: `removeAll` removes at the same time (CCR-BR-156)<br>0.18 (2026-12-30): BEH-BR-335: `removeAll` (CCR-BR-155)<br>0.17 (2026-12-29): BEH-BR-335 is implemented; a `reconcile` whose realm was retired fails as a whole (CCR-BR-119)<br>0.16 (2026-12-29): BEH-BR-329 to 333 and 336: the family prunes through `reconcile` of the member's `RealmHandle`, with `drain` and `onDrainTimeout`; an eviction out of time is undone and parks nothing(CCR-BR-109, CCR-BR-110, CCR-BR-112)<br>0.15 (2026-12-29): BEH-BR-332, 336: `use` goes through the `RealmHandle` (CCR-BR-086)<br>0.14 (2026-12-28): `use` of a family and of an ephemeral realm takes a record of keys, as `useAll` does (CCR-BR-072)<br>0.13 (2026-12-28): `Attribution.ts` exists, without `Actor.narrow` (CCR-BR-056)<br>0.12 (2026-11-22): BEH-BR-330 a member realm is defined with `provideNonIsolated: "refuse"`, so a member plugin providing a key the realm does not isolate is rejected (report 02 R6)<br>0.11 (2026-11-22): BEH-BR-331 creation waits by subscribing to the host's snapshot changes, never by polling (report 02 D-07)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-33) |
+> | Change History | 0.24 (2026-12-31): BEH-BR-335: a `retire` whose turn comes once the host closes changes nothing (CCR-BR-178)<br>0.23 (2026-12-31): `mount` of `Plugin.Runtime` (CCR-BR-172)<br>0.22 (2026-12-31): BEH-BR-335: a realm that is retired takes nothing in (CCR-BR-170)<br>0.21 (2026-12-31): BEH-BR-335: `retire` of a handle removes the plugins first; `retireRealm` is the step that takes an empty realm out (CCR-BR-167)<br>0.20 (2026-12-30): BEH-BR-335: `removeAll` names all that failed (CCR-BR-157)<br>0.19 (2026-12-30): BEH-BR-335: `removeAll` removes at the same time (CCR-BR-156)<br>0.18 (2026-12-30): BEH-BR-335: `removeAll` (CCR-BR-155)<br>0.17 (2026-12-29): BEH-BR-335 is implemented; a `reconcile` whose realm was retired fails as a whole (CCR-BR-119)<br>0.16 (2026-12-29): BEH-BR-329 to 333 and 336: the family prunes through `reconcile` of the member's `RealmHandle`, with `drain` and `onDrainTimeout`; an eviction out of time is undone and parks nothing(CCR-BR-109, CCR-BR-110, CCR-BR-112)<br>0.15 (2026-12-29): BEH-BR-332, 336: `use` goes through the `RealmHandle` (CCR-BR-086)<br>0.14 (2026-12-28): `use` of a family and of an ephemeral realm takes a record of keys, as `useAll` does (CCR-BR-072)<br>0.13 (2026-12-28): `Attribution.ts` exists, without `Actor.narrow` (CCR-BR-056)<br>0.12 (2026-11-22): BEH-BR-330 a member realm is defined with `provideNonIsolated: "refuse"`, so a member plugin providing a key the realm does not isolate is rejected (report 02 R6)<br>0.11 (2026-11-22): BEH-BR-331 creation waits by subscribing to the host's snapshot changes, never by polling (report 02 D-07)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-33) |
 
 ---
 
@@ -47,7 +47,7 @@ numbers 339–344 of the block are reserved.
 > narrowed actor may do is the consumer's gate or capability policy
 > ([29 — Capability Grants and Call Log](./29-capability-grants-and-call-log.md)).
 
-Source: `RealmHandle.retire` (BEH-BR-335) in `packages/core/src/Host.ts`.
+Source: `RealmHandle.retire` (BEH-BR-335) in `packages/core/src/Realms.ts`.
 Planned source: `packages/core/src/RealmFamily.ts` *(Planned)*, and
 `Actor.narrow`, which `packages/core/src/Attribution.ts` does not have yet.
 
@@ -608,9 +608,19 @@ REQUIREMENT: `retire` MUST first refuse with `RealmInUse`, and leave the realm o
              MUST go on with what is left (CCR-BR-170).
 ```
 
+```
+REQUIREMENT: A `retire` whose turn to change the realm comes once the host has begun to close MUST
+             fail with `HostClosed` and leave the realm as it is then: `open` when it had not begun,
+             and `retiring` when it had (CCR-BR-178).
+```
+
 **Settled here (CCR-BR-170).** (6) A `retire` that ran out of time left the tenant with half of its plugins and open for new ones, and nothing told
 that somebody was taking it down. A list that ran every minute put back what the call had just removed. There is no way back, because the
 plugins that are gone took their state along; an application that wants the tenant again retires it to the end and opens it anew.
+
+**Settled here (CCR-BR-178).** (7) Until then only the last step of `retire`, which takes the realm out, looked whether the host was
+still open. A call whose request was on record only once the host had closed made the realm `retiring` in it, and published that
+after the last snapshot.
 
 ## BEH-BR-336: Realm.ephemeral is a realm bound to a scope
 

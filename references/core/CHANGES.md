@@ -184,6 +184,8 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/invariants.md`
 
+- 0.57 (2026-12-29): INV-BR-016: `awaitActive` (CCR-BR-101)
+- 0.56 (2026-12-29): INV-BR-016: the read of a configuration source (CCR-BR-099)
 - 0.55 (2026-12-29): INV-BR-005, 017, 018: Source names `Close.ts` (CCR-BR-097)
 - 0.54 (2026-12-29): INV-BR-002, 016: Source names `Children.ts`; INV-BR-016: `Host.ts` for `awaitIdle` and `shutdown` (CCR-BR-096)
 - 0.53 (2026-12-29): INV-BR-004, 007, 050: Source names `Builds.ts`; INV-BR-005: also `Operations.ts` (CCR-BR-095)
@@ -277,6 +279,9 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/roadmap.md`
 
+- 0.125 (2026-12-30): CCR-BR-142 row (CCR-BR-142)
+- 0.124 (2026-12-30): CCR-BR-141 row (CCR-BR-141)
+- 0.123 (2026-12-30): CCR-BR-140 row (CCR-BR-140)
 - 0.122 (2026-12-30): CCR-BR-139 row (CCR-BR-139)
 - 0.121 (2026-12-30): CCR-BR-138 row (CCR-BR-138)
 - 0.120 (2026-12-29): CCR-BR-137 row (CCR-BR-137)

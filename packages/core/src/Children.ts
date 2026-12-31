@@ -5,7 +5,7 @@ import { correlated, correlation, CurrentActor, following, type OperationContext
 import type { Builds } from "./Builds.js"
 import { heldHere } from "./CodeContext.js"
 import { ownOf, type Configurations } from "./Configuration.js"
-import { ChildNotAllowed, HostClosed, RealmRetiring, UnknownPlugin, UnknownRealm, WouldDeadlock, ConfigInvalid, type ChildInstallError } from "./Errors.js"
+import { ChildNotAllowed, HostClosed, UnknownPlugin, WouldDeadlock, ConfigInvalid, type ChildInstallError } from "./Errors.js"
 import { INSTALL, type ChildHandle } from "./Handle.js"
 import type { PluginHandle } from "./PluginHandle.js"
 import { checkNames, type Names } from "./internal/options.js"
@@ -17,6 +17,7 @@ import { onItsOwn, rescued } from "./internal/rescued.js"
 import { reasonOf } from "./Observation.js"
 import type * as Plugin from "./Plugin.js"
 import { policyWithin } from "./Policy.js"
+import { realmNamed, whenOpen } from "./Realm.js"
 import { conflict, isBusy, isOver, leakOf, nameOf, untilAtRest, type Owner, type Registration } from "./Registration.js"
 import { refusalOf, refusedDigest, type RefusalListShape } from "./RefusalList.js"
 import { checkInstall, closesAfter, fateOf, isClosing, isInstalled, type Registry } from "./Resolver.js"
@@ -88,26 +89,26 @@ export const makeChildren = ({ access, builds, configurations, handleOf, link, n
         const why = isInstalled(registry, parent) && parent.status.state === "stopping" && parent.status.running === running ? reasonOf(registry, parent, parent.status) : "activation-over"
         return Effect.fail(why === "shutdown" ? new HostClosed() : conflict(parent, why === "idle" || why === "refused-digest" ? "activation-over" : why))
       }
-      const realm = registry.realms.get(into)
-      if (!realm) return Effect.fail(new UnknownRealm({ id: into }))
       // One of its own plugins may still mount what it needs to finish: that goes with it.
-      if (realm.state === "retiring" && realm !== owner.registration.realm) return Effect.fail(new RealmRetiring({ id: into }))
-      const invalid = checkDefinition(def)
-      if (invalid) return Effect.fail(invalid)
-      const named = { ...def, id: childId }, error = checkInstall(registry, { realm, parent: owner }, named, disabled)
-      if (error) return Effect.fail(error)
-      return Effect.flatMap(forbids(owner, def.id, named, realm.id), (forbidden): Effect.Effect<{ readonly handle: PluginHandle; readonly r: Registration }, ConfigInvalid | ChildNotAllowed> => {
-        if (forbidden !== undefined) return refused(under, nameOf(parent), { id: named.id, realm: realm.id }, forbidden)
-        const digestRefused = refusalOf(refusalList, { def: named, realm: realm.id })
-        if (digestRefused !== undefined) return refused(under, nameOf(parent), { id: named.id, realm: realm.id }, refusedDigest(digestRefused), (w) => { turnAway(w, { def: named, realm }, digestRefused, cause) })
-        if (Option.isSome(misfit)) return Effect.fail(new ConfigInvalid({ ...nameOf({ def: named, realm }), reason: misfit.value.reason }))
-        const r: Registration = { def: named, realm, parent: { ...owner, mounted, bond: { state: "kept" } }, interceptions: wraps, policy, link, discardedFailures: 0, ...(override && { override }), status: builds.firstStatus(realm, named, disabled) }
-        return under.commit((w) => Effect.sync(() => {
-          note(w, "system-start", r, cause, {}, mounted.recordId)
-          child = r
-          register(w, r)
-          return { handle: handleOf(r), r }
-        }))
+      const takesIt = Effect.flatMap(realmNamed(registry, into), (realm) => realm === owner.registration.realm ? Effect.succeed(realm) : whenOpen(realm))
+      return Effect.flatMap(takesIt, (realm): Effect.Effect<{ readonly handle: PluginHandle; readonly r: Registration }, ChildInstallError> => {
+        const invalid = checkDefinition(def)
+        if (invalid) return Effect.fail(invalid)
+        const named = { ...def, id: childId }, error = checkInstall(registry, { realm, parent: owner }, named, disabled)
+        if (error) return Effect.fail(error)
+        return Effect.flatMap(forbids(owner, def.id, named, realm.id), (forbidden): Effect.Effect<{ readonly handle: PluginHandle; readonly r: Registration }, ConfigInvalid | ChildNotAllowed> => {
+          if (forbidden !== undefined) return refused(under, nameOf(parent), { id: named.id, realm: realm.id }, forbidden)
+          const digestRefused = refusalOf(refusalList, { def: named, realm: realm.id })
+          if (digestRefused !== undefined) return refused(under, nameOf(parent), { id: named.id, realm: realm.id }, refusedDigest(digestRefused), (w) => { turnAway(w, { def: named, realm }, digestRefused, cause) })
+          if (Option.isSome(misfit)) return Effect.fail(new ConfigInvalid({ ...nameOf({ def: named, realm }), reason: misfit.value.reason }))
+          const r: Registration = { def: named, realm, parent: { ...owner, mounted, bond: { state: "kept" } }, interceptions: wraps, policy, link, discardedFailures: 0, ...(override && { override }), status: builds.firstStatus(realm, named, disabled) }
+          return under.commit((w) => Effect.sync(() => {
+            note(w, "system-start", r, cause, {}, mounted.recordId)
+            child = r
+            register(w, r)
+            return { handle: handleOf(r), r }
+          }))
+        })
       })
     }))
     const { replace: _, ...asked } = handle

@@ -2,7 +2,7 @@
 import { Context, Deferred, Effect, HashSet, Option } from "effect"
 import type { Origin } from "./Attribution.js"
 import { isSameEvent, mismatchOf, providedBy, requiredBy } from "./Contract.js"
-import { DependencyCycle, DuplicatePlugin, DuplicateProvider, IncompatibleContract, IncompatibleEvent, InvalidDefinition, type IncompatibleEngine, type DefinitionError, type OtherVersion, RealmRetiring, UnknownRealm } from "./Errors.js"
+import { DependencyCycle, DuplicatePlugin, DuplicateProvider, IncompatibleContract, IncompatibleEvent, InvalidDefinition, type IncompatibleEngine, type DefinitionError, type OtherVersion } from "./Errors.js"
 import type { Installed } from "./Installed.js"
 import { byCodeUnit } from "./internal/byCodeUnit.js"
 import { checkDefinition } from "./internal/definition.js"
@@ -292,17 +292,6 @@ const unlikeEvent = (registry: Registry, { realm }: Site, def: Declared): Incomp
 }
 
 // ---- who goes with whom
-/** The realm, as long as it is defined: once it is retired, its name may be that of another. */
-export const standing = ({ realms }: Pick<Registry, "realms">, realm: Realm): Effect.Effect<Realm, UnknownRealm> =>
-  Effect.suspend(() => realms.get(realm.id) === realm ? Effect.succeed(realm) : Effect.fail(new UnknownRealm({ id: realm.id })))
-/** The same for whoever brings something into it: a realm that is being retired takes nothing any more. */
-export const admitting = (registry: Pick<Registry, "realms">, realm: Realm): Effect.Effect<Realm, UnknownRealm | RealmRetiring> => Effect.flatMap(standing(registry, realm), whenOpen)
-export const whenOpen = (realm: Realm): Effect.Effect<Realm, RealmRetiring> => {
-  switch (realm.state) {
-    case "open": return Effect.succeed(realm)
-    case "retiring": return Effect.fail(new RealmRetiring({ id: realm.id }))
-  }
-}
 export const find = ({ plugins }: Registry, name: PluginId) => plugins.get(keyOf(name))
 /** What `r` is, in its place among the others. */
 export type Placed = Pick<Registration, "def" | "realm">
