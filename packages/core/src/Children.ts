@@ -12,11 +12,11 @@ import type { HostLink } from "./HostLink.js"
 import { checkDefinition } from "./internal/definition.js"
 import { only } from "./internal/only.js"
 import { present } from "./internal/present.js"
-import { onItsOwn } from "./internal/rescued.js"
+import { onItsOwn, rescued } from "./internal/rescued.js"
 import { reasonOf } from "./Observation.js"
 import type * as Plugin from "./Plugin.js"
 import { policyWithin } from "./Policy.js"
-import { conflict, isBusy, isOver, leakOf, nameOf, type Owner, type Registration } from "./Registration.js"
+import { conflict, isBusy, isOver, leakOf, nameOf, untilAtRest, type Owner, type Registration } from "./Registration.js"
 import { refusalOf, refusedDigest, type RefusalListShape } from "./RefusalList.js"
 import { checkInstall, closesAfter, fateOf, isClosing, isInstalled, type Registry } from "./Resolver.js"
 import type { Revisions, UnderLock, Writer } from "./Revisions.js"
@@ -127,7 +127,12 @@ export const makeChildren = ({ access, builds, configurations, handleOf, link, n
     if (leak) return yield* leak
   })
   /** Removes a child before its parent stops, and waits until it has gone. Once the parent's stop has begun it only waits, unless that is taken back (BEH-BR-121). */
-  const dismiss = (r: Registration, by: "sub-scope" | "unmount", asked?: OperationContext): Effect.Effect<void> => Effect.gen(function* () {
+  const dismiss = (r: Registration, by: "sub-scope" | "unmount", asked?: OperationContext): Effect.Effect<void> => {
+    const once = dismissOnce(r, by, asked)
+    // What it changed stands when it dies, so the second time it only waits. At last it waits for the run alone, which ends whatever can be told.
+    return rescued(once, rescued(once, Effect.suspend(() => untilAtRest(r))))
+  }
+  const dismissOnce = (r: Registration, by: "sub-scope" | "unmount", asked?: OperationContext): Effect.Effect<void> => Effect.gen(function* () {
     const stays = () => isInstalled(registry, r) && fateOf(registry, r).kind === "stays"
     /** It is gone; or the closing host is through with it, leaked as it may be; or it stays after all, as its parent's stop was taken back. */
     const isDecided = () => {

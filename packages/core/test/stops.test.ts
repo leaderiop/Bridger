@@ -143,3 +143,29 @@ it.effect("INV-BR-006, BEH-BR-107: a stop whose step dies twice still waits for 
   yield* settle
   expect([revoked, open, phaseOf(a), phaseOf(b)]).toEqual([true, ["a", "b"], "waiting", "waiting"])
 }).pipe(Effect.scoped))
+
+it.effect("INV-BR-005, BEH-BR-107: a stop whose step dies twice still closes after what uses the plugin, and takes the leases on that back", () => Effect.gen(function* () {
+  const { add, asked, begin, log, stops, revisions } = yield* made, a = add("a", A), b = add("b", B, [A])
+  yield* use(b, yield* Deferred.make<void>())
+  yield* begin(b, asked(b, { operation: "disable" }, "1 minute"))
+  log.length = 0
+  yield* plants("defects")
+  yield* Effect.andThen(revisions.commit((w) => Effect.sync(() => {
+    if (a.status.state === "active") stops.beginStop(w, a, a.status, { ...drive(), expiry: Effect.die("no clock") }, true, { trigger: "system" })
+  })), settle)
+  expect(log.filter((x) => x.startsWith("stopping>")).map((x) => x.split(" ")[1])).toEqual(["b", "a"])
+}).pipe(Effect.scoped))
+
+it.effect("BEH-BR-107, 121: a child that drains for a call goes also when what waits for that has died", () => Effect.gen(function* () {
+  const { add, asked, begin, log, stops, revisions } = yield* made, app = add("app", A), kid = add("kid", B, [], { parent: app })
+  yield* use(kid, yield* Deferred.make<void>())
+  yield* begin(kid, asked(kid, { operation: "restart" }, "1 second"))
+  yield* plants("defects")
+  yield* revisions.commit((w) => Effect.sync(() => {
+    const own = { ...drive(), expiry: Effect.die("no clock") }
+    the(kid.parent).bond = { state: "leaving", by: "sub-scope", drive: own }
+    stops.seeOff(w, kid, own)
+  }))
+  yield* pass("1 second")
+  expect([log.at(-1), phaseOf(app)]).toEqual(["plugin-removed kid", "active"])
+}).pipe(Effect.scoped))

@@ -2,7 +2,7 @@
 import { expect } from "@effect/vitest"
 import { Clock, Deferred, Effect, Exit, Fiber, Layer, Logger, Scope } from "effect"
 import { Bridger, type ChildHandle, Plugin } from "../src/index.js"
-import { A, ann, audit, B, broken, C, closable, failureOf, fork, holding, pass, service, settle, states, changed } from "./support.js"
+import { D, A, ann, audit, B, broken, C, closable, failureOf, fork, holding, pass, service, settle, states, changed } from "./support.js"
 import { it, plants } from "./watched.js"
 
 const failing = Effect.map(Clock.Clock, (clock) => {
@@ -147,3 +147,74 @@ it.effect("BEH-BR-074: whoever has a cleanup tried again is told that the host h
     expect(armed).toBe(false)
   }).pipe(Effect.provide(Logger.layer([log])))
 })
+
+/** A parent with a child that is up, while the parent is still being built. `ends` has the build end. */
+const family = (log: Array<string>, last: Effect.Effect<string>) => Effect.gen(function* () {
+  const scope = yield* Scope.make(), ends = yield* Deferred.make<void>()
+  const host = yield* Scope.provide(Bridger.make({ timeouts: { drain: "1 second", shutdown: "5 seconds" } }), scope)
+  yield* fork(host.install(Plugin.fromLayer({ id: "b", requires: [], provides: [D], build: Layer.effect(D, Effect.gen(function* () {
+    yield* Effect.addFinalizer(() => Effect.sync(() => { log.push("b closed") }))
+    yield* (yield* (yield* Plugin.Runtime).install(service("kid", C, [], log))).requireActive()
+    yield* Deferred.await(ends)
+    return yield* last
+  })) })))
+  yield* settle
+  return { host, scope, ends }
+})
+/** Its layer fails, so Effect closes what it has, the scope of the child too. */
+const fails = (arm: () => void, log: Array<string>) => Effect.gen(function* () {
+  const { ends, host, scope } = yield* family(log, Effect.die("no luck"))
+  arm()
+  yield* Deferred.succeed(ends, undefined)
+  for (let i = 0; i < 5; i++) yield* pass("1 second")
+  const went = [...log]
+  yield* over(host, scope, [])
+  return went
+})
+/** Nobody wants it any more by the time it is done. */
+const discarded = (arm: () => void, log: Array<string>) => Effect.gen(function* () {
+  const { ends, host, scope } = yield* family(log, Effect.succeed("b")), disabling = yield* fork(host.disable("b"))
+  arm()
+  yield* Deferred.succeed(ends, undefined)
+  for (let i = 0; i < 5; i++) yield* pass("1 second")
+  const went = [...log]
+  yield* over(host, scope, [disabling])
+  return went
+})
+/** The scope of a child closes while a call has the child drain, and would park it. */
+const unmounted = (arm: () => void, log: Array<string>) => Effect.gen(function* () {
+  const scope = yield* Scope.make(), own = yield* Scope.make(), until = yield* Deferred.make<void>()
+  const host = yield* Scope.provide(Bridger.make({ timeouts: { drain: "1 second", shutdown: "5 seconds" } }), scope)
+  let runtime!: Plugin.RuntimeShape
+  yield* fork(host.install(Plugin.fromLayer({ id: "b", requires: [], provides: [D], build: Layer.effect(D, Effect.map(Plugin.Runtime, (x) => { runtime = x; return "b" })) })))
+  yield* Effect.orDie(Scope.provide(runtime.install(service("kid", C, [], log)), own))
+  yield* settle
+  yield* holding(host, C, until)
+  yield* settle
+  const restarting = yield* fork(host.restart("b/kid", { onDrainTimeout: "park", drain: "3 seconds" }))
+  arm()
+  const closing = yield* fork(Effect.andThen(Scope.close(own, Exit.void), Effect.sync(() => { log.push("scope closed") })))
+  for (let i = 0; i < 8; i++) yield* pass("1 second")
+  const went = [...log]
+  closing.interruptUnsafe()
+  yield* over(host, scope, [restarting])
+  return went
+})
+for (const { closes, name, story } of [
+  { name: "a build with a child fails", story: fails, closes: ["kid closed", "b closed"] },
+  { name: "a build with a child is discarded", story: discarded, closes: ["kid closed", "b closed"] },
+  { name: "the scope of a child closes that drains for a call", story: unmounted, closes: ["kid closed", "scope closed"] }
+]) it.effect(`BEH-BR-107, 121, 125: wherever a step of the host dies once while ${name}, the child goes first`, () => Effect.gen(function* () {
+  yield* plants("defects")
+  const { arm, here, heal, uses } = yield* failing, run = (at: number) => story(() => arm(at, false), []).pipe(here)
+  expect(yield* run(Infinity)).toEqual(closes)
+  const places = uses(), wrong: Array<unknown> = []
+  expect(places).toBeGreaterThan(5)
+  for (let at = 1; at <= places; at++) {
+    const went = yield* run(at)
+    heal()
+    // The parent's own scope is not closed when the step that was to close it has died: that is reported.
+    if (went[0] !== closes[0] || (story !== discarded && went.length < 2)) wrong.push({ at, went })
+  }
+  expect(wrong).toEqual([])
+}), 20_000)

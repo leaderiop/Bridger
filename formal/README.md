@@ -30,15 +30,20 @@ This needs Java 11 or later, and the first run downloads TLC. It is not part of 
 | `pair.cfg` | B uses A; two runs each | As the chain |
 | `liveness.cfg` | B uses A; two runs each | Two, `replace` |
 | `family.cfg` | P mounts K, and both use A; one run each | Two, `replace` |
-| `used.cfg` | P mounts K, and U, which is no child, uses K; one run each | One, any. Also shows that every action happens |
+| `used.cfg` | P mounts K, and U, which is no child, uses K; one run each | One, any |
 | `nested.cfg` | P mounts M, and M mounts K; one run each | One, any |
 | `family-liveness.cfg` | As the family | One, `replace` |
+| `deaths.cfg`, `family-deaths.cfg` | As the pair and the family, with one run each for the family; up to two steps of the host die | One, `replace` |
+| `deaths-liveness.cfg` | P mounts K; one step dies | One, `replace` |
 
 Each of the first four cases has two leases that are taken again and again: one of a caller from outside on the first and the last plugin
 at once, and one that the code of the last plugin holds on the first. With children both are on K: one of a caller from outside, and, in `family.cfg`
 and `used.cfg`, one that the code of its parent holds. A parent may mount its child at any time while it builds or runs, and
 unmount it at any time; the end of a sub-scope does the same. Any plugin may fail to build or break, and the
 host may close, at any time.
+
+A step of the host may die at any moment: a stop, the wait of a call for what it stops, the clearing of a build, the close of a
+scope, or the wait for a child that is being removed. `used.cfg` and `family-deaths.cfg` together show that every action happens.
 
 `check.sh` also leaves out one guard at a time (`Mutant`) and expects TLC to find what that breaks. A property that
 passes whatever the model does would say nothing.
@@ -55,7 +60,9 @@ passes whatever the model does would say nothing.
 ## What it leaves out
 
 Lazy plugins, optional services, cleanups that fail, the event bus, contributions, generations,
-audit and gates, realms, and a step of the host that dies, with the rescue that follows in `stop`. `disable` and
+audit and gates, and realms. Of the steps that die: that of a call before it has decided anything, `dismiss` in `Children.ts`
+(`packages/core/test/defects.test.ts` has that one), and the close of the host itself. A host that closes gives up on work that
+cannot be interrupted, and on a cleanup that takes too long: here both end. `disable` and
 `reconfigure` stop a plugin as `remove` and `restart` do. `reconcile` only makes ordinary calls.
 
 ## What a pass means

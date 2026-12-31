@@ -33,6 +33,6 @@ Replace == Every(Plugins, {"replace"})
 AnyOrder == Permutations(Calls)
 (* What a call asked for is not read any more once it is done and nothing goes under it: states that differ in that alone are one. *)
 (* Not for liveness, where TLC allows neither this nor the symmetry. *)
-Seen == <<phase, want, drive, awaited, stage, bond, runs, lease, inRun, call, host,
+Seen == <<phase, want, drive, awaited, stage, bond, runs, lease, inRun, call, host, deaths, died, drainDied, unattended,
           [c \in Calls |-> IF call[c] = "done" /\ \A p \in Plugins : drive[p] # c /\ awaited[p] # c THEN NoAsk ELSE ask[c]]>>
 =============================================================================
