@@ -1,7 +1,8 @@
 // What an installation gives back, and what can be asked of it (references/core behaviours 03 and 06).
 import type { Duration, Effect } from "effect"
 import type { OperationContext, OperationOptions } from "./Attribution.js"
-import type { CleanupError, HostClosed, NotActive, RemoveError, StopError, UnknownPlugin, WouldDeadlock } from "./Errors.js"
+import type { NextConfig } from "./NextConfig.js"
+import type { CleanupError, ConfigFingerprintUnavailable, ConfigInvalid, HostClosed, NotActive, RemoveError, StopError, UnknownPlugin, WouldDeadlock } from "./Errors.js"
 import type { Interceptions } from "./Interception.js"
 import type { InstallPolicy } from "./Policy.js"
 import type { PluginId, PluginState } from "./Snapshot.js"
@@ -44,7 +45,7 @@ export const STOP: Names<StopOptions> = { ...OPERATION, drain: true, onDrainTime
 export const INSTALL: Names<InstallOptions> = { ...OPERATION, config: true, disabled: true, interceptions: true, mandatoryInterceptions: true, allowChildren: true }
 
 /** Bound to one installation: it never speaks for a later plugin with the same id. */
-export interface PluginHandle {
+export interface PluginHandle<Raw = unknown> {
   /** The name, for the host's own operations: those act on whatever plugin has it by then. */
   readonly plugin: PluginId
   readonly state: Effect.Effect<PluginState | "uninstalled">
@@ -54,10 +55,12 @@ export interface PluginHandle {
   readonly remove: (options?: StopOptions) => Effect.Effect<void, RemoveError>
   /** `Host.restart` for this installation only; `UnknownPlugin` once it has ended. */
   readonly restart: (options?: StopOptions) => Effect.Effect<void, StopError>
+  /** `Host.reconfigure` for this installation only, with a configuration that fits the plugin; `UnknownPlugin` once it has ended. A method, so that a list can hold the handles of different plugins. */
+  reconfigure(next: NextConfig<Raw>, options?: StopOptions): Effect.Effect<void, StopError | ConfigInvalid | ConfigFingerprintUnavailable>
 }
 
 /** What a plugin gets for a child that it has mounted. */
-export interface ChildHandle extends PluginHandle {
+export interface ChildHandle<Raw = unknown> extends PluginHandle<Raw> {
   /** Removes the child as the end of its scope would, and waits for that; `UnknownPlugin` once it has ended. `context` says on whose behalf, for the audit trail. */
   readonly unmount: (options: { readonly context: OperationContext }) => Effect.Effect<void, UnknownPlugin | HostClosed | WouldDeadlock | CleanupError>
 }

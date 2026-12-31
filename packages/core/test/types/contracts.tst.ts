@@ -47,15 +47,17 @@ test("a registry with a contract holds its service, and proposals are typed by i
   expect(Proposals.collect).type.not.toBeCallableWith(registry, "get", "x", {})
 })
 test("a decision knows the codes of its rules, and is taken only with a method that gives an answer", () => {
-  interface Rule { readonly judge: (n: number) => Effect.Effect<Proposals.Answer<"low" | "high">>; readonly count: (n: number) => Effect.Effect<number> }
-  const rule = Contract.proposal(Context.Service<Rule>("a/Rule@1"), { version, methods: { judge: Contract.method({ payload: N, success: Proposals.Answer(["low", "high"]) }), count: Contract.method({ payload: N, success: N }) } })
+  const Judgement = Proposals.Answer({ low: {}, high: { most: N } })
+  interface Rule { readonly judge: (n: number) => Effect.Effect<typeof Judgement.Type>; readonly count: (n: number) => Effect.Effect<number> }
+  const rule = Contract.proposal(Context.Service<Rule>("a/Rule@1"), { version, methods: { judge: Contract.method({ payload: N, success: Judgement }), count: Contract.method({ payload: N, success: N }) } })
   const rules = Effect.runSync(Effect.scoped(ContributionRegistry.make({ contract: rule })))
-  expect(Proposals.decide(rules, "judge", 1, { timeout: 1 })).type.toBe<Effect.Effect<Proposals.Verdict<"low" | "high">>>()
+  expect(Proposals.decide(rules, "judge", 1, { timeout: 1 })).type.toBe<Effect.Effect<Proposals.Verdict<{ readonly low: {}; readonly high: { readonly most: number } }>>>()
   expect(Proposals.decide).type.not.toBeCallableWith(rules, "count", 1, { timeout: 1 })
   expect(Proposals.decide).type.not.toBeCallableWith(rules, "judge", "x", { timeout: 1 })
   expect(Proposals.decide).type.not.toBeCallableWith(rules, "judge", 1, { timeout: 1, onFailure: "report" })
-  expect(Proposals.refuse("low")).type.toBeAssignableTo<Proposals.Answer<"low" | "high">>()
-  expect(Proposals.refuse("other")).type.not.toBeAssignableTo<Proposals.Answer<"low" | "high">>()
+  expect(Proposals.refuse("low")).type.toBeAssignableTo<typeof Judgement.Type>()
+  expect(Proposals.refuse("high", { most: 1 })).type.toBeAssignableTo<typeof Judgement.Type>()
+  for (const wrong of [Proposals.refuse("other"), Proposals.refuse("high"), Proposals.refuse("high", { most: "1" })] as const) expect(wrong).type.not.toBeAssignableTo<typeof Judgement.Type>()
 })
 test("a contribution says what it implements by a contract, and only where the registry has one", () => {
   const registry = Effect.runSync(Effect.scoped(ContributionRegistry.make({ contract: store }))), plain = Effect.runSync(Effect.scoped(ContributionRegistry.make<Shape>()))
@@ -72,7 +74,16 @@ test("a contribution says what it implements by a contract, and only where the r
   expect(Proposals.collect).type.not.toBeCallableWith(plain, "get", "x", { timeout: 1 })
 })
 test("who answers a call of a broker is chosen by a function", () => {
-  expect(Broker.make).type.toBeCallableWith(store, { select: Broker.first })
-  expect(Broker.make).type.toBeCallableWith(store, { select: Broker.byKey(({ method }) => method) })
-  expect(Broker.make).type.not.toBeCallableWith(store, { select: "first" })
+  expect(Broker.make).type.toBeCallableWith(store, { unavailable: Effect.die, select: Broker.first })
+  expect(Broker.make).type.toBeCallableWith(store, { unavailable: Effect.die, select: Broker.byKey(({ method }) => method) })
+  expect(Broker.make).type.not.toBeCallableWith(store, { unavailable: Effect.die, select: "first" })
+})
+test("a broker says what a call does that nobody answers, with an error that every method declares", () => {
+  class Down extends Schema.TaggedError<Down>()("Down", {}) {}
+  interface Pay { readonly pay: (n: number) => Effect.Effect<number, Down | "refused">; readonly fees: (n: number) => Stream.Stream<number, Down> }
+  const paying = Contract.make(Context.Service<Pay>("a/Pay@1"), { version, methods: { pay: Contract.method({ payload: N, success: N, error: Schema.Union([Down, Schema.Literal("refused")]) }), fees: Contract.method({ payload: N, success: N, error: Down, stream: true }) } })
+  expect(Broker.make).type.toBeCallableWith(paying, { unavailable: () => Effect.fail(new Down()) })
+  expect(Broker.make).type.not.toBeCallableWith(paying, { unavailable: () => Effect.fail("refused" as const) })
+  expect(Broker.make).type.not.toBeCallableWith(paying)
+  expect(Broker.make).type.not.toBeCallableWith(store, { unavailable: () => Effect.fail(new Down()) })
 })

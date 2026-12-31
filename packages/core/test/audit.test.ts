@@ -3,7 +3,7 @@ import { expect } from "@effect/vitest"
 import { Cause, Clock, Deferred, Effect, Fiber, Layer, Redacted, Schema } from "effect"
 import { TestClock } from "effect/testing"
 import { NextConfig, AuditRecord, AuditWriteFailed, Bridger, IdGenerator, Plugin, verifyAuditSequence } from "../src/index.js"
-import { A, B, C, audit, brief, chain, failureOf, holding, id, installed, logged, recorder, service, settle, states, told, ann, by, next, pass, digested, the, because } from "./support.js"
+import { A, B, C, audit, brief, chain, failureOf, holding, id, installed, logged, recorder, service, settle, states, told, ann, by, next, pass, digested, the, because, withHealth } from "./support.js"
 import { it, plants } from "./watched.js"
 
 const counted = Effect.suspend(() => { let n = 0; return Effect.succeed({ next: Effect.sync(() => `id-${++n}`) }) })
@@ -169,8 +169,8 @@ it.effect("BEH-BR-199: a parked operation that will not happen ends on record, b
 
 it.effect("BEH-BR-190, 199: a failure while it runs is a root that its consequences name; so is a failing health check", () => Effect.gen(function* () {
   let ill = false, broken!: Plugin.RuntimeShape
-  const a: Plugin.Any = Plugin.fromLayer({ id: "a", requires: [], provides: [A], health: { every: "1 second", timeout: "1 second", failureThreshold: 3, check: Effect.suspend(() => ill ? Effect.fail("slow") : Effect.void) },
-    build: Layer.effect(A, Effect.map(Plugin.Runtime, (runtime) => { broken = runtime; return "a" })) })
+  const a: Plugin.Any = withHealth(Plugin.fromLayer({ id: "a", requires: [], provides: [A],
+    build: Layer.effect(A, Effect.map(Plugin.Runtime, (runtime) => { broken = runtime; return "a" })) }), Effect.suspend(() => ill ? Effect.fail("slow") : Effect.void), { failureThreshold: 3 })
   const { host, records } = yield* audited([a, service("b", B, [A])])
   yield* pass("1 second")
   ill = true

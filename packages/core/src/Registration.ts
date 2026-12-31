@@ -1,5 +1,5 @@
 // What one plugin is doing, and the questions that its own registration answers (references/core behaviours 04 to 08). The host alone changes it.
-import { Context, Deferred, Effect, Equal, Option, type Exit, type Scope, type SubscriptionRef } from "effect"
+import { Context, Deferred, type Duration, Effect, Equal, Option, type Exit, type Scope, type SubscriptionRef } from "effect"
 import type { Annotations } from "./Annotations.js"
 import type { Origin } from "./Attribution.js"
 import type { ConfigChange, ConfigMove } from "./Audit.js"
@@ -127,6 +127,12 @@ export interface Background {
   state: "running" | "between restarts" | "over"
 }
 
+export interface HealthCheck {
+  readonly check: Effect.Effect<unknown, unknown, Scope.Scope>
+  readonly every: Duration.Input
+  readonly timeout: Duration.Input
+  readonly failureThreshold: number
+}
 /** One run of a plugin, from the start of its build to the close of its scope. */
 export interface Activation extends Held {
   readonly number: number
@@ -145,6 +151,8 @@ export interface Activation extends Held {
   readonly contributions: Set<{ readonly registry: string; readonly id: string; readonly policed: boolean; readonly refresh: Effect.Effect<void> }>
   background: ReadonlyArray<Background>
   health: Health
+  /** What the build has given to `Plugin.Runtime.checkHealth`. */
+  healthCheck?: HealthCheck
   /** In a row. */
   failedChecks: number
   /** What it does while other services are there. `running`: from the start of a run until what that acquired is released. */

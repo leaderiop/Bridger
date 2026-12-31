@@ -2,7 +2,7 @@
 import { expect } from "@effect/vitest"
 import { Context, Deferred, Effect, Exit, Layer, Option, Schema, type Scope } from "effect"
 import { NextConfig, Contract, Interception, Plugin, PluginInspection } from "../src/index.js"
-import { A, B, brief, C, closable, D, entry, failureOf, installed, pass, recorder, service, settle, states, the, based, containing } from "./support.js"
+import { A, B, brief, C, closable, D, entry, failureOf, installed, pass, recorder, service, settle, states, the, based, containing, withHealth } from "./support.js"
 import { it } from "./watched.js"
 
 const tag = (id: string, key: Context.Key<unknown, string> = A): Interception<string> => Interception.make({ id, key, wrap: (inner) => `${id}(${inner})` })
@@ -116,7 +116,7 @@ it.effect("BEH-BR-151: wraps once per start, for this consumer, with the lists a
   shared.push(tag("late"))
   const inR = yield* defining
   yield* host.install(service("a", A, []))
-  const checked = (id: string): Plugin.Any => ({ ...reader(id, log), health: { check: Effect.flatMap(A, (a) => Effect.sync(() => { log.push(`check: ${a}`) })), every: "10 seconds", timeout: "1 second", failureThreshold: 1 } })
+  const checked = (id: string): Plugin.Any => withHealth(reader(id, log), Effect.flatMap(A, (a) => Effect.sync(() => { log.push(`check: ${a}`) })), { every: "10 seconds" })
   const installing = inR.install(checked("p"), { interceptions: own })
   own.push(tag("late"))
   yield* installing

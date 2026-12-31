@@ -210,7 +210,7 @@ can make plugins fail: [core 21](../../references/core/behaviors/21-testing-host
 - Telling other plugins that something happened, or asking them: [which kind of
   event](./plugin-author-guide.md#which-kind-of-event)
 - Replacing a plugin while the application runs: [with a way
-  back](./plugin-author-guide.md#replacing-a-plugin-with-a-way-back)
+  back](./hosting-guide.md#replacing-a-plugin-with-a-way-back)
 - What the specification has and the packages do not yet: [planned](./planned.md)
 
 Change log: 2026-12-29 — rewritten against `packages/core` and `packages/kit`; the page was written for the prototype. `bridger dev` and the kit's test harness moved to [planned](./planned.md). 2026-12-29 — `Plugin.define` in place of the kit's `definePlugin` (CCR-BR-124). 2026-12-30 — what to install, and how to run the program and its test.

@@ -3,13 +3,15 @@ import { Cause, Context, Deferred, Duration, Effect, Exit, Fiber, Option, Schedu
 import { CurrentCorrelation } from "./Attribution.js"
 import { runAs } from "./CodeContext.js"
 import { ResolutionRefused, ServiceUnavailable } from "./Errors.js"
+import { isPositiveFinite } from "./internal/duration.js"
+import { isCount } from "./internal/isCount.js"
 import { checkNames, type Names } from "./internal/options.js"
 import { optionalServicesOf } from "./internal/servicesOf.js"
 import { holdingNothing, leasing, type Leases } from "./Lease.js"
 import { messagesOf } from "./Lifecycle.js"
 import * as Plugin from "./Plugin.js"
 import { actingAs } from "./Principal.js"
-import { isUp, nameOf, type Activation, type Background, type Registration } from "./Registration.js"
+import { buildOf, isUp, nameOf, type Activation, type Background, type HealthCheck, type Registration } from "./Registration.js"
 import type { Health } from "./Snapshot.js"
 import { identified } from "./Telemetry.js"
 
@@ -43,8 +45,12 @@ const optionalOf = <S>(leases: Leases, key: Context.Key<unknown, S>): Plugin.Opt
 })
 
 /** The host's services for one activation: `Plugin.Runtime`, and `Plugin.Optional` for each key of `optional`. */
+/** `Plugin.RuntimeShape` refuses any other. */
+const needsOnlyScope = <A, E>(work: Effect.Effect<A, E, unknown>): work is Effect.Effect<A, E, Scope.Scope> => Effect.isEffect(work)
+const alone = <A, E>(work: Effect.Effect<A, E, unknown>): Effect.Effect<A, E, Scope.Scope> => needsOnlyScope(work) ? work : Effect.die(new Error("Bridger: this is no Effect"))
 const WHEN_AVAILABLE: Names<Plugin.WhenAvailableOptions> = { name: true, onFailure: true }
 const BACKGROUND: Names<Plugin.BackgroundOptions> = { onFailure: true, schedule: true }
+const HEALTH: Names<Plugin.HealthOptions> = { every: true, timeout: true, failureThreshold: true }
 
 export const makeRuntime = (registration: Registration, running: Activation, { fail, mayRunAgain }: Watch, leases: Leases, changes: Stream.Stream<unknown>, install: Plugin.RuntimeShape["install"], { def } = registration): Context.Context<Plugin.Runtime> => {
   /** Runs `work` until it ends, or the activation does. */
@@ -76,7 +82,7 @@ export const makeRuntime = (registration: Registration, running: Activation, { f
   let registered = 0
 
   /** `run` says how long the work goes on at most. */
-  const backgroundWith = <R>(run: (work: Effect.Effect<void>) => Effect.Effect<Fiber.Fiber<void>, never, R>) => <A, E>(name: string, effect: Effect.Effect<A, E, Scope.Scope>, options: Plugin.BackgroundOptions = {}): Effect.Effect<void, never, R> => {
+  const backgroundWith = <R>(run: (work: Effect.Effect<void>) => Effect.Effect<Fiber.Fiber<void>, never, R>) => <A, E>(name: string, effect: Effect.Effect<A, E, unknown>, options: Plugin.BackgroundOptions = {}): Effect.Effect<void, never, R> => {
     const { onFailure: policy = "fail-plugin", schedule = RESTARTS } = options
     checkNames(`plugin ${def.id}, background ${name}`, BACKGROUND, options)
     const work: Background = { name, policy, restarts: 0, state: "running" }, what = `background ${name}`
@@ -84,7 +90,7 @@ export const makeRuntime = (registration: Registration, running: Activation, { f
     const supervise = Effect.gen(function* () {
       const handle = failedRun(what, policy, yield* Schedule.toStepWithSleep(schedule), () => work.restarts)
       while (true) {
-        const fiber = yield* Effect.forkChild(Effect.scoped(effect))
+        const fiber = yield* Effect.forkChild(Effect.scoped(alone(effect)))
         work.state = "running"
         const exit = yield* Fiber.await(fiber).pipe(Effect.onInterrupt(() => Effect.flatMap(Effect.andThen(Fiber.interrupt(fiber), Fiber.await(fiber)), (end) => unclean(what, messagesOf(end)))))
         work.state = "between restarts"
@@ -103,6 +109,16 @@ export const makeRuntime = (registration: Registration, running: Activation, { f
   const runtime: Plugin.RuntimeShape = {
     plugin: nameOf(registration), install, principal: running.principal, asSelf: actingAs({ registration, running }),
     reportFailure: (cause) => fail(messageOf(cause), cause),
+    checkHealth: (check, options = {}) => Effect.sync(() => {
+      const { every = "30 seconds", failureThreshold = 3, timeout = "5 seconds" } = options, what = `plugin ${def.id}, checkHealth`
+      checkNames(what, HEALTH, options)
+      if (!isCount(failureThreshold)) throw new Error(`${what}: failureThreshold is not a positive integer`)
+      for (const [name, value] of Object.entries({ every, timeout })) if (!isPositiveFinite(value)) throw new Error(`${what}: ${name} is not a positive finite duration`)
+      // The checks begin with the end of the build.
+      if (!buildOf({ registration, running })) throw new Error(`${what}: only the build can ask for it`)
+      if (running.healthCheck) throw new Error(`${what}: the plugin has a check already, which can look at several things`)
+      running.healthCheck = { check: alone(check), every, failureThreshold, timeout }
+    }),
     background: backgroundWith(beside), start: backgroundWith(besideUntilStop),
     whenAvailable: (given, run, options = {}) => Effect.gen(function* () {
       const { name, onFailure: policy = "fail-plugin" } = options
@@ -125,7 +141,7 @@ export const makeRuntime = (registration: Registration, running: Activation, { f
           let isRefused = false
           const given = Effect.tapError(taking, () => Effect.sync(() => { isRefused = true }))
           const fiber = yield* Effect.forkChild(Effect.scoped(Effect.andThen(
-            Effect.flatMap(given, (get) => { work.running = true; return run(optionalServicesOf(named, get)) }), Effect.never)))
+            Effect.flatMap(given, (get) => { work.running = true; return alone(run(optionalServicesOf(named, get))) }), Effect.never)))
           const end = Effect.map(Effect.andThen(Fiber.interrupt(fiber), Fiber.await(fiber)), (exit) => { messages = messagesOf(exit) })
           const exit = yield* Effect.onInterrupt(restore(Effect.raceFirst(Fiber.await(fiber), Effect.as(left, undefined))), () => end)
           if (exit === undefined) yield* end
@@ -169,11 +185,10 @@ export const makeRuntime = (registration: Registration, running: Activation, { f
   return Context.mergeAll(Context.make(Plugin.Runtime, runtime), ...optionals.map((service) => Context.make(Plugin.Optional(service.key), service)))
 }
 
-/** Checks the plugin, with its services and those it requires, until `leaving` is done, which is when it stops being active: a check that runs then ends and does not count. */
-export const watchHealth = (r: Registration, { check, every, failureThreshold, timeout }: Plugin.HealthCheck<unknown>, running: Activation, services: Context.Context<unknown>, leaving: Deferred.Deferred<void>, host: { readonly show: (health: Health) => Effect.Effect<void>; readonly fail: Fail }): Effect.Effect<void> => {
-  const probe = check.pipe(
-    Effect.provideContext(services), runAs({ kind: "health", owner: { registration: r, running } }))
-  const count = (exit: Exit.Exit<void, unknown>) => Effect.suspend(() => {
+/** Checks the plugin until `leaving` is done, which is when it stops being active: a check that runs then ends and does not count. */
+export const watchHealth = (r: Registration, { check, every, failureThreshold, timeout }: HealthCheck, running: Activation, leaving: Deferred.Deferred<void>, host: { readonly show: (health: Health) => Effect.Effect<void>; readonly fail: Fail }): Effect.Effect<void> => {
+  const probe = Effect.scoped(check).pipe(runAs({ kind: "health", owner: { registration: r, running } }))
+  const count = (exit: Exit.Exit<unknown, unknown>) => Effect.suspend(() => {
     if (Deferred.isDoneUnsafe(leaving)) return Effect.void
     if (Exit.isSuccess(exit)) { running.failedChecks = 0; return host.show("healthy") }
     const message = messageOf(exit.cause), failures = ++running.failedChecks

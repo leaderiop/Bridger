@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-ADR-056                                              |
-> | Revision       | 0.2                                                          |
+> | Revision       | 0.3                                                          |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Proposed                                                     |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Architecture Decision Record                                 |
-> | Change History | 0.2 (2026-12-30): an owner with a contract has the version of an extension checked (CCR-BR-143)<br>0.1 (2026-12-29): Initial draft (CCR-BR-137) |
+> | Change History | 0.3 (2026-12-30): a revoked extension is a defect (CCR-BR-155)<br>0.2 (2026-12-30): an owner with a contract has the version of an extension checked (CCR-BR-143)<br>0.1 (2026-12-29): Initial draft (CCR-BR-137) |
 
 ---
 
@@ -48,7 +48,7 @@ A module often has to change what the service of another module does: a discount
 
 - Each call of such a service looks for extensions, and holds the plugin of each one that it goes through.
 - An extension is trusted code: it can answer anything of the right type, or never call `next`. The owner opens all members that do work, not some.
-- A call can fail with `LeaseRevoked`, which the type of the service does not say, as with a `Broker`.
+- A call dies with `LeaseRevoked` when an extension has to go in the middle of it. It failed with it before, which the type of the service did not say (CCR-BR-155).
 
 **Trade-off accepted**: a service that nobody opened stays closed to other plugins, so an author has to think of it, or the application has to step in with an interception.
 

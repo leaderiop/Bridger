@@ -2,7 +2,7 @@
 import { expect } from "@effect/vitest"
 import { Bridger, Contract, ContributionUnavailable, Extensible, Plugin } from "../src/index.js"
 import { Context, Deferred, Effect, Exit, Fiber, Schema, Scope, Stream } from "effect"
-import { closable, containing, entry, errorOf, failureOf, fork, installed, logged, settle, untyped } from "./support.js"
+import { closable, containing, entry, errorOf, failureOf, fork, installed, logged, pass, settle, untyped } from "./support.js"
 import { it } from "./watched.js"
 
 interface PricesShape {
@@ -200,3 +200,16 @@ it.effect("BEH-BR-168: a defect of the service itself is not laid at the door of
     expect(lines).toEqual(["Warn Bridger: extension own of test/Prices failed in of: a bug"])
   }).pipe(Effect.provide(layer))
 })
+
+it.effect("BEH-BR-168: an extension that has to go in the middle of a call is a defect of that call, as no method declares it", () => Effect.gen(function* () {
+  class Stock extends Context.Service<Stock, { readonly take: () => Effect.Effect<string> }>()("test/Stock") {}
+  const { registry, service } = yield* Extensible.make(Stock, { take: () => Effect.succeed("taken") }, { drainTimeout: 1 }), scope = yield* Scope.make()
+  yield* Scope.provide(registry.add("slow", { take: () => Effect.never }), scope)
+  const taking = yield* fork(service.take())
+  yield* settle
+  const closing = yield* fork(Scope.close(scope, Exit.void))
+  yield* pass("1 millis")
+  const end = yield* Fiber.join(taking)
+  expect([Exit.hasDies(end), Exit.hasFails(end), failureOf(end)]).toMatchObject([true, false, { _tag: "LeaseRevoked" }])
+  yield* Fiber.join(closing)
+}))

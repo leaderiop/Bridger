@@ -298,6 +298,42 @@ it.effect("BEH-BR-335, INV-BR-044: a realm is retired once no plugin is installe
   expect(yield* refused(host.retireRealm("tenant"))).toEqual(new HostClosed())
 }))
 
+it.effect("BEH-BR-335: a tenant leaves with one call for its plugins, whoever installed them, and one for its realm", () => Effect.gen(function* () {
+  const { host } = yield* closable(), tenant = yield* host.defineRealm("tenant", { isolate: [A, B] }), log: Array<string> = []
+  yield* host.install(named("db", "all"))
+  yield* tenant.install(service("db", A, [], log))
+  yield* tenant.reconcile([{ plugin: service("repo", B, [A], log) }], { scope: "shop" })
+  yield* tenant.install(Plugin.fromLayer({ id: "parent", requires: [], provides: [], build: Layer.effectDiscard(Effect.flatMap(Plugin.Runtime, ({ install }) => install(service("child", C, [], log)))) }))
+  yield* tenant.install(reader("off", A), { disabled: true })
+  yield* host.awaitIdle()
+  const seen = yield* recorder(host)
+  log.splice(0)
+  yield* tenant.removeAll(by("ada"))
+  yield* settle
+  // The latest first. The child went with its parent.
+  expect(seen.flatMap((e) => e.type === "plugin-removed" ? [e.plugin.id] : [])).toEqual(["off", "parent", "repo", "db"])
+  expect(where(yield* host.snapshot)).toEqual({ "db@default": "active" })
+  yield* tenant.removeAll()
+  yield* host.retireRealm("tenant")
+  expect(failureOf(yield* Effect.exit(tenant.removeAll()))).toEqual(new UnknownRealm({ id: "tenant" }))
+}))
+
+it.effect("BEH-BR-335: one that cannot be removed ends the call, what went before stays removed, and another call goes on", () => Effect.gen(function* () {
+  const { host } = yield* closable(), tenant = yield* host.defineRealm("tenant", { isolate: [A, B] }), used = yield* Deferred.make<void>()
+  yield* tenant.install(named("db", "x"))
+  yield* tenant.install(reader("later", A))
+  yield* host.awaitIdle()
+  yield* tenant.disable("later")
+  const holds = yield* fork(tenant.use(A, () => Deferred.await(used)))
+  yield* settle
+  expect(yield* Effect.flip(tenant.removeAll({ drain: 0 }))).toMatchObject({ _tag: "DrainTimeout" })
+  expect(where(yield* host.snapshot)).toEqual({ "db@tenant": "active" })
+  yield* Deferred.succeed(used, undefined)
+  yield* Fiber.join(holds)
+  yield* tenant.removeAll()
+  expect(where(yield* host.snapshot)).toEqual({})
+}))
+
 it.effect("BEH-BR-335: what waited for its approval meanwhile neither enters a retired realm nor retires one in use", () => Effect.gen(function* () {
   const held = yield* Deferred.make<void>(), waits = new Set<string>()
   const port = gate((r) => waits.has(r.operation) ? Deferred.await(held) : Effect.void), scope = yield* Scope.make(), host = yield* port.guarded(Scope.provide(Bridger.make(), scope))

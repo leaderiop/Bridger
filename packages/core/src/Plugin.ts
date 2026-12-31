@@ -30,11 +30,21 @@ export interface WhenAvailableOptions {
   /** As for `background`; "restart" keeps to the default schedule, and "ignore" waits until the services come back. */
   readonly onFailure?: "fail-plugin" | "restart" | "ignore"
 }
+export interface HealthOptions {
+  /** From the end of one check, or the start of the plugin, to the next. Default: 30 seconds. */
+  readonly every?: Duration.Input
+  /** A check that takes longer has failed. Default: 5 seconds. */
+  readonly timeout?: Duration.Input
+  /** So many failures in a row stop the plugin, and it is `failed`. Until then it is "degraded". Default: 3. */
+  readonly failureThreshold?: number
+}
 /** A mount is part of the parent's own start, so it names nobody. */
 export interface MountOptions<Raw = unknown> extends Omit<InstallOptions<Raw>, "context"> {
   /** The realm to install it into, which `Host.defineRealm` has defined. Default: that of the parent. */
   readonly realm?: string
 }
+/** Nothing, for work that needs no more than a scope. Else it says what is wrong, in place of the type that the work should have. */
+type Alone<R> = [Exclude<R, Scope.Scope>] extends [never] ? unknown : `it uses ${Needed<Exclude<R, Scope.Scope>>}, which this work does not have: get it in make first`
 /** The host's services for one activation; the members of behaviour 28 arrive with it. */
 export interface RuntimeShape {
   /** The plugin itself, by the name that the host knows it by: for a child that is "<parent>/<child>", and the realm is the one it was installed into. */
@@ -46,26 +56,31 @@ export interface RuntimeShape {
    * what it needs, such as a service taken from the build. The same goes for a `Context.Reference` that is not Effect's own,
    * which the compiler does not ask for.
    */
-  readonly background: <A, E>(name: string, effect: Effect.Effect<A, E, Scope.Scope>, options?: BackgroundOptions) => Effect.Effect<void, never, Scope.Scope>
+  readonly background: <A, E, R>(name: string, effect: Effect.Effect<A, E, R> & Alone<R>, options?: BackgroundOptions) => Effect.Effect<void, never, Scope.Scope>
   /**
    * `background` for a method of a service, which has no scope to end with: the work goes on until it ends or the plugin does, whoever
    * asked for it. In a build use `background`, whose work ends before what the build acquired is released, also when the build fails.
    */
-  readonly start: <A, E>(name: string, effect: Effect.Effect<A, E, Scope.Scope>, options?: BackgroundOptions) => Effect.Effect<void>
+  readonly start: <A, E, R>(name: string, effect: Effect.Effect<A, E, R> & Alone<R>, options?: BackgroundOptions) => Effect.Effect<void>
   /**
    * Runs `run` with `services`, each got from `Plugin.Optional`, whenever all of them are there. What it acquires, such as a listener, stays when
    * it returns. As soon as one of them begins to leave, `run` is interrupted and what it acquired is released, while the services still
    * work; when they are back it runs again. The plugin itself stays as it is. It ends like `background`. A service that is there under
    * another key object of the same id (`KeyMismatch`) counts as a failure of `run`.
    */
-  readonly whenAvailable: <const K extends NamedOptionals, A, E>(services: K, run: (services: OptionalServicesOf<K>) => Effect.Effect<A, E, Scope.Scope>, options?: WhenAvailableOptions) => Effect.Effect<void, never, Scope.Scope>
+  readonly whenAvailable: <const K extends NamedOptionals, A, E, R>(services: K, run: (services: OptionalServicesOf<K>) => Effect.Effect<A, E, R> & Alone<R>, options?: WhenAvailableOptions) => Effect.Effect<void, never, Scope.Scope>
   /**
    * Installs `child` as a plugin of its own, "<parent>/<child>", for as long as the scope and this activation last: the host
    * removes it, after all that use it, before anything of this plugin closes. It returns before the child has built. The
    * child's failure is its own. It may require what this plugin provides, and then waits until this plugin is active: a build
    * must not wait for such a child. It goes into the realm of this plugin, unless `options` name another.
    */
-  readonly install: <Raw>(child: Configured<Raw>, options?: MountOptions<NoInfer<Raw>>) => Effect.Effect<ChildHandle, ChildInstallError, Scope.Scope>
+  readonly install: <Raw>(child: Configured<Raw>, options?: MountOptions<NoInfer<Raw>>) => Effect.Effect<ChildHandle<Raw>, ChildInstallError, Scope.Scope>
+  /**
+   * Asks `check` again and again while the plugin is active: it fails when the plugin is not well. It is for the build, which has the state
+   * to look at. A plugin has one check, of as many things as you like. As with `background`, it sees none of the services of the build.
+   */
+  readonly checkHealth: <A, E, R>(check: Effect.Effect<A, E, R> & Alone<R>, options?: HealthOptions) => Effect.Effect<void>
   /** The plugin can no longer do its work: it stops, after all that depend on it, and is `failed` until an operator acts. It does not wait for that. */
   readonly reportFailure: (cause: Cause.Cause<unknown>) => Effect.Effect<void>
   /** That of this run of the plugin, as `CurrentPlugin` gives it. */
@@ -128,16 +143,6 @@ export interface Meta {
   readonly tags?: ReadonlyArray<string>
 }
 
-export interface HealthCheck<R> {
-  /** Fails when the plugin is not well. It may use what the plugin requires and what it provides. */
-  readonly check: Effect.Effect<void, unknown, R>
-  /** From the end of one check, or the start of the plugin, to the next. */
-  readonly every: Duration.Input
-  /** A check that takes longer has failed. */
-  readonly timeout: Duration.Input
-  readonly failureThreshold: number
-}
-
 /** `C` is the decoded configuration, `Raw` its encoded form: what `install`, `replace` and a source give. */
 export interface PluginDefinition<Requires extends Keys, Provides extends Keys, E, C = void, Raw = never, Optionals extends Keys = readonly [], Volatile extends string = never> {
   readonly id: string
@@ -152,8 +157,6 @@ export interface PluginDefinition<Requires extends Keys, Provides extends Keys, 
   readonly meta?: Meta
   /** The same as data, for those who decide about the plugin without its code: it has to agree with `id`, `meta` and the services here. */
   readonly manifest?: PluginManifest
-  /** Asked while the plugin is active; `failureThreshold` failures in a row stop it, and it is `failed`. */
-  readonly health?: HealthCheck<IdentifiersOf<Requires> | IdentifiersOf<Provides>>
   /** Overrides the host's `closeTimeout` for this plugin (BEH-BR-046). */
   readonly closeTimeout?: Duration.Input | "forever"
   /**
@@ -183,7 +186,6 @@ export interface Declared {
 export interface Any extends Defined, Declared {
   readonly config?: Schema.Codec<unknown, unknown>
   readonly volatile?: ReadonlyArray<string>
-  readonly health?: HealthCheck<unknown>
   readonly closeTimeout?: Duration.Input | "forever"
   /** Made by `group`, of these: it counts as active once they are. */
   readonly group?: ReadonlyArray<Member>

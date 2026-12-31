@@ -92,17 +92,18 @@ test("Plugin.Any takes every defined plugin and no plain literal", () => {
   expect(literal).type.not.toBeAssignableTo<Plugin.Any>()
 })
 
-test("a health check may use what the plugin requires and provides, and nothing else", () => {
-  const checking = <R>(check: Effect.Effect<void, unknown, R>) => ({ check, every: 1, timeout: 1, failureThreshold: 1 })
-  const definition = { id: "mailer", requires: [Db], provides: [Mailer], build: mailer } as const
-  expect(Plugin.fromLayer).type.toBeCallableWith({ ...definition, health: checking(Effect.andThen(Db, Mailer)) })
-  expect(Plugin.fromLayer).type.not.toBeCallableWith({ id: "p", requires: [], provides: [], build: empty, health: checking(Db) })
+declare const runtime: Plugin.RuntimeShape
+test("a health check needs nothing any more, and has defaults", () => {
+  expect(runtime.checkHealth(Effect.fail("ill"))).type.toBe<Effect.Effect<void>>()
+  expect(runtime.checkHealth).type.toBeCallableWith(Effect.void, { every: "1 minute" })
+  expect(runtime.checkHealth).type.not.toBeCallableWith(Effect.asVoid(Db))
 })
 
 test("background work is given a scope of its own and nothing else; the scope it is started in is asked for", () => {
   const start = (runtime: Plugin.RuntimeShape) => runtime.background("loop", Effect.scope)
   expect(start).type.toBe<(runtime: Plugin.RuntimeShape) => Effect.Effect<void, never, Scope.Scope>>()
-  expect<Plugin.RuntimeShape["background"]>().type.not.toBeCallableWith("loop", Db)
+  // @ts-expect-error it uses types/Db, which this work does not have: get it in make first
+  expect((runtime: Plugin.RuntimeShape) => runtime.background("loop", Db)).type.not.toBe<never>()
   expect<Plugin.RuntimeShape["background"]>().type.toBeCallableWith("loop", Effect.void, { onFailure: "restart", schedule: Schedule.forever })
   expect<Plugin.RuntimeShape["background"]>().type.not.toBeCallableWith("loop", Effect.void, { onFailure: "ignore", schedule: Schedule.forever })
   expect<Plugin.RuntimeShape["background"]>().type.not.toBeCallableWith("loop", Effect.void, { schedule: Schedule.forever })

@@ -118,11 +118,11 @@ test("an operation fails only with what its row of the legality tables allows", 
   expect(effectOf(host.disable("a")).e).type.toBe<Stop>()
   type Replace = Stop | ReplaceError | ConfigInvalid | ConfigFingerprintUnavailable
   const plain = Plugin.group({ id: "suite" }, []), limits: ReplaceOptions = {}
-  expect(host.replace(plain)).type.toBe<Effect.Effect<PluginHandle, Replace>>()
-  expect(host.replace(plain, NextConfig.source, { drain: "forever" })).type.toBe<Effect.Effect<PluginHandle, Replace>>()
-  expect(realm.replace(plain, NextConfig.source, { rollback: plain })).type.toBe<Effect.Effect<PluginHandle, Replace | ReplaceRolledBack>>()
+  expect(host.replace(plain)).type.toBe<Effect.Effect<PluginHandle<never>, Replace>>()
+  expect(host.replace(plain, NextConfig.source, { drain: "forever" })).type.toBe<Effect.Effect<PluginHandle<never>, Replace>>()
+  expect(realm.replace(plain, NextConfig.source, { rollback: plain })).type.toBe<Effect.Effect<PluginHandle<never>, Replace | ReplaceRolledBack>>()
   // It may have one.
-  expect(host.replace(plain, NextConfig.source, limits)).type.toBe<Effect.Effect<PluginHandle, Replace | ReplaceRolledBack>>()
+  expect(host.replace(plain, NextConfig.source, limits)).type.toBe<Effect.Effect<PluginHandle<never>, Replace | ReplaceRolledBack>>()
   expect(effectOf(host.reconfigure("a", NextConfig.value({ port: 1 }))).e).type.toBe<Stop | ConfigInvalid | ConfigFingerprintUnavailable>()
   expect(effectOf(host.enable("a")).e).type.toBe<Refusal | UnknownPlugin | Conflict | InvalidDefinition | IncompatibleEngine | DuplicatePlugin | DuplicateProvider | DependencyCycle | IncompatibleContract | WouldDeadlock | HostClosed>()
   expect(effectOf(host.retry("a")).e).type.toBe<Refusal | UnknownPlugin | Conflict | WouldDeadlock | HostClosed>()
@@ -131,6 +131,8 @@ test("an operation fails only with what its row of the legality tables allows", 
   expect(effectOf(host.defineRealm("tenant", { isolate: [Db] })).e).type.toBe<Refusal | InvalidRealm | DuplicateRealm | HostClosed>()
   expect(effectOf(host.retireRealm("tenant")).e).type.toBe<Refusal | UnknownRealm | RealmInUse | HostClosed>()
   expect(host.replace).type.not.toBeCallableWith("a")
+  expect(effectOf(host.removeAll()).e).type.toBe<Refusal | CleanupError | DrainTimeout | WouldDeadlock | HostClosed>()
+  expect(effectOf(realm.removeAll({ drain: "forever" })).e).type.toBe<Refusal | CleanupError | DrainTimeout | WouldDeadlock | HostClosed | UnknownRealm>()
   // The host can always be shut down, whatever the state of its audit trail.
   // The gate answers for each change of a list, so its refusal is in the report.
   expect(effectOf(host.reconcile([])).e).type.toBe<Exclude<Refusal, OperationRejected> | HostClosed>()
@@ -268,4 +270,14 @@ test("a host that requires a port needs it from whoever makes it", () => {
   expect(Bridger.make({ requires: [OperationGate] })).type.toBe<Effect.Effect<Bridger.Host, never, Scope.Scope | OperationGate>>()
   expect(TestHost.make({ requires: [OperationGate, IdGenerator] })).type.toBe<Effect.Effect<TestHost, never, Scope.Scope | OperationGate>>()
   expect(Bridger.layer).type.not.toBeCallableWith({ requires: [Bridger.Events] })
+})
+
+test("a handle knows the configuration of its plugin, and a list can hold the handles of different plugins", () => {
+  const tuned = Plugin.define({ id: "tuned", config: Schema.Struct({ port: Schema.Number }) }, () => Effect.void)
+  const mine = Effect.runSync(host.install(tuned)), none = Effect.runSync(host.install(Plugin.define({ id: "none" }, () => Effect.void)))
+  type Next<H> = H extends PluginHandle<infer Raw> ? Raw : never
+  expect<Next<typeof mine>>().type.toBe<{ readonly port: number }>()
+  expect(mine.reconfigure(NextConfig.value({ port: 1 }), { drain: "forever" })).type.toBeAssignableTo<Effect.Effect<void, unknown>>()
+  expect<Next<typeof none>>().type.toBe<never>()
+  expect([mine, none]).type.toBeAssignableTo<ReadonlyArray<PluginHandle>>()
 })

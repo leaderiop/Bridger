@@ -1,7 +1,8 @@
 // What records say of a change to the configuration (BEH-BR-197), as plain data: without a host, a port or a value that leaves.
 import { expect, it } from "@effect/vitest"
 import { Duration, Effect, Exit, Option, Schema, SubscriptionRef } from "effect"
-import { asFound, changesBetween, fieldsOf, isConfiguredAs, makeConfigurations, NextConfig, ownFrom, ownOf, takenBack } from "../src/Configuration.js"
+import { asFound, changesBetween, fieldsOf, isConfiguredAs, makeConfigurations, ownFrom, ownOf, takenBack } from "../src/Configuration.js"
+import { NextConfig } from "../src/NextConfig.js"
 import { ConfigFingerprintUnavailable, ConfigInvalid, type Plugin } from "../src/index.js"
 import { become, define, type Registration, type Status } from "../src/Registration.js"
 import { A, stamp } from "./support.js"

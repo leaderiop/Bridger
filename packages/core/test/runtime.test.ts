@@ -2,7 +2,7 @@
 import { expect } from "@effect/vitest"
 import { Cause, Context, Deferred, Effect, Exit, Fiber, Layer, Schedule, Scope } from "effect"
 import { Bridger, CurrentTransition, NextConfig, Plugin, type PluginId } from "../src/index.js"
-import { heldIds, A, B, brief, C, chain, closable, entry, failureOf, holding, installed, logged, recorder, service, settle, states, pass, the } from "./support.js"
+import { heldIds, A, B, brief, C, chain, closable, entry, failureOf, holding, installed, logged, recorder, service, settle, states, pass, the, withHealth } from "./support.js"
 import { it, plants } from "./watched.js"
 
 type Run = (runtime: Plugin.RuntimeShape) => Effect.Effect<unknown, unknown, Scope.Scope>
@@ -10,8 +10,8 @@ type Run = (runtime: Plugin.RuntimeShape) => Effect.Effect<unknown, unknown, Sco
 const working = (run: Run, more: Partial<Plugin.PluginDefinition<readonly [], readonly [typeof A], unknown>> = {}): Plugin.Any => Plugin.fromLayer({
   id: "a", requires: [], provides: [A], ...more, build: Layer.effect(A, Effect.flatMap(Plugin.Runtime, (runtime) => Effect.as(run(runtime), "a")))
 })
-const checked = (check: Effect.Effect<void, unknown, A>, failureThreshold = 2, more: Partial<Plugin.HealthCheck<A>> = {}): Plugin.Any =>
-  working(() => Effect.void, { health: { check, every: "10 seconds", timeout: "2 seconds", failureThreshold, ...more } })
+const checked = (check: Effect.Effect<void, unknown>, failureThreshold = 2): Plugin.Any =>
+  working(({ checkHealth }) => checkHealth(check, { every: "10 seconds", timeout: "2 seconds", failureThreshold }))
 /** A plugin whose failure the test releases. */
 const fragile = Effect.gen(function* () {
   const breaks = yield* Deferred.make<never, unknown>()
@@ -420,8 +420,8 @@ it.effect("BEH-BR-092: the checks move the health, one good one clears the count
 it.effect("BEH-BR-092: a check uses what the plugin requires and provides, and nothing of whoever caused its start", () => Effect.gen(function* () {
   const used: Array<unknown> = []
   const { host } = yield* installed([service("b", B, [])])
-  yield* host.install(Plugin.fromLayer({ id: "a", requires: [B], provides: [A], build: Layer.succeed(A, "own"), health: {
-    check: Effect.gen(function* () { used.push(yield* A, yield* B, (yield* Effect.serviceOption(C))._tag, yield* heldIds) }), every: "1 second", timeout: "1 second", failureThreshold: 1 } })).pipe(Effect.provideService(C, "caller"))
+  yield* host.install(withHealth(Plugin.fromLayer({ id: "a", requires: [B], provides: [A], build: Layer.succeed(A, "own") }),
+    Effect.gen(function* () { used.push(yield* A, yield* B, (yield* Effect.serviceOption(C))._tag, yield* heldIds) }))).pipe(Effect.provideService(C, "caller"))
   yield* host.awaitIdle()
   yield* settle
   yield* pass("1 second")
@@ -442,8 +442,8 @@ it.effect("BEH-BR-093: a check that takes too long has failed, even one that can
 
 it.effect("BEH-BR-092, 093: a stop ends the check that runs, at once and uncounted, and waits for its finalizers before anything closes", () => Effect.gen(function* () {
   const log: Array<string> = []
-  const { host } = yield* installed([Plugin.fromLayer({ id: "a", requires: [], provides: [A], build: Layer.effect(A, Effect.as(Effect.addFinalizer(() => Effect.sync(() => { log.push("closed") })), "a")), health: {
-    check: Effect.onInterrupt(Effect.never, () => Effect.andThen(Effect.sleep("1 second"), Effect.sync(() => { log.push("check ended") }))), every: "10 seconds", timeout: "1 minute", failureThreshold: 1 } })])
+  const { host } = yield* installed([withHealth(Plugin.fromLayer({ id: "a", requires: [], provides: [A], build: Layer.effect(A, Effect.as(Effect.addFinalizer(() => Effect.sync(() => { log.push("closed") })), "a")) }),
+    Effect.onInterrupt(Effect.never, () => Effect.andThen(Effect.sleep("1 second"), Effect.sync(() => { log.push("check ended") }))), { every: "10 seconds", timeout: "1 minute" })])
   yield* pass("10 seconds")
   yield* host.awaitIdle()
   const disabling = yield* Effect.forkChild(host.disable("a"))
@@ -459,8 +459,8 @@ it.effect("BEH-BR-092, 093: whatever the order within one instant, no check star
   for (let ticks = 0; ticks < 30; ticks++) for (const stopFirst of [true, false]) {
     const wrong: Array<string> = [], some = Effect.gen(function* () { for (let i = 0; i < ticks; i++) yield* Effect.yieldNow })
     let closed = false
-    const { host } = yield* installed([Plugin.fromLayer({ id: "a", requires: [], provides: [A], build: Layer.effect(A, Effect.as(Effect.addFinalizer(() => Effect.sync(() => { closed = true })), "a")), health: {
-      check: Effect.suspend(() => { if (closed) wrong.push("checked while closed"); return stopFirst ? Effect.fail("ill") : Effect.andThen(some, Effect.fail("ill")) }), every: "10 seconds", timeout: "1 second", failureThreshold: 1 } })])
+    const { host } = yield* installed([withHealth(Plugin.fromLayer({ id: "a", requires: [], provides: [A], build: Layer.effect(A, Effect.as(Effect.addFinalizer(() => Effect.sync(() => { closed = true })), "a")) }),
+      Effect.suspend(() => { if (closed) wrong.push("checked while closed"); return stopFirst ? Effect.fail("ill") : Effect.andThen(some, Effect.fail("ill")) }), { every: "10 seconds" })])
     const seen = yield* recorder(host)
     const stopping = yield* Effect.forkChild(Effect.sleep("10 seconds").pipe(Effect.andThen(stopFirst ? some : Effect.void), Effect.andThen(Effect.exit(host.disable("a")))))
     yield* pass("10 seconds")

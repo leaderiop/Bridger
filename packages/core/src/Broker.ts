@@ -3,7 +3,7 @@ import { Effect, Option, Stream, type Duration, type Scope } from "effect"
 import { CurrentCall } from "./CallLog.js"
 import type { Contract, ContractRange } from "./Contract.js"
 import * as ContributionRegistry from "./ContributionRegistry.js"
-import { ContributionUnavailable } from "./Errors.js"
+import { ContributionUnavailable, type LeaseRevoked } from "./Errors.js"
 
 /** One call of the service, as it is made. */
 export interface Call { readonly method: string; readonly args: ReadonlyArray<unknown> }
@@ -14,12 +14,21 @@ export interface Broker<Shape> {
   readonly registry: ContributionRegistry.ContractRegistry<Shape>
   /**
    * The service to provide, in `base` or by one plugin. Each call keeps the implementation that it goes to until it has ended, or its
-   * stream has. Beside what the contract declares, a call can fail with `ContributionUnavailable`, when nobody is there to answer,
-   * and with `LeaseRevoked`, when its implementation had to go.
+   * stream has. It fails with what the contract declares and nothing else: `BrokerOptions.unavailable` says how when nobody answers.
    */
   readonly service: Shape
 }
+type ErrorOf<M> = M extends (...args: never) => Effect.Effect<unknown, infer E, unknown> | Stream.Stream<unknown, infer E, unknown> ? E : never
+/** What every method may fail with: the parameter of a function that is each of theirs. */
+type ErrorOfAll<Shape> = { [K in keyof Shape]: (error: ErrorOf<Shape[K]>) => void }[keyof Shape] extends (error: infer E) => void ? E : never
+/** Why nobody has answered: none was there, or the one that had the call had to go. */
+export type Unavailable = ContributionUnavailable | LeaseRevoked
 export interface BrokerOptions<Shape> {
+  /**
+   * What a call does when nobody answers it. It can fail with an error that each method of the contract declares, such as a `PaymentsDown`.
+   * Without such an error, `Effect.die`: whoever uses the service then cannot handle it.
+   */
+  readonly unavailable: (why: Unavailable, call: Call) => Effect.Effect<never, ErrorOfAll<Shape>>
   /** Of the registry. Default: the service id of the contract. */
   readonly name?: string
   /** Of the implementations. Default: the version of the contract, or a later one of its major. */
@@ -37,15 +46,13 @@ export const byKey = <A>(keyOf: (call: Call) => string | undefined): Select<A> =
 const stands = <Shape>(members: object, methods: ReadonlyArray<string>): members is object & Shape => methods.every((method) => Object.hasOwn(members, method))
 
 /** Lives as long as the scope. */
-export const make = <Self, Shape>(contract: Contract<Self, Shape>, { drainTimeout, name = contract.key, range, select = first }: BrokerOptions<Shape> = {}): Effect.Effect<Broker<Shape>, never, Scope.Scope> => Effect.gen(function* () {
+export const make = <Self, Shape>(contract: Contract<Self, Shape>, { drainTimeout, name = contract.key, range, select = first, unavailable }: BrokerOptions<Shape>): Effect.Effect<Broker<Shape>, never, Scope.Scope> => Effect.gen(function* () {
   const registry = yield* ContributionRegistry.make({ name, contract, ...(range !== undefined && { range }), ...(drainTimeout !== undefined && { drainTimeout }) })
-  /** Does `use` with the one that the call goes to. If it is not there any more, and `use` never told `taken`, one is chosen once more. */
-  const reaching = <A, E, R>(call: Call, use: (id: string, taken: () => void) => Effect.Effect<A, E, R>, isLast = false): Effect.Effect<A, E | ContributionUnavailable, R> => Effect.flatMap(registry.view, (view) => {
+  /** Does `use` with the one that the call goes to. If that is not there any more, one is chosen once more. */
+  const reaching = <A, R>(call: Call, use: (id: string) => Effect.Effect<A, Unavailable, R>, isLast = false): Effect.Effect<A, Unavailable, R> => Effect.flatMap(registry.view, (view) => {
     const id = select(view, call)
     if (id === undefined) return Effect.fail(new ContributionUnavailable({ id: name }))
-    // The implementation may itself fail with `ContributionUnavailable`: that is its answer, and no reason to ask another.
-    let isTaken = isLast
-    return Effect.catchIf(use(id, () => { isTaken = true }), (error) => !isTaken && error instanceof ContributionUnavailable, () => reaching(call, use, true))
+    return isLast ? use(id) : Effect.catchTag(use(id), "ContributionUnavailable", () => reaching(call, use, true))
   })
   const call = (value: Shape, { args, method }: Call): unknown => {
     const member: unknown = typeof value === "object" && value !== null ? Reflect.get(value, method) : undefined
@@ -54,19 +61,20 @@ export const make = <Self, Shape>(contract: Contract<Self, Shape>, { drainTimeou
   }
   const service: object = Object.fromEntries(Object.entries(contract.methods).map(([method, spec]) => [method, (...args: ReadonlyArray<unknown>): unknown => {
     const at = { method, args }
-    if ("stream" in spec && spec.stream === true) return Stream.unwrap(Effect.map(reaching(at, registry.acquire), (value) => {
+    if ("stream" in spec && spec.stream === true) return Stream.unwrap(Effect.map(Effect.catch(reaching(at, registry.acquire), (why) => unavailable(why, at)), (value) => {
       const stream = call(value, at)
       if (!Stream.isStream(stream)) throw new Error(`broker ${name}: ${method} of the implementation returned no Stream`)
       return stream
     }))
-    return reaching(at, (id, taken) => registry.use(id, (value) => Effect.flatMap(CurrentCall.get, (current) => {
-      taken()
+    // What the implementation answers comes as a value, a failure too: any error beside that is one of the registry.
+    const answered = reaching(at, (id) => Effect.catchTag(registry.use(id, (value) => Effect.flatMap(CurrentCall.get, (current) => {
       // That of another service, whose method calls this one, has gone to nobody here.
       if (Option.isSome(current) && current.value.serviceId === contract.key) current.value.contributed(id)
       const answer = call(value, at)
       if (!Effect.isEffect(answer)) throw new Error(`broker ${name}: ${method} of the implementation returned no Effect`)
-      return answer
-    })))
+      return Effect.result(answer)
+    })), "LeaseTimeout", Effect.die)) // it was given no time limit
+    return Effect.flatMap(Effect.catch(answered, (why) => unavailable(why, at)), Effect.fromResult)
   }] as const))
   if (!stands<Shape>(service, contract.descriptor.methods)) throw new Error(`broker ${name}: it lacks a method`)
   return { registry, service }

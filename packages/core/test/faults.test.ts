@@ -227,10 +227,24 @@ it.effect("BEH-BR-046: what a layer leaked that its plugin recovered from is in 
   }).pipe(Effect.provide(layer))
 })
 
-it.effect("BEH-BR-092: a threshold that no count of checks can reach, or that is none, is refused", () => Effect.gen(function* () {
-  const { host } = yield* closable()
+it.effect("BEH-BR-092: a check that can never count, a second one, and one that is asked for after the build are refused", () => Effect.gen(function* () {
+  const { host } = yield* closable(), check = Effect.void
+  const failureOfBuild = (run: (runtime: Plugin.RuntimeShape) => Effect.Effect<unknown>) => Effect.gen(function* () {
+    yield* host.install(plugin("a", run))
+    yield* host.awaitIdle()
+    const seen = yield* entry(host, "a")
+    yield* host.remove("a")
+    return seen?.state === "failed" ? seen.failure.message : seen?.state
+  })
   for (const failureThreshold of [0, 2.5, Infinity, NaN])
-    expect(yield* Effect.flip(host.install(plugin("a", () => Effect.void, { health: { check: Effect.void, every: "1 second", timeout: "1 second", failureThreshold } })))).toMatchObject({ _tag: "InvalidDefinition", reason: "health.failureThreshold is not a positive integer" })
+    expect(yield* failureOfBuild(({ checkHealth }) => checkHealth(check, { failureThreshold }))).toBe("plugin a, checkHealth: failureThreshold is not a positive integer")
+  expect(yield* failureOfBuild(({ checkHealth }) => checkHealth(check, { every: 0 }))).toBe("plugin a, checkHealth: every is not a positive finite duration")
+  expect(yield* failureOfBuild(({ checkHealth }) => checkHealth(check, { timeout: "Infinity" }))).toBe("plugin a, checkHealth: timeout is not a positive finite duration")
+  expect(yield* failureOfBuild(({ checkHealth }) => Effect.andThen(checkHealth(check), checkHealth(check)))).toBe("plugin a, checkHealth: the plugin has a check already, which can look at several things")
+  let late: Effect.Effect<void> = Effect.void
+  yield* host.install(plugin("b", ({ checkHealth }) => Effect.sync(() => { late = checkHealth(check) })))
+  yield* host.awaitIdle()
+  expect(failureOf(yield* Effect.exit(late))).toMatchObject({ message: "plugin b, checkHealth: only the build can ask for it" })
 }))
 
 // ---- what is told

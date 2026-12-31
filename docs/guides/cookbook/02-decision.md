@@ -14,11 +14,12 @@ const Offering = Contract.proposal(Discount, { version: "1.0.0", methods: {
   offer: Contract.method({ payload: Schema.Number, success: Schema.Number })
 } })
 
-// Who may refuse answers with `allow`, or with `refuse` and one of these codes.
-interface RuleShape { readonly judge: (total: number) => Effect.Effect<Proposals.Answer<"too-small" | "too-large">> }
+// Who may refuse answers with `allow`, or with `refuse` and one of these codes. A code can have details.
+const Judgement = Proposals.Answer({ "too-small": { least: Schema.Number }, closed: {} })
+interface RuleShape { readonly judge: (total: number) => Effect.Effect<typeof Judgement.Type> }
 class Rule extends Context.Service<Rule, RuleShape>()("shop/Rule@1") {}
 const Judging = Contract.proposal(Rule, { version: "1.0.0", methods: {
-  judge: Contract.method({ payload: Schema.Number, success: Proposals.Answer(["too-small", "too-large"]) })
+  judge: Contract.method({ payload: Schema.Number, success: Judgement })
 } })
 
 // The application has a list of each, and gives them to its plugins.
@@ -30,7 +31,7 @@ const promotion = Plugin.define({ id: "shop/promotion", requires: [Discounts] },
 }))
 const minimum = Plugin.define({ id: "shop/minimum", requires: [Rules] }, () => Effect.gen(function* () {
   const rules = yield* Rules
-  yield* rules.add("minimum", { judge: (total) => Effect.succeed(total < 10 ? Proposals.refuse("too-small") : Proposals.allow) }, { implements: Judging })
+  yield* rules.add("minimum", { judge: (total) => Effect.succeed(total < 10 ? Proposals.refuse("too-small", { least: 10 }) : Proposals.allow) }, { implements: Judging })
 }))
 const slow = Plugin.define({ id: "shop/slow", requires: [Rules] }, () => Effect.gen(function* () {
   const rules = yield* Rules
@@ -44,8 +45,16 @@ const checkout = (host: Bridger.Host, total: number) => host.useAll({ discounts:
   // Then whether it may be done, for the price that they came to.
   const verdict = yield* Proposals.decide(rules, "judge", price, { timeout: "100 millis", deadline: "1 second", required: ["minimum"] })
   if (verdict._tag === "Allowed") return `paid ${price}`
-  return `refused: ${verdict.refusals.map((x) => `${x.by} (${x._tag === "Refused" ? x.code : x.reason})`).join(", ")}`
+  return `refused: ${verdict.refusals.map((x) => `${x.by} (${words(x)})`).join(", ")}`
 }))
+// The compiler knows each code and its details.
+const words = (refusal: Proposals.Refusal<{ "too-small": { readonly least: number }; closed: {} }>) => {
+  if (refusal._tag === "NoAnswer") return refusal.reason
+  switch (refusal.code) {
+    case "too-small": return `at least ${refusal.details.least}`
+    case "closed": return "we are closed"
+  }
+}
 
 await Effect.runPromise(Effect.scoped(Effect.gen(function* () {
   const discounts = yield* ContributionRegistry.make({ name: "discounts", contract: Offering })
@@ -63,7 +72,7 @@ await Effect.runPromise(Effect.scoped(Effect.gen(function* () {
 
 ```text output of checkout.ts
 paid 180
-refused: minimum (too-small)
+refused: minimum (at least 10)
 refused: slow (timeout)
 ```
 

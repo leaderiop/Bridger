@@ -38,5 +38,17 @@ first, then the order of the ids. Two entries with one id are refused with
 `DuplicateContribution`. `host.inspect` lists the ids that a plugin has added,
 never the values.
 
-More: [one list for several tenants](../plugin-author-guide.md#one-list-for-several-tenants),
+- **To rename, move or hide an entry of a plugin that you did not write,** give
+  `make` an `arrange`. The application decides, and the plugin stays as it is:
+  `arrange: ({ id, priority, value }) => id === "billing/settings" ? Option.none() : Option.some({ priority, value })`.
+- **To show the pages of [lazy plugins](../lazy-plugins.md) before they are loaded,**
+  read `ContributionRegistry.listing(pages, Target)` in place of `pages.changes`.
+  Each manifest says in `contributions` what stands there: `{ registry: "pages",
+  id: "billing/settings", priority: 10, target: { title: "Billing" } }`. `Target` is
+  the schema of that `target`. `host.wake({ _tag: "OnContribution", registry, id })`
+  starts the plugin when somebody opens the page.
+- **When two bundles have their own copy of the key,** give `Pages` a version with
+  `Contract.local`: the host then finds a mismatch when it installs the plugin.
+
+More: [one list for several tenants](../hosting-guide.md#one-list-for-several-tenants),
 [core 19](../../../references/core/behaviors/19-contribution-registry.md).

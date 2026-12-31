@@ -164,10 +164,11 @@ it.effect("BEH-BR-187, 292: a plugin's service sees its caller's labels; whateve
   const probe = (where: string) => Effect.gen(function* () { seen.push(`${where}: ${(yield* Annotation.current).keys.join() || "none"}, ${(yield* CurrentActor).id}`) })
   const none = Actor.unattributed.id
   let work: Effect.Effect<void> = Effect.void
-  const a: Plugin.Any = Plugin.fromLayer({ id: "a", requires: [], provides: [A], config: Schema.Struct({ n: Schema.Number }), health: { every: "1 second", timeout: "1 second", failureThreshold: 1, check: probe("check") }, build: Layer.effect(A, Effect.gen(function* () {
+  const a: Plugin.Any = Plugin.fromLayer({ id: "a", requires: [], provides: [A], config: Schema.Struct({ n: Schema.Number }), build: Layer.effect(A, Effect.gen(function* () {
     const runtime = yield* Plugin.Runtime
     yield* probe("build")
     yield* Effect.addFinalizer(() => probe("close"))
+    yield* runtime.checkHealth(probe("check"), { every: "1 second", timeout: "1 second", failureThreshold: 1 })
     yield* runtime.background("start", probe("background"))
     yield* Effect.forkScoped(Effect.andThen(Deferred.await(late), probe("fork")))
     // A service may start work for a call, which outlives it.

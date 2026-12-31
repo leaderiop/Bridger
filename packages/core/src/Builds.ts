@@ -85,16 +85,16 @@ export const makeBuilds = ({ activationScopes, buildTimeout, closeTimeout, concu
   })
 
   // ---- what begins with a state
-  const checkingHealth = (r: Registration, { built, leaving, running }: Active): Effect.Effect<void> => {
-    const check = codeOf(r)?.health
-    if (!check) return Effect.void
+  const checkingHealth = (r: Registration, { leaving, running }: Active): Effect.Effect<void> => {
+    const { healthCheck } = running
+    if (!healthCheck) return Effect.void
     const show = (health: Health, tell: (w: Writer) => void) => revisions.locked(({ commit }) => isUp({ registration: r, running }) && running.health !== health ? commit((w) => Effect.sync(() => {
       tell(w)
       running.health = health
     })) : Effect.void)
     // Only getting worse is on record, as the root of what may follow.
     const degraded = correlated(undefined, nextId)(Effect.flatMap(correlation, (correlationId) => show("degraded", (w) => { note(w, "health-degraded", r, { correlationId }) })))
-    return watchHealth(r, check, running, Context.merge(built.services, built.captured), leaving, { show: (health) => health === "degraded" ? degraded : show(health, () => {}), fail: signal(r, running) })
+    return watchHealth(r, healthCheck, running, leaving, { show: (health) => health === "degraded" ? degraded : show(health, () => {}), fail: signal(r, running) })
   }
   const buildFinished = (w: Writer, r: Registration, outcome: "success" | "failure" | "interrupted", durationMs: number, stale: boolean) => {
     r.lastBuildMs = durationMs

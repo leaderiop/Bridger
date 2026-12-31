@@ -1,13 +1,15 @@
 // Values that many plugins add to one place, each for as long as a scope of its own lasts (references/core behaviour 19).
-import { type Context, type Duration, Effect, Option, type Scope, Stream } from "effect"
+import { type Context, type Duration, Effect, Option, Schema, type Scope, Stream } from "effect"
 import { AccessPolicy, permitted } from "./AccessPolicy.js"
 import { isLocal, mismatchOf, rangeProblem, referenceProblem, satisfies, undeclared, type Contract, type ContractClaim, type ContractRange, type ContractVersion, type Mismatch } from "./Contract.js"
 import { AccessDenied, ContributionUnavailable, DuplicateContribution, IncompatibleContract, type Leased, type LeaseRevoked, type LeaseTimeout } from "./Errors.js"
+import { HostLink, type DeclaredContribution } from "./HostLink.js"
 import { byCodeUnit } from "./internal/byCodeUnit.js"
 import { contributors, readers } from "./internal/contributors.js"
 import { checkLimits, limitOf } from "./internal/duration.js"
 import { withNames, checkNames, type Names } from "./internal/options.js"
 import { makeLatest, makeNotices, type Numbered } from "./internal/feeds.js"
+import { present } from "./internal/present.js"
 import { endWithin, leased, leasing, runWithin, takeBack, type Leasing, type UseOptions } from "./Lease.js"
 import { callingOwner, callingRealm } from "./Principal.js"
 import { hears } from "./Realm.js"
@@ -48,6 +50,14 @@ export interface AddOptions {
   /** The lower comes first. Default 0. */
   readonly priority?: number
 }
+/** What whoever makes a registry can change of an entry that others add. */
+export interface ArrangeOptions<A> {
+  /**
+   * Asked once for each entry, as it is added: with which value and priority the registry shows it, or `Option.none()` to hide it. So an application
+   * renames, moves, replaces or hides what a plugin adds, without changing the plugin. A hidden one keeps its id, and a veto that is hidden counts as absent.
+   */
+  readonly arrange?: (entry: RegistryEntry<A>) => Option.Option<Pick<RegistryEntry<A>, "value" | "priority">>
+}
 /** For a registry with a contract. */
 export interface ImplementationOptions<A> extends AddOptions {
   /**
@@ -61,6 +71,8 @@ export interface ImplementationOptions<A> extends AddOptions {
  * the contributions of the "default" realm and of the application. An id names one of those.
  */
 export interface RegistryReader<A, Entry extends RegistryEntry<A> = RegistryEntry<A>> {
+  /** `RegistryOptions.name`. */
+  readonly name: string
   /** Only a look: whatever the value needs may be closed the moment after. `use` keeps it open. */
   readonly get: (id: string) => Effect.Effect<Option.Option<A>>
   /** Only a look, as `get`. */
@@ -80,7 +92,6 @@ export interface RegistryReader<A, Entry extends RegistryEntry<A> = RegistryEntr
   readonly acquire: (id: string) => Effect.Effect<A, ContributionUnavailable, Scope.Scope>
 }
 interface RegistryFeed {
-  readonly name: string
   /** From now on, for whoever keeps up: a gap in `seq` shows what was lost. No audit trail. Ends with the scope of the registry. */
   readonly revocations: Stream.Stream<HoldRevoked>
 }
@@ -103,8 +114,6 @@ export interface Registry<A> extends RegistryReader<A>, RegistryFeed {
 }
 /** What can be seen and used of a registry with a contract. */
 export interface ContractReader<A> extends RegistryReader<A, ImplementationEntry<A>> {
-  /** `RegistryOptions.name`. */
-  readonly name: string
   readonly contract: Contract<unknown, A>
   /** As if there were only the contributions of a version in that range. `revision` still counts all. */
   readonly within: (range: ContractRange) => Effect.Effect<RegistryReader<A, ImplementationEntry<A>>>
@@ -128,7 +137,7 @@ export interface RegistryOptions {
   readonly revokeTimeout?: Duration.Input | "forever"
 }
 /** For a registry of implementations of one contract. */
-export interface ContractOptions<Self, Shape> extends RegistryOptions {
+export interface ContractOptions<Self, Shape> extends RegistryOptions, ArrangeOptions<Shape> {
   readonly contract: Contract<Self, Shape>
   /** Default: the version of `contract`, or a later one of its major. */
   readonly range?: ContractRange
@@ -138,13 +147,13 @@ export interface ContractOptions<Self, Shape> extends RegistryOptions {
 
 const contributionOf = (id: string): Leased => ({ kind: "contribution", id })
 const ADD: Names<ImplementationOptions<unknown>> = { priority: true, implements: true }
-const REGISTRY: Names<ContractOptions<unknown, unknown>> = { name: true, drainTimeout: true, revokeTimeout: true, contract: true, range: true, withheld: true }
+const REGISTRY: Names<ContractOptions<unknown, unknown>> = { name: true, drainTimeout: true, revokeTimeout: true, contract: true, range: true, withheld: true, arrange: true }
 interface Contribution<Entry> extends Held {
   readonly entry: Entry
   /** Whose run added it. None for one of the application. */
   readonly plugin: Owner | undefined
-  /** "leaving": its scope is closing, and its id still taken. */
-  state: "listed" | "leaving"
+  /** "hidden": `arrange` keeps it out of sight. "leaving": its scope is closing, and its id still taken. */
+  state: "listed" | "hidden" | "leaving"
 }
 /** Whether callers find it: not once its plugin has begun to stop, which can be undone. */
 const isThere = ({ plugin, state }: Contribution<RegistryEntry<unknown>>) => state === "listed" && !(plugin && isOver(plugin))
@@ -153,7 +162,8 @@ const holding = (all: ReadonlyArray<Contribution<RegistryEntry<unknown>>>): Leas
   const of = contributionOf(x.entry.id)
   return x.plugin ? [[x, { of }], [x.plugin.running, { of, plugin: nameOf(x.plugin.registration) }]] : [[x, { of }]]
 }))
-const inOrder = (a: RegistryEntry<unknown>, b: RegistryEntry<unknown>) => a.priority - b.priority || byCodeUnit(a.id, b.id)
+type Place = Pick<RegistryEntry<unknown>, "id" | "priority">
+const inOrder = (a: Place, b: Place) => a.priority - b.priority || byCodeUnit(a.id, b.id)
 /** Whose it is; what the application adds is for all, as what the default realm does. */
 const realmOf = ({ owner }: RegistryEntry<unknown>): string => owner?.realm ?? DEFAULT
 
@@ -163,7 +173,7 @@ const forbidden = ({ def, parent }: Registration, withheld: ReadonlySet<string>)
 ]
 
 /** What a registry is, whatever its entries say of themselves. */
-const opened = <A, Entry extends RegistryEntry<A>>({ drainTimeout = "30 seconds", name = "registry", revokeTimeout = "30 seconds" }: RegistryOptions) => Effect.gen(function* () {
+const opened = <A, Entry extends RegistryEntry<A>>({ arrange, drainTimeout = "30 seconds", name = "registry", revokeTimeout = "30 seconds" }: RegistryOptions & ArrangeOptions<A>) => Effect.gen(function* () {
   checkLimits(`registry ${name}`, { drainTimeout, revokeTimeout })
   const policy = Option.getOrUndefined(yield* Effect.serviceOption(AccessPolicy)), contributions = new Map<string, Map<string, Contribution<Entry>>>() // by id, then by realm
   const views = yield* makeLatest<RegistryView<A, Entry>>({ revision: 0, entries: [] }), notices = yield* makeNotices<Omit<HoldRevoked, keyof Numbered>>()
@@ -209,6 +219,7 @@ const opened = <A, Entry extends RegistryEntry<A>>({ drainTimeout = "30 seconds"
     const isFor = (realm: string) => (entry: Entry) => hears(realmOf(entry), realm) && isIn(entry)
     const only = ({ entries, revision }: RegistryView<A, Entry>, realm: string): RegistryView<A, Entry> => ({ revision, entries: entries.filter(isFor(realm)) })
     return {
+      name,
       get: (id) => Effect.map(asked, (realm) => Option.map(Option.fromUndefinedOr(found(id, realm)), ({ entry }) => entry.value)),
       view: Effect.map(asked, (realm) => only(upToDate(), realm)),
       changes: Stream.unwrap(Effect.map(asked, (realm) => Stream.map(views.changes, (view) => only(view, realm)))),
@@ -239,11 +250,13 @@ const opened = <A, Entry extends RegistryEntry<A>>({ drainTimeout = "30 seconds"
     const entry = yield* entered(plugin, { id, priority, value, ...(owner && { owner }) })
     const realm = realmOf(entry), other = inTheWay(id, realm)
     if (other) return yield* Effect.fail(new DuplicateContribution({ id, ...(other.entry.owner && { owner: other.entry.owner }) }))
-    const contribution: Contribution<Entry> = { entry, plugin, state: "listed", leases: new Set() }
+    const arranged = arrange ? arrange(entry) : Option.some(entry), shown = Option.isSome(arranged) ? { ...entry, value: arranged.value.value, priority: arranged.value.priority } : entry
+    if (!Number.isFinite(shown.priority)) throw new Error(`registry ${name}: arrange gives ${id} a priority that is no finite number`)
+    const contribution: Contribution<Entry> = { entry: shown, plugin, state: Option.isSome(arranged) ? "listed" : "hidden", leases: new Set() }
     const listed = { registry: name, id, policed: policy !== undefined, refresh }
     const ofId = contributions.get(id) ?? new Map<string, Contribution<Entry>>()
     contributions.set(id, ofId.set(realm, contribution))
-    if (adder) contributors.set(entry, adder)
+    if (adder) contributors.set(shown, adder)
     plugin?.running.contributions.add(listed)
     yield* refresh
     yield* Effect.addFinalizer(() => Effect.andThen(withdraw(contribution), Effect.sync(() => { plugin?.running.contributions.delete(listed) })))
@@ -251,13 +264,18 @@ const opened = <A, Entry extends RegistryEntry<A>>({ drainTimeout = "30 seconds"
   return { name, put, reading, revocations: notices.stream }
 })
 
-const plain = <A>(options: RegistryOptions & Partial<ContractOptions<unknown, A>>): Effect.Effect<Registry<A>, never, Scope.Scope> => Effect.map(opened<A, RegistryEntry<A>>(options), ({ name, put, reading, revocations }) => {
+const plain = <A>(options: Partial<ContractOptions<unknown, A>>): Effect.Effect<Registry<A>, never, Scope.Scope> => Effect.map(opened<A, RegistryEntry<A>>(options), ({ name, put, reading, revocations }) => {
   if (options.range !== undefined || options.withheld) throw new Error(`registry ${name}: it has no contract, so no range and nothing to withhold`)
-  return { name, revocations, ...reading(callingRealm), forRealm: (realm) => reading(Effect.succeed(realm)), add: (id, value, options = {}) => {
+  const registry: Registry<A> = { revocations, ...reading(callingRealm), forRealm: (realm) => {
+    const its = reading(Effect.succeed(realm))
+    readers.set(its, { registry, realm })
+    return its
+  }, add: (id, value, options = {}) => {
     // A type that is wider than `AddOptions` lets it through, and whoever claims something expects a check.
     if ("implements" in options) return Effect.die(new Error(`registry ${name}: it has no contract that ${id} could implement`))
     return put(id, value, options, (_plugin, entry) => Effect.succeed(entry))
   } }
+  return registry
 })
 const implementing = <A>({ contract, range, withheld, ...options }: ContractOptions<unknown, A>): Effect.Effect<ContractRegistry<A>, never, Scope.Scope> => Effect.map(opened<A, ImplementationEntry<A>>(options), ({ name, put, reading, revocations }) => {
   const accepts = range ?? `^${contract.version}`, isForProposals = contract.descriptor.proposal === true, kept = new Set(withheld?.map(({ key }) => key))
@@ -280,7 +298,7 @@ const implementing = <A>({ contract, range, withheld, ...options }: ContractOpti
     return mismatch ? refused(mismatch) : Effect.succeed({ ...entry, version: descriptor.version, methods: descriptor.methods })
   })
   const reader = (asked: Effect.Effect<string>): ContractReader<A> => ({
-    name, contract, ...reading(asked),
+    contract, ...reading(asked),
     within: (range) => Effect.sync(() => {
       checkRange(range)
       return reading(asked, ({ version }) => satisfies(version, range))
@@ -300,8 +318,51 @@ const implementing = <A>({ contract, range, withheld, ...options }: ContractOpti
 
 /** Lives as long as the scope. What was added stays until its own scope closes. */
 export function make<Self, Shape>(options: ContractOptions<Self, Shape>): Effect.Effect<ContractRegistry<Shape>, never, Scope.Scope>
-export function make<A>(options?: RegistryOptions): Effect.Effect<Registry<A>, never, Scope.Scope>
-export function make<A>(options: RegistryOptions & Partial<ContractOptions<unknown, A>> = {}): Effect.Effect<Registry<A> | ContractRegistry<A>, never, Scope.Scope> {
+export function make<A>(options?: RegistryOptions & ArrangeOptions<A>): Effect.Effect<Registry<A>, never, Scope.Scope>
+export function make<A>(options: Partial<ContractOptions<unknown, A>> = {}): Effect.Effect<Registry<A> | ContractRegistry<A>, never, Scope.Scope> {
   const { contract } = options, checked = withNames("ContributionRegistry.make", REGISTRY, options)
   return contract ? checked(implementing({ ...options, contract })) : checked(plain(options))
 }
+
+/** An entry of a list, of a plugin that runs or of one whose code is not there yet. */
+export type Listed<A, Target> =
+  | { readonly _tag: "Present"; readonly entry: RegistryEntry<A> }
+  /** Its plugin sleeps, or is about to run: `HostLink.wake` with `OnContribution` starts it. */
+  | { readonly _tag: "Declared"; readonly id: string; readonly priority: number; readonly owner: PluginId; readonly target: Target }
+
+/** Whether the plugin adds it once it is needed, so that a list shows it before. */
+const isToCome = ({ status }: DeclaredContribution): boolean => {
+  switch (status) {
+    case "dormant": case "waking": case "idling": return true
+    // One that runs and has not added it does not have it, or it is hidden.
+    case "active": case "load-failed": case "refused": case "inactive": return false
+  }
+}
+const placeOf = <A>(listed: Listed<A, unknown>): Place => listed._tag === "Present" ? listed.entry : listed
+/** What there is to tell of it, compared by identity. */
+const factsOf = <A>(listed: Listed<A, unknown>): ReadonlyArray<unknown> => listed._tag === "Present" ? [listed.entry] : [listed.id, listed.priority, listed.owner.id, listed.owner.realm, JSON.stringify(listed.target)]
+const isSameList = <A>(a: ReadonlyArray<Listed<A, unknown>>, b: ReadonlyArray<Listed<A, unknown>>) => a.length === b.length && a.every((x, i) => {
+  const mine = factsOf(x), theirs = factsOf(present(b[i], "an entry of a list as long"))
+  return mine.length === theirs.length && mine.every((fact, n) => fact === theirs[n])
+})
+/**
+ * What is in the registry now, and what the manifests of plugins that sleep declare for it, in one order; then each newer list. So a menu shows
+ * the pages of plugins that are not loaded. `target` is the schema of what a manifest says of such an entry; one that does not fit is left out, with a
+ * warning. `arrange` does not see what is only declared. In code that no host runs, provide `HostLink.reference` with `Option.some(host.link)`: else only what is there is listed.
+ */
+export const listing = <A, Target>(from: RegistryReader<A>, target: Schema.Codec<Target, unknown>): Stream.Stream<ReadonlyArray<Listed<A, Target>>> => Stream.unwrap(Effect.gen(function* () {
+  const realm = readers.get(from)?.realm ?? (yield* callingRealm), link = yield* HostLink.reference, warned = new Set<string>()
+  const declared = Option.match(link, { onNone: () => Stream.make<[ReadonlyArray<DeclaredContribution>]>([]), onSome: ({ declaredChanges }) => declaredChanges(from.name) })
+  const read = (one: DeclaredContribution) => Effect.gen(function* () {
+    const { id, owner, priority = 0 } = one, found = Schema.decodeUnknownOption(target)(one.target), place = `${owner.realm}/${owner.id}/${id}`
+    if (Option.isSome(found)) return [{ _tag: "Declared" as const, id, priority, owner, target: found.value }]
+    if (!warned.has(place)) yield* Effect.logWarning(`Bridger: registry ${from.name}: the target that the manifest of plugin ${owner.id} declares for ${id} does not fit, so it is not listed`)
+    warned.add(place)
+    return []
+  })
+  return Stream.zipLatestWith(from.changes, declared, (view, all) => ({ view, all })).pipe(
+    Stream.mapEffect(({ all, view: { entries } }) => Effect.map(
+      Effect.forEach(all.filter((one) => isToCome(one) && hears(one.owner.realm, realm) && !entries.some(({ id }) => id === one.id)), read),
+      (sleeping): ReadonlyArray<Listed<A, Target>> => [...entries.map((entry) => ({ _tag: "Present" as const, entry })), ...sleeping.flat()].sort((a, b) => inOrder(placeOf(a), placeOf(b))))),
+    Stream.changesWith(isSameList))
+}))

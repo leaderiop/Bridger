@@ -795,12 +795,12 @@ for (let first = FROM; first < FROM + RUNS; first += PART) it.effect(`INV-BR-005
     }
     const plugin = (n: number): Plugin.Any => Plugin.fromLayer({
       id: `p${n}`, requires: [Bridger.Events, ...the(needs[n]).map((k) => the(keys[k]))], provides: [the(keys[n])] as const, optional: [the(keys[the(likes[n])])], config: Schema.Struct({ a: Schema.Number, b: Schema.Number }), volatile: ["b"],
-      health: { every: 1 + pick(400), timeout: 1 + pick(100), failureThreshold: 1 + pick(2), check: Effect.suspend(() => {
-        if (open[n] !== 1) wrong.push(`p${n} checked while closed`)
-        count(users, n, 1)
-        return Effect.ensuring(Effect.andThen(pause, Effect.suspend(() => pick(8) === 0 ? Effect.fail("ill") : Effect.void)), Effect.andThen(pause, Effect.sync(() => { count(users, n, -1) })))
-      }) },
       build: Layer.effect(the(keys[n]), Effect.gen(function* () {
+        yield* (yield* Plugin.Runtime).checkHealth(Effect.suspend(() => {
+          if (open[n] !== 1) wrong.push(`p${n} checked while closed`)
+          count(users, n, 1)
+          return Effect.ensuring(Effect.andThen(pause, Effect.suspend(() => pick(8) === 0 ? Effect.fail("ill") : Effect.void)), Effect.andThen(pause, Effect.sync(() => { count(users, n, -1) })))
+        }), { every: 1 + pick(400), timeout: 1 + pick(100), failureThreshold: 1 + pick(2) })
         yield* Effect.addFinalizer(() => Effect.andThen(pause, Effect.sync(() => {
           if (the(users[n]) > 0) wrong.push(`p${n} closed under a lease or a dependent`)
           for (const k of the(needs[n])) { if (open[k] !== 1) wrong.push(`p${n} outlived p${k}`); count(users, k, -1) }

@@ -104,6 +104,10 @@ export const lazyReceipts = Plugin.lazy({
 - **The manifest repeats the definition:** the same `id`, `version` and
   services. The host compares them when the code comes. The manifest may also be
   a JSON file that you import.
+- **You need not write it by hand.** `Manifest.of(reports, { activation })`
+  gives the manifest of a definition, with its contracts, as plain JSON. Run it
+  when you build the package and write the result to a file, or compare it with
+  that file in a test. Do not call it where `load` is: it needs the code.
 - **A `serviceId` is the `key` of the service,** the text in its class:
   `Reports.key`, or `Bridger.Events.key` for the events of the host. A wrong one
   in `requires` is no error: the plugin waits for a service that never comes.

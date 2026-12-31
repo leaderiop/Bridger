@@ -42,7 +42,7 @@ it.effect("each kind of run sees this of what started it, and nothing else", () 
     yield* whenAvailable({ b }, () => look(`whenAvailable, from ${from}`))
   })
   const p = Plugin.fromLayer({
-    id: "p", requires: [A, Bridger.Events], optional: [B], provides: [Starter], config: Schema.String, health: { check: look("health check"), every: "1 second", timeout: "1 second", failureThreshold: 1 },
+    id: "p", requires: [A, Bridger.Events], optional: [B], provides: [Starter], config: Schema.String,
     build: Layer.effect(Starter, Effect.gen(function* () {
       yield* look("build")
       const events = yield* Bridger.Events, scope = yield* Effect.scope, runtime = yield* Plugin.Runtime, b = yield* Plugin.Optional(B)
@@ -56,6 +56,7 @@ it.effect("each kind of run sees this of what started it, and nothing else", () 
       yield* events.emit(Emitted)
       yield* events.parallel(Asked)
       yield* work("a build", b)
+      yield* runtime.checkHealth(look("health check"), { every: "1 second", timeout: "1 second", failureThreshold: 1 })
       return { start: work("a call", b).pipe(Effect.provideService(Plugin.Runtime, runtime), Scope.provide(scope)) }
     }))
   })
