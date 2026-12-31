@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-BEH-28                                               |
-> | Revision       | 0.35                                                        |
+> | Revision       | 0.36                                                        |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.35 (2026-12-31): `mount` of `Plugin.Runtime` (CCR-BR-172)<br>0.34 (2026-12-30): BEH-BR-266: a port that only the caller has (CCR-BR-169)<br>0.33 (2026-12-31): the operations have their places (ADR-BR-059) (CCR-BR-167)<br>0.32 (2026-12-30): BEH-BR-268: a parent is held to `mounts` only when its manifest has that list (CCR-BR-159)<br>0.31 (2026-12-30): `DefinitionError` in place of `InstallError` (CCR-BR-154)<br>0.30 (2026-12-30): decisions with `Proposals.decide` in place of hook points (CCR-BR-148)<br>0.29 (2026-12-30): BEH-BR-265: a mandatory interception of a service that nobody provides is shown and told (CCR-BR-142)<br>0.28 (2026-12-29): `interceptions`, `mandatoryInterceptions`, `interceptionCatalog`, `mandatoryInterceptionIds` (CCR-BR-136)<br>0.27 (2026-12-29): `requires` can name `AccessPolicy` and `RefusalList` (CCR-BR-130)<br>0.26 (2026-12-29): BEH-BR-261: the interceptors of the host are in step 1 (CCR-BR-126)<br>0.25 (2026-12-29): BEH-BR-260: a mandatory interception under another key object fails with `KeyMismatch` (CCR-BR-113)<br>0.24 (2026-12-29): BEH-BR-264: the modes `check` and `ask`, and the style `observe` (CCR-BR-111)<br>0.23 (2026-12-29): The layers 6 and 7 exist (CCR-BR-108)<br>0.22 (2026-12-29): Implemented but for what 29 and 32 add; `Consumer`, `Host.controls`, the order of the checks of a mount, a principal while a cleanup runs again (CCR-BR-107)<br>0.21 (2026-12-29): the realm of a call is that of the `RealmHandle` it is made on (CCR-BR-086)<br>0.20 (2026-12-29): BEH-BR-267: the refusal says that the list refused (CCR-BR-081)<br>0.19 (2026-12-29): an optional service is reached through `Plugin.Optional` (CCR-BR-080)<br>0.18 (2026-12-27): `Resolver.ts` exists, without principals (CCR-BR-046)<br>0.17 (2026-11-22): S70: child mounts follow the parent's manifest; digests can be required (improvement report 06)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-28) |
+> | Change History | 0.36 (2026-12-31): BEH-BR-260: `MandatoryInterception.make`, `every` and `replace` for `Interception.mandatory` (CCR-BR-174)<br>0.35 (2026-12-31): `mount` of `Plugin.Runtime` (CCR-BR-172)<br>0.34 (2026-12-30): BEH-BR-266: a port that only the caller has (CCR-BR-169)<br>0.33 (2026-12-31): the operations have their places (ADR-BR-059) (CCR-BR-167)<br>0.32 (2026-12-30): BEH-BR-268: a parent is held to `mounts` only when its manifest has that list (CCR-BR-159)<br>0.31 (2026-12-30): `DefinitionError` in place of `InstallError` (CCR-BR-154)<br>0.30 (2026-12-30): decisions with `Proposals.decide` in place of hook points (CCR-BR-148)<br>0.29 (2026-12-30): BEH-BR-265: a mandatory interception of a service that nobody provides is shown and told (CCR-BR-142)<br>0.28 (2026-12-29): `interceptions`, `mandatoryInterceptions`, `interceptionCatalog`, `mandatoryInterceptionIds` (CCR-BR-136)<br>0.27 (2026-12-29): `requires` can name `AccessPolicy` and `RefusalList` (CCR-BR-130)<br>0.26 (2026-12-29): BEH-BR-261: the interceptors of the host are in step 1 (CCR-BR-126)<br>0.25 (2026-12-29): BEH-BR-260: a mandatory interception under another key object fails with `KeyMismatch` (CCR-BR-113)<br>0.24 (2026-12-29): BEH-BR-264: the modes `check` and `ask`, and the style `observe` (CCR-BR-111)<br>0.23 (2026-12-29): The layers 6 and 7 exist (CCR-BR-108)<br>0.22 (2026-12-29): Implemented but for what 29 and 32 add; `Consumer`, `Host.controls`, the order of the checks of a mount, a principal while a cleanup runs again (CCR-BR-107)<br>0.21 (2026-12-29): the realm of a call is that of the `RealmHandle` it is made on (CCR-BR-086)<br>0.20 (2026-12-29): BEH-BR-267: the refusal says that the list refused (CCR-BR-081)<br>0.19 (2026-12-29): an optional service is reached through `Plugin.Optional` (CCR-BR-080)<br>0.18 (2026-12-27): `Resolver.ts` exists, without principals (CCR-BR-046)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-28) |
 
 ---
 
@@ -389,7 +389,14 @@ interface MandatoryInterception<S> {
   readonly key: Context.Key<any, S>
   readonly wrap: (service: S, consumer: Consumer) => S
     readonly appliesTo?: "plugins" | "all"          // default "all": also Host.use from application code (BEH-BR-262)
-}   // branded in the types only: `Interception.mandatory` is the one way to have one
+}   // branded in the types only: `MandatoryInterception.make`, `every` and `replace` are the only ways to have one
+type MandatoryOptions = { readonly id?: string; readonly appliesTo?: "plugins" | "all" }
+// The same three as of `Interception` (17, BEH-BR-151), with a `Consumer`. With an `id` they give a `NamedInterception`
+declare const MandatoryInterception: {
+  readonly make: <S>(key: Context.Key<any, S>, changes: (consumer: Consumer, service: S) => Changes<S>, options?: MandatoryOptions) => MandatoryInterception<S>
+  readonly every: <S>(key: Context.Key<any, S>, middleware: Middleware<Consumer>, options?: MandatoryOptions) => MandatoryInterception<S>
+  readonly replace: <S>(key: Context.Key<any, S>, other: (service: S, consumer: Consumer) => NoInfer<S>, options?: MandatoryOptions) => MandatoryInterception<S>
+}
 interface NamedInterception<S> extends MandatoryInterception<S> { readonly id: string }   // for `interceptionCatalog` (18)
 
 interface BridgerOptions { /* ... */ readonly mandatoryInterceptions?: readonly MandatoryInterception<any>[] }
@@ -502,6 +509,10 @@ such a read — a command catalog reading its gate, say — offers it as an
 option of its own layer, which the application wires
 ([`references/command/`](../../command/README.md),
 [`references/agent/`](../../agent/README.md)).
+
+**Settled here (CCR-BR-174).** A policy on a whole service is `MandatoryInterception.every`: a member that the
+service gets later is covered without a change of the policy, where a list of members would leave it open.
+It refuses a call by dying, as it does not know which errors a member declares.
 
 **Settled (CCR-BR-025).** A `Desired` entry names its mandatory interceptions
 by id from `BridgerOptions.interceptionCatalog`, never as values, and a

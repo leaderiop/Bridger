@@ -1,12 +1,12 @@
 // A plugin's own view of a service (references/core behaviour 17, BEH-BR-151 and 152).
 import { expect } from "@effect/vitest"
 import { Context, Deferred, Effect, Exit, Layer, Option, Schema, type Scope } from "effect"
-import { Contract, Interception, Plugin, PluginInspection } from "../src/index.js"
+import { Contract, Interception, MandatoryInterception, Plugin, PluginInspection } from "../src/index.js"
 import { A, B, brief, C, closable, D, entry, failureOf, installed, pass, recorder, service, settle, states, the, based, containing, withHealth, listed } from "./support.js"
 import { it } from "./watched.js"
 
-const tag = (id: string, key: Context.Key<unknown, string> = A): Interception<string> => Interception.make({ id, key, wrap: (inner) => `${id}(${inner})` })
-const crash = (key: Context.Key<unknown, string> = A): Interception<string> => Interception.make({ key, wrap: () => { throw new Error("no wrapper") } })
+const tag = (id: string, key: Context.Key<unknown, string> = A): Interception<string> => Interception.replace(key, (inner) => `${id}(${inner})`, { id })
+const crash = (key: Context.Key<unknown, string> = A): Interception<string> => Interception.replace(key, () => { throw new Error("no wrapper") })
 /** Logs what it gets for `A`, then mounts. */
 const reader = (id: string, log: Array<string>, mount: (runtime: Plugin.RuntimeShape) => Effect.Effect<unknown, unknown, Scope.Scope> = () => Effect.void): Plugin.Any => Plugin.fromLayer({
   id, requires: [A], provides: []
@@ -22,9 +22,11 @@ const optional = (given: Array<Given>): Plugin.Any =>
   })))
 const value = <X>(x: X) => Effect.succeed(x)
 
-it("BEH-BR-151: an interception may be an object of a class", () => {
-  class Tagging { readonly key = A; readonly #tag = "x"; wrap(inner: string) { return `${this.#tag}(${inner})` } }
-  expect(Interception.make(new Tagging()).wrap("a", { id: "p", realm: "default" })).toBe("x(a)")
+it("BEH-BR-151: the changes may be an object of a class", () => {
+  class Named extends Context.Service<Named, { readonly name: () => string; readonly size: number }>()("test/Named") {}
+  class Tagging { readonly #tag = "x"; name(next: () => string) { return `${this.#tag}(${next()})` } }
+  const given = Interception.make(Named, () => new Tagging()).wrap({ name: () => "a", size: 1 }, { id: "p", realm: "default" })
+  expect([given.name(), given.size]).toEqual(["x(a)", 1])
 })
 
 it.effect("BEH-BR-151: `{ ...service }` keeps the methods of a class, whoever provides the service and whatever wrapped it before", () => Effect.gen(function* () {
@@ -43,8 +45,8 @@ it.effect("BEH-BR-151: `{ ...service }` keeps the methods of a class, whoever pr
     get total() { return this.inner.total }
     add(n: number) { return this.inner.add(2 * n) }
   }
-  const named = (by: string) => Interception.make({ key: Counter, wrap: (inner) => ({ ...inner, name: `${by}(${inner.name})` }) })
-  const interceptions = [named("a"), Interception.make({ key: Counter, wrap: (inner) => new Doubling(inner) }), named("b")]
+  const named = (by: string) => Interception.replace(Counter, (inner) => ({ ...inner, name: `${by}(${inner.name})` }))
+  const interceptions = [named("a"), Interception.replace(Counter, (inner) => new Doubling(inner)), named("b")]
   const provider = Plugin.fromLayer({ id: "counter", requires: [], provides: [Counter] }, () => Layer.sync(Counter, () => new Counting()))
   for (const [options, plugins] of [[{}, [provider]], [{ base: based(Counter, new Counting()) }, []]] as const) {
     const got: Array<unknown> = [], { host } = yield* closable({ ...options, interceptions })
@@ -92,7 +94,7 @@ it.effect("BEH-BR-151: those of the realm come first, then its own or, without a
 }))
 
 it.effect("BEH-BR-151: those of the host reach every plugin, closest to the service, and nobody but plugins", () => Effect.gen(function* () {
-  const list = [tag("H1"), tag("H2")], { host } = yield* closable({ interceptions: list, mandatoryInterceptions: [Interception.mandatory({ id: "M", key: A, wrap: (inner: string) => `M(${inner})`, appliesTo: "plugins" })] }), log: Array<string> = [], given: Array<Given> = []
+  const list = [tag("H1"), tag("H2")], { host } = yield* closable({ interceptions: list, mandatoryInterceptions: [MandatoryInterception.replace(A, (inner: string) => `M(${inner})`, { id: "M", appliesTo: "plugins" })] }), log: Array<string> = [], given: Array<Given> = []
   list.length = 0
   const inR = yield* host.realms.open("r", { isolate: [], interceptions: [tag("R")] })
   yield* host.install(service("a", A, []))
@@ -110,7 +112,7 @@ it.effect("BEH-BR-151: those of the host reach every plugin, closest to the serv
 
 it.effect("BEH-BR-151: wraps once per start, for this consumer, with the lists as they were at the call; they outlast a replace", () => Effect.gen(function* () {
   const { host } = yield* closable(), log: Array<string> = [], calls: Array<string> = []
-  const counted = (by: string): Interception<string> => Interception.make({ key: A, wrap: (inner, { id, realm }) => { calls.push(`${by} for ${id}@${realm}`); return `${by}${calls.length}(${inner})` } })
+  const counted = (by: string): Interception<string> => Interception.replace(A, (inner, { id, realm }) => { calls.push(`${by} for ${id}@${realm}`); return `${by}${calls.length}(${inner})` })
   const own = [counted("own")], shared = [counted("realm")]
   const defining = host.realms.open("r", { isolate: [], interceptions: shared })
   shared.push(tag("late"))
@@ -136,7 +138,7 @@ it.effect("BEH-BR-151: wraps once per start, for this consumer, with the lists a
 
 it.effect("BEH-BR-151: an optional service is wrapped at each use, and to ask whether it is there wraps nothing", () => Effect.gen(function* () {
   const { host } = yield* installed([service("a", A, []), service("b", B, [])]), given: Array<Given> = [], calls: Array<string> = []
-  yield* host.install(optional(given), { interceptions: [Interception.make({ key: A, wrap: (inner) => { calls.push(inner); return `mine(${inner})` } })] })
+  yield* host.install(optional(given), { interceptions: [Interception.replace(A, (inner) => { calls.push(inner); return `mine(${inner})` })] })
   yield* host.awaitIdle()
   const { a, b, runtime } = the(given[0])
   expect(yield* a.isThere).toBe(true)
@@ -168,11 +170,11 @@ class CopyOfA extends Context.Service<CopyOfA, string>()("test/A") {}
 it.effect("BEH-BR-038, 151: one under another key object than the provider's keeps its own consumer from the service, and wraps nothing", () => Effect.gen(function* () {
   const { host } = yield* installed([service("a", A, [])], { base: based(C, "base") }), log: Array<string> = [], given: Array<Given> = []
   let wrapped = 0
-  const copy = Interception.make({ key: CopyOfA, wrap: (inner) => { wrapped++; return inner } })
+  const copy = Interception.replace(CopyOfA, (inner) => { wrapped++; return inner })
   class CopyOfC extends Context.Service<CopyOfC, string>()("test/C") {}
   yield* host.install(reader("p", log), { interceptions: [tag("W"), copy], onFailure: "report" })
-  yield* host.install(service("q", D, [C]), { interceptions: [Interception.make({ key: CopyOfC, wrap: (inner) => inner })], onFailure: "report" })
-  yield* host.install(reader("good", log), { interceptions: [tag("W"), Interception.make({ key: CopyOfC, wrap: (inner) => inner })] })
+  yield* host.install(service("q", D, [C]), { interceptions: [Interception.replace(CopyOfC, (inner) => inner)], onFailure: "report" })
+  yield* host.install(reader("good", log), { interceptions: [tag("W"), Interception.replace(CopyOfC, (inner) => inner)] })
   yield* host.install(optional(given), { interceptions: [copy] })
   yield* host.awaitIdle()
   for (const [plugin, serviceId] of [["p", "test/A"], ["q", "test/C"]] as const) expect(yield* entry(host, plugin)).toMatchObject({ state: "failed", failure: { phase: "activation", code: "KeyMismatch", message: containing(serviceId) } })
@@ -189,7 +191,7 @@ it.effect("BEH-BR-151, 229: one for a version that the provider does not have: a
   const at = (version: string) => Contract.make(Audit, { version, methods: { append: { payload: Schema.String, success: Schema.Number } } })
   const audit = Plugin.fromLayer({ id: "audit", requires: [], provides: [at("2.1.0")] }, () => Layer.succeed(Audit, { append: (x) => Effect.succeed(x.length) }))
   for (const [version, fits] of [["2.0.0", true], ["2.2.0", false]] as const) {
-    const { host } = yield* installed([audit]), interceptions = [Interception.make({ key: at(version), wrap: (inner) => inner })], given: Array<Plugin.OptionalService<Audit["Service"]>> = []
+    const { host } = yield* installed([audit]), interceptions = [Interception.replace(at(version), (inner) => inner)], given: Array<Plugin.OptionalService<Audit["Service"]>> = []
     yield* host.install(Plugin.fromLayer({ id: "p", requires: [at("2.1.0")], provides: [] }, () => Layer.effectDiscard(Audit)), { interceptions, onFailure: "report" })
     yield* host.install(Plugin.fromLayer({ id: "q", requires: [], provides: [], optional: [Audit] }, () => Layer.effectDiscard(Effect.gen(function* () {
       given.push(yield* Plugin.Optional(Audit))
@@ -222,7 +224,7 @@ for (const [onFailure, state] of [["ignore", "active"], ["restart", "active"], [
     const { host } = yield* installed([service("a", A, [])]), given: Array<Given> = []
     let ran = 0, calls = 0
     // The second time it works.
-    yield* host.install(optional(given), { interceptions: [Interception.make({ key: A, wrap: (inner) => { if (++calls === 1) throw new Error("no wrapper"); return inner } })] })
+    yield* host.install(optional(given), { interceptions: [Interception.replace(A, (inner) => { if (++calls === 1) throw new Error("no wrapper"); return inner })] })
     yield* host.awaitIdle()
     const scope = yield* Deferred.make<void>(), { runtime } = the(given[0])
     yield* Effect.forkChild(Effect.scoped(Effect.andThen(listed(A, runtime.whenAvailable({ a: A }, () => Effect.sync(() => { ran++ }), { onFailure, name: "x" })), Deferred.await(scope))))

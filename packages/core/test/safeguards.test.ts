@@ -80,7 +80,7 @@ it.effect("BEH-BR-041: a listener that crashes in the middle of a dispatch is na
 it.effect("BEH-BR-212: an ordinary interception of a service that nobody provides is told too", () => Effect.gen(function* () {
   const { layer, lines } = logged()
   yield* Effect.gen(function* () {
-    const { host } = yield* closable({ interceptions: [Interception.make({ key: A, wrap: (x) => x }), Interception.make({ key: B, wrap: (x) => x })], limits: { stallWarning: "30 seconds" } })
+    const { host } = yield* closable({ interceptions: [Interception.replace(A, (x) => x), Interception.replace(B, (x) => x)], limits: { stallWarning: "30 seconds" } })
     yield* host.install(Plugin.fromLayer({ id: "a", requires: [], provides: [A] }, () => Layer.succeed(A, "a")))
     yield* TestClock.adjust("31 seconds")
     expect(lines).toEqual([containing("an interception of the host is for test/B, which nobody provides")])
@@ -92,14 +92,14 @@ it.effect("BEH-BR-212: one of a realm is looked for in that realm, and told with
   yield* Effect.gen(function* () {
     const { host } = yield* closable({ limits: { stallWarning: "30 seconds" } })
     yield* host.install(Plugin.fromLayer({ id: "a", requires: [], provides: [A] }, () => Layer.succeed(A, "a")))
-    yield* host.realms.open("acme", { isolate: [A], interceptions: [Interception.make({ key: A, wrap: (x) => x })] })
+    yield* host.realms.open("acme", { isolate: [A], interceptions: [Interception.replace(A, (x) => x)] })
     yield* TestClock.adjust("31 seconds")
     expect(lines).toEqual([containing("an interception of realm acme is for test/A, which nobody provides")])
   }).pipe(Effect.provide(layer))
 }))
 
 it.effect("BEH-BR-212, 250: what was given for a realm is not told of once that is being retired", () => Effect.gen(function* () {
-  const { layer, lines } = logged(), given = (id: string) => ({ isolate: [A, B], interceptions: [Interception.make({ key: A, wrap: (x: string) => x })], arrange: [ContributionRegistry.arrangement<string>(`safeguards/${id}`, () => { throw new Error("never asked") })] })
+  const { layer, lines } = logged(), given = (id: string) => ({ isolate: [A, B], interceptions: [Interception.replace(A, (x: string) => x)], arrange: [ContributionRegistry.arrangement<string>(`safeguards/${id}`, () => { throw new Error("never asked") })] })
   yield* Effect.gen(function* () {
     const { host } = yield* closable({ limits: { stallWarning: "30 seconds" } }), gate = yield* Deferred.make<void>()
     const [gone, leaving] = [yield* host.realms.open("gone", given("gone")), yield* host.realms.open("leaving", given("leaving"))]

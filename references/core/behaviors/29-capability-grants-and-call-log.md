@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-BEH-29                                               |
-> | Revision       | 0.15                                                          |
+> | Revision       | 0.16                                                          |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.15 (2026-12-31): BEH-BR-273, 275, 276: a grant can name a part of a member, and the log says which (CCR-BR-167)<br>0.14 (2026-12-29): `requires` can name `CapabilityPolicy` and `CallLog` (CCR-BR-130)<br>0.13 (2026-12-29): BEH-BR-274: the message of `ResolutionRefused` names the consumer (CCR-BR-113)<br>0.13 (2026-12-29): BEH-BR-273: a base service declares its contract in `Bridger.base` (CCR-BR-113)<br>0.12 (2026-12-29): Implemented; what an ungranted member does, which services stay without a layer, an answer that a change overtakes, `isThere`, the outcome of a dispatch (CCR-BR-108)<br>0.11 (2026-12-29): an optional service is reached through `Plugin.Optional` (CCR-BR-080)<br>0.10 (2026-11-22): BEH-BR-273 settled (2): `resolve`'s `provider` is the provider allow-list hook and BEH-BR-229 is a compatibility check, not identity (improvement report 06, S11)<br>0.9 (2026-11-22): BEH-BR-282 core's mandatory delivery layer names the provider as `via` while a delivered service's method runs (improvement report 06, R6)<br>0.8 (2026-11-22): BEH-BR-276 `CallEntry.contribution`, BEH-BR-277 `CallInfo.contributed(id)`: the contribution a broker chose (19, BEH-BR-168; report 02 R3)<br>0.7 (2026-11-10): BEH-BR-280 the core-produced `refusal` entry is the one exception to kind "call" and always follows "drop" (audit round 2, Low); the unwired-equivalence statements cover files 02–20 and 22–34 (audit round 2, Low) (CCR-BR-034)<br>0.6 (2026-11-09): BEH-BR-280 `CrossingInfo.disclosed`, the names of the identity claims that crossed with the call, never their values, accepted on offered crossing entries and checked for empty or repeated names (requested by remote CCR-RM-004 and MCP CCR-MC-004, finding F-07) (CCR-BR-033)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-29) |
+> | Change History | 0.16 (2026-12-31): BEH-BR-275: a part of a member can be granted of what a plugin provides too (CCR-BR-174)<br>0.15 (2026-12-31): BEH-BR-273, 275, 276: a grant can name a part of a member, and the log says which (CCR-BR-167)<br>0.14 (2026-12-29): `requires` can name `CapabilityPolicy` and `CallLog` (CCR-BR-130)<br>0.13 (2026-12-29): BEH-BR-274: the message of `ResolutionRefused` names the consumer (CCR-BR-113)<br>0.13 (2026-12-29): BEH-BR-273: a base service declares its contract in `Bridger.base` (CCR-BR-113)<br>0.12 (2026-12-29): Implemented; what an ungranted member does, which services stay without a layer, an answer that a change overtakes, `isThere`, the outcome of a dispatch (CCR-BR-108)<br>0.11 (2026-12-29): an optional service is reached through `Plugin.Optional` (CCR-BR-080)<br>0.10 (2026-11-22): BEH-BR-273 settled (2): `resolve`'s `provider` is the provider allow-list hook and BEH-BR-229 is a compatibility check, not identity (improvement report 06, S11)<br>0.9 (2026-11-22): BEH-BR-282 core's mandatory delivery layer names the provider as `via` while a delivered service's method runs (improvement report 06, R6)<br>0.8 (2026-11-22): BEH-BR-276 `CallEntry.contribution`, BEH-BR-277 `CallInfo.contributed(id)`: the contribution a broker chose (19, BEH-BR-168; report 02 R3)<br>0.7 (2026-11-10): BEH-BR-280 the core-produced `refusal` entry is the one exception to kind "call" and always follows "drop" (audit round 2, Low); the unwired-equivalence statements cover files 02–20 and 22–34 (audit round 2, Low) (CCR-BR-034)<br>0.6 (2026-11-09): BEH-BR-280 `CrossingInfo.disclosed`, the names of the identity claims that crossed with the call, never their values, accepted on offered crossing entries and checked for empty or repeated names (requested by remote CCR-RM-004 and MCP CCR-MC-004, finding F-07) (CCR-BR-033)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-29) |
 
 ---
 
@@ -305,7 +305,9 @@ REQUIREMENT: A grant MAY name a part of a member, written "member.part", one
              others MUST be denied by the rules above, as "member.part". The
              compiler and the check for a malformed grant MUST know the
              parts, and a part of anything else MUST be malformed
-             (CCR-BR-167).
+             (CCR-BR-167). This MUST hold whoever provides the service, a
+             plugin or the application, and whatever stands in front of
+             it (CCR-BR-174).
 ```
 
 ```

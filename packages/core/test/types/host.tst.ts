@@ -1,7 +1,7 @@
 // What the compiler must allow and refuse of a host's own types.
 import { Context, Effect, Layer, Schema, type Scope } from "effect"
 import { expect, test } from "tstyche"
-import { type DefinitionError, type IncompatibleEvent, type ListNotApplied, type OnListFailure, AuditSink, IdGenerator, type NotActive, type ApplyRolledBack, type PartialApply, type ReconcileFailure, type ReconcileOptions, type ResolutionRefused, type IncompatibleEngine, Bridger, Desired, type DesiredPlugin, Interception, type Refusal, type ActivationFailed, type AuditUnavailable, type ConfigFingerprintUnavailable, OperationRejected, OperationGate, GateRefused, type HostEvent, type HostSnapshot, type CleanupError, type IncompatibleContract, type KeyMismatch, type ConfigInvalid, type Conflict, type DependencyCycle, type DrainTimeout, type DuplicatePlugin, type DuplicateProvider, type Host, type HostClosed, type InstallError, type InvalidDefinition, type LeaseRevoked, type LeaseTimeout, Plugin, type PluginHandle, type PluginInspection, type Failure, type RealmHandle, type ReplaceOptions, type ReplaceRolledBack, type ServiceUnavailable, type SettleTimeout, type Superseded, type UnknownPlugin, type UnknownRealm, type InvalidRealm, type RealmMismatch, type RealmRetiring, type RealmInUse, type WouldDeadlock } from "../../src/index.js"
+import { type DefinitionError, type IncompatibleEvent, type ListNotApplied, type OnListFailure, AuditSink, IdGenerator, type NotActive, type ApplyRolledBack, type PartialApply, type ReconcileFailure, type ReconcileOptions, type ResolutionRefused, type IncompatibleEngine, Bridger, Desired, type DesiredPlugin, Interception, MandatoryInterception, type NamedInterception, type Refusal, type ActivationFailed, type AuditUnavailable, type ConfigFingerprintUnavailable, OperationRejected, OperationGate, GateRefused, type HostEvent, type HostSnapshot, type CleanupError, type IncompatibleContract, type KeyMismatch, type ConfigInvalid, type Conflict, type DependencyCycle, type DrainTimeout, type DuplicatePlugin, type DuplicateProvider, type Host, type HostClosed, type InstallError, type InvalidDefinition, type LeaseRevoked, type LeaseTimeout, Plugin, type PluginHandle, type PluginInspection, type Failure, type RealmHandle, type ReplaceOptions, type ReplaceRolledBack, type ServiceUnavailable, type SettleTimeout, type Superseded, type UnknownPlugin, type UnknownRealm, type InvalidRealm, type RealmMismatch, type RealmRetiring, type RealmInUse, type WouldDeadlock } from "../../src/index.js"
 import { TestHost } from "../../src/testing/TestHost.js"
 
 declare const host: Bridger.Host
@@ -179,14 +179,18 @@ test("an operation fails only with what its row of the legality tables allows", 
 })
 
 test("an interception is made for its key: it takes and gives that service, and no literal passes for one", () => {
-  expect(Interception.make({ key: Db, wrap: (db) => ({ query: () => db.query() + 1 }) })).type.toBe<Interception<{ readonly query: () => number }>>()
-  expect(Interception.make).type.not.toBeCallableWith({ key: Db, wrap: () => "no database" })
-  expect(Interception.make).type.not.toBeCallableWith({ key: Db, wrap: (n: number) => n * 2 })
+  expect(Interception.make(Db, () => ({ query: (next) => next() + 1 }))).type.toBe<Interception<{ readonly query: () => number }>>()
+  expect(Interception.replace(Db, (db) => ({ query: () => db.query() + 1 }))).type.toBe<Interception<{ readonly query: () => number }>>()
+  expect(MandatoryInterception.make(Db, () => ({}))).type.toBe<MandatoryInterception<{ readonly query: () => number }>>()
+  expect(MandatoryInterception.make(Db, () => ({}), { id: "a", appliesTo: "all" })).type.toBe<NamedInterception<{ readonly query: () => number }>>()
+  expect(Interception.make).type.not.toBeCallableWith(Db, () => ({ query: () => "no number" }))
+  expect(Interception.replace).type.not.toBeCallableWith(Db, () => "no database")
+  expect(Interception.replace).type.not.toBeCallableWith(Db, (n: number) => n * 2)
   const suite = Plugin.group({ id: "suite" }, [])
-  expect(host.install).type.toBeCallableWith(suite, { interceptions: [Interception.make({ key: Log, wrap: (log) => log }), Interception.make({ id: "slow", key: Db, wrap: (db) => db })] })
+  expect(host.install).type.toBeCallableWith(suite, { interceptions: [Interception.make(Log, () => ({})), Interception.replace(Db, (db) => db, { id: "slow" })] })
   expect(host.install).type.not.toBeCallableWith(suite, { interceptions: [{ key: Db, wrap: (n: number) => n * 2 }] })
   expect(host.realms.open).type.not.toBeCallableWith("tenant", { isolate: [], interceptions: [{ key: Db, wrap: (n: number) => n * 2 }] })
-  expect(Bridger.make).type.toBeCallableWith({ interceptions: [Interception.make({ key: Db, wrap: (db) => db })] })
+  expect(Bridger.make).type.toBeCallableWith({ interceptions: [Interception.make(Db, () => ({}))] })
   expect(Bridger.make).type.not.toBeCallableWith({ interceptions: [{ key: Db, wrap: (n: number) => n * 2 }] })
 })
 

@@ -1,12 +1,12 @@
 // What an application imposes on its plugins, and they cannot leave away (references/core BEH-BR-260 to 263, 153 and 219).
 import { describe, expect } from "@effect/vitest"
 import { type Context, Effect, Layer, Schema, Scope } from "effect"
-import { type Consumer, GateRefused, HostSnapshot, Interception, type Manifest, Plugin, PluginInspection, type RealmHandle } from "../src/index.js"
+import { type Consumer, GateRefused, HostSnapshot, Interception, MandatoryInterception, type Manifest, Plugin, PluginInspection, type RealmHandle } from "../src/index.js"
 import { A, audit, B, C, closable, containing, D, entry, errorOf, failureOf, gate, id, installed, logged, next, recorder, service, states, the } from "./support.js"
 import { it } from "./watched.js"
 
-const must = (id: string, appliesTo?: "plugins" | "all", key: Context.Key<unknown, string> = A) => Interception.mandatory({ id, key, ...(appliesTo && { appliesTo }), wrap: (inner) => `${id}(${inner})` })
-const may = (id: string) => Interception.make({ id, key: A, wrap: (inner: string) => `${id}(${inner})` })
+const must = (id: string, appliesTo?: "plugins" | "all", key: Context.Key<unknown, string> = A) => MandatoryInterception.replace(key, (inner) => `${id}(${inner})`, { id, ...(appliesTo && { appliesTo }) })
+const may = (id: string) => Interception.replace(A, (inner: string) => `${id}(${inner})`, { id })
 type Mount = (runtime: Plugin.RuntimeShape) => Effect.Effect<unknown, unknown, Scope.Scope>
 /** Logs what it gets for `A`, then mounts. */
 const reader = (name: string, log: Array<string>, mount: Mount = () => Effect.void): Plugin.Any => Plugin.fromLayer({ id: name, requires: [A], provides: [] }, () => Layer.effectDiscard(Effect.gen(function* () {
@@ -57,7 +57,7 @@ describe("BEH-BR-260, 261: what is mandatory", () => {
 
   it.effect("tells who the consumer is, with each start and each use of an optional service", () => Effect.gen(function* () {
     const seen: Array<Consumer> = [], uses: Array<Plugin.OptionalService<string>> = [], runtimes: Array<Plugin.RuntimeShape> = []
-    const watching = Interception.mandatory({ key: A, wrap: (inner: string, consumer) => { seen.push(consumer); return inner } })
+    const watching = MandatoryInterception.replace(A, (inner: string, consumer) => { seen.push(consumer); return inner })
     const { host } = yield* installed([service("a", A, []), reader("p", []), Plugin.fromLayer({ id: "ui", requires: [], provides: [], optional: [A] }, () => Layer.effectDiscard(Effect.gen(function* () {
       uses.push(yield* Plugin.Optional(A))
       runtimes.push(yield* Plugin.Runtime)
@@ -73,7 +73,7 @@ describe("BEH-BR-260, 261: what is mandatory", () => {
   }))
 
   it.effect("keeps a plugin from starting when it throws, as any other does", () => Effect.gen(function* () {
-    const { host } = yield* installed([service("a", A, []), service("b", B, [A])], { mandatoryInterceptions: [Interception.mandatory({ key: A, wrap: () => { throw new Error("no policy") } })] })
+    const { host } = yield* installed([service("a", A, []), service("b", B, [A])], { mandatoryInterceptions: [MandatoryInterception.replace(A, () => { throw new Error("no policy") })] })
     expect(yield* entry(host, "b")).toMatchObject({ state: "failed", failure: { phase: "activation", code: "InterceptionFailed" } })
   }))
 })
@@ -96,7 +96,7 @@ describe("BEH-BR-262: for whoever asks the host itself", () => {
   }))
 
   it.effect("a wrapper that throws is a defect of the call, which has run nothing and holds nothing any more", () => Effect.gen(function* () {
-    const { host } = yield* installed([service("a", A, [])], { mandatoryInterceptions: [Interception.mandatory({ key: A, wrap: () => { throw new Error("no policy") } })] })
+    const { host } = yield* installed([service("a", A, [])], { mandatoryInterceptions: [MandatoryInterception.replace(A, () => { throw new Error("no policy") })] })
     let ran = false
     const run = () => Effect.sync(() => { ran = true }), leases = Effect.map(host.plugin("a").inspect, (x) => x.leases)
     for (const call of [host.use(A, run), host.useAll({ A }, run)]) expect(failureOf(yield* Effect.exit(call))).toMatchObject({ message: "no policy" })

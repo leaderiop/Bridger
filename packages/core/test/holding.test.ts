@@ -1,7 +1,7 @@
 // What must hold does, also in the middle of a change and after a misspelling (references/core BEH-BR-081, 141, 151, 163, 168, 239).
 import { describe, expect } from "@effect/vitest"
 import { Context, Effect, Fiber, Layer, Schema, type Exit } from "effect"
-import { Bridger, Contract, ContributionRegistry, CurrentRealm, Event, Extensible, Interception, Plugin } from "../src/index.js"
+import { Bridger, Contract, ContributionRegistry, CurrentRealm, Event, Extensible, MandatoryInterception, Plugin } from "../src/index.js"
 import { A, closable, containing, errorOf, failureOf, fork, installed, logged, pass, service, settle, states } from "./support.js"
 import { it } from "./watched.js"
 
@@ -52,9 +52,11 @@ it.effect("BEH-BR-145: a shared service learns for which realm it is called", ()
 
 it("BEH-BR-151: an interception adds no member, as that would change nothing", () => {
   class Db extends Context.Service<Db, { readonly query: (q: string) => Effect.Effect<string> }>()("test/Db") {}
-  // @ts-expect-error qurey is no member of the service
-  Interception.mandatory({ key: Db, wrap: (db) => ({ ...db, qurey: () => Effect.die("denied") }) })
-  Interception.mandatory({ key: Db, wrap: (db) => ({ ...db, query: () => Effect.die("denied") }) })
+  // @ts-expect-error qurey is no member of the service: it would change nothing
+  MandatoryInterception.make(Db, () => ({ qurey: () => Effect.die("denied") }))
+  MandatoryInterception.make(Db, () => ({ query: () => Effect.die("denied") }))
+  // @ts-expect-error qurey is no member of the service: it would change nothing
+  MandatoryInterception.replace(Db, (db) => ({ ...db, qurey: () => Effect.die("denied") }))
 })
 
 it.effect("BEH-BR-163: two registries of one name in one realm are a mistake", () => Effect.gen(function* () {
