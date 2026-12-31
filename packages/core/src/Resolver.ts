@@ -1,5 +1,5 @@
 // Who provides what, who goes with whom, and who may be installed (references/core behaviours 03, 05, 06, 14 and 17). Reads the registry; changes nothing.
-import { Context, Deferred, Effect, HashSet, Option } from "effect"
+import { Context, Deferred, Effect, Option } from "effect"
 import type { Origin } from "./Attribution.js"
 import { isSameEvent, mismatchOf, providedBy, requiredBy } from "./Contract.js"
 import { DependencyCycle, DuplicatePlugin, DuplicateProvider, IncompatibleContract, IncompatibleEvent, InvalidDefinition, type IncompatibleEngine, type DefinitionError, type OtherVersion } from "./Errors.js"
@@ -11,7 +11,7 @@ import { isLazy, type Declared, type Installable } from "./Plugin.js"
 import { keyOf, scopeOf, sharesSlot, type Realm } from "./Realm.js"
 import { only } from "./internal/only.js"
 import { present } from "./internal/present.js"
-import { canReturn, codeOf, driveOf, incoming, isAtRest, isOver, isParked, nameOf, pendingOf, runOf, stopOf, type Activation, type Drive, type Lease, type Owner, type Provider, type Registration, type Returnable, type Status, type Stopping } from "./Registration.js"
+import { canReturn, codeOf, driveOf, incoming, isAtRest, isOver, isParked, nameOf, pendingOf, runOf, type Activation, type Drive, type Lease, type Owner, type Provider, type Registration, type Returnable, type Status, type Stopping } from "./Registration.js"
 import { type Blocker, DEFAULT, type InactivePlugin, type PluginId } from "./Snapshot.js"
 
 /** Closing from the change that stops everything, and closed with the one after which nothing runs any more. `over` is done when it is no longer open, `origin` the shutdown's. */
@@ -307,7 +307,7 @@ export const childrenOf = ({ plugins }: Registry, r: Registration) => Array.from
 export const familyOf = (registry: Registry, r: Registration): ReadonlyArray<Registration> => [r, ...childrenOf(registry, r).flatMap((child) => familyOf(registry, child))]
 interface Dependent { readonly d: Registration; readonly running: Activation }
 /** Answers `dependentsOf` for any plugin after one pass over all of them. Only until the next change. */
-const dependentsIn = ({ plugins }: Registry): (r: Registration) => ReadonlyArray<Dependent> => {
+export const dependentsIn = ({ plugins }: Registry): (r: Registration) => ReadonlyArray<Dependent> => {
   const dependents = new Map<Registration, Array<Dependent>>()
   for (const d of plugins.values()) {
     const running = runOf(d)
@@ -352,22 +352,6 @@ export const successorOf = (registry: Registry, r: Registration): Registration |
   if (now === r) return r
   const parent = r.parent && successorOf(registry, r.parent.registration)
   return parent && now?.parent?.registration === parent ? now : undefined
-}
-/** Whether `r` cannot close before one of `held` does: it is one of them, or one of them depends on it. A call that has any of these drain does not count: what closes takes its dependents along (BEH-BR-079). */
-export const closesAfter = (registry: Registry, held: HashSet.HashSet<PluginId>) => (r: Registration): boolean => {
-  // Many ways can lead to one plugin; it is asked once.
-  const asked = new Set<Registration>(), dependents = dependentsIn(registry)
-  const waits = (x: Registration): boolean => {
-    if (asked.has(x)) return false
-    asked.add(x)
-    return HashSet.has(held, nameOf(x)) || dependents(x).some(({ d }) => waits(d))
-  }
-  return waits(r)
-}
-/** Whether the stop of `r`, one that runs or one that is asked for, cannot end before one of `held` closes. One that drains for a call ends only once all has drained that stops for that call. */
-export const stopEndsAfter = (registry: Registry, held: HashSet.HashSet<PluginId>) => (r: Registration): boolean => {
-  const waits = closesAfter(registry, held), stop = stopOf(r)
-  return waits(r) || (stop?.phase === "draining" && waits(stop.drive.target))
 }
 /** `r` and all that has to close before it does, in the order in which they can. */
 export const goingWith = (registry: Registry, r: Registration): ReadonlyMap<Registration, Activation> => {

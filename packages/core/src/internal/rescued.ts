@@ -6,4 +6,4 @@ const logDeath = (cause: Cause.Cause<unknown>) => Effect.ignoreCause(Effect.logE
 /** For a step that nobody joins: what kills it is a fault of the host, which would otherwise be seen by nobody (BEH-BR-116). */
 export const onItsOwn = <A, E>(step: Effect.Effect<A, E>) => Effect.tapCauseIf(step, Cause.hasDies, logDeath)
 /** A step that others wait for: when it dies, `rescue` does what they still need. */
-export const rescued = <R>(step: Effect.Effect<void, never, R>, rescue: Effect.Effect<void, never, R>): Effect.Effect<void, never, R> => Effect.catchCause(step, (cause) => Cause.hasDies(cause) ? Effect.andThen(logDeath(cause), rescue) : Effect.failCause(cause))
+export const rescued = <A, R>(step: Effect.Effect<A, never, R>, rescue: Effect.Effect<A, never, R>): Effect.Effect<A, never, R> => Effect.catchCause(step, (cause) => Cause.hasDies(cause) ? Effect.andThen(logDeath(cause), rescue) : Effect.failCause(cause))

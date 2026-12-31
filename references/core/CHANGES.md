@@ -23,6 +23,8 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/README.md`
 
+- 0.139 (2026-12-30): CCR-BR-151 registered (CCR-BR-151)
+- 0.138 (2026-12-30): CCR-BR-150 registered (CCR-BR-150)
 - 0.137 (2026-12-30): CCR-BR-149 registered (CCR-BR-149)
 - 0.136 (2026-12-30): CCR-BR-148 registered (CCR-BR-148)
 - 0.135 (2026-12-30): CCR-BR-147 registered (CCR-BR-147)
@@ -758,6 +760,7 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/behaviors/09-leases.md`
 
+- 0.29 (2026-12-29): BEH-BR-081, 082, 083: the realm is that of the `RealmHandle` the call is made on, not an option (CCR-BR-086)
 - 0.28 (2026-12-29): `unmount` belongs to the handle of a child (CCR-BR-078)
 - 0.27 (2026-12-28): BEH-BR-082 and BEH-BR-083 keys and services are records with the same names (CCR-BR-072)
 - 0.26 (2026-12-28): BEH-BR-088 what work holds that was started from inside a `use` (CCR-BR-070)
@@ -906,6 +909,8 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/behaviors/14-children-and-groups.md`
 
+- 0.22 (2026-12-29): the `config` of a child has the type of its schema (CCR-BR-076)
+- 0.21 (2026-12-28): Source: `Places.ts` and `Registration.ts` (CCR-BR-070)
 - 0.20 (2026-12-28): Source: a child inherits the interceptions (CCR-BR-068)
 - 0.19 (2026-12-28): Source: the realm of a child exists (CCR-BR-067)
 - 0.18 (2026-12-28): BEH-BR-124 a build that waits for an operation of the host gives its slot back (CCR-BR-064)

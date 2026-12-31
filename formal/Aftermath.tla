@@ -6,7 +6,8 @@
 (* applied as a whole, takes it all back and starts again what has failed  *)
 (* meanwhile (packages/core/src/Aftermath.ts: changeOf, brokenBy, rest;    *)
 (* Operations.ts: guard, revive; Reconcile.ts: carryOut, applyWhole,       *)
-(* giveUp, takeBack; Observation.ts: isUnsettled, isHeldUp, isComingBack). *)
+(* giveUp, takeBack; Observation.ts: isUnsettled, isComingBack;            *)
+(* Reentrancy.ts: holdsUp).                                                *)
 (* A plugin has version 1, and 2 once it is replaced. A fussy one starts   *)
 (* only beside providers of its own version.                               *)
 (* Mutant leaves out one rule; "none" is what the code does. "names-apart",*)
@@ -17,7 +18,8 @@
    Aftermath.ts: changeOf, isDown, brokenBy, makeAftermaths
    Operations.ts: guard, revive
    Reconcile.ts: carryOut, applyWhole
-   Observation.ts: isUnsettled, isHeldUp, isComingBack *)
+   Observation.ts: isUnsettled, isComingBack
+   Reentrancy.ts: callerHolding *)
 EXTENDS Naturals, Sequences, FiniteSets
 CONSTANTS
   Plugins,

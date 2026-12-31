@@ -6,17 +6,24 @@ import { HostLink } from "./HostLink.js"
 import { CurrentWork, type Work } from "./internal/blame.js"
 import { Carried } from "./internal/principal.js"
 import { applicationContext, closedContext } from "./internal/closedContext.js"
-import { HeldPlugins, ScopedPlugins, stillHeld, type Hold } from "./Lease.js"
+import { HeldPlugins, ScopedPlugins, type Hold } from "./Lease.js"
 import type { PortRun, Wired } from "./Port.js"
 import { ActivePlugin, nameOf, type Owner, type Registration } from "./Registration.js"
 import type { PluginId } from "./Snapshot.js"
 
 /** The plugin whose build or finalizer the fiber runs, if any: a wait for the host from there would never end. */
 export const CurrentTransition = Context.Reference<Option.Option<PluginId>>("@bridger/core/CurrentTransition", { defaultValue: Option.none })
-/** Nobody says when a step is over to a fiber that outlives it: such work belongs in `background` (BEH-BR-088). */
-const heldBy = (step: Option.Option<PluginId>, held: ReadonlyArray<Hold>): ReadonlyArray<Hold> => [...held, ...Option.toArray(step).map((plugin) => ({ plugin, isOver: () => false }))]
-/** The plugins that the calling fiber keeps from stopping now. */
-export const heldHere = Effect.zipWith(CurrentTransition, HeldPlugins, (step, held) => stillHeld(heldBy(step, held)))
+/** Held by a step, and not by a lease. Nobody says when that is over to a fiber that outlives it: such work belongs in `background` (BEH-BR-088). */
+class OfStep implements Hold {
+  readonly plugin: PluginId
+  constructor(plugin: PluginId) { this.plugin = plugin }
+  readonly isOver = () => false
+}
+const heldBy = (step: Option.Option<PluginId>, held: ReadonlyArray<Hold>): ReadonlyArray<Hold> => [...held, ...Option.toArray(step).map((plugin) => new OfStep(plugin))]
+/** What the calling fiber keeps from stopping. A lease among them may end while the fiber goes on. */
+export const holdsHere = Effect.zipWith(CurrentTransition, HeldPlugins, heldBy)
+/** The plugins whose build, finalizer or configuration waits for the calling fiber: also of one that has called for the read which the fiber is part of. */
+export const stepsHere = Effect.map(holdsHere, (holds): ReadonlyArray<PluginId> => holds.filter((hold) => hold instanceof OfStep).map(({ plugin }) => plugin))
 
 /** One kind of run of code that is not the host's. */
 export type Run =
