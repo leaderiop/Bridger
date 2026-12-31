@@ -43,7 +43,7 @@ export const makeClose = ({ audit, endLists, onClose, registry, revisions, stops
   let asked: { readonly origin: Origin; readonly report: Deferred.Deferred<CloseReport>; readonly over: Deferred.Deferred<void> } | undefined
 
   /** Builds that run are left to end until half of the time is over; everything without a scope is unregistered at once (BEH-BR-105). */
-  const stopAll = (timeout: Duration.Duration, origin: Origin) => Effect.gen(function* () {
+  const stopAll = Effect.fnUntraced(function* (timeout: Duration.Duration, origin: Origin) {
     // The close begins also without a clock: only then who waits for something is told that it will not come.
     const passed: Effect.Effect<Duration.Duration> = yield* Effect.catchCause(stopwatch, (cause) => Effect.succeed(Effect.failCause(cause))), left = Effect.map(passed, (spent) => Duration.subtract(timeout, spent))
     /** A clock that fails must not end a wait early. */

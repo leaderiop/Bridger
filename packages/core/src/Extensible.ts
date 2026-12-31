@@ -102,7 +102,7 @@ interface Opened<S> {
   /** The service with all that extends it. */
   readonly extend: (inner: S) => S
 }
-const opened = <I, S>(key: Context.Key<I, S>, { required = [], stepTimeout, ...options }: ExtensibleOptions): Effect.Effect<Opened<S>, never, Scope.Scope> => Effect.gen(function* () {
+const opened = Effect.fnUntraced(function*<I, S>(key: Context.Key<I, S>, { required = [], stepTimeout, ...options }: ExtensibleOptions): Effect.fn.Return<Opened<S>, never, Scope.Scope> {
   const { name = key.key } = options, contract = providedBy(key), wrong = referenceProblem(key, "provides")
   /** What can be extended, once that is known: a service without a contract has to be there for that. */
   let members: ReadonlySet<string> | undefined = contract && new Set(contract.methods)
@@ -119,7 +119,7 @@ const opened = <I, S>(key: Context.Key<I, S>, { required = [], stepTimeout, ...o
   /** The entries of which it has been said that they extend what the service does not have. */
   const told = new WeakSet<object>()
   /** Those that extend it for the realm of the call, with those whose plugin sleeps until then. */
-  const extending = (member: string) => Effect.gen(function* () {
+  const extending = Effect.fnUntraced(function* (member: string) {
     yield* contributorsUp(registry.name)
     const { entries } = yield* registry.view
     for (const entry of entries) {
@@ -220,7 +220,7 @@ const opened = <I, S>(key: Context.Key<I, S>, { required = [], stepTimeout, ...o
   })
   if (!contract) return { extend, registry: { ...registry, add: unchecked } }
   /** Untyped code may leave the claim out. */
-  const checked = (id: string, extension: Extension<S>, { extends: claim, ...options }: Partial<ExtendOptions<S>> = {}) => Effect.gen(function* () {
+  const checked = Effect.fnUntraced(function* (id: string, extension: Extension<S>, { extends: claim, ...options }: Partial<ExtendOptions<S>> = {}) {
     const extended = extendedBy(id, extension)
     const problem = claim && referenceProblem(claim, "provides")
     if (problem !== undefined) throw new Error(`extensible ${name}: what ${id} extends: ${problem}`)

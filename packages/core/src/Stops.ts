@@ -117,7 +117,7 @@ export const makeStops = ({ cleanup, drainTimeout, fulfil, nextRecordId, registr
     }
   }
   /** The activation holds nothing any more, or has leaked. */
-  const ended = (r: Registration, running: Activation, remains: Remains, why: Why = { trigger: "system" }) => Effect.gen(function* () {
+  const ended = Effect.fnUntraced(function* (r: Registration, running: Activation, remains: Remains, why: Why = { trigger: "system" }) {
     if (hasLeaked(remains)) yield* Effect.logError(`Bridger: plugin ${r.def.id} did not clean up: ${remains.leaks.map(({ message }) => message).join("; ")}`).pipe(identified(nameOf(r)))
     const recordId = yield* nextRecordId
     yield* revisions.locked(({ commit }) => {
@@ -178,7 +178,7 @@ export const makeStops = ({ cleanup, drainTimeout, fulfil, nextRecordId, registr
     if (r.status.state === "failed" && r.status.phase === "cleaning" && r.status.over === over) cleaned(w, r, leakedWith(running, undefined, [{ message: HOST_DIED }, ...leaks.map(({ message }) => ({ message }))]))
   }))), Effect.suspend(() =>
     Effect.andThen(Deferred.succeed(over, undefined), Deferred.succeed(outcome, { exit: answerAfterCleanup(registry, r) })))))
-  const cleanOnce = (r: Registration, running: Activation, leaks: ReadonlyArray<Leak>, over: Deferred.Deferred<void>, outcome: Flight["outcome"]) => Effect.gen(function* () {
+  const cleanOnce = Effect.fnUntraced(function* (r: Registration, running: Activation, leaks: ReadonlyArray<Leak>, over: Deferred.Deferred<void>, outcome: Flight["outcome"]) {
     yield* scheduler.begins("stop", nameOf(r), "retryCleanup")
     const left = yield* closeAgain(r, running, leaks, cleanup)
     const exit = yield* revisions.commit((w) => Effect.sync(() => {
@@ -323,7 +323,7 @@ export const makeStops = ({ cleanup, drainTimeout, fulfil, nextRecordId, registr
 
   // Then each closes after what depends on it.
   /** Waits for `step`, which `who` holds up, and takes the leases of `who` back at the limit. That of a call is over by now: what it could wait for has drained. */
-  const within = (step: Effect.Effect<void>, who: Registration, running: Activation, drive: Drive): Effect.Effect<void> => Effect.gen(function* () {
+  const within = Effect.fnUntraced(function* (step: Effect.Effect<void>, who: Registration, running: Activation, drive: Drive): Effect.fn.Return<void> {
     if (yield* Effect.raceFirst(Effect.as(step, true), Effect.as(isFlight(drive) ? Effect.sleep(drainTimeout) : drive.expiry, false))) return
     yield* takeBack(who, running, drive)
     yield* step
@@ -424,7 +424,7 @@ export const makeStops = ({ cleanup, drainTimeout, fulfil, nextRecordId, registr
     const once = clearOnce(r, drive)
     return rescued(once, rescued(once, Effect.andThen(Effect.ignoreCause(onItsOwn(cascadeToChildren(r, drive))), hurryAlong(r, drive))))
   }
-  const clearOnce = (r: Registration, drive: Drive) => Effect.gen(function* () {
+  const clearOnce = Effect.fnUntraced(function* (r: Registration, drive: Drive) {
     if (childrenOf(registry, r).length === 0) return
     yield* cascadeToChildren(r, drive)
     yield* orClosing(alongside(r, drive))

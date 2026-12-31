@@ -422,10 +422,10 @@ export const makeReconcile = ({ atRest, between, byList, fits, install, operate,
       case "enable": case "retry": return operate(ask, { operation: action.do }, own, target)
     }
   }
-  const carryOut = ({ ask, mayGoOn }: ListCall, found: Diff, domain: Domain, limits: StopOptions) => Effect.gen(function* () {
+  const carryOut = Effect.fnUntraced(function* ({ ask, mayGoOn }: ListCall, found: Diff, domain: Domain, limits: StopOptions) {
     const report = reportOf(found)
     /** What was done of one step, and what stopped it. */
-    const take = ({ actions, target }: Step) => Effect.gen(function* () {
+    const take = Effect.fnUntraced(function* ({ actions, target }: Step) {
       const made: Array<Action["do"]> = []
       for (const action of actions) {
         yield* mayGoOn
@@ -448,7 +448,7 @@ export const makeReconcile = ({ atRest, between, byList, fits, install, operate,
     return report
   })
   /** Takes back what was made, the last one first. */
-  const takeBack = ({ mayGoOn, undoing }: ListCall, applied: ReadonlyArray<Applied>, domain: Domain, limits: StopOptions) => Effect.gen(function* () {
+  const takeBack = Effect.fnUntraced(function* ({ mayGoOn, undoing }: ListCall, applied: ReadonlyArray<Applied>, domain: Domain, limits: StopOptions) {
     const undone: Array<ApplyRolledBack["undone"][number]> = [], notUndone: Array<PartialApply["notUndone"][number]> = []
     for (const { action, before, made, target } of applied.toReversed()) {
       const back = opposite(action, before)
@@ -467,7 +467,7 @@ export const makeReconcile = ({ atRest, between, byList, fits, install, operate,
     return start && reason !== undefined ? [{ ...target, reason: new OperationRejected({ operation: start.do, target, refusal: { by: "refusal-list", reason } }) }] : []
   })
   /** What is wrong with an entry that is to take the place of a plugin which goes: asked before that one does. What a gate says, or the build comes to, nobody knows until then. */
-  const refusedSuccessors = (found: Diff, realm: Realm) => Effect.gen(function* () {
+  const refusedSuccessors = Effect.fnUntraced(function* (found: Diff, realm: Realm) {
     const going = found.steps.filter(({ leaves }) => leaves === "nothing").flatMap(({ target }) => find(registry, target) ?? [])
     const successors = found.steps.filter((step) => going.some((r) => takesPlaceOf(r, step)))
     const refused = new Map<string, EntryError>(refusedStarts({ ...found, steps: successors }, realm).map(({ id, reason }) => [id, reason]))
@@ -502,14 +502,14 @@ export const makeReconcile = ({ atRest, between, byList, fits, install, operate,
     return { all, others, broken }
   }
   /** All of it, or as it was before (BEH-BR-322 to 326). */
-  const applyWhole = (list: ListCall, found: Diff, domain: Domain, limits: StopOptions, watched: ReadonlyArray<PluginId>, timeout: Duration.Input | undefined) => Effect.gen(function* () {
+  const applyWhole = Effect.fnUntraced(function* (list: ListCall, found: Diff, domain: Domain, limits: StopOptions, watched: ReadonlyArray<PluginId>, timeout: Duration.Input | undefined) {
     const wrong = [...found.rejected, ...refusedStarts(found, domain.realm)]
     if (wrong.length > 0) return yield* new ApplyRolledBack({ failed: wrong, undone: [] })
     const stuck = yield* heldAgainst(found)
     if (stuck) return yield* new WouldDeadlock(stuck)
     const { affected, ranBefore } = yield* between(() => Effect.sync(() => ({ affected: affectedBy(found, watched), ranBefore: [...registry.plugins.values()].filter(({ status }) => status.state === "active") })))
     const applied: Array<Applied> = [], listed = () => watched.flatMap((x) => { const r = find(registry, x); return r ? withMembers(registry, r) : [] })
-    const giveUp = (failed: ApplyRolledBack["failed"], halfDone: PartialApply["notUndone"] = []) => Effect.gen(function* () {
+    const giveUp = Effect.fnUntraced(function* (failed: ApplyRolledBack["failed"], halfDone: PartialApply["notUndone"] = []) {
       const hasFailed = ({ status }: Registration) => status.state === "failed", failedOnes = brokenAmong(registry, affected.all).filter(hasFailed)
       const { notUndone, undone } = yield* takeBack(list, applied, domain, limits), left = [...halfDone, ...notUndone]
       // Whoever goes on after the failure finds what ran before running again. A closing host brings nobody back.

@@ -1,5 +1,5 @@
 // Hands the entries of one host to its call log, one at a time and in order, and keeps none (references/core BEH-BR-279 and 280).
-import { Clock, Deferred, Duration, Effect, Exit, Option, Queue, type Scope } from "effect"
+import { Clock, DateTime, Deferred, Duration, Effect, Exit, Option, Queue, type Scope } from "effect"
 import { Annotations, CurrentAnnotations } from "./Annotations.js"
 import { CurrentActor, CurrentCorrelation } from "./Attribution.js"
 import { CallLogUnavailable, type CallCapture, type CallEntry, type CallLogShape, type OnFailure } from "./CallLog.js"
@@ -41,7 +41,7 @@ export const callerOf = Effect.gen(function* () {
   const correlationId = yield* CurrentCorrelation.get, { entries } = Annotations.encode(Annotations.filter(yield* CurrentAnnotations, "callLog"))
   return { actor: yield* CurrentActor, ...only("correlationId", Option.getOrUndefined(correlationId)), ...(entries.length > 0 && { annotations: entries }) }
 })
-export const isoOf = (millis: number) => new Date(millis).toISOString()
+export const isoOf = (millis: number) => DateTime.formatIso(DateTime.makeUnsafe(millis))
 
 interface Pending { readonly draft: Draft; readonly done: Deferred.Deferred<Fate> }
 /** Lives as long as the scope, whose end waits for what is left, at most `timeout` from when the last of it came. */
@@ -75,7 +75,7 @@ export const makeCallLogWriter = ({ log, nextId, timeout }: { readonly log: Call
   }
   const lost = (draft: Draft, why: string, ...cause: ReadonlyArray<unknown>) => Effect.logWarning(`Bridger: the call log has no entry for a call of ${about(draft)}: ${why}`, ...cause)
 
-  const write = (entry: Pending) => Effect.gen(function* () {
+  const write = Effect.fnUntraced(function* (entry: Pending) {
     const { draft } = entry, callId = draft.callId ?? (yield* nextId)
     const inTime = yield* Effect.timeoutOption(detached(() => log.record(storable({ ...draft, callId }))), timeout)
     if (Option.isNone(inTime)) {

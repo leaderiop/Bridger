@@ -203,7 +203,7 @@ export const makeOperations = ({ configurations, drainTimeout, enter, land, lend
       }
     }
   }
-  const decide = (call: Call, given: Given, find: () => Registration | undefined, asked: PluginId, { drain = drainTimeout, onDrainTimeout = "abort" }: StopOptions = {}, by: Asking["by"] = "operator") => Effect.gen(function* () {
+  const decide = Effect.fnUntraced(function* (call: Call, given: Given, find: () => Registration | undefined, asked: PluginId, { drain = drainTimeout, onDrainTimeout = "abort" }: StopOptions = {}, by: Asking["by"] = "operator") {
     const { operation } = given
     const asking: Asking = {
       call, given, limits: { drain, onDrainTimeout }, by, step: yield* CurrentTransition, waitsForCaller: stopEndsAfter(registry, yield* heldHere),
@@ -239,7 +239,7 @@ export const makeOperations = ({ configurations, drainTimeout, enter, land, lend
     return { ...end, exit: Exit.map(end.exit, () => present(asking.found, `the plugin of ${operation}`)) }
   })
   /** What a call can be refused for before its request is recorded (BEH-BR-188, step 4). All of it is asked again when the call is decided. */
-  const checked = (find: () => Registration | undefined, asked: PluginId, request: Given): Effect.Effect<Found, OperationError> => Effect.gen(function* () {
+  const checked = Effect.fnUntraced(function* (find: () => Registration | undefined, asked: PluginId, request: Given): Effect.fn.Return<Found, OperationError> {
     const r = find()
     if (r === undefined) return yield* new UnknownPlugin(asked)
     const refused = unfit(r, request)
@@ -289,7 +289,7 @@ export const makeOperations = ({ configurations, drainTimeout, enter, land, lend
   const revive = (ask: Ask, failed: ReadonlyArray<Registration>): Effect.Effect<void> => Effect.forEach(failed, (r) => Effect.exit(
     operate(ask, { operation: "retry" }, () => isInstalled(registry, r) && r.status.state === "failed" ? r : undefined, nameOf(r))), { discard: true })
   /** Follows a `replace` that names a fallback: should `def` fail to start, or break one of those that ran `before`, that takes its place, once (BEH-BR-049). */
-  const guard = (call: Call, r: Registration, asked: NonNullable<Replacing["fallback"]>, limits: StopOptions, before: ReadonlyArray<Registration>): Effect.Effect<void, OperationError> => Effect.gen(function* () {
+  const guard = Effect.fnUntraced(function* (call: Call, r: Registration, asked: NonNullable<Replacing["fallback"]>, limits: StopOptions, before: ReadonlyArray<Registration>): Effect.fn.Return<void, OperationError> {
     const isMine = () => r.fallback?.asked === asked, override = isMine() ? r.fallback?.override : undefined, held = yield* heldHere
     /** The plugin has its outcome; this waits for what comes up after it (BEH-BR-049). Without a run nothing does. */
     const followed = Effect.suspend(() => {

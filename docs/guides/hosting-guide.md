@@ -596,7 +596,7 @@ does that: when it closes, the host stops all plugins, those that need others fi
 // server.ts
 import { createServer } from "node:http"
 import { Bridger, Plugin } from "@bridger/core"
-import { Effect, Schema } from "effect"
+import { Effect, FiberSet, Schema } from "effect"
 import { Mailer, mailer } from "./plugins.js"
 
 const web = Plugin.define({
@@ -605,8 +605,10 @@ const web = Plugin.define({
   config: Schema.Struct({ port: Schema.Number })
 }, ({ config }) => Effect.gen(function* () {
   const { send } = yield* Mailer
+  // Runs what a callback of Node asks for with the logger and tracer of the application, and ends with the plugin
+  const run = yield* FiberSet.makeRuntime<never>()
   const server = createServer((request, response) => {
-    Effect.runFork(Effect.map(send(request.url ?? "nobody"), (text) => { response.end(text) }))
+    run(Effect.map(send(request.url ?? "nobody"), (text) => { response.end(text) }))
   })
   yield* Effect.acquireRelease(
     Effect.callback<void, Error>((resume) => {

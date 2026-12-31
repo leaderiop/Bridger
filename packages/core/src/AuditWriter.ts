@@ -1,5 +1,5 @@
 // Hands the records of one host to its sink, one at a time and in order (references/core behaviours 23 and 24).
-import { Cause, Clock, Deferred, Effect, Exit, Fiber, Option, Queue, Scope, Struct } from "effect"
+import { Cause, DateTime, Deferred, Effect, Exit, Fiber, Option, Queue, Scope, Struct } from "effect"
 import { AuditWriteFailed, type AuditRecord, type AuditSink } from "./Audit.js"
 import { only } from "./internal/only.js"
 import { asApplication } from "./internal/principal.js"
@@ -69,7 +69,7 @@ export const makeAuditWriter = (options: { readonly sink: AuditSink["Service"]; 
     acknowledge: () => { latch = sinceRequest },
     onLoss: (work) => { told = work },
     add: (make, given) => Effect.gen(function* () {
-      const recordId = given ?? (yield* options.nextId), timestamp = new Date(yield* Clock.currentTimeMillis).toISOString()
+      const recordId = given ?? (yield* options.nextId), timestamp = DateTime.formatIso(yield* DateTime.now)
       const draft = make(), acknowledges = draft.operation === "acknowledgeAuditDegraded"
       const content = storable({ schemaVersion: 1 as const, recordId, hostId: options.hostId, timestamp, ...draft, ...only("droppedSinceAck", acknowledges ? droppedSinceAck : undefined) })
       const pending: Pending = { content, written: Deferred.makeUnsafe() }
@@ -92,7 +92,7 @@ export const makeAuditWriter = (options: { readonly sink: AuditSink["Service"]; 
     })
   }
 
-  const write = (pending: Pending) => Effect.gen(function* () {
+  const write = Effect.fnUntraced(function* (pending: Pending) {
     // Numbered here and only once: a number never belongs to two records, and none is skipped.
     let record: AuditRecord = Object.freeze({ ...pending.content, auditSeq: ++lastNumbered, auditDropped: dropped }), stub = false
     for (let delay = 100, tries = 1; ; tries++) {

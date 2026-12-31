@@ -107,7 +107,7 @@ export const makeLazies = ({ builds, clock, deliver, nextId, nextRecordId, regis
   const { plugins } = registry, rests = new Map<Registration, Rest>(), now = () => clock.monotonicTimeNanosUnsafe()
 
   // ---- what starts one
-  const startNeeded: Lazies["startNeeded"] = (w) => Effect.gen(function* () {
+  const startNeeded: Lazies["startNeeded"] = Effect.fnUntraced(function* (w) {
     /** The records of those that this has started: what they need follows from them. */
     const started = new Map<Registration, Origin>()
     const needOf = (r: Registration): Effect.Effect<Woken | undefined> => {
@@ -144,7 +144,7 @@ export const makeLazies = ({ builds, clock, deliver, nextId, nextRecordId, regis
     }
   })
   /** Applies a trigger that has no cause among the changes of the host. Yields those that leave `dormant` with it. */
-  const applied = (under: UnderLock, named: ReadonlyArray<Registration>, trigger: LazyTrigger, correlationId: string, owner: Owner | undefined, event?: HeldEvent): Effect.Effect<ReadonlyArray<PluginId>> => Effect.gen(function* () {
+  const applied = Effect.fnUntraced(function* (under: UnderLock, named: ReadonlyArray<Registration>, trigger: LazyTrigger, correlationId: string, owner: Owner | undefined, event?: HeldEvent): Effect.fn.Return<ReadonlyArray<PluginId>> {
     const woken: Woken = { trigger, cause: { correlationId }, ...only("onBehalfOf", owner && refOf(owner.running.principal)) }
     const keep = Effect.fnUntraced(function* (lock: Pick<UnderLock, "assertLocked">, r: Registration) {
       keepFor(lock, r, woken)

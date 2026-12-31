@@ -95,6 +95,9 @@ keys. A host cannot tell the two apart. Rules worth remembering:
   with a `yield* Key` of its own does not compile, and `requires` does not help.
   Where the type of the service admits such a need, it compiles, and the call
   fails with `Service not found`.
+- **Write `make` as `() => Effect.gen(…)`.** With `Effect.fnUntraced` around the generator, TypeScript
+  no longer knows the parameters of your methods, such as `message` above, and you
+  would have to write their types again.
 - **Do not change a service that you use.** It is the same object for everybody, so
   assigning to a member of it throws. Make a copy: `{ ...service, send: … }`.
 - **One shape per definition.** If `provides` would depend on a run-time flag,
@@ -762,6 +765,57 @@ A menu, a set of routes or a list of settings pages is a `ContributionRegistry`:
 
 How an application installs, configures, replaces and watches plugins is in
 [Hosting plugins](./hosting-guide.md).
+
+## Seeing a method in a trace
+
+The host makes a span, `bridger.lease`, for each use of a service. It names the service and not
+the method. Give a method that takes several steps a span of its own with `Effect.fn`:
+
+```ts product
+// traced.ts
+import { Bridger, Plugin } from "@bridger/core"
+import { Console, Context, Effect, Option, References, Tracer } from "effect"
+
+class Orders extends Context.Service<Orders, {
+  readonly place: (id: string) => Effect.Effect<string>
+}>()("example/Orders") {}
+
+const orders = Plugin.define({ id: "example/orders", provides: { orders: Orders } }, () => Effect.succeed({
+  orders: {
+    place: Effect.fn("Orders.place")(function* (id) {
+      yield* Effect.withSpan(Effect.void, "sql")
+      return `order ${id}`
+    })
+  }
+}))
+
+// Instead of this, an application has the tracer of its platform
+const spans: Array<Tracer.Span> = []
+const tracer = Tracer.make({
+  span: (options) => {
+    const span = new Tracer.NativeSpan(options)
+    spans.push(span)
+    return span
+  }
+})
+const pathOf = (span: Tracer.AnySpan): string => span._tag === "ExternalSpan" ? span.spanId
+  : Option.match(span.parent, { onNone: () => span.name, onSome: (parent) => `${pathOf(parent)} > ${span.name}` })
+
+await Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+  const host = yield* Bridger.make()
+  yield* host.install(orders)
+  yield* Effect.withTracer(host.use(Orders, ({ place }) => place("a-1")), tracer)
+  yield* Console.log(spans.map(pathOf).join("\n"))
+})).pipe(Effect.provideService(References.MinimumLogLevel, "Warn")))
+```
+
+```text output of traced.ts
+bridger.lease
+bridger.lease > Orders.place
+bridger.lease > Orders.place > sql
+```
+
+A method of one line needs none: the span of the host says enough.
 
 ## Testing
 

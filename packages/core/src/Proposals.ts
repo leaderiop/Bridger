@@ -116,7 +116,7 @@ const isShared = (value: unknown): boolean => {
   return false
 }
 /** What `value` is once it has been sent to another process: read by the schema from a copy, each time anew. */
-const sent = <T>(schema: Schema.Codec<T, unknown>, value: unknown): Effect.Effect<Effect.Effect<T, unknown>, unknown> => Effect.gen(function* () {
+const sent = Effect.fnUntraced(function*<T>(schema: Schema.Codec<T, unknown>, value: unknown): Effect.fn.Return<Effect.Effect<T, unknown>, unknown> {
   const encoded = yield* Schema.encodeUnknownEffect(schema)(value)
   if (isShared(encoded)) return yield* Effect.fail("shared memory is no data")
   // A function cannot be copied: a defect, which both callers catch.

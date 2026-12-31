@@ -199,13 +199,13 @@ const makeFaults = () => {
 type Make<H> = <EBase = never, const Requires extends ReadonlyArray<Bridger.Port> = readonly []>(options?: Bridger.BridgerOptions<EBase, Requires>) => Effect.Effect<H, EBase, Scope.Scope | Exclude<Plugin.IdentifiersOf<Requires>, IdGenerator>>
 type LayerOf<H> = <EBase = never, const Requires extends ReadonlyArray<Bridger.Port> = readonly []>(options?: Bridger.BridgerOptions<EBase, Requires>) => Layer.Layer<Host | H, EBase, Exclude<Plugin.IdentifiersOf<Requires>, IdGenerator | Scope.Scope>>
 
-const make: Make<TestHost> = (options) => Effect.gen(function* () {
+const make: Make<TestHost> = Effect.fnUntraced(function* (options) {
   const { injection, within } = makeFaults()
   const ids = Option.getOrElse(yield* Effect.serviceOption(IdGenerator), () => counter("test-"))
   const host = yield* Bridger.make(options).pipe(Effect.provideService(CurrentInjection, injection), Effect.provideService(IdGenerator, ids))
   return { ...host, inject: within(host) }
 })
-const makeStepped: Make<SteppedHost> = (options) => Effect.gen(function* () {
+const makeStepped: Make<SteppedHost> = Effect.fnUntraced(function* (options) {
   const { endHolding, held, hint, letGo, scheduler } = makeSteps()
   const host = yield* Effect.provideService(make(options), CurrentScheduler, scheduler)
   // Added after those of the host, so it runs before them: nobody can step the end of a scope.
@@ -232,7 +232,7 @@ const makeStepped: Make<SteppedHost> = (options) => Effect.gen(function* () {
       return { kind: "stop", plugin: { id, realm }, owner: reason, ...(pending && { correlationId: pending.correlationId }), parked: true }
     }))
   const pending = Effect.andThen(settled, Effect.map(Effect.flatMap(host.snapshot, parked), (stops): ReadonlyArray<PendingStep> => [...held.map(({ step }) => step), ...stops]))
-  const runUntilIdleWith: SteppedHost["runUntilIdleWith"] = ({ maxSteps = 1000 }) => Effect.gen(function* () {
+  const runUntilIdleWith: SteppedHost["runUntilIdleWith"] = Effect.fnUntraced(function* ({ maxSteps = 1000 }) {
     for (let steps = 0; ; steps++) {
       const item = yield* next()
       if (!item) return yield* host.snapshot
