@@ -101,6 +101,14 @@ if has smaller; then
     module=Aftermath; tlc aftermath aftermath.cfg 1 -coverage 1; tlc aftermath-held aftermath-held.cfg 1
     for m in early-read one-step-lost any-stop-returns unseen-install early-revival no-revival; do mutant "$m" aftermath.cfg; tlc "$m" "$out/$m.cfg" 1; done
     for m in stops-at-stuck waits-for-caller; do mutant "$m" aftermath-held.cfg; tlc "$m" "$out/$m.cfg" 1; done
+    module=WaitFor; tlc wait-for wait-for.cfg 1 -coverage 1; tlc wait-for-time wait-for-time.cfg 1
+    for m in begins-again old-answer asks-anyhow; do mutant "$m" wait-for.cfg; tlc "$m" "$out/$m.cfg" 1; done
+    # Each asked alone, as TLC does not name the one that fails.
+    while read -r m property; do
+      mutant "$m" wait-for.cfg; sed -i.bak "s/^PROPERTIES.*/PROPERTIES $property/" "$out/$m.cfg"; tlc "$m" "$out/$m.cfg" 1
+    done <<< $'first-missed HopelessEnds\nblind-to-holds HopelessEnds\nonly-news HopelessEnds'
+    mutant new-time wait-for-time.cfg; tlc new-time "$out/new-time.cfg" 1
+    module=Aftermath
     # It breaks two of them, and TLC names the first that it finds.
     mutant names-apart aftermath.cfg; sed -i.bak 's/^PROPERTIES.*/PROPERTIES NobodyMissed/' "$out/names-apart.cfg"
     tlc names-apart "$out/names-apart.cfg" 1
@@ -131,10 +139,10 @@ if has stop-protocol; then
   breaks patient-revoke "Temporal properties were violated"
 fi
 if has smaller; then
-  for case in turns turns-two turns-limited build-work retire retire-closing port-call member-call member-again late-plugins late-realms aftermath aftermath-held own-wait own-wait-four; do passes "$case"; done
+  for case in turns turns-two turns-limited build-work retire retire-closing port-call member-call member-again late-plugins late-realms aftermath aftermath-held own-wait own-wait-four wait-for wait-for-time; do passes "$case"; done
   never="$(comm -12 <(idle turns-two) <(idle turns-limited))"
   [ -z "$never" ] || bad turns-two "actions that never happen: $never"
-  for case in build-work retire port-call member-call late-plugins late-realms aftermath own-wait; do [ -z "$(idle "$case")" ] || bad "$case" "actions that never happen: $(idle "$case")"; done
+  for case in build-work retire port-call member-call late-plugins late-realms aftermath own-wait wait-for; do [ -z "$(idle "$case")" ] || bad "$case" "actions that never happen: $(idle "$case")"; done
   breaks blind-queue "Temporal properties were violated"
   breaks no-refusal "Temporal properties were violated"
   breaks no-look-ahead "Invariant WholeSeesItself is violated"
@@ -178,6 +186,10 @@ if has smaller; then
   breaks while-closing "Action property NothingOnceClosing is violated"
   breaks first-only "Temporal properties were violated"
   breaks host-only "Temporal properties were violated"
+  breaks begins-again "Invariant BeginsOnce is violated"
+  breaks old-answer "Action property SaysWhatIsSo is violated"
+  breaks asks-anyhow "Action property NoIdleAsk is violated"
+  for m in first-missed blind-to-holds only-news new-time; do breaks "$m" "Temporal properties were violated"; done
   breaks early-read "Action property NobodyBlamed is violated"
   breaks one-step-lost "Action property NobodyBlamed is violated"
   breaks any-stop-returns "Action property NobodyBlamed is violated"

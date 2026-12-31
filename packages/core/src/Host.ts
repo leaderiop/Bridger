@@ -5,8 +5,7 @@ import { makeCaptures } from "./Captures.js"
 import { HashSet, Clock, Deferred, Duration, Effect, Equal, Exit, Option, Scope, Stream, Context, identity } from "effect"
 import type { AccessPolicyShape } from "./AccessPolicy.js"
 import { makeAftermaths, type Aftermath } from "./Aftermath.js"
-import { type AuditUnavailable, type ConfigFingerprintUnavailable, ConfigInvalid, HostClosed, InvalidDefinition, NotActive, RealmInUse, RealmMismatch, RealmRetiring, type RuleMissing, ServiceUnavailable, SettleTimeout, UnknownPlugin, UnknownRealm, WouldDeadlock, type DefinitionError, type InstallError, InvalidRealm, type LeaseError, type Refusal, type UseError } from "./Errors.js"
-import { Annotation, withinDeadline } from "./Annotations.js"
+import { type AuditUnavailable, type ConfigFingerprintUnavailable, ConfigInvalid, HostClosed, InvalidDefinition, NotActive, RealmInUse, RealmMismatch, RealmRetiring, type RuleMissing, SettleTimeout, UnknownPlugin, UnknownRealm, WouldDeadlock, type DefinitionError, type InstallError, InvalidRealm, type LeaseError, type Refusal, type UseError } from "./Errors.js"
 import { makeBuilds, type Builds } from "./Builds.js"
 import { makeClose, type Close } from "./Close.js"
 import { makeChildren, type Children } from "./Children.js"
@@ -44,7 +43,7 @@ import type { Given } from "./Legality.js"
 import { awaitWithin } from "./Lifecycle.js"
 import { CurrentTransition } from "./CodeContext.js"
 import type { DesiredPlugin } from "./Desired.js"
-import { inactiveAmong, inspectionOf, isAsListed, isComingBack, isIn, isUnsettled, listensTo, owesRule, snapshotOf, standingOf, withMembers, withThoseAfter, type Named } from "./Observation.js"
+import { inactiveAmong, inspectionOf, isAsListed, isComingBack, isIn, listensTo, owesRule, snapshotOf, standingOf, withMembers, withThoseAfter, type Named } from "./Observation.js"
 import * as Plugin from "./Plugin.js"
 import { makeRuntime } from "./PluginRuntime.js"
 import { defaultRealm, hears, isDefined, REALM, realmNamed, standing, whenOpen, type Realm, type RealmOptions } from "./Realm.js"
@@ -53,12 +52,13 @@ import { failingFor, makeReconcile, RECONCILE, type OnListFailure, type Reconcil
 import { policyWithin, UNBOUND } from "./Policy.js"
 import type { Wired } from "./Port.js"
 import { callingRealm, callingOwner } from "./Principal.js"
-import { callerIn, type Caller } from "./Reentrancy.js"
+import { callerIn } from "./Reentrancy.js"
 import { ActivePlugin, nameOf, type Outcome, type Own, type Owner, type Registration } from "./Registration.js"
 import { refusalOf, type RefusalListShape } from "./RefusalList.js"
-import { absentProvider, available, checkInstall, find, inactiveOf, isClosing, isInstalled, type BaseServices, type Life, type Registry, resolve, unprovidedIn, untilLimit, withService } from "./Resolver.js"
+import { available, checkInstall, find, inactiveOf, isClosing, isInstalled, type BaseServices, type Life, type Registry, unprovidedIn, untilLimit, withService } from "./Resolver.js"
 import { makeRevisions, type Revisions, type Writer } from "./Revisions.js"
 import { CurrentScheduler } from "./Scheduler.js"
+import { makeServiceWait } from "./ServiceWait.js"
 import { makeSettling } from "./Settling.js"
 import { makeStops, type Stops } from "./Stops.js"
 import { identified, makeTelemetry } from "./Telemetry.js"
@@ -470,33 +470,6 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
   const lendingHere = <A, E>(wait: Effect.Effect<A, E>): Effect.Effect<A, E> => Effect.flatMap(Effect.zipWith(CurrentTransition, ActivePlugin, (step, owner) => Option.isSome(step) ? owner : Option.none()), Option.match({
     onNone: () => wait, onSome: (owner) => builds.lend(owner)(wait)
   }))
-  /** For a call that found no provider: what is to come of waiting. */
-  const prospectOf = (realm: Realm, serviceId: string, caller: Caller): "there" | "coming" | "nobody brings it" => {
-    // The next try says that the host closes, or that the realm has gone.
-    if (isClosing(registry) || !isDefined(registry, realm) || resolve(registry, realm, serviceId)) return "there"
-    const provider = absentProvider(registry, realm, serviceId)
-    // One of another id may be on its way in, as in the middle of a list.
-    if (!provider) return "coming"
-    return isUnsettled(registry)(provider) && !caller.holdsUp("rest")(provider) ? "coming" : "nobody brings it"
-  }
-  /** Makes `call` again when the service that it lacks has come, for as long as `waitFor` says. `call` tells when it has its services: what its work fails with later is its answer. */
-  const patiently = <A, F, R, G, S>(realm: Effect.Effect<Realm, G, S>, waitFor: Duration.Input | undefined, call: (granted: () => void) => Effect.Effect<A, F, R>): Effect.Effect<A, F | G, R | S> => {
-    if (waitFor === undefined) return call(() => {})
-    return Effect.gen(function* () {
-      const here = yield* realm, caller = yield* callerIn(registry), limit = yield* withinDeadline(yield* Annotation.current, waitFor), start = yield* Clock.currentTimeMillis
-      const hasCome = (serviceId: string) => Effect.flatMap(Clock.currentTimeMillis, (now) => {
-        const left = limit === "past" ? 0 : start + limit - now, prospect = () => prospectOf(here, serviceId, caller)
-        const decided = lendingHere(changes.pipe(Stream.map(prospect), Stream.filter((x) => x !== "coming"), Stream.runHead))
-        return left <= 0 ? Effect.succeed(false) : Effect.map(Effect.timeoutOption(decided, left), (end) => Option.getOrUndefined(Option.flatten(end)) === "there")
-      })
-      const tried: Effect.Effect<A, F, R> = Effect.suspend(() => {
-        let isGranted = false
-        return Effect.catch(call(() => { isGranted = true }), (error) => !isGranted && error instanceof ServiceUnavailable && error.provider?.state !== "other-version"
-          ? Effect.flatMap(hasCome(error.serviceId), (isThere) => isThere ? tried : call(() => {})) : Effect.fail(error))
-      })
-      return yield* tried
-    })
-  }
   /** Gives the installation that it was done to. */
   const doneTo = <R extends Given>(request: R, find: () => Registration | undefined, target: PluginId, options?: StopOptions, noted: Aftermath["of"] = identity) =>
     withNames(request.operation, namesOf(request.operation), options)(operations.operate(noted(oversight.byCaller(options)), request, find, target, options))
@@ -525,11 +498,11 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
         const plugin = idOf(ref), meant = meantBy(ref, plugin)
         return handleFor<Raw>(plugin, () => plugin.realm === into.id && !into.isThere() ? undefined : meant())
       }),
-      use: (key, run, options) => withNames("use", USE, options)(patiently(into.realm, options?.waitFor, (granted) => Effect.flatMap(leases, (from) =>
+      use: (key, run, options) => withNames("use", USE, options)(waitingFor({ realm: into.realm, keys: [key], waitFor: options?.waitFor }, (granted) => Effect.flatMap(leases, (from) =>
         from.useAll("use", [key], (taking) => { granted(); return Effect.flatMap(taking, (get) => run(get(key))) }, options)))),
-      useAll: (keys, run, options) => withNames("useAll", USE, options)(patiently(into.realm, options?.waitFor, (granted) => Effect.flatMap(leases, (from) =>
+      useAll: (keys, run, options) => withNames("useAll", USE, options)(waitingFor({ realm: into.realm, keys: Object.values(keys), waitFor: options?.waitFor }, (granted) => Effect.flatMap(leases, (from) =>
         from.useAll("useAll", Object.values(keys), (taking) => { granted(); return Effect.flatMap(taking, (get) => run(servicesOf(keys, get))) }, options)))),
-      lease: (keys, options) => withNames("lease", LEASE, options)(patiently(into.realm, options?.waitFor, () => Effect.flatMap(leases, (from) => leasedOrLost(Effect.map(from.lease(Object.values(keys)), (get) => servicesOf(keys, get)))))),
+      lease: (keys, options) => withNames("lease", LEASE, options)(waitingFor({ realm: into.realm, keys: Object.values(keys), waitFor: options?.waitFor }, () => Effect.flatMap(leases, (from) => leasedOrLost(Effect.map(from.lease(Object.values(keys)), (get) => servicesOf(keys, get)))))),
       reconcile: <const Raws extends ReadonlyArray<unknown>, Mode extends OnListFailure = "fail">(name: string, desired: { readonly [I in keyof Raws]: DesiredPlugin<Raws[I]> }, options?: ReconcileOptions<Mode>) => {
         // Read now, not when the effect runs.
         const list = reconcile(name, desired, options), known = options?.onFailure === "report" ? RECONCILE.report : RECONCILE.waiting
@@ -623,6 +596,7 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
   const leasesIn = makeLeases(registry, link, () => telemetry.time("hold"), (serviceId, plugin) => revisions.report((w) => { w.event({ type: "lease-timeout", ...(plugin && { plugin }), serviceId }) }))
   // Everything above uses it only once the host runs.
   const revisions: Revisions = yield* makeRevisions({ hostId: options.hostId, eventBuffer: options.eventBuffer, audit, complete, snapshotAt, observe: telemetry.record })
+  const waitingFor = makeServiceWait({ registry, changes, lending: lendingHere })
   const settling = makeSettling({ registry, revisions, lending: lendingHere })
   const aftermathOfCall = makeAftermaths({ registry, settling })
   const transitions = makeTransitions({ registry, plugins, revision: revisions.current, redacted, follows: (w, r, status) => { injection.isHere(nameOf(r)); warnings.follows(w, r, status); builds.follows(w, r, status); lazies.follows(w, r, status) } }), { installedAs }: Transitions = transitions
