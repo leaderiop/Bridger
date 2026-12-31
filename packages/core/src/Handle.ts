@@ -1,7 +1,7 @@
 // What an installation gives back, and what can be asked of it (references/core behaviours 03 and 06).
 import type { Duration, Effect } from "effect"
 import type { OperationContext, OperationOptions } from "./Attribution.js"
-import type { NextConfig } from "./NextConfig.js"
+import type { ConfigFrom, OwnConfig } from "./GivenConfig.js"
 import type { CleanupError, ConfigFingerprintUnavailable, ConfigInvalid, Conflict, DefinitionError, HostClosed, NotActive, Refusal, RemoveError, StopError, UnknownPlugin, WouldDeadlock } from "./Errors.js"
 import type { Interceptions } from "./Interception.js"
 import type { InstallPolicy } from "./Policy.js"
@@ -22,7 +22,7 @@ export interface ActiveOptions {
 export const ACTIVE: Names<ActiveOptions> = { ...TIMEOUT, dependents: true }
 
 /** `Raw` is the encoded form of the plugin's configuration. */
-export interface InstallOptions<Raw = unknown> extends OperationOptions, InstallPolicy {
+export interface InstallOptions<Raw = unknown> extends OperationOptions, StartOptions, InstallPolicy {
   /** Replaces the configuration source for this plugin. One that does not fit is refused (`ConfigInvalid`); of lazy code only the first start can tell. Decoded again at each activation. */
   readonly config?: Raw
   /** Registers the plugin without starting it; it holds none of the services it provides. */
@@ -59,14 +59,19 @@ export interface StartOptions {
   /**
    * Of a call after which the plugin is to run. "fail": it waits until the plugin runs, and fails with `NotActive` when that does not come about: the build has failed, or it waits for a
    * service that nobody is about to bring. The change stays made, and the error says how the plugin is now. One that stays off, or sleeps until it is needed, is as it should be.
+   * `install` and `enable` bring a plugin in, and what it needs may come after it: they also succeed when it waits for a service that nobody is about to bring. So the order does not matter, and once
+   * they have all ended, each plugin that can run does.
    * "report": it ends with the change, and whether the plugin runs is for `requireActive` or the snapshot to say. For code that the plugin itself waits for, such as a build that it needs. Default: "fail".
    */
   readonly onFailure?: "fail" | "report"
 }
 
+/** `config` is all of the new configuration, as `install` takes it, and not only what changes. */
+export type ReconfigureOptions<Raw = unknown> = (OwnConfig<Raw> | ConfigFrom<"source">) & StopOptions & StartOptions
+
 export const STOP: Names<StopOptions> = { ...OPERATION, drain: true, onDrainTimeout: true }
 export const START: Names<OperationOptions & StartOptions> = { ...OPERATION, onFailure: true }, RESTART: Names<StopOptions & StartOptions> = { ...STOP, onFailure: true }
-export const INSTALL: Names<InstallOptions> = { ...OPERATION, config: true, disabled: true, interceptions: true, mandatoryInterceptions: true, allowChildren: true }
+export const INSTALL: Names<InstallOptions> = { ...START, config: true, disabled: true, interceptions: true, mandatoryInterceptions: true, allowChildren: true }
 
 /** What can be asked of one plugin and done with it, but to put another definition in its place. */
 export interface PluginControl<Raw = unknown> extends PluginId {
@@ -83,18 +88,18 @@ export interface PluginControl<Raw = unknown> extends PluginId {
    */
   readonly remove: (options?: StopOptions) => Effect.Effect<void, RemoveError>
   /**
-   * Gives the plugin a configuration of its own, in the encoded form, or returns it to the source of its realm. It is
+   * Gives the plugin a configuration of its own, in the encoded form, `reconfigure({ config: { … } })`, or returns it to the source of its realm, `reconfigure({ configFrom: "source" })`. It is
    * decoded before anything stops. A change in `volatile` fields alone reaches the running plugin through `Plugin.Config`;
    * any other restarts it. After a `DrainTimeout` the change is dropped if the stop was undone. If that is parked the change waits
    * with it: a `restart` with a longer `drain` completes it, `abort` drops it. A plugin that failed starts again; one that is
    * disabled or waits gets the value when it next starts. Waits until the plugin runs with it. A method, so that a list can hold the handles of different plugins.
    */
-  reconfigure(next: NextConfig<Raw>, options?: StopOptions & StartOptions): Effect.Effect<void, StopError | NotActive | ConfigInvalid | ConfigFingerprintUnavailable>
+  reconfigure(how: ReconfigureOptions<Raw>): Effect.Effect<void, StopError | NotActive | ConfigInvalid | ConfigFingerprintUnavailable>
   /** Stops the plugin as `remove` does and starts it afresh, or starts one that failed, and waits until it runs. */
   readonly restart: (options?: StopOptions & StartOptions) => Effect.Effect<void, StopError | NotActive>
   /** Stops the plugin as `remove` does but keeps it, with its `config`. Until `enable`, others may provide its services. */
   readonly disable: (options?: StopOptions) => Effect.Effect<void, StopError>
-  /** Lets a disabled plugin start again, once `install` would accept it now. Does nothing to any other, not even one that failed. Waits until it runs. */
+  /** Lets a disabled plugin start again, once `install` would accept it now. Does nothing to any other, not even one that failed. Waits as `install` does. */
   readonly enable: (options?: OperationOptions & StartOptions) => Effect.Effect<void, Refusal | NotActive | UnknownPlugin | Conflict | DefinitionError | WouldDeadlock | HostClosed>
   /** Lets a plugin that failed start again. Does nothing to one that did not fail; never happens by itself. Waits until it runs. */
   readonly retry: (options?: OperationOptions & StartOptions) => Effect.Effect<void, Refusal | NotActive | UnknownPlugin | Conflict | WouldDeadlock | HostClosed>

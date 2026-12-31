@@ -1,7 +1,7 @@
 // Where two parts of the host meet that were each written without the other: who wakes, what a key is checked against, and what a list or a kill finds.
 import { expect } from "@effect/vitest"
 import { Context, Deferred, Effect, Fiber, Layer, Schema } from "effect"
-import { Bridger, Event, Interception, type Manifest, NextConfig, Plugin } from "../src/index.js"
+import { Bridger, Event, Interception, type Manifest, Plugin } from "../src/index.js"
 import { A, audit, B, closable, containing, entry, errorOf, fork, holding, id, installed, pass, service, states, settledIn } from "./support.js"
 import { it } from "./watched.js"
 
@@ -15,7 +15,7 @@ it.effect("BEH-BR-005, 260: what is mandatory for a service is found by its id, 
   class Copy extends Context.Service<Copy, string>()("test/A") {}
   const { host } = yield* closable({ mandatoryInterceptions: [Interception.mandatory({ id: "seal", key: Copy, wrap: (inner) => `seal(${inner})` })] })
   yield* host.install(service("a", A, []))
-  yield* host.install(service("b", B, [A]))
+  yield* host.install(service("b", B, [A]), { onFailure: "report" })
   yield* host.awaitIdle()
   expect(yield* entry(host, "b")).toMatchObject({ state: "failed", failure: { code: "KeyMismatch", message: containing("test/A") } })
   // It binds the application as well.
@@ -41,7 +41,7 @@ it.effect("BEH-BR-040, 244: a dormant plugin has settled; one that needs it has 
   const { host } = yield* installed([]), until = yield* Deferred.make<void>(), { build, ...a } = service("a", A, [])
   yield* host.install(lazy({ ...a, build: Layer.merge(build, Layer.effectDiscard(Deferred.await(until))) }))
   expect(yield* settledIn(host, ["a"])).toMatchObject([{ state: "dormant" }])
-  yield* host.install(service("b", B, [A]))
+  yield* host.install(service("b", B, [A]), { onFailure: "report" })
   const waiting = yield* fork(settledIn(host, ["a", "b"]))
   expect(waiting.pollUnsafe()).toBeUndefined()
   yield* Deferred.succeed(until, undefined)
@@ -54,9 +54,9 @@ it.effect("BEH-BR-190, 246: a lazy plugin takes the next configuration like any 
   yield* host.install(sized, { config: { size: 1 } })
   yield* host.awaitIdle()
   const moved = (operation: string) => records.filter((r) => r.operation === operation && r.phase === "requested").map((r) => r.configFrom)
-  yield* host.plugin("a").replace(lazy(sized), { config: NextConfig.source })
+  yield* host.plugin("a").replace(lazy(sized), { configFrom: "source" })
   expect(moved("replace")).toEqual([{ before: "caller", after: "unknown" }])
-  yield* host.plugin("a").replace(lazy(sized, { config: { schema: {} } }), { config: NextConfig.value({ size: 2 }) })
+  yield* host.plugin("a").replace(lazy(sized, { config: { schema: {} } }), { config: { size: 2 } })
   expect(moved("replace").at(-1)).toEqual({ before: "unknown", after: "caller" })
   expect(yield* entry(host, "a")).toMatchObject({ state: "dormant" })
   yield* host.wake({ _tag: "OnService", serviceId: "test/A" })

@@ -1,7 +1,7 @@
 // What counts against a caller that waits, where the waits differ: its leases, the plugin whose code it runs, or both (BEH-BR-088).
 import { expect } from "@effect/vitest"
 import { Deferred, Effect, Fiber, Layer, Result, Schema, type Scope } from "effect"
-import { NextConfig, NotActive, Bridger, Plugin, type PluginHandle } from "../src/index.js"
+import { NotActive, Bridger, Plugin, type PluginHandle } from "../src/index.js"
 import { A, B, broken, C, closable, D, errorOf, failureOf, fork, id, installed, pass, service, rising, settle, states } from "./support.js"
 import { it } from "./watched.js"
 
@@ -20,7 +20,7 @@ it.effect("awaitIdle names the plugin whose code calls, not one that it uses", (
 
 it.effect("a replace with a rollback waits for a place to build in, which no lease takes", () => Effect.gen(function* () {
   const before = service("b", B, []), { host } = yield* installed([service("a", A, []), before])
-  expect(yield* host.use(A, () => errorOf(host.plugin("b").replace(broken("b"), { config: NextConfig.source, rollback: before })))).toMatchObject({ _tag: "ReplaceRolledBack", rollback: { state: "restored" } })
+  expect(yield* host.use(A, () => errorOf(host.plugin("b").replace(broken("b"), { configFrom: "source", rollback: before })))).toMatchObject({ _tag: "ReplaceRolledBack", rollback: { state: "restored" } })
 }))
 
 const configured = (name: string) => Plugin.fromLayer({ id: name, requires: [], provides: [], config: Schema.String }, () => Layer.empty)
@@ -39,7 +39,7 @@ const deadlock = (name: string) => ({ _tag: "WouldDeadlock", ...id(name) })
 it.effect("BEH-BR-088: a source read for a lease holder's reconfigure cannot remove what that holder uses", () => Effect.gen(function* () {
   const { at, config } = calling(), { host } = yield* installed([service("a", A, []), configured("b")], { config })
   at.call = host.plugin("a").remove({ drain: "10 seconds" })
-  yield* Effect.forkChild(Effect.exit(host.use(A, () => host.plugin("b").reconfigure(NextConfig.source))))
+  yield* Effect.forkChild(Effect.exit(host.use(A, () => host.plugin("b").reconfigure({ configFrom: "source" }))))
   yield* pass(0)
   expect(at.seen).toMatchObject([deadlock("a")])
 }))
@@ -47,7 +47,7 @@ it.effect("BEH-BR-088: a source read for a lease holder's reconfigure cannot rem
 it.effect("BEH-BR-088: a source read for a build's reconfigure cannot restart the plugin that builds", () => Effect.gen(function* () {
   const { at, config } = calling(), { host } = yield* installed([configured("b")], { config })
   at.call = host.plugin("p").restart()
-  yield* host.install(Plugin.fromLayer({ id: "p", requires: [Bridger.Host], provides: [] }, () => Layer.effectDiscard(Effect.flatMap(Bridger.Host, (inside) => inside.plugin("b").reconfigure(NextConfig.source)))))
+  yield* host.install(Plugin.fromLayer({ id: "p", requires: [Bridger.Host], provides: [] }, () => Layer.effectDiscard(Effect.flatMap(Bridger.Host, (inside) => inside.plugin("b").reconfigure({ configFrom: "source" })))))
   yield* pass(0)
   expect(at.seen).toMatchObject([deadlock("p")])
 }))
@@ -78,7 +78,7 @@ it.effect("BEH-BR-088: a lease holder does not wait for a plugin whose stop wait
 
 it.effect("BEH-BR-088: a wait that has begun is refused once it can no longer end", () => Effect.gen(function* () {
   const { host } = yield* installed([service("a", A, [])]), user = yield* host.install(service("user", B, [A, C]))
-  yield* host.install(rising("c", C, Effect.never))
+  yield* host.install(rising("c", C, Effect.never), { onFailure: "report" })
   yield* settle
   const waiting = yield* fork(host.use(A, () => user.requireActive()))
   yield* settle
@@ -96,7 +96,7 @@ it.effect("BEH-BR-088, 124: a build does not wait for itself, nor for what needs
   yield* Deferred.succeed(own, yield* host.install(providing((runtime) => Effect.gen(function* () {
     const kid = yield* runtime.install(Plugin.fromLayer({ id: "kid", requires: [D], provides: [] }, () => Layer.empty))
     for (const handle of [yield* Deferred.await(own), kid, far, group]) seen.push(yield* errorOf(handle.requireActive({ timeout: "1 second" })))
-  }))))
+  })), { onFailure: "report" }))
   yield* settle
   expect(seen).toMatchObject([deadlock("app"), deadlock("app/kid"), deadlock("far"), deadlock("suite/one")])
   expect(states(yield* host.awaitIdle())).toMatchObject({ app: "active", far: "active", near: "active", "suite/one": "active" })
@@ -104,12 +104,12 @@ it.effect("BEH-BR-088, 124: a build does not wait for itself, nor for what needs
 
 it.effect("BEH-BR-024: code that is done before what it waits for still waits: beside the plugin, and for what the caller does not hold up", () => Effect.gen(function* () {
   const { host } = yield* installed([]), log: Array<unknown> = []
-  const needs = yield* host.install(service("needs", A, [D])), other = yield* host.install(rising("other", B, Effect.never))
+  const needs = yield* host.install(service("needs", A, [D])), other = yield* host.install(rising("other", B, Effect.never), { onFailure: "report" })
   yield* host.install(providing((runtime) => Effect.gen(function* () {
     yield* runtime.background("waits", Effect.andThen(needs.requireActive(), Effect.sync(() => { log.push("needs is up") })), { onFailure: "fail-plugin" })
     // It takes long, which has nothing to do with this build.
     log.push(yield* errorOf(other.requireActive({ timeout: "1 second" })))
-  })))
+  })), { onFailure: "report" })
   yield* settle
   expect(log).toEqual([])
   yield* pass("1 second")

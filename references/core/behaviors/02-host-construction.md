@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-BEH-02                                               |
-> | Revision       | 0.57                                                         |
+> | Revision       | 0.58                                                         |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.57 (2026-12-31): `RealmHandle.retire` and `realms.open` say when a realm is on its way out (CCR-BR-170)<br>0.56 (2026-12-30): BEH-BR-013: `reconcile` fails with `ListNotApplied` (CCR-BR-168)<br>0.55 (2026-12-31): BEH-BR-013: `plugin`, `realms` and `audit`; what is done with one plugin is on its handle (CCR-BR-167)<br>0.54 (2026-12-30): BEH-BR-015: a host without a gate or an audit sink says so (CCR-BR-162)<br>0.53 (2026-12-30): BEH-BR-011: `timeouts` and `limits` in groups; BEH-BR-013: `awaitIdle` is of one realm, and `awaitSettled` is gone (CCR-BR-161)<br>0.52 (2026-12-30): BEH-BR-013: `PluginRef` takes a definition; `requireActive` with `dependents`; `declaredContributions` is on `link` alone (CCR-BR-158)<br>0.51 (2026-12-30): BEH-BR-013: `awaitIdle` fails with `SettleTimeout`, and a `RealmHandle` has one (CCR-BR-157)<br>0.50 (2026-12-30): BEH-BR-011: `arrange`; BEH-BR-013: `config` is an option of `replace`, a `RealmHandle` has a snapshot (CCR-BR-156)<br>0.49 (2026-12-30): BEH-BR-013: `removeAll` (CCR-BR-155)<br>0.48 (2026-12-30): BEH-BR-013: `replace` gives a handle; `InstallError` is all that `install` fails with (CCR-BR-154)<br>0.47 (2026-12-30): BEH-BR-010: `HeldPlugins` holds `Hold`s (CCR-BR-152)<br>0.46 (2026-12-30): BEH-BR-013: what `rollback` waits for (CCR-BR-150)<br>0.45 (2026-12-30): BEH-BR-013: `requireApplied`; `wake` acts in one realm (CCR-BR-149)<br>0.44 (2026-12-29): `interceptions`, `mandatoryInterceptions`, `interceptionCatalog`, `mandatoryInterceptionIds` (CCR-BR-136)<br>0.43 (2026-12-29): BEH-BR-013: a `RealmHandle` takes a `PluginRef` (CCR-BR-133)<br>0.42 (2026-12-29): BEH-BR-011, BEH-BR-014: an unknown option is refused (CCR-BR-131)<br>0.41 (2026-12-29): BEH-BR-009, BEH-BR-011: `requires` (CCR-BR-130)<br>0.40 (2026-12-29): `requireActive` (CCR-BR-128)<br>0.39 (2026-12-29): BEH-BR-011: `interceptors` (CCR-BR-126)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-02) |
+> | Change History | 0.58 (2026-12-31): BEH-BR-012: `Bridger.baseOf`; BEH-BR-013: `configFrom` in place of `NextConfig`, and `StartOptions` also of `install` (CCR-BR-171)<br>0.57 (2026-12-31): `RealmHandle.retire` and `realms.open` say when a realm is on its way out (CCR-BR-170)<br>0.56 (2026-12-30): BEH-BR-013: `reconcile` fails with `ListNotApplied` (CCR-BR-168)<br>0.55 (2026-12-31): BEH-BR-013: `plugin`, `realms` and `audit`; what is done with one plugin is on its handle (CCR-BR-167)<br>0.54 (2026-12-30): BEH-BR-015: a host without a gate or an audit sink says so (CCR-BR-162)<br>0.53 (2026-12-30): BEH-BR-011: `timeouts` and `limits` in groups; BEH-BR-013: `awaitIdle` is of one realm, and `awaitSettled` is gone (CCR-BR-161)<br>0.52 (2026-12-30): BEH-BR-013: `PluginRef` takes a definition; `requireActive` with `dependents`; `declaredContributions` is on `link` alone (CCR-BR-158)<br>0.51 (2026-12-30): BEH-BR-013: `awaitIdle` fails with `SettleTimeout`, and a `RealmHandle` has one (CCR-BR-157)<br>0.50 (2026-12-30): BEH-BR-011: `arrange`; BEH-BR-013: `config` is an option of `replace`, a `RealmHandle` has a snapshot (CCR-BR-156)<br>0.49 (2026-12-30): BEH-BR-013: `removeAll` (CCR-BR-155)<br>0.48 (2026-12-30): BEH-BR-013: `replace` gives a handle; `InstallError` is all that `install` fails with (CCR-BR-154)<br>0.47 (2026-12-30): BEH-BR-010: `HeldPlugins` holds `Hold`s (CCR-BR-152)<br>0.46 (2026-12-30): BEH-BR-013: what `rollback` waits for (CCR-BR-150)<br>0.45 (2026-12-30): BEH-BR-013: `requireApplied`; `wake` acts in one realm (CCR-BR-149)<br>0.44 (2026-12-29): `interceptions`, `mandatoryInterceptions`, `interceptionCatalog`, `mandatoryInterceptionIds` (CCR-BR-136)<br>0.43 (2026-12-29): BEH-BR-013: a `RealmHandle` takes a `PluginRef` (CCR-BR-133)<br>0.42 (2026-12-29): BEH-BR-011, BEH-BR-014: an unknown option is refused (CCR-BR-131)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-02) |
 
 ---
 
@@ -367,6 +367,13 @@ also where a base states the contract versions it has, so no second option is
 needed for them. A service that is built but not listed is a warning and not a
 defect: it is often the inner part of a larger layer.
 
+```
+REQUIREMENT: `Bridger.baseOf([key, service], …)` MUST make a base of services that are
+             there already, each under the key object, or the contract, that it is given with; a service
+             that does not have the shape of its key MUST be a compile error. The host MUST
+             NOT release them (CCR-BR-171).
+```
+
 ## BEH-BR-013: The Host interface
 
 > **See:** [ADR-BR-008](../decisions/008-error-taxonomy.md), [ADR-BR-012](../decisions/012-intent-and-linearization.md)
@@ -464,11 +471,11 @@ interface StopOptions extends OperationOptions {
 }
 
 // What a plugin is configured with from now on (11, BEH-BR-101).
-type NextConfig<Raw = unknown> =
-  | { readonly from: "value"; readonly value: Raw }   // NextConfig.value(raw)
-  | { readonly from: "source" }                       // NextConfig.source: what the host's ConfigSource has
+interface OwnConfig<Raw = unknown> { readonly config: Raw; readonly configFrom?: never }                     // all of the new one, in the encoded form
+interface ConfigFrom<Place extends "source" | "current"> { readonly configFrom: Place; readonly config?: never }   // what the host's ConfigSource has, or what the plugin has now
+type ReconfigureOptions<Raw = unknown> = (OwnConfig<Raw> | ConfigFrom<"source">) & StopOptions & StartOptions
 
-// Of a call after which the plugin is to run: `replace`, `restart`, `reconfigure`, `enable` and `retry` (08, BEH-BR-068).
+// Of a call after which the plugin is to run: `install`, `replace`, `restart`, `reconfigure`, `enable` and `retry` (08, BEH-BR-068).
 interface StartOptions { readonly onFailure?: "fail" | "report" }   // default "fail"
 
 interface ReplaceOptions extends StopOptions, StartOptions {        // `onFailure` not with `rollback`

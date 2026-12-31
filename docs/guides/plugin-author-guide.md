@@ -159,8 +159,8 @@ that is its own, such as a nightly clean-up, wrap that in `asSelf` of
 | the name of an optional member is misspelt | `"example/store: make returns reader with hnit, which example/Reader does not have, and without hint: correct the name, or give the value the type of the service"` |
 | `requires: Mailer`, without brackets | `is missing the following properties from type 'readonly Key<unknown, unknown>[]'`: write `requires: [Mailer]` |
 | a definition in a variable, with `volatile` | `Type 'string' is not assignable to type`, and the name of a field: write `volatile: ["retries"] as const`, or make the definition in a function |
-| `host.plugin("mailer").replace(mailer)` for a plugin with a `config` | `Expected 2 arguments, but got 1`: say where the configuration comes from, `{ config: NextConfig.current }` or another |
-| `reconfigure({ host: "a" })` | `'host' does not exist in type 'NextConfig'`: write `NextConfig.value({ host: "a", retries: 1 })` |
+| `host.plugin("mailer").replace(mailer)` for a plugin with a `config` | `Expected 2 arguments, but got 1`: say where the configuration comes from, `{ configFrom: "current" }` or another |
+| `reconfigure({ host: "a" })` | `'host' does not exist in type …`: write `reconfigure({ config: { host: "a", retries: 1 } })` |
 | no `provides` | `"example/mailer: make returns a value, but the definition has no provides"` |
 
 **An effect that nobody runs does nothing.** The compiler refuses one that a method or a job gives as its
@@ -331,7 +331,6 @@ const link = Plugin.define({
 const program = Effect.scoped(Effect.gen(function* () {
   const host = yield* Bridger.make()
   yield* host.install(link)
-  yield* host.requireActive(["example/link"])
   const failed = yield* host.changes.pipe(
     Stream.flatMap(({ plugins }) => Stream.fromIterable(plugins)),
     Stream.filter((plugin) => plugin.state === "failed"),
@@ -506,7 +505,6 @@ const NewPaid = Event.parallel("example/paid", {
 await Effect.runPromise(Effect.scoped(Effect.gen(function* () {
   const host = yield* Bridger.make()
   yield* host.install(ledger)
-  yield* host.requireActive(["example/ledger"])
   yield* host.use(Bridger.Events, (events) => events.parallel(NewPaid, { id: "a-1", note: "thank you" }))
 })).pipe(Effect.provideService(References.MinimumLogLevel, "Warn")))
 ```
@@ -569,7 +567,6 @@ const post = (host: Bridger.Host, invoice: Invoice) => host.use(Bridger.Events, 
 await Effect.runPromise(Effect.scoped(Effect.gen(function* () {
   const host = yield* Bridger.make()
   yield* host.install(listener)
-  yield* host.requireActive(["example/listener"])
   yield* Console.log(yield* post(host, { customer: "ada", total: 100 }))
   yield* Console.log(yield* post(host, { customer: "bob", total: 300 }))
 })).pipe(Effect.provideService(References.MinimumLogLevel, "Warn")))
@@ -624,7 +621,6 @@ await Effect.runPromise(Effect.scoped(Effect.gen(function* () {
   const host = yield* Bridger.make()
   console.log(yield* post(host, 100))
   yield* host.install(limits)
-  yield* host.requireActive(["example/limits"])
   console.log(yield* post(host, 100))
   console.log(yield* post(host, 300))
 })).pipe(Effect.provideService(References.MinimumLogLevel, "Warn")))
@@ -788,4 +784,4 @@ it.effect("hears of a new task", () => Effect.scoped(Effect.gen(function* () {
 A host can install a plugin without its code and load it when something needs
 it: [lazy plugins](./lazy-plugins.md).
 
-Change log: 2026-12-29 — rewritten against `packages/core` and `packages/kit`; the page was written for the prototype. Contracts, lazy plugins, hook points, `host.plan`, `ctx.use`, the test harness and the command line moved to [planned](./planned.md). Older entries are in the history of this file. 2026-12-29 — `Plugin.define` in place of the kit's `definePlugin`, and `Plugin.fromLayer` for a layer (CCR-BR-124). 2026-12-30 — new sections on [replacing a plugin with a way back](./hosting-guide.md#replacing-a-plugin-with-a-way-back) and on [the kinds of event](#which-kind-of-event). 2026-12-30 — what an application does moved to [Hosting plugins](./hosting-guide.md); `checkHealth` in place of `health`.
+Change log: 2026-12-31 — the examples follow `install`, which waits, and `configFrom` (CCR-BR-171). 2026-12-29 — rewritten against `packages/core` and `packages/kit`; the page was written for the prototype. Contracts, lazy plugins, hook points, `host.plan`, `ctx.use`, the test harness and the command line moved to [planned](./planned.md). Older entries are in the history of this file. 2026-12-29 — `Plugin.define` in place of the kit's `definePlugin`, and `Plugin.fromLayer` for a layer (CCR-BR-124). 2026-12-30 — new sections on [replacing a plugin with a way back](./hosting-guide.md#replacing-a-plugin-with-a-way-back) and on [the kinds of event](#which-kind-of-event). 2026-12-30 — what an application does moved to [Hosting plugins](./hosting-guide.md); `checkHealth` in place of `health`.

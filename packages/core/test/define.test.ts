@@ -1,5 +1,5 @@
 // BEH-BR-004: what `Plugin.define` makes is what the same plugin written with `Plugin.fromLayer` is.
-import { Bridger, NextConfig, Plugin } from "../src/index.js"
+import { Bridger, Plugin } from "../src/index.js"
 import { describe, expect, it } from "@effect/vitest"
 import { Context, Effect, Layer, Schema, Stream } from "effect"
 
@@ -13,7 +13,7 @@ const Settings = Schema.Struct({ table: Schema.String, max: Schema.Number })
 const observed = (plugin: Plugin.Any) => Effect.scoped(Effect.gen(function* () {
   const host = yield* Bridger.make()
   yield* host.install(db)
-  yield* host.install(plugin)
+  yield* host.install(plugin, { onFailure: "report" })
   yield* host.awaitIdle()
   return (yield* host.snapshot).plugins.filter(({ id }) => id === plugin.id)
 }))
@@ -63,7 +63,7 @@ describe("define", () => {
     const host = yield* Bridger.make()
     yield* host.install(reader, { config: { table: "orders", max: 1 } })
     yield* host.awaitIdle()
-    yield* host.plugin("reader").reconfigure(NextConfig.value({ table: "orders", max: 9 }))
+    yield* host.plugin("reader").reconfigure({ config: { table: "orders", max: 9 } })
     yield* host.awaitIdle()
     expect(yield* host.use(Reader, ({ read }) => read)).toBe("orders 9 Some")
     expect([starts, given]).toStrictEqual([1, { table: "orders" }])

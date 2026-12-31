@@ -2,7 +2,7 @@
 import { expect } from "@effect/vitest"
 import { Cause, Deferred, Effect, Exit, Fiber, Layer, Option, Scope, Stream, Tracer, type Context, Struct } from "effect"
 import { TestClock } from "effect/testing"
-import { NextConfig, Actor, Bridger, CurrentActor, CurrentCorrelation, IdGenerator, Plugin, type OperationContext, type OperationOptions } from "../src/index.js"
+import { Actor, Bridger, CurrentActor, CurrentCorrelation, IdGenerator, Plugin, type OperationContext, type OperationOptions } from "../src/index.js"
 import { A, B, chain, closable, failureOf, holding, installed, logged, service, settle, ann, field, loaded, pass } from "./support.js"
 import { it } from "./watched.js"
 
@@ -13,8 +13,8 @@ type Call = (host: Bridger.Host, options?: OperationOptions) => Effect.Effect<un
 const calls = {
   install: (host: Bridger.Host, options?: OperationOptions) => host.install(service("new", B, []), options),
   remove: (host: Bridger.Host, options?: OperationOptions) => host.plugin("a").remove(options),
-  replace: (host: Bridger.Host, options?: OperationOptions) => host.plugin("a").replace(service("a", A, []), { config: NextConfig.source, ...options }),
-  reconfigure: (host: Bridger.Host, options?: OperationOptions) => host.plugin("a").reconfigure(NextConfig.source, options),
+  replace: (host: Bridger.Host, options?: OperationOptions) => host.plugin("a").replace(service("a", A, []), { configFrom: "source", ...options }),
+  reconfigure: (host: Bridger.Host, options?: OperationOptions) => host.plugin("a").reconfigure({ configFrom: "source", ...options }),
   restart: (host: Bridger.Host, options?: OperationOptions) => host.plugin("a").restart(options),
   disable: (host: Bridger.Host, options?: OperationOptions) => host.plugin("a").disable(options),
   enable: (host: Bridger.Host, options?: OperationOptions) => host.plugin("a").enable(options),
@@ -154,9 +154,9 @@ it.effect("BEH-BR-187: also a failed build, a discarded one, and a cleanup that 
     yield* end
   })))
   const { host } = yield* closable()
-  yield* host.install(plugin(Effect.fail("no")), correlate("one"))
+  yield* host.install(plugin(Effect.fail("no")), { ...correlate("one"), onFailure: "report" })
   yield* host.awaitIdle()
-  yield* host.plugin("a").replace(plugin(Deferred.await(gate)), { config: NextConfig.source, ...correlate("two"), onFailure: "report" })
+  yield* host.plugin("a").replace(plugin(Deferred.await(gate)), { configFrom: "source", ...correlate("two"), onFailure: "report" })
   yield* settle
   const removing = yield* Effect.forkChild(Effect.exit(host.plugin("a").disable(correlate("three"))))
   yield* settle
@@ -166,7 +166,7 @@ it.effect("BEH-BR-187: also a failed build, a discarded one, and a cleanup that 
   yield* host.awaitIdle()
   yield* Effect.exit(host.plugin("a").disable(correlate("five")))
   yield* host.plugin("a").retryCleanup(correlate("six"))
-  yield* host.install(loaded({ id: "b", provides: [A], build: Layer.effectDiscard(Effect.addFinalizer(() => probe(seen, "closes"))) }), correlate("seven"))
+  yield* host.install(loaded({ id: "b", provides: [A], build: Layer.effectDiscard(Effect.addFinalizer(() => probe(seen, "closes"))) }), { ...correlate("seven"), onFailure: "report" })
   yield* host.awaitIdle()
   expect((yield* host.plugin("b").inspect).state).toBe("failed")
   expect(seen).toEqual(["one", "three", "five", "six", "seven"].map((x) => `closes: nobody, ${x}`))
@@ -177,7 +177,7 @@ it.effect("BEH-BR-187: also what still runs of a build that took too long, and i
   const { host } = yield* closable({ timeouts: { build: "1 second" } })
   // Part of the change that wants it gone, if there is one.
   for (const [ask, expected] of [[Effect.void, "early"], [host.plugin("a").disable(correlate("late")), "late"]] as const) {
-    yield* host.install(loaded({ id: "a", build: Layer.effectDiscard(Effect.never.pipe(Effect.onInterrupt(() => probe(seen, "ends")))) }), correlate("early"))
+    yield* host.install(loaded({ id: "a", build: Layer.effectDiscard(Effect.never.pipe(Effect.onInterrupt(() => probe(seen, "ends")))) }), { ...correlate("early"), onFailure: "report" })
     yield* settle
     yield* Effect.forkChild(ask)
     yield* pass("1 second")
@@ -201,7 +201,7 @@ it.effect("BEH-BR-187: what follows a build whose plugin has to go is part of th
       yield* Effect.addFinalizer(() => probe(seen, "a closes"))
       yield* Deferred.await(gate)
     })) })
-    yield* host.install(a, correlate("early"))
+    yield* host.install(a, { ...correlate("early"), onFailure: "report" })
     yield* settle
     const changing = yield* Effect.forkChild(Effect.exit(change(host)))
     yield* settle
@@ -217,8 +217,8 @@ it.effect("BEH-BR-187: a build that had to wait for its turn belongs to its own 
   return Effect.gen(function* () {
     const seen: Array<string> = [], gate = yield* Deferred.make<void>(), { host } = yield* closable({ limits: { concurrency: 1 } })
     const slow = (name: string) => Plugin.fromLayer({ id: name, requires: [], provides: [] }, () => Layer.effectDiscard(Effect.andThen(probe(seen, name), Deferred.await(gate))))
-    yield* Effect.withSpan(host.install(slow("a"), correlate("first")), "first")
-    yield* Effect.withSpan(host.install(slow("b"), correlate("second")), "second")
+    yield* Effect.withSpan(host.install(slow("a"), { ...correlate("first"), onFailure: "report" }), "first")
+    yield* Effect.withSpan(host.install(slow("b"), { ...correlate("second"), onFailure: "report" }), "second")
     yield* settle
     expect(seen).toEqual(["a: nobody, first"])
     yield* Deferred.succeed(gate, undefined)

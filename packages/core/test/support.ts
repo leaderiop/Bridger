@@ -64,9 +64,10 @@ export const digested = (version: string, build: Effect.Effect<string, string> =
 /** b and c use a; d uses both. */
 export const diamond = (log: Array<string> = []) => [service("a", A, [], log), service("b", B, [A], log), service("c", C, [A], log), service("d", D, [B, C], log)]
 export const chain = (log: Array<string> = []) => [service("a", A, [], log), service("b", B, [A], log)]
+/** Whatever becomes of them: a test may want one that fails. */
 export const installed = (plugins: ReadonlyArray<Plugin.Any>, options?: Bridger.BridgerOptions) => Effect.gen(function* () {
   const { close, host } = yield* closable(options)
-  for (const plugin of plugins) yield* host.install(plugin)
+  for (const plugin of plugins) yield* host.install(plugin, { onFailure: "report" })
   yield* host.awaitIdle()
   return { host, close }
 })

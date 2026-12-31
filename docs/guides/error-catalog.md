@@ -93,11 +93,11 @@ definition that was not taken.
 
 ### NotActive
 
-*error* · origin: core · raised by: `requireActive` of the host (BEH-BR-040) and of a handle; `replace`, `restart`, `reconfigure`, `enable` and `retry` (BEH-BR-068); in `failed` of `ApplyRolledBack` and `PartialApply`
+*error* · origin: core · raised by: `requireActive` of the host (BEH-BR-040) and of a handle; `install`, `replace`, `restart`, `reconfigure`, `enable` and `retry` (BEH-BR-068); in `failed` of `ApplyRolledBack` and `PartialApply`
 
 - **Cause.** Not all of the named plugins run. `plugins` holds each one that does not, with why.
 - **Example.** `host.requireActive(["tasks", "mail"])`: "plugin tasks waits for app/Store, whose provider plugin store failed: no disk; plugin mail is not installed".
-- **Fix.** Do what the message asks for. A `dormant` plugin has to be woken first. `waited` says why the call waited no longer: with "timeout" one was still on its way, so wait longer; with "deadlock" it waits for what the caller holds, so make the call from outside of that. After a `replace` or another change that change stays made: repair it, or name a `rollback`.
+- **Fix.** Do what the message asks for. A `dormant` plugin has to be woken first. `waited` says why the call waited no longer: with "timeout" one was still on its way, so wait longer; with "deadlock" it waits for what the caller holds, so make the call from outside of that. After an `install`, a `replace` or another change that change stays made: repair it, or name a `rollback` of the `replace`. The handle of a plugin whose `install` failed is `host.plugin(id)`.
 
 ### ListNotApplied
 
@@ -152,8 +152,8 @@ definition that was not taken.
 *error* · origin: core · raised by: `install` with config, also of a child; `reconfigure`; `replace` with config; activation failure cause
 
 - **Cause.** The configuration did not decode, or the definition of `rollback` does not take the one that the plugin has; `reason` names paths and expected forms.
-- **Example.** `reconfigure("example/mailer", NextConfig.value({ retries: "three" }))`; message: `the configuration of plugin example/mailer is refused: retries: Expected number`.
-- **Fix.** Correct the paths named; values are never shown. When no configuration was given at all, give one with `install` or `NextConfig.value`, or in the host's `config` source.
+- **Example.** `host.plugin("example/mailer").reconfigure({ config: { retries: "three" } })`; message: `the configuration of plugin example/mailer is refused: retries: Expected number`.
+- **Fix.** Correct the paths named; values are never shown. When no configuration was given at all, give one as `config`, or in the host's `config` source.
 
 ### CleanupError
 
@@ -352,7 +352,7 @@ definition that was not taken.
 *error* · origin: core · raised by: `install` or `replace` with config, `reconfigure` with a value
 
 - **Cause.** The wired `ConfigFingerprinter` failed, timed out or answered malformed.
-- **Example.** `reconfigure("x", NextConfig.value({ apiKey }))` while the fingerprinter times out.
+- **Example.** `host.plugin("x").reconfigure({ config: { apiKey } })` while the fingerprinter times out.
 - **Fix.** Fix the fingerprinter; nothing was changed or recorded.
 
 ### ConfigFingerprintFailed
@@ -2305,7 +2305,7 @@ Tags of adapters documented in `docs/`, not in a companion tree; proposed, not s
 
 Missing a tag? The kit treats an uncatalogued tag as a failure of its own catalog test ([BEH-KT-051](../../references/kit/behaviors/07-error-catalog.md#beh-kt-051-the-catalog-is-checked-against-the-specifications)).
 
-Change log: 2026-11-08, round 2 — entries for the core tags `PolicyMismatch`, `AccessRefused`, `DigestRefused`, `CallLogUnavailable`, `InvalidCallEntry`, `ApplyRolledBack`, `PartialApply`; the command, loader, audit-chain, remote, federation, event delivery, event-store, sequence and keyring tags of round 2; the React adapter's `InvalidContribution`; `CommandVetoed`, `ToolChanged`, `CommandRefused`, `SignatureRejected`, `Revoked` and `EntitlementConfigError` updated (CCR-BR-027).
+Change log: 2026-12-31 — `NotActive` of `install` (core CCR-BR-171; CCR-KT-048). 2026-11-08, round 2 — entries for the core tags `PolicyMismatch`, `AccessRefused`, `DigestRefused`, `CallLogUnavailable`, `InvalidCallEntry`, `ApplyRolledBack`, `PartialApply`; the command, loader, audit-chain, remote, federation, event delivery, event-store, sequence and keyring tags of round 2; the React adapter's `InvalidContribution`; `CommandVetoed`, `ToolChanged`, `CommandRefused`, `SignatureRejected`, `Revoked` and `EntitlementConfigError` updated (CCR-BR-027).
 
 Change log: 2026-11-08, round-2 agent review — entries `RevocationListMalformed`, `TaskStoreUnavailable`, `TaskLost`; `IdempotencyConflict` ("definition-differs", "mode-differs"), `CommandRefused` ("long-in-batch") and the taint-floor wording of `CommandRefused`/`CommandDeferred` (commands not declared `readOnly`) updated; `PackageRefused` (data-pack "rollback" and "equivocation"), `SignatureRejected` ("revocation-list" verified only by the revocation source), `Revoked` (statement-digest revocation) and `SeriesConfigInvalid` ("resume-and-continue", "resume-mismatch") updated (CCR-BR-029).
 

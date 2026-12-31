@@ -114,7 +114,7 @@ it.live("BEH-BR-178, 180: a TestHost goes on by itself, and still injects faults
   yield* (yield* host.install(page("a"))).requireActive()
   const broken = yield* Effect.scoped(Effect.gen(function* () {
     yield* host.inject({ kind: "buildFails", plugin: { id: "b", realm: "default" } })
-    return yield* Effect.flip((yield* host.install(page("b"))).requireActive())
+    return yield* Effect.flip((yield* host.install(page("b"), { onFailure: "report" })).requireActive())
   }))
   expect(broken).toMatchObject({ _tag: "NotActive" })
   yield* host.plugin("shell").remove().pipe(Effect.ignore)

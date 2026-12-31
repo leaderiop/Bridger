@@ -1,7 +1,7 @@
 // What an application imposes on its plugins, and they cannot leave away (references/core BEH-BR-260 to 263, 153 and 219).
 import { describe, expect } from "@effect/vitest"
 import { type Context, Effect, Layer, Schema, Scope } from "effect"
-import { NextConfig, type Consumer, GateRefused, HostSnapshot, Interception, type Manifest, Plugin, PluginInspection, type RealmHandle } from "../src/index.js"
+import { type Consumer, GateRefused, HostSnapshot, Interception, type Manifest, Plugin, PluginInspection, type RealmHandle } from "../src/index.js"
 import { A, audit, B, C, closable, containing, D, entry, errorOf, failureOf, gate, id, installed, logged, next, recorder, service, states, the } from "./support.js"
 import { it } from "./watched.js"
 
@@ -47,7 +47,7 @@ describe("BEH-BR-260, 261: what is mandatory", () => {
     yield* inR.install(reader("p", log), { mandatoryInterceptions: own })
     for (const list of [ofHost, own, ofRealm]) list.length = 0
     yield* host.awaitIdle({ everyRealm: true })
-    yield* inR.plugin("p").replace(reader("p", log), { config: NextConfig.source })
+    yield* inR.plugin("p").replace(reader("p", log), { configFrom: "source" })
     yield* host.awaitIdle({ everyRealm: true })
     yield* inR.plugin("p").disable()
     yield* inR.plugin("p").enable()
@@ -140,7 +140,7 @@ describe("BEH-BR-263: whether a plugin may mount others", () => {
     yield* mount(outer, open(inner, "kid"), { allowChildren: false })
     yield* host.awaitIdle()
     expect(yield* errorOf(mount(inner, service("a", A, []), { allowChildren: true }))).toMatchObject({ _tag: "ChildNotAllowed", parentId: id("app/kid") })
-    yield* host.install(Plugin.group({ id: "all" }, [{ plugin: service("b", B, []) }]), { allowChildren: false })
+    yield* host.install(Plugin.group({ id: "all" }, [{ plugin: service("b", B, []) }]), { allowChildren: false, onFailure: "report" })
     yield* host.awaitIdle()
     const shown = yield* host.snapshot
     expect(Object.fromEntries(shown.plugins.map((x) => [x.id, x.allowChildren]))).toEqual({ app: true, "app/kid": false, all: false })
@@ -168,7 +168,7 @@ describe("BEH-BR-219: what the gate is told", () => {
     yield* host.install(open(runtimes), { allowChildren: false, mandatoryInterceptions: [listed, must("listed"), must("own", "all", B)] })
     yield* host.awaitIdle({ everyRealm: true })
     yield* host.plugin("app").restart()
-    yield* host.plugin("app").replace(open(runtimes), { config: NextConfig.source })
+    yield* host.plugin("app").replace(open(runtimes), { configFrom: "source" })
     yield* host.awaitIdle({ everyRealm: true })
     yield* host.realms.open("r", { isolate: [] })
     yield* host.plugin("app").remove()

@@ -1,7 +1,7 @@
 // Faults that a review of the whole core found, each as the caller sees it.
 import { expect } from "@effect/vitest"
 import { Cause, Clock, Context, Deferred, Duration, Effect, Exit, Fiber, Layer, Schema, Scope } from "effect"
-import { NextConfig, Bridger, Event, IdGenerator, Plugin, type PluginControl } from "../src/index.js"
+import { Bridger, Event, IdGenerator, Plugin, type PluginControl } from "../src/index.js"
 import { A, audit, B, brief, C, closable, D, entry, failureOf, fingerprints, gate, holding, id, installed, logged, recorder, service, settle, states, told, pass, fork, the, loaded, changed, including } from "./support.js"
 import { it, plants } from "./watched.js"
 
@@ -63,7 +63,7 @@ it.effect("BEH-BR-074, 121: a parked child whose removal has begun can only go, 
 it.effect("BEH-BR-098, CCR-BR-046: a configuration source that cannot be interrupted holds up neither its build nor the close", () => Effect.gen(function* () {
   yield* plants("fibers")
   const { host } = yield* closable({ config: () => Effect.uninterruptible(Effect.never), timeouts: { build: "10 seconds" } })
-  yield* host.install(Plugin.fromLayer({ id: "a", requires: [], provides: [], config: Schema.String }, () => Layer.empty))
+  yield* host.install(Plugin.fromLayer({ id: "a", requires: [], provides: [], config: Schema.String }, () => Layer.empty), { onFailure: "report" })
   yield* pass("10 seconds")
   expect(yield* entry(host, "a")).toMatchObject({ state: "failed", failure: { code: "ConfigInvalid", message: "the source did not answer in 10000 ms" } })
   expect(yield* host.shutdown()).toMatchObject({ failed: [] })
@@ -78,10 +78,10 @@ for (const [name, end] of ENDS)
       const child = yield* x.install(kid)
       yield* Effect.exit(child.requireActive({ timeout: "1 second" }))
       yield* end(host, child)
-    })))
+    })), { onFailure: "report" })
     yield* settle
     // Takes the only place, before the grandchild asks for it, until the parent wants it back.
-    yield* host.install(plugin("late", () => Effect.sleep("2 seconds")))
+    yield* host.install(plugin("late", () => Effect.sleep("2 seconds")), { onFailure: "report" })
     yield* Deferred.succeed(goOn, undefined)
     yield* settle
     yield* pass("1 second")
@@ -138,7 +138,7 @@ it.effect("BEH-BR-218: an approval given while nothing was installed holds for n
   const { host } = yield* guarded(closable({ config: () => source }))
   yield* host.install(tunable("1"), { disabled: true })
   source = Deferred.await(read)
-  const calling = yield* fork(host.plugin("a").reconfigure(NextConfig.source))
+  const calling = yield* fork(host.plugin("a").reconfigure({ configFrom: "source" }))
   yield* host.plugin("a").remove()
   decide = Deferred.await(open)
   yield* Deferred.succeed(read, "two")
@@ -157,7 +157,7 @@ it.effect("BEH-BR-125, 038: a parent that ran out of time has not leaked because
     yield* Effect.sleep("5 seconds")
     yield* x.install(plugin("kid", () => Effect.never))
     yield* Effect.never
-  })))
+  })), { onFailure: "report" })
   for (let i = 0; i < 20; i++) yield* pass("1 second")
   expect((yield* host.snapshot).plugins).toMatchObject([{ id: "app", state: "failed", failure: { phase: "build", code: "BuildTimeout" } }])
 }))
@@ -204,7 +204,7 @@ it.effect("BEH-BR-090, 119: work that ends with a scope inside the plugin is ove
 
 it.effect("BEH-BR-034: a build that has failed holds no other back while it is cleaned up", () => Effect.gen(function* () {
   const until = yield* Deferred.make<void>(), { host } = yield* closable({ timeouts: { close: "forever" }, limits: { concurrency: 1 } })
-  yield* host.install(plugin("bad", ({ reportFailure }) => Effect.andThen(Effect.addFinalizer(() => Deferred.await(until)), reportFailure(Cause.fail("broken")))))
+  yield* host.install(plugin("bad", ({ reportFailure }) => Effect.andThen(Effect.addFinalizer(() => Deferred.await(until)), reportFailure(Cause.fail("broken")))), { onFailure: "report" })
   yield* host.install(service("next", A, []))
   yield* settle
   expect(states(yield* host.snapshot)).toEqual({ bad: "starting", next: "active" })
@@ -230,7 +230,7 @@ it.effect("BEH-BR-046: what a layer leaked that its plugin recovered from is in 
 it.effect("BEH-BR-092: a check that can never count, a second one, and one that is asked for after the build are refused", () => Effect.gen(function* () {
   const { host } = yield* closable(), check = Effect.void
   const failureOfBuild = (run: (runtime: Plugin.RuntimeShape) => Effect.Effect<unknown>) => Effect.gen(function* () {
-    yield* host.install(plugin("a", run))
+    yield* host.install(plugin("a", run), { onFailure: "report" })
     yield* host.awaitIdle()
     const seen = yield* entry(host, "a")
     yield* host.plugin("a").remove()
@@ -268,11 +268,11 @@ it.effect("BEH-BR-197, 219: a new value without fields is a change, and the fing
   const { host } = yield* port.stamped(sink.wired(installed([Plugin.fromLayer({ id: "a", requires: [], provides: [], config: Schema.String }, () => Layer.empty)], { config: () => Effect.succeed("one") })))
   yield* settle
   sink.records.length = 0
-  yield* host.plugin("a").reconfigure(NextConfig.value("two"))
+  yield* host.plugin("a").reconfigure({ config: "two" })
   yield* settle
   expect(sink.records.filter((r) => r.operation === "reconfigure").map((r) => r.configChange)).toEqual([1, 2].map(() => ({ paths: [""], fingerprints: [{ path: "", fingerprint: "fp:_two_" }] })))
   sink.records.length = 0
-  yield* host.plugin("a").reconfigure(NextConfig.value("two"))
+  yield* host.plugin("a").reconfigure({ config: "two" })
   yield* settle
   expect(sink.records.map(told)).toEqual(["reconfigure a requested {}", "reconfigure a completed noop {}"])
 }))
@@ -353,10 +353,10 @@ for (const [operation, end] of [["remove", undefined], ["disable", { state: "dis
   it.effect(`BEH-BR-071: ${operation} of a plugin whose failed build is being cleaned up is carried out after that`, () => Effect.gen(function* () {
     const until = yield* Deferred.make<void>(), { host } = yield* closable()
     let builds = 0
-    yield* host.install(plugin("a", (x) => Effect.andThen(Effect.sync(() => { builds++ }), Effect.andThen(Effect.addFinalizer(() => Deferred.await(until)), x.reportFailure(Cause.fail("broken"))))))
+    yield* host.install(plugin("a", (x) => Effect.andThen(Effect.sync(() => { builds++ }), Effect.andThen(Effect.addFinalizer(() => Deferred.await(until)), x.reportFailure(Cause.fail("broken"))))), { onFailure: "report" })
     yield* settle
     expect(yield* entry(host, "a")).toMatchObject({ state: "starting" })
-    const calling = yield* fork<void, unknown, never>(operation === "replace" ? host.plugin("a").replace(plugin("a", () => Effect.void), { config: NextConfig.source }) : operation === "restart" ? host.plugin("a").restart({ onFailure: "report" }) : host.plugin("a")[operation]())
+    const calling = yield* fork<void, unknown, never>(operation === "replace" ? host.plugin("a").replace(plugin("a", () => Effect.void), { configFrom: "source" }) : operation === "restart" ? host.plugin("a").restart({ onFailure: "report" }) : host.plugin("a")[operation]())
     expect(yield* entry(host, "a")).toMatchObject({ state: "starting", activation: 1 })
     yield* Deferred.succeed(until, undefined)
     expect(Exit.asVoid(yield* Fiber.join(calling))).toEqual(Exit.void)
@@ -376,7 +376,7 @@ it.effect("BEH-BR-140: a plugin whose build has failed hears nothing while its c
     yield* (yield* runtime.install(service("kid", A, [], [], Deferred.await(until)))).requireActive()
     yield* Deferred.await(broken)
     yield* runtime.reportFailure(Cause.fail("broken"))
-  }))))
+  }))), { onFailure: "report" })
   yield* settle
   yield* events.emit(Outer)
   yield* settle
@@ -422,7 +422,7 @@ for (const [way, hour] of [["back", "-1 hour"], ["forward", "1 hour"]] as const)
     const { here, set } = yield* settable
     yield* here(Effect.gen(function* () {
       const { host } = yield* closable()
-      yield* host.install(plugin("a", () => Effect.sleep("2 seconds")))
+      yield* host.install(plugin("a", () => Effect.sleep("2 seconds")), { onFailure: "report" })
       yield* pass("1 second")
       yield* set(hour)
       yield* pass("1 second")

@@ -13,7 +13,7 @@ const context = { actor: { id: "ada", kind: "user" as const }, correlationId: "c
 
 it.effect("a fake dependency", () => Effect.gen(function* () {
   const host = yield* SteppedHost.make({ base })
-  yield* host.install(invoices)
+  yield* host.install(invoices, { onFailure: "report" })
   yield* host.runUntilIdle
   expect(yield* host.use(Invoices, (x) => x.post("ada"))).toBe("INV-3")
 }))
@@ -22,7 +22,7 @@ it.effect("a fake dependency that is itself a plugin, which leaves and comes bac
   const host = yield* SteppedHost.make()
   const db = Plugin.fromLayer({ id: "db", requires: [], provides: [Db] }, () => Layer.succeed(Db, inserting))
   yield* host.install(invoices)
-  yield* host.install(db)
+  yield* host.install(db, { onFailure: "report" })
   yield* host.runUntilIdle
   yield* run(host, host.plugin("db").remove())
   expect((yield* host.plugin("invoices").inspect).state).toBe("waiting")
@@ -32,7 +32,7 @@ it.effect("a gate that wants a reason, and the trail of both answers", () => Eff
   const gate = yield* TestHost.scriptedGate(({ operation, reason }) => operation !== "remove" || reason ? "allow" : { refuse: "say why" })
   const sink = yield* TestHost.memoryAuditSink()
   const host = yield* SteppedHost.make({ base }).pipe(Effect.provide(Layer.merge(gate.layer, sink.layer)))
-  yield* host.install(invoices, { context })
+  yield* host.install(invoices, { context, onFailure: "report" })
   yield* host.runUntilIdle
   const refused = yield* Effect.flip(host.plugin("invoices").remove({ context }))
   expect(refused).toMatchObject({ _tag: "OperationRejected", refusal: { by: "gate", reason: "say why" } })
@@ -46,7 +46,7 @@ it.effect("a build that fails once", () => Effect.gen(function* () {
   const host = yield* SteppedHost.make({ base })
   yield* Effect.scoped(Effect.gen(function* () {
     yield* host.inject(Fault.buildFails("invoices"))
-    yield* host.install(invoices)
+    yield* host.install(invoices, { onFailure: "report" })
     yield* host.runUntilIdle
   }))
   expect((yield* host.snapshot).plugins).toMatchObject([{ id: "invoices", state: "failed", failure: { message: "injected fault: buildFails" } }])
@@ -57,7 +57,7 @@ it.effect("a build that fails once", () => Effect.gen(function* () {
 
 it.effect("a slow caller at the drain limit, on the TestClock", () => Effect.gen(function* () {
   const host = yield* SteppedHost.make({ base, timeouts: { drain: "5 seconds" } })
-  yield* host.install(invoices)
+  yield* host.install(invoices, { onFailure: "report" })
   yield* host.runUntilIdle
   const caller = yield* Effect.forkScoped(host.use(Invoices, () => Effect.sleep("1 minute")))
   const removing = yield* Effect.forkChild(Effect.exit(host.plugin("invoices").remove()))
@@ -73,7 +73,7 @@ it.effect("a slow caller at the drain limit, on the TestClock", () => Effect.gen
 
 it.effect("the same through the fault, which needs no caller", () => Effect.gen(function* () {
   const host = yield* SteppedHost.make({ base, timeouts: { drain: "5 seconds" } })
-  yield* host.install(invoices)
+  yield* host.install(invoices, { onFailure: "report" })
   yield* host.runUntilIdle
   yield* Effect.scoped(Effect.gen(function* () {
     yield* host.inject(Fault.holdLease("invoices"))
@@ -92,7 +92,7 @@ it.effect("the same through the fault, which needs no caller", () => Effect.gen(
 // one sleeps on the TestClock is lost, and vitest reports two timeouts after 15 seconds instead.
 it.effect("`run` says what holds a call up, where a bare call would only time out", () => Effect.gen(function* () {
   const host = yield* SteppedHost.make({ base })
-  yield* host.install(invoices)
+  yield* host.install(invoices, { onFailure: "report" })
   yield* host.runUntilIdle
   const caller = yield* Effect.forkScoped(host.use(Invoices, () => Effect.sleep("1 minute")))
   const exit = yield* Effect.exit(run(host, host.plugin("invoices").remove()))
@@ -103,7 +103,7 @@ it.effect("`run` says what holds a call up, where a bare call would only time ou
 it.effect("a fault for a plugin that nobody installs is reported", () => Effect.gen(function* () {
   const host = yield* SteppedHost.make({ base }), exit = yield* Effect.exit(Effect.scoped(Effect.gen(function* () {
     yield* host.inject(Fault.buildFails("invoice"))
-    yield* host.install(invoices)
+    yield* host.install(invoices, { onFailure: "report" })
     yield* host.runUntilIdle
   })))
   expect(Exit.isFailure(exit)).toBe(true)
@@ -111,7 +111,7 @@ it.effect("a fault for a plugin that nobody installs is reported", () => Effect.
 it.effect("a fault reaches a plugin that another one mounts", () => Effect.gen(function* () {
   const host = yield* SteppedHost.make({ base })
   yield* host.inject(Fault.buildFails("app/invoices"))
-  yield* host.install(Plugin.group({ id: "app" }, [{ plugin: invoices }]))
+  yield* host.install(Plugin.group({ id: "app" }, [{ plugin: invoices }]), { onFailure: "report" })
   yield* host.runUntilIdle
   expect((yield* host.plugin("app/invoices").inspect).state).toBe("failed")
 }))

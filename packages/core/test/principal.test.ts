@@ -1,7 +1,7 @@
 // On whose behalf code runs, and what the host says of it (references/core BEH-BR-257, 258 and 259).
 import { expect } from "@effect/vitest"
 import { Context, Deferred, Effect, Exit, Layer, Option, Schema, Scope } from "effect"
-import { NextConfig, Contract, ContributionRegistry, CurrentPlugin, GateRefused, Plugin, Proposals, type HostEvent } from "../src/index.js"
+import { Contract, ContributionRegistry, CurrentPlugin, GateRefused, Plugin, Proposals, type HostEvent } from "../src/index.js"
 import { A, B, audit, because, by, closable, digested, entry, errorOf, failureOf, fingerprints, fork, gate, installed, logged, next, recorder, service, settle, the } from "./support.js"
 import { it } from "./watched.js"
 
@@ -45,7 +45,7 @@ it.effect("BEH-BR-257: a build that takes the place of another has a revision of
     runs.push((yield* CurrentPlugin.require).revision)
     yield* Deferred.await(gate)
   })))
-  yield* host.install(slow)
+  yield* host.install(slow, { onFailure: "report" })
   yield* settle
   yield* fork(host.plugin("slow").restart())
   yield* Deferred.succeed(gate, undefined)
@@ -165,7 +165,7 @@ it.effect("BEH-BR-258: what the application has given the host runs for no plugi
   const { asSelf } = the(runtimes[0])
   yield* asSelf(host.install(tuned, { ...by("1"), config: { n: 1 } }))
   yield* host.awaitIdle()
-  yield* asSelf(host.plugin("tuned").reconfigure(NextConfig.value({ n: 2 }), by("2")))
+  yield* asSelf(host.plugin("tuned").reconfigure({ config: { n: 2 }, ...by("2") }))
   yield* settle
   yield* fork(asSelf(host.shutdown(by("3"))))
   yield* settle

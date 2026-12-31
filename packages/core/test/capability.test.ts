@@ -1,7 +1,7 @@
 // What a consumer gets of a service, as a policy decides (BEH-BR-273, 274, 275, 281 and 282).
 import { expect } from "@effect/vitest"
 import { Context, Deferred, Effect, Exit, Fiber, Layer, Option, Queue, Schema, Scope, Stream } from "effect"
-import { NextConfig, Actor, Annotation, Bridger, CallLog, type CallEntry, CapabilityDenied, CapabilityPolicy, CurrentActor, CurrentAnnotations, CurrentPlugin, Grant, Interception, Plugin, ResolutionRefused, type CapabilityPolicyShape, type ResolutionRequest, type Flow, type ResolveAgain } from "../src/index.js"
+import { Actor, Annotation, Bridger, CallLog, type CallEntry, CapabilityDenied, CapabilityPolicy, CurrentActor, CurrentAnnotations, CurrentPlugin, Grant, Interception, Plugin, ResolutionRefused, type CapabilityPolicyShape, type ResolutionRequest, type Flow, type ResolveAgain } from "../src/index.js"
 import { TestHost } from "../src/testing/TestHost.js"
 import { Price, PriceKey, priced, Stock, stock, stocked, taker, type StockShape } from "./calls.js"
 import { A, ann, B, brief, closable, entry, failureOf, fork, id, logged, pass, recorder, service, settle, states, the, untyped, listed } from "./support.js"
@@ -73,7 +73,7 @@ it.effect("BEH-BR-274: a refused required service fails the activation, and `ret
   const { host, requests } = yield* guardedBy((request, index) => index === 0 ? { refuse: "not\nyou" } : all(request)), got: Array<StockShape> = []
   yield* host.install(stocked())
   const events = yield* recorder(host)
-  yield* Effect.provide(Effect.andThen(host.install(taker(got)), host.awaitIdle()), layer)
+  yield* Effect.provide(Effect.andThen(host.install(taker(got), { onFailure: "report" }), host.awaitIdle()), layer)
   expect(yield* entry(host, "taker")).toMatchObject({ state: "failed", failure: { phase: "activation", code: "ResolutionRefused", message: "resolution refused: test/Stock for plugin:taker@default: not\nyou" } })
   expect(lines[0]).toBe(`Warn Bridger: plugin:taker@default does not get test/Stock: "not\\nyou"`)
   expect((yield* host.plugin("stock").inspect).leases).toBe(0)
@@ -370,7 +370,7 @@ it.effect("BEH-BR-281: what somebody has can be narrowed and restored, for calls
 
 it.effect("BEH-BR-281: a call in progress keeps the grant it began with", () => Effect.gen(function* () {
   const { change, got, host } = yield* changing("all"), gate = yield* Deferred.make<string>()
-  yield* host.plugin("stock").replace(stocked(stock(() => Deferred.await(gate))), { config: NextConfig.source })
+  yield* host.plugin("stock").replace(stocked(stock(() => Deferred.await(gate))), { configFrom: "source" })
   yield* host.install(taker(got))
   yield* host.awaitIdle()
   const call = yield* fork(the(got[0]).get("x"))

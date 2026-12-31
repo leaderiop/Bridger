@@ -257,7 +257,7 @@ it.effect("BEH-BR-169: a plugin may change its own, and nobody but the applicati
     yield* mine.reopenAdmission
     log.push(yield* mine.use(Effect.succeed))
   }))))
-  yield* host.install(Plugin.fromLayer({ id: "foreign", requires: [Model], provides: [] }, () => Layer.effectDiscard(Effect.flatMap(Model, (model) => model.publish("mine")))))
+  yield* host.install(Plugin.fromLayer({ id: "foreign", requires: [Model], provides: [] }, () => Layer.effectDiscard(Effect.flatMap(Model, (model) => model.publish("mine")))), { onFailure: "report" })
   expect(states(yield* host.awaitIdle())).toEqual({ own: "active", foreign: "failed" })
   expect([log, (yield* generation.current).revision]).toEqual([["two"], 0])
 }))

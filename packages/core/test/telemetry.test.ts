@@ -42,7 +42,7 @@ it.effect("BEH-BR-117: counts the plugins by state, for all hosts together, and 
 
 it.effect("BEH-BR-117: counts transitions, builds and drain limits, and times leases, without naming a plugin", () => measured((read) => Effect.gen(function* () {
   const { host } = yield* installed([service("a", A, [])])
-  yield* host.install(Plugin.fromLayer({ id: "slow", requires: [], provides: [] }, () => Layer.effectDiscard(Effect.andThen(Effect.sleep("2 seconds"), Effect.fail("no")))))
+  yield* host.install(Plugin.fromLayer({ id: "slow", requires: [], provides: [] }, () => Layer.effectDiscard(Effect.andThen(Effect.sleep("2 seconds"), Effect.fail("no")))), { onFailure: "report" })
   yield* settle
   yield* pass("2 seconds")
   const gate = yield* Deferred.make<void>(), using = yield* holding(host, A, gate)
@@ -176,7 +176,7 @@ it.effect("BEH-BR-116: also the stop of a build that was discarded, and a failur
   return Effect.gen(function* () {
     const { host } = yield* closable(), gate = yield* Deferred.make<void>()
     let runtime!: Plugin.RuntimeShape
-    yield* host.install(Plugin.fromLayer({ id: "a", requires: [], provides: [] }, () => Layer.effectDiscard(Effect.andThen(Effect.map(Plugin.Runtime, (x) => { runtime = x }), Deferred.await(gate)))))
+    yield* host.install(Plugin.fromLayer({ id: "a", requires: [], provides: [] }, () => Layer.effectDiscard(Effect.andThen(Effect.map(Plugin.Runtime, (x) => { runtime = x }), Deferred.await(gate)))), { onFailure: "report" })
     yield* settle
     const restarting = yield* Effect.forkChild(host.plugin("a").restart())
     yield* settle
@@ -195,7 +195,7 @@ it.effect("BEH-BR-116, 103: the log has the full cause of a failure, but never w
   return Effect.gen(function* () {
     const { host } = yield* closable({ config: () => Effect.fail("token s3cret is refused") })
     const deep = new Error("no database", { cause: new Error("connection refused") })
-    yield* host.install(Plugin.fromLayer({ id: "bad", requires: [], provides: [] }, () => Layer.effectDiscard(Effect.fail(deep))))
+    yield* host.install(Plugin.fromLayer({ id: "bad", requires: [], provides: [] }, () => Layer.effectDiscard(Effect.fail(deep))), { onFailure: "report" })
     yield* host.awaitIdle()
     expect(the(lines.find((l) => l.level === "Error")).cause).toContain("connection refused")
     expect(errors()).toEqual([{ text: "Bridger: plugin bad did not start: no database", plugin: "bad", cause: "Error: no database" }])
@@ -203,7 +203,7 @@ it.effect("BEH-BR-116, 103: the log has the full cause of a failure, but never w
     yield* host.awaitIdle()
     yield* Effect.exit(host.plugin("leaks").disable())
     expect(errors()).toEqual([{ text: "Bridger: plugin leaks: a finalizer failed", plugin: "leaks", cause: "Error: busy" }, { text: "Bridger: plugin leaks did not clean up: busy", plugin: "leaks", cause: "" }])
-    yield* host.install(Plugin.fromLayer({ id: "secret", requires: [], provides: [], config: Schema.Struct({ token: Schema.String }) }, () => Layer.empty))
+    yield* host.install(Plugin.fromLayer({ id: "secret", requires: [], provides: [], config: Schema.Struct({ token: Schema.String }) }, () => Layer.empty), { onFailure: "report" })
     yield* host.awaitIdle()
     expect(errors()).toEqual([{ text: "Bridger: plugin secret did not start: the source failed", plugin: "secret", cause: "" }])
     expect(JSON.stringify([all, lines, yield* host.snapshot])).not.toContain("s3cret")

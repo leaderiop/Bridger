@@ -1,7 +1,7 @@
 // An option that nobody reads is refused, and not passed over (references/core BEH-BR-011, 014, 138, 153).
 import { describe, expect } from "@effect/vitest"
 import { Effect, Exit, Layer, type Scope } from "effect"
-import { Bridger, ContributionRegistry, Desired, Event, HostLink, NextConfig, Plugin } from "../src/index.js"
+import { Bridger, ContributionRegistry, Desired, Event, HostLink, Plugin } from "../src/index.js"
 import { A, B, failureOf, id, service, states } from "./support.js"
 import { it } from "./watched.js"
 
@@ -23,7 +23,7 @@ describe("an option that does not exist", () => {
   it.effect("fails every call that takes options, and nothing has happened", () => Effect.gen(function* () {
     const host = yield* Bridger.make(), a = service("a", A, []), handle = yield* host.install(a), tenant = yield* host.realms.open("tenant", { isolate: [] })
     const calls: Record<string, Effect.Effect<unknown, unknown, Scope.Scope>> = {
-      install: host.install(service("b", B, []), misspelt), remove: host.plugin("a").remove(misspelt), replace: host.plugin(a).replace(a, { config: NextConfig.source, ...misspelt }), reconfigure: host.plugin("a").reconfigure(NextConfig.source, misspelt),
+      install: host.install(service("b", B, []), misspelt), remove: host.plugin("a").remove(misspelt), replace: host.plugin(a).replace(a, { configFrom: "source", ...misspelt }), reconfigure: host.plugin("a").reconfigure({ configFrom: "source", ...misspelt }),
       restart: host.plugin("a").restart(misspelt), disable: host.plugin("a").disable(misspelt), enable: host.plugin("a").enable(misspelt), retry: host.plugin("a").retry(misspelt), retryCleanup: host.plugin("a").retryCleanup(misspelt), abort: host.plugin("a").abort(misspelt),
       use: host.use(A, Effect.succeed, misspelt), useAll: host.useAll({ A }, Effect.succeed, misspelt), reconcile: host.reconcile("default", [], { onFailure: "report", ...misspelt }), requireActive: host.requireActive(["a"], misspelt),
       "realms.open": host.realms.open("acme", { isolate: [], ...misspelt }), retire: tenant.retire(misspelt), shutdown: host.shutdown(misspelt), awaitIdle: host.awaitIdle(misspelt), "requireActive of a handle": handle.requireActive(misspelt),

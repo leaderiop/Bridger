@@ -3,12 +3,12 @@ import type { Effect } from "effect"
 import type { ConfigFingerprintUnavailable, ConfigInvalid, DefinitionError, NotActive, ReplaceRolledBack, StopError } from "./Errors.js"
 import type { PluginControl, StartOptions, StopOptions } from "./Handle.js"
 import type { Names } from "./internal/options.js"
-import type { KeptConfig, NextConfig } from "./NextConfig.js"
+import type { ConfigFrom, OwnConfig } from "./GivenConfig.js"
 import type * as Plugin from "./Plugin.js"
 import type { PluginId } from "./Snapshot.js"
 
-/** What the new definition gets. The plugin may already have a configuration of its own, so it has to be said, but for a definition that is known to have no schema. */
-type GivenConfig<Raw> = [Raw] extends [never] ? { readonly config?: NextConfig<never> | KeptConfig } : { readonly config: NextConfig<NoInfer<Raw>> | KeptConfig }
+/** What the new definition gets. The plugin may already have a configuration of its own, so it has to be said, but for a definition that is known to have no schema. "current" has to fit the schema of the new definition: that is checked before anything stops. */
+type GivenConfig<Raw> = [Raw] extends [never] ? { readonly config?: never; readonly configFrom?: "source" | "current" } : OwnConfig<NoInfer<Raw>> | ConfigFrom<"source" | "current">
 export interface ReplaceOptions extends StopOptions {
   /**
    * Put in the place of the new definition should that fail to start, once, with the configuration that the plugin has now. If that
@@ -36,7 +36,7 @@ export interface PluginHandle<Raw = unknown> extends PluginControl<Raw> {
    * that runs; the build reads the source again. Should it fail to build, the plugin is `failed`: the
    * old one does not come back by itself, unless `rollback` names it: then the call fails with
    * `ReplaceRolledBack`, and else with `NotActive`. The new definition may want another configuration, so unless it has no schema
-   * `config` says what it gets: `NextConfig.current` for what the plugin has, else as with `reconfigure`. A rollback brings back what the plugin was
+   * the call says what it gets: `configFrom: "current"` for what the plugin has, else as with `reconfigure`. A rollback brings back what the plugin was
    * configured with. A disabled plugin stays disabled. The handle is that of the installation, which stays the same.
    */
   readonly replace: Replace

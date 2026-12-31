@@ -31,8 +31,8 @@ export interface Children {
   /** What `Plugin.Runtime` installs with, for one run and as part of `cause`. The end of the scope it is called in removes the child again, and so does `unmount` of the handle it gives. */
   readonly mount: (owner: Owner, cause: Origin) => Plugin.RuntimeShape["install"]
 }
-const { context: _, ...MOUNTED } = INSTALL
-/** A mount names nobody, so it has no `context`. */
+const { context: _, onFailure: __, ...MOUNTED } = INSTALL
+/** A mount names nobody and does not wait, so it has neither `context` nor `onFailure`. */
 const MOUNT: Names<Plugin.MountOptions> = { ...MOUNTED, realm: true }
 
 export const makeChildren = ({ access, builds, configurations, handleOf, link, nextId, nextRecordId, refusalList, registry, revisions, scheduler, stops: { alone, seeOff }, transitions: { note, register, turnAway } }: {

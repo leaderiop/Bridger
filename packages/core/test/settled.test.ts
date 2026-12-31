@@ -1,7 +1,7 @@
 // What became of chosen plugins, once they have come to rest (references/core BEH-BR-040).
 import { expect } from "@effect/vitest"
 import { type Context, Deferred, Effect, Fiber, Layer } from "effect"
-import { NextConfig, Bridger, HostClosed, Plugin, SettleTimeout } from "../src/index.js"
+import { Bridger, HostClosed, Plugin, SettleTimeout } from "../src/index.js"
 import { A, B, broken, C, closable, D, errorOf, failureOf, fork, id, installed, pass, rising, service, settle, settledIn, states } from "./support.js"
 import { it } from "./watched.js"
 
@@ -15,7 +15,7 @@ const deadlock = (name: string) => ({ _tag: "WouldDeadlock", ...id(name) })
 
 it.effect("BEH-BR-040: after a list it says what became of each plugin, and why; it waits for no other", () => Effect.gen(function* () {
   const { host } = yield* closable(), never = yield* Deferred.make<void>()
-  yield* host.install(slow("other", B, never))
+  yield* host.install(slow("other", B, never), { onFailure: "report" })
   yield* host.reconcile("default", [{ plugin: service("a", A, []) }, { plugin: broken("bad", "disk on fire") }, { plugin: service("waits", C, [D]) }, { plugin: service("off", D, []), disabled: true }], { onFailure: "report" })
   const settled = yield* settledIn(host, ["a", "bad", "off", "waits"])
   expect(shown(settled)).toEqual(["a active", "bad failed", "off disabled", "waits waiting"])
@@ -26,9 +26,9 @@ it.effect("BEH-BR-040: after a list it says what became of each plugin, and why;
 
 it.effect("BEH-BR-040: a plugin that waits for one that is on its way has not settled, however far; it has once one of its services will not come", () => Effect.gen(function* () {
   const { host } = yield* closable(), until = yield* Deferred.make<void>()
-  yield* host.install(slow("a", A, until))
-  yield* host.install(service("b", B, [A]))
-  yield* host.install(service("c", C, [A, B]))
+  yield* host.install(slow("a", A, until), { onFailure: "report" })
+  yield* host.install(service("b", B, [A]), { onFailure: "report" })
+  yield* host.install(service("c", C, [A, B]), { onFailure: "report" })
   // For the D that nobody provides it stays, whatever becomes of a.
   yield* host.install(Plugin.fromLayer({ id: "stays", requires: [A, D], provides: [] }, () => Layer.empty))
   const waiting = yield* fork(settledIn(host, ["c"]))
@@ -41,13 +41,13 @@ it.effect("BEH-BR-040: a plugin that waits for one that is on its way has not se
 it.effect("BEH-BR-040: a provider that fails settles those that wait for it", () => Effect.gen(function* () {
   const { host } = yield* closable(), until = yield* Deferred.make<void>()
   const failing = { ...broken("a"), provides: [A], build: Layer.effect(A, Effect.andThen(Deferred.await(until), Effect.fail("no"))) }
-  yield* host.install(failing)
-  yield* host.install(service("b", B, [A]))
+  yield* host.install(failing, { onFailure: "report" })
+  yield* host.install(service("b", B, [A]), { onFailure: "report" })
   const waiting = yield* fork(settledIn(host, ["b"]))
   expect(waiting.pollUnsafe()).toBeUndefined()
   yield* Deferred.succeed(until, undefined)
   expect(shown(yield* yield* Fiber.join(waiting))).toEqual(["b waiting"])
-  yield* host.plugin("a").replace(service("a", A, []), { config: NextConfig.source })
+  yield* host.plugin("a").replace(service("a", A, []), { configFrom: "source" })
   expect(shown(yield* settledIn(host, ["a", "b"]))).toEqual(["a active", "b active"])
 }))
 
@@ -55,7 +55,7 @@ it.effect("BEH-BR-040: a service that a replacement in flight will bring counts 
   const { host } = yield* installed([service("a", A, []), service("c", C, [B])]), until = yield* Deferred.make<void>()
   yield* Effect.forkChild(host.use(A, () => Deferred.await(until)))
   yield* settle
-  const replacing = yield* fork(host.plugin("a").replace(service("a", B, []), { config: NextConfig.source })), waiting = yield* fork(settledIn(host, ["c"]))
+  const replacing = yield* fork(host.plugin("a").replace(service("a", B, []), { configFrom: "source" })), waiting = yield* fork(settledIn(host, ["c"]))
   expect(waiting.pollUnsafe()).toBeUndefined()
   yield* Deferred.succeed(until, undefined)
   expect(shown(yield* yield* Fiber.join(waiting))).toEqual(["c active"])
@@ -88,7 +88,7 @@ it.effect("BEH-BR-040, 074: a stop that runs is waited for, a parked one is not;
 
 it.effect("BEH-BR-040: it ends with its limit, naming what has not settled, and with the host", () => Effect.gen(function* () {
   const { host } = yield* closable({ timeouts: { build: "1 minute" } }), never = yield* Deferred.make<void>()
-  for (const x of [slow("a", A, never), service("b", B, [A]), service("c", C, [])]) yield* host.install(x)
+  for (const x of [slow("a", A, never), service("b", B, [A]), service("c", C, [])]) yield* host.install(x, { onFailure: "report" })
   const limited = yield* fork(settledIn(host, ["c", "b", "a"], { timeout: "1 second" })), open = yield* fork(settledIn(host, ["a"]))
   yield* pass("1 second")
   expect(failureOf(yield* Fiber.join(limited))).toEqual(new SettleTimeout({ ids: [id("b"), id("a")] }))

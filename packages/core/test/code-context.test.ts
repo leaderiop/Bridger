@@ -1,7 +1,7 @@
 // What the host lets a plugin's code see of whoever caused it to run, for each kind of run (BEH-BR-036, 088, 131, 144, 187, 292).
 import { expect } from "@effect/vitest"
 import { Context, Effect, Layer, Option, Schema, Scope } from "effect"
-import { NextConfig, Annotation, Annotations, Bridger, CurrentActor, CurrentAnnotations, CurrentCorrelation, CurrentPlugin, CurrentTransition, Event, Plugin } from "../src/index.js"
+import { Annotation, Annotations, Bridger, CurrentActor, CurrentAnnotations, CurrentCorrelation, CurrentPlugin, CurrentTransition, Event, Plugin } from "../src/index.js"
 import { ActivePlugin } from "../src/Registration.js"
 import { heldIds, A, B, C, ann, closable, pass, service, settle, listed } from "./support.js"
 import { it } from "./watched.js"
@@ -73,8 +73,8 @@ it.effect("each kind of run sees this of what started it, and nothing else", () 
     }))
     yield* settle
   })))
-  yield* as("reconfigure")(host.plugin("p").reconfigure(NextConfig.source))
-  yield* as("reconfigure")(host.plugin("p").reconfigure(NextConfig.value("own")))
+  yield* as("reconfigure")(host.plugin("p").reconfigure({ configFrom: "source" }))
+  yield* as("reconfigure")(host.plugin("p").reconfigure({ config: "own" }))
   yield* host.awaitIdle()
   yield* close
   expect(seen).toMatchInlineSnapshot(`

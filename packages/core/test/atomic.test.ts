@@ -1,7 +1,7 @@
 // A list that is applied as a whole or taken back (references/core behaviour 32, BEH-BR-322 to 326; INV-BR-048).
 import { expect } from "@effect/vitest"
 import { Deferred, Effect, Fiber, Layer, Option, Schema } from "effect"
-import { ApplyRolledBack, AuditWriteFailed, GateRefused, NextConfig, PartialApply, Plugin, RefusalList, type Bridger, type DesiredPlugin, type HostEvent } from "../src/index.js"
+import { ApplyRolledBack, AuditWriteFailed, GateRefused, PartialApply, Plugin, RefusalList, type Bridger, type DesiredPlugin, type HostEvent } from "../src/index.js"
 import { A, audit, B, broken, by, C, closable, digested, entry, failureOf, fork, gate, holding, id, logged, pass, recorder, service, settle, states, the } from "./support.js"
 import { it } from "./watched.js"
 
@@ -124,7 +124,7 @@ it.effect("BEH-BR-323, 324: what another call has changed meanwhile stays, and i
   const slow = Plugin.fromLayer({ id: "slow", requires: [], provides: [] }, () => Layer.effectDiscard(Effect.andThen(Deferred.await(go), Effect.fail("late"))))
   yield* host.reconcile("default", [listing(tuned("1"))], whole)
   const call = yield* fork(Effect.provide(outcome(host.reconcile("default", [listing(tuned("2")), listing(slow), listing(a)], { ...whole, ...by("c-1") })), layer))
-  yield* host.plugin("tuned").reconfigure(NextConfig.value({ port: 7 }))
+  yield* host.plugin("tuned").reconfigure({ config: { port: 7 } })
   yield* host.plugin("a").remove()
   yield* Deferred.succeed(go, undefined)
   const expected = ["PartialApply", ["slow ActivationFailed"], ["install slow"], ["install a ChangedSinceApply", "replace tuned ChangedSinceApply"]]
@@ -159,7 +159,7 @@ it.effect("BEH-BR-323: what another call has changed before the approval came is
   const go = yield* Deferred.make<void>(), { guarded } = gate((r) => r.reason === "slow" && r.operation === "remove" ? Deferred.await(go) : Effect.void), { host } = yield* guarded(closable())
   yield* host.reconcile("default", [listing(tuned("1"), { config: { port: 1 } })], whole)
   const call = yield* fork(outcome(host.reconcile("default", [listing(broken("z"))], { ...whole, ...by("c-1", "slow") })))
-  yield* host.plugin("tuned").reconfigure(NextConfig.value({ port: 7 }))
+  yield* host.plugin("tuned").reconfigure({ config: { port: 7 } })
   yield* Deferred.succeed(go, undefined)
   expect(yield* Effect.flatten(Fiber.join(call))).toEqual(["ApplyRolledBack", ["z ActivationFailed"], ["install z", "remove tuned"], []])
   expect(yield* host.reconcile("default", [listing(tuned("1"), { config: { port: 7 } })], whole)).toMatchObject({ unchanged: [id("tuned")] })

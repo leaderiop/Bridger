@@ -51,8 +51,8 @@ it.effect("BEH-BR-165: a plugin sees what is there for its realm, and a shared o
 
 it.effect("BEH-BR-163: an id that is for all is taken in every realm, and the error says by whom", () => Effect.gen(function* () {
   const { acme, host, menu } = yield* tenants
-  yield* acme.install(adds("twice", "home"))
-  yield* host.install(adds("late", "settings"))
+  yield* acme.install(adds("twice", "home"), { onFailure: "report" })
+  yield* host.install(adds("late", "settings"), { onFailure: "report" })
   yield* host.awaitIdle({ everyRealm: true })
   const failures = (yield* host.snapshot).plugins.flatMap((x) => x.state === "failed" ? [x.failure.message] : [])
   expect(failures).toEqual(expect.arrayContaining([expect.stringContaining("contribution home is there already, or is still being removed: it is of plugin shared"), expect.stringContaining("contribution settings is there already, or is still being removed: it is of plugin pages of realm acme")]))

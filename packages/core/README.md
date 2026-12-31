@@ -17,8 +17,7 @@ const greeter = Plugin.define({ id: "example/greeter", provides: { greeter: Gree
 
 await Effect.runPromise(Effect.scoped(Effect.gen(function* () {
   const host = yield* Bridger.make()
-  yield* host.install(greeter)
-  yield* host.requireActive(["example/greeter"]) // `install` does not wait for the plugin to start
+  yield* host.install(greeter) // ends when it runs, or fails and says why it does not
   yield* Console.log(yield* host.use(Greeter, ({ greet }) => greet("Ada")))
 })))
 ```

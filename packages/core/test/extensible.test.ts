@@ -157,7 +157,7 @@ it.effect("BEH-BR-168: the plugin is named, and its build fails; a contract that
   class TaxExtended extends Context.Service<TaxExtended, Extensible.ContractExtensions<TaxShape>>()("test/TaxExtended") {}
   const { host } = yield* closable()
   yield* host.install(Plugin.define({ id: "tax", provides: { extended: TaxExtended } }, () => Effect.map(Extensible.make(taxAt("1.2.0"), () => tax), ({ registry }) => ({ extended: registry }))))
-  yield* host.install(Plugin.define({ id: "late", requires: [TaxExtended] }, () => Effect.flatMap(TaxExtended, (extended) => extended.add("late", free, { extends: taxWithCountry("1.1.0") }))))
+  yield* host.install(Plugin.define({ id: "late", requires: [TaxExtended] }, () => Effect.flatMap(TaxExtended, (extended) => extended.add("late", free, { extends: taxWithCountry("1.1.0") }))), { onFailure: "report" })
   yield* host.awaitIdle()
   expect(yield* entry(host, "late")).toMatchObject({ state: "failed", failure: { message: containing("registry test/Tax@1 requires test/Tax@1 1.2.0, but plugin late provides 1.1.0, with another of") } })
   expect(failureOf(yield* Effect.exit(Extensible.make(taxAt("2.0.0"), () => tax)))).toMatchObject({ message: containing("version 2.0.0 is not of the major in the service id") })

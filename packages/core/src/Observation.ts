@@ -115,6 +115,8 @@ export const isAsListed = ({ status }: Registration): boolean => {
     case "waiting": case "starting": case "stopping": case "failed": return false
   }
 }
+/** Whether a plugin that a call has brought in is where that can bring it, once it is settled: as `isAsListed`, or it waits for what may come after it. */
+export const isIn = (r: Registration): boolean => r.status.state === "waiting" || isAsListed(r)
 /** Whether whoever waits for it to come up can expect that: not of one that somebody turned off, or that sleeps until it is needed. */
 export const isAwaited = ({ status }: Registration): boolean => {
   switch (status.state) {

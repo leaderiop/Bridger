@@ -52,6 +52,15 @@ export interface Base<out E = never> extends Given<Keys, never, E>, Made {}
 /** The only way to one: here the compiler checks that `build` yields all that `provides` declares. */
 export const base = <const Provides extends Keys, E = never>(given: Given<Provides, IdentifiersOf<Provides>, E>): Base<E> => ({ provides: given.provides, build: given.build, ...made })
 
+/** Each key with its service. */
+type Pairs<K extends Keys> = { readonly [I in keyof K]: readonly [key: K[I], service: K[I] extends Context.Key<infer _I, infer S> ? S : never] }
+/**
+ * A base of services that are there already: `Bridger.baseOf([Logger, { log }], [Clock, clock])`. The host releases none of them.
+ * For one that has to be built, or released, there is `base`.
+ */
+export const baseOf = <const K extends Keys>(...services: Pairs<K>): Base =>
+  ({ provides: services.map(([key]) => key), build: Layer.succeedContext(Context.makeUnsafe<unknown>(new Map(services.map(([{ key }, service]) => [key, service])))), ...made })
+
 const PORTS = [AccessPolicy, AuditSink, CallLog, CapabilityPolicy, ConfigFingerprinter, IdGenerator, OperationGate, RefusalList] as const
 /** What a host uses when it is there, and runs without when it is not. */
 export type Port = (typeof PORTS)[number]

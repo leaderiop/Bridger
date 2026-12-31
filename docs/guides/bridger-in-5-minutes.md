@@ -137,11 +137,9 @@ const program = Effect.scoped(Effect.gen(function* () {
   const state = Effect.map(host.plugin("example/greeter").inspect, (greeter) => `greeter is ${greeter.state}`)
 
   yield* host.install(greeter, { config: { greeting: "Hello" } })
-  yield* host.awaitIdle()
   yield* Console.log(yield* state) // there is no Logger yet
 
-  yield* host.install(logger)
-  yield* host.awaitIdle() // logger has started, and then greeter
+  yield* host.install(logger) // logger has started, and then greeter
   yield* Console.log(yield* host.use(Greeter, ({ greet }) => greet("Ada")))
 
   yield* host.plugin("example/logger").remove() // greeter stops first, while its Logger still works
@@ -167,10 +165,11 @@ Hello, Ada!
 greeter is waiting
 ```
 
-`install` returns as soon as the host has the plugin; it does not wait until it
-has started. `awaitIdle` waits until nothing changes any more, and
-`host.requireActive(["example/greeter"])` until that plugin runs, or fails and
-says why it does not.
+`install` waits until the plugin runs, and fails when it does not start. A
+plugin that waits for a service that nobody provides yet is no failure: the
+first `install` ended with `greeter` waiting, and the second one when both ran.
+To learn whether a plugin runs, and if not why, ask
+`host.requireActive(["example/greeter"])`.
 
 Order did not matter: `greeter` waited until there was a `Logger`. When the
 `Logger` left, `greeter` stayed installed and waits for another one. At the end
@@ -185,7 +184,7 @@ service of the application, in `base`:
 // greeter.test.ts
 import { Bridger } from "@bridger/core"
 import { expect, it } from "@effect/vitest"
-import { Effect, Layer } from "effect"
+import { Effect } from "effect"
 import { greeter } from "./plugins.js"
 import { Greeter, Logger } from "./services.js"
 
@@ -193,10 +192,9 @@ it.effect("greets with the configured greeting, and logs it", () => Effect.scope
   const logged: Array<string> = []
   const log = (message: string) => Effect.sync(() => { logged.push(message) })
   const host = yield* Bridger.make({
-    base: Bridger.base({ provides: [Logger], build: Layer.succeed(Logger, { log }) })
+    base: Bridger.baseOf([Logger, { log }])
   })
-  const { requireActive } = yield* host.install(greeter, { config: { greeting: "Good day" } })
-  yield* requireActive()
+  yield* host.install(greeter, { config: { greeting: "Good day" } })
 
   expect(yield* host.use(Greeter, ({ greet }) => greet("Ada"))).toBe("Good day, Ada!")
   expect(logged).toEqual(["greeting Ada"])
@@ -213,7 +211,7 @@ Without `--dir src`, vitest also runs the copy that `tsc` has put in `out/`.
 
 **Under `it.effect` the clock stands still.** A plugin that sleeps, retries on a
 schedule or has a timeout goes on only when the test moves the time, with `TestClock.adjust("1 minute")`
-of `effect/testing`. `it.live` takes the real clock.
+of `effect/testing`. If it does so while it starts, `install` waits for ever: fork it, or give it `onFailure: "report"`. `it.live` takes the real clock.
 
 Most tests need no more than this. `TestHost` of `@bridger/core/testing` is for a
 test that [makes a plugin fail](./cookbook/07-failing-activation.md), and `SteppedHost` for one that
@@ -229,4 +227,4 @@ until the test calls `step` or `runUntilIdle`: [core 21](../../references/core/b
   back](./hosting-guide.md#replacing-a-plugin-with-a-way-back)
 - What the specification has and the packages do not yet: [planned](./planned.md)
 
-Change log: 2026-12-29 — rewritten against `packages/core` and `packages/kit`; the page was written for the prototype. `bridger dev` and the kit's test harness moved to [planned](./planned.md). 2026-12-29 — `Plugin.define` in place of the kit's `definePlugin` (CCR-BR-124). 2026-12-30 — what to install, and how to run the program and its test.
+Change log: 2026-12-29 — rewritten against `packages/core` and `packages/kit`; the page was written for the prototype. `bridger dev` and the kit's test harness moved to [planned](./planned.md). 2026-12-29 — `Plugin.define` in place of the kit's `definePlugin` (CCR-BR-124). 2026-12-30 — what to install, and how to run the program and its test. 2026-12-31 — `install` waits, and `Bridger.baseOf` (CCR-BR-171).

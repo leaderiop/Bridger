@@ -1,7 +1,7 @@
 // Mistakes that nobody would hear of otherwise, and what cannot be done to others by mistake.
 import { expect } from "@effect/vitest"
 import { Cause, Context, Deferred, Effect, Exit, Fiber, Layer, Option, Schema, Stream } from "effect"
-import { Bridger, Contract, CurrentActor, ContributionRegistry, Desired, HostLink, Interception, Manifest, NextConfig, Plugin, UnknownPlugin } from "../src/index.js"
+import { Bridger, Contract, CurrentActor, ContributionRegistry, Desired, HostLink, Interception, Manifest, Plugin, UnknownPlugin } from "../src/index.js"
 import { A, ann, audit, B, broken, closable, containing, entry, errorOf, failureOf, fork, holding, id, installed, logged, pass, service, settle, states, the, untyped } from "./support.js"
 import { it } from "./watched.js"
 
@@ -19,7 +19,7 @@ it.effect("BEH-BR-282: nobody can change a service for the others, neither who u
   const wraps = Interception.make({ id: "wraps", key: Printer, wrap: (real) => ({ ...real, print: (text) => Effect.map(real.print(text), (x) => `${x}!`) }) })
   const reads = (name: string, seen: Array<string>) => Plugin.define({ id: name, requires: [Printer] }, () => Effect.gen(function* () { seen.push(yield* (yield* Printer).print(name)) }))
   const seen: Array<string> = [], { host } = yield* installed([printer])
-  yield* host.install(reads("bad", seen), { interceptions: [spoils] })
+  yield* host.install(reads("bad", seen), { interceptions: [spoils], onFailure: "report" })
   yield* host.install(reads("good", seen), { interceptions: [wraps] })
   yield* host.install(reads("plain", seen))
   const { plugins } = yield* host.awaitIdle()
@@ -87,10 +87,10 @@ it.effect("BEH-BR-252: a plugin is not idle while work that it has started for a
 it.effect("BEH-BR-023: a realm waits for its own plugins alone, and both waits name what still moves", () => Effect.gen(function* () {
   const { host } = yield* closable(), gate = yield* Deferred.make<void>(), tenant = yield* host.realms.open("tenant", { isolate: [A, B] })
   const slow = (name: string) => Plugin.fromLayer({ id: name, requires: [], provides: [] }, () => Layer.effectDiscard(Deferred.await(gate)))
-  yield* host.install(slow("slow"))
+  yield* host.install(slow("slow"), { onFailure: "report" })
   yield* tenant.install(service("a", A, []))
   expect((yield* tenant.awaitIdle()).plugins).toMatchObject([{ id: "a", state: "active" }])
-  yield* tenant.install(slow("own"))
+  yield* tenant.install(slow("own"), { onFailure: "report" })
   const waits = yield* fork(Effect.all([Effect.flip(host.awaitIdle({ timeout: "1 second", everyRealm: true })), Effect.flip(tenant.awaitIdle({ timeout: "1 second" }))], { concurrency: 2 }))
   yield* pass("1 second")
   const [all, own] = yield* yield* Fiber.join(waits)
@@ -139,17 +139,26 @@ it.effect("BEH-BR-154: what a list is refused for is in the log, and so is a rep
 it.effect("BEH-BR-049: a failed build is an error in the log, but a warning where a rollback answers it", () => Effect.gen(function* () {
   const { layer, lines } = logged(), { host } = yield* installed([service("a", A, [])])
   yield* Effect.gen(function* () {
-    expect(yield* errorOf(host.plugin("a").replace({ ...broken("a"), provides: [A] }, { config: NextConfig.source, rollback: service("a", A, []) }))).toMatchObject({ _tag: "ReplaceRolledBack" })
-    yield* host.install(broken("b"))
+    expect(yield* errorOf(host.plugin("a").replace({ ...broken("a"), provides: [A] }, { configFrom: "source", rollback: service("a", A, []) }))).toMatchObject({ _tag: "ReplaceRolledBack" })
+    yield* host.install(broken("b"), { onFailure: "report" })
     yield* host.awaitIdle()
   }).pipe(Effect.provide(layer))
   expect(warnings(lines, "did not start").map((line) => /ERROR|WARN/i.exec(line)?.[0].toUpperCase())).toEqual(["WARN", "ERROR"])
 }))
 
-it.effect("BEH-BR-058: a configuration in place of a NextConfig is a defect that says how to write it", () => Effect.gen(function* () {
+it.effect("BEH-BR-058: a call that does not say which configuration is a defect that says how to write it", () => Effect.gen(function* () {
   const { host } = yield* closable()
   yield* host.install(tuned, { config: { port: 1 } })
-  expect(failureOf(yield* Effect.exit(Effect.suspend(() => host.plugin("tuned").reconfigure(untyped({ port: 2 })))))).toMatchObject({ message: containing("NextConfig.value(") })
+  const one = host.plugin("tuned"), told = (call: () => Effect.Effect<unknown, unknown>) => Effect.map(Effect.exit(Effect.suspend(call)), failureOf)
+  for (const given of [{ port: 2 }, { drain: 0 }, { configFrom: "current" }]) expect(yield* told(() => one.reconfigure(untyped(given)))).toMatchObject({ message: containing("`{ config: … }` with all of the new one") })
+  const both = { config: { port: 2 }, configFrom: "source" }
+  for (const call of [() => one.reconfigure(untyped(both)), () => one.replace(tuned, untyped(both))]) expect(yield* told(call)).toMatchObject({ message: containing("only one can count") })
+  expect(yield* told(() => one.replace(tuned, untyped({ configFrom: "now" })))).toMatchObject({ message: containing("`configFrom` must be") })
+  // A value may be any word.
+  const word = Plugin.define({ id: "word", config: Schema.Literals(["source", "current"]) }, () => Effect.void)
+  const its = yield* host.install(word, { config: "source" })
+  yield* its.reconfigure({ config: "current" })
+  expect((yield* its.inspect).configFrom).toBe("caller")
 }))
 
 it("BEH-BR-160: a change of an entry is compared with the configuration of its plugin, at any depth", () => {
