@@ -44,7 +44,7 @@ export const makeOperations = ({ configurations, drainTimeout, enter, land, lend
   readonly drainTimeout: Duration.Duration
   readonly land: Builds["land"]
   readonly enter: Builds["enter"]
-  readonly settling: Pick<Settling, "rest">
+  readonly settling: Pick<Settling, "restOfFree">
   /** Runs a wait without the place of the build that the calling fiber is part of, if it is. */
   readonly lending: <A, E>(wait: Effect.Effect<A, E>) => Effect.Effect<A, E>
 }): Operations => {
@@ -294,7 +294,7 @@ export const makeOperations = ({ configurations, drainTimeout, enter, land, lend
     /** The plugin has its outcome; this waits for what comes up after it (BEH-BR-049), unless the run is over. Without a run nothing does. One that waits for a plugin that the caller holds comes up only after the call. */
     const followed = Effect.suspend(() => {
       const running = runOf(r)
-      return running ? settling.rest(() => isOver({ registration: r, running }) ? [] : relyingOn(registry, r), Effect.void) : Effect.void
+      return running ? settling.restOfFree(() => isOver({ registration: r, running }) ? [] : relyingOn(registry, r)) : Effect.void
     })
     /** Without those that still move: they wait for the caller, and what becomes of them shows only after the call. */
     const broken = () => brokenAmong(registry, before).filter((x) => !isUnsettled(registry)(x))

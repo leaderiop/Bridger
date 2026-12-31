@@ -1,8 +1,8 @@
 // What a change breaks beside its own plugin, and what is told of what does not fit (references/core BEH-BR-049, 068, 141, 142, 159, 241, 322).
 import { describe, expect } from "@effect/vitest"
-import { Context, Effect, Layer, Option, Result, Schema } from "effect"
+import { Context, Deferred, Effect, Fiber, Layer, Option, Result, Schema } from "effect"
 import { Bridger, Contract, ContributionRegistry, Event, Interception, Manifest, Plugin, type DesiredPlugin } from "../src/index.js"
-import { A, B, C, audit, containing, errorOf, failureOf, id, installed, logged, next, pass, problemOf, service, states, untyped } from "./support.js"
+import { A, B, C, audit, containing, errorOf, failureOf, id, installed, logged, next, pass, problemOf, service, settle, states, untyped } from "./support.js"
 import { it } from "./watched.js"
 
 /** Provides `A`; what needs it can tell the versions apart. */
@@ -65,6 +65,28 @@ describe("BEH-BR-049: a rollback", () => {
     const { host } = yield* installed([provider("1"), once])
     expect(yield* errorOf(host.plugin("a").replace(provider("2"), { ...same, rollback: provider("1") }))).toMatchObject({ rollback: { state: "failed", message: containing("plugin once, which ran before, failed: only once") } })
     expect([builds, yield* one(host, "a")]).toEqual([3, "active"])
+  }))
+})
+
+describe("BEH-BR-049: the wait of a `replace` with a rollback", () => {
+  const D = untyped<Context.Key<A, string>>(Context.Service<A, string>("test/D"))
+  it.effect.each([false, true])("goes on for one that is still on its way, also while the caller holds up another: %s", (isHeldUp) => Effect.gen(function* () {
+    const until = yield* Deferred.make<void>(), go = yield* Deferred.make<void>()
+    // Fails with the second version, and takes its time for that.
+    const slow: Plugin.Any = Plugin.fromLayer({ id: "slow", requires: [A], provides: [D] as const }, () => Layer.effect(D, Effect.flatMap(A, (a) => a === "1" ? Effect.succeed(a) : Effect.andThen(Deferred.await(until), Effect.fail("not with 2")))))
+    const { host } = yield* installed([provider("1"), service("held", B, []), service("both", C, [A, B]), slow])
+    const calling = yield* Effect.forkChild(host.use(B, () => Effect.andThen(Deferred.await(go), errorOf(host.plugin("a").replace(provider("2"), { ...same, rollback: provider("1") })))))
+    yield* settle
+    // `both` stops with `held`, which drains for the caller: it comes up only after the call.
+    if (isHeldUp) yield* Effect.forkChild(host.plugin("held").restart({ drain: "forever", onFailure: "report" }))
+    yield* settle
+    yield* Deferred.succeed(go, undefined)
+    yield* settle
+    expect([calling.pollUnsafe(), yield* one(host, "slow")]).toEqual([undefined, "starting"])
+    yield* Deferred.succeed(until, undefined)
+    expect(yield* Fiber.join(calling)).toMatchObject({ _tag: "ReplaceRolledBack", failure: { broke: [{ id: "slow", state: "failed" }] }, rollback: { state: "restored" } })
+    yield* host.awaitIdle()
+    expect(states(yield* host.snapshot)).toEqual({ a: "active", held: "active", both: "active", slow: "active" })
   }))
 })
 
