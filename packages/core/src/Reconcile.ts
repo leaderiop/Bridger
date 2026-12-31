@@ -1,5 +1,5 @@
 // Making the plugins of a realm match a list (references/core behaviour 18): what has to be done, in which order, and doing it. Reads the registrations; changes them only by the operations it is given.
-import { Cause, Deferred, type Duration, Effect, Equal, Exit, Option, type Stream, SubscriptionRef } from "effect"
+import { Cause, Deferred, type Duration, Effect, Equal, Exit, Option, Result, SubscriptionRef } from "effect"
 import type { Origin } from "./Attribution.js"
 import { heldHere } from "./CodeContext.js"
 import { ownOf } from "./Configuration.js"
@@ -16,7 +16,7 @@ import { ordered, reachable, waitsAmong } from "./internal/ordered.js"
 import { notOneOf, unknownName, type Names } from "./internal/options.js"
 import { present } from "./internal/present.js"
 import { isLeaving, verdictOn, type Asked } from "./Legality.js"
-import { brokenAmong, inactiveIn, isAsListed, isUnsettled, runningWith, withMembers } from "./Observation.js"
+import { brokenAmong, inactiveAmong, inactiveIn, isAsListed, isUnsettled, runningWith, standingOf, withThoseAfter, type Named } from "./Observation.js"
 import type { Operations } from "./Operations.js"
 import { done, type Ask, type ListCall, type Oversight } from "./Oversight.js"
 import * as Plugin from "./Plugin.js"
@@ -25,6 +25,7 @@ import { keyOf, type Realm } from "./Realm.js"
 import { configOf, isSameConfig, nameOf, OFF, pendingOf, turnedOffBy, type Own, type Registration } from "./Registration.js"
 import { checkAgain, checkInstall, childrenOf, closesAfter, familyOf, find, inactiveOf, isClosing, isInstalled, isRequiredBy, missing, type Defined, type Registry, admitting } from "./Resolver.js"
 import type { Revisions } from "./Revisions.js"
+import type { Settling } from "./Settling.js"
 import type { PluginId } from "./Snapshot.js"
 import { identified } from "./Telemetry.js"
 
@@ -329,14 +330,7 @@ export interface Hosting {
   /** `find` is asked again until the operation is decided. */
   readonly operate: (ask: Ask, request: Asked, find: () => Registration | undefined, target: PluginId, options?: StopOptions) => Effect.Effect<unknown, OperationError>
   readonly revive: Operations["revive"]
-  /** Ends when none of them changes by itself any more. */
-  readonly settled: (ids: ReadonlyArray<PluginId>) => Effect.Effect<unknown, HostClosed | WouldDeadlock>
-  /** The same for those that can do so while the caller holds what it holds. */
-  readonly settledButHeld: (ids: ReadonlyArray<PluginId>) => Effect.Effect<unknown, HostClosed>
-  /** Those that do not run, once none of them changes by itself any more, or why it did not wait for that. */
-  readonly atRest: (ids: ReadonlyArray<PluginId>, timeout: Duration.Input | undefined) => Effect.Effect<Pick<ListNotApplied, "inactive" | "waited">, HostClosed>
-  /** Fails once one of those that `ids` gives waits for the caller. Else it does not end. */
-  readonly stuckOn: (ids: Stream.Stream<ReadonlyArray<PluginId>>) => Effect.Effect<never, WouldDeadlock>
+  readonly settling: Settling
   /** Whether the configuration fits a plugin that is not there yet. */
   readonly fits: (def: Plugin.Installable, realm: Realm, config: Own) => Effect.Effect<void, ConfigInvalid>
   /** What the refusal list has against its start. */
@@ -383,7 +377,7 @@ interface Turns {
   readonly awaited: SubscriptionRef.SubscriptionRef<ReadonlyArray<PluginId>>
 }
 /** `reconcile` of a realm, but for the place of a build that calls it. */
-export const makeReconcile = ({ atRest, between, byList, fits, install, operate, refusal, registry, revive, settled, settledButHeld, stuckOn, tell }: Hosting) => {
+export const makeReconcile = ({ between, byList, fits, install, operate, refusal, registry, revive, settling, tell }: Hosting) => {
   /** One list of a realm at a time: two would each act on what the other is changing. Other realms do not wait for a call, or an approval, that holds this one up. */
   const turns = new WeakMap<Realm, Turns>()
   const turnsOf = (realm: Realm) => Effect.suspend(() => {
@@ -402,7 +396,7 @@ export const makeReconcile = ({ atRest, between, byList, fits, install, operate,
     let before = turn.last
     // Also those before it: one that gives up its wait lets nobody pass them.
     turn.last = Effect.suspend(() => Effect.andThen(before, ended))
-    return Effect.flatMap(waits(Effect.raceFirst(before, stuckOn(SubscriptionRef.changes(turn.awaited)))), () => {
+    return Effect.flatMap(waits(Effect.raceFirst(before, settling.stuckOn(SubscriptionRef.changes(turn.awaited)))), () => {
       before = Effect.void // else each would keep all that ever were
       return list
     })
@@ -510,13 +504,13 @@ export const makeReconcile = ({ atRest, between, byList, fits, install, operate,
     const stuck = yield* heldAgainst(found)
     if (stuck) return yield* new WouldDeadlock(stuck)
     const { affected, ranBefore } = yield* between(() => Effect.sync(() => ({ affected: affectedBy(found, watched), ranBefore: [...registry.plugins.values()].filter(({ status }) => status.state === "active") })))
-    const applied: Array<Applied> = [], listed = () => watched.flatMap((x) => { const r = find(registry, x); return r ? withMembers(registry, r) : [] })
+    const applied: Array<Applied> = []
     const giveUp = Effect.fnUntraced(function* (failed: ApplyRolledBack["failed"], halfDone: PartialApply["notUndone"] = []) {
       const hasFailed = ({ status }: Registration) => status.state === "failed", failedOnes = brokenAmong(registry, affected.all).filter(hasFailed)
       const { notUndone, undone } = yield* takeBack(list, applied, domain, limits), left = [...halfDone, ...notUndone]
       // Whoever goes on after the failure finds what ran before running again. A closing host brings nobody back.
       const back = [...applied.map(({ target }) => target), ...ranBefore.map(nameOf)]
-      const rest = Effect.ignore(awaiting(domain.realm, back)(settledButHeld(back))), last = applied.at(-1)
+      const rest = Effect.ignore(awaiting(domain.realm, back)(settling.restOfFree(() => standingOf(registry, back)))), last = applied.at(-1)
       yield* rest
       if (last && failedOnes.length > 0) {
         yield* Effect.andThen(revive(list.undoing(last.made), failedOnes), rest)
@@ -541,11 +535,17 @@ export const makeReconcile = ({ atRest, between, byList, fits, install, operate,
       return yield* giveUp([{ ...target, reason }], isHalfDone(reason) ? [{ ...target, action: action.do, reason }] : [])
     }
     const awaited = [...watched, ...affected.others.map(nameOf)]
-    const rest = awaiting(domain.realm, awaited)(timeout === undefined ? settled(awaited) : Effect.timeoutOption(settled(awaited), timeout))
-    const lost = yield* Effect.flip(Effect.andThen(rest, list.mayGoOn)).pipe(Effect.option), last = applied.at(-1)
-    if (Option.isSome(lost)) return yield* last ? giveUp([{ ...(lost.value._tag === "WouldDeadlock" ? { id: lost.value.id, realm: lost.value.realm } : last.target), reason: lost.value }]) : lost.value
-    const failed = yield* between(() => Effect.sync(() => [...new Set([...listed().filter((r) => !isAsListed(r)), ...affected.broken()])].map((r) => ({ ...nameOf(r), reason: whyNotIn(registry, timeout !== undefined)(r) }))))
-    if (failed.length > 0) return yield* giveUp(failed)
+    const down = Effect.sync(() => [...new Set([...standingOf(registry, watched).filter((r) => !isAsListed(r)), ...affected.broken()])].map((r) => ({ ...nameOf(r), reason: whyNotIn(registry, timeout !== undefined)(r) })))
+    const rest = awaiting(domain.realm, awaited)(settling.rest(() => standingOf(registry, awaited), down, timeout)), last = applied.at(-1)
+    const end = yield* Effect.result(Effect.tap(rest, ({ waited }) => waited === "deadlock" ? Effect.void : list.mayGoOn))
+    if (Result.isFailure(end)) return yield* last ? giveUp([{ ...last.target, reason: end.failure }]) : end.failure
+    switch (end.success.waited) {
+      case "deadlock": {
+        const { stuck } = end.success, reason = new WouldDeadlock(stuck)
+        return yield* last ? giveUp([{ ...stuck, reason }]) : reason
+      }
+      case "settled": case "timeout": if (end.success.told.length > 0) return yield* giveUp(end.success.told)
+    }
     const report = reportOf(found)
     for (const { action, target } of applied) report[LISTS[action.do]].push(target)
     return report
@@ -583,7 +583,8 @@ export const makeReconcile = ({ atRest, between, byList, fits, install, operate,
       switch (onFailure) {
         case "report": return unlessInPlace(Effect.map(carriedOut, ({ report }) => report))
         case "fail": return unlessInPlace(Effect.flatMap(carriedOut, ({ affected, report }) => Effect.gen(function* () {
-          const { inactive, waited } = yield* atRest([...report.expectedActive, ...affected.others.map(nameOf)], timeout), others = new Set(affected.others.map((r) => keyOf(nameOf(r))))
+          const named = [...report.expectedActive, ...affected.others.map(nameOf)].map((id): Named => ({ id, find: () => find(registry, id) }))
+          const { told: inactive, waited } = yield* settling.rest(() => withThoseAfter(registry, named), Effect.sync(() => inactiveAmong(registry, named, false)), timeout), others = new Set(affected.others.map((r) => keyOf(nameOf(r))))
           const broken = yield* between(() => Effect.sync(() => affected.broken().flatMap((r) => inactiveOf(registry, r) ?? [])))
           const down = [...inactive.filter((x) => !others.has(keyOf(x))), ...broken]
           return report.rejected.length + down.length === 0 ? report : yield* new ListNotApplied({ list: scope, realm: realm.id, report, inactive: down, waited })

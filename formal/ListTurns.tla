@@ -2,7 +2,7 @@
 (***************************************************************************)
 (* Lists of one realm that take turns while their callers hold plugins     *)
 (* (packages/core/src/Reconcile.ts: inTurn, awaiting, heldAgainst,         *)
-(* applyWhole; Host.ts: stuckOn). A plugin that a caller holds closes only *)
+(* applyWhole; Settling.ts: stuckOn). A plugin that a caller holds closes only *)
 (* once that caller lets go, which it does only after its call has ended.  *)
 (* Mutant leaves out one guard; "none" is what the code does.              *)
 (***************************************************************************)
