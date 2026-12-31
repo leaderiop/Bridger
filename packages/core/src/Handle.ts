@@ -14,7 +14,7 @@ export const TIMEOUT: Names<{ readonly timeout?: Duration.Input }> = { timeout: 
 export interface ActiveOptions {
   readonly timeout?: Duration.Input
   /**
-   * Fails also when one of those that need them does not run, but for what somebody turned off or what sleeps. The call waits for these in any case: a `replace`, a `restart`
+   * Fails also when one of those that need them does not run, but for what somebody turned off or what sleeps. The call waits for these in any case, but without this not for one that waits for the caller: a `replace`, a `restart`
    * or a `reconfigure` stops them too, and each starts again only once its provider is up. Default: false.
    */
   readonly dependents?: boolean

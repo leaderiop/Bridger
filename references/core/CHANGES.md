@@ -629,6 +629,8 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/behaviors/05-activation.md`
 
+- 0.26 (2026-12-28): BEH-BR-037 a failed interception fails the activation (CCR-BR-068)
+- 0.25 (2026-12-28): BEH-BR-036 which of Effect's References survive (CCR-BR-065)
 - 0.24 (2026-12-28): Source: children exist (CCR-BR-063)
 - 0.23 (2026-12-28): BEH-BR-036 the current span survives too (CCR-BR-055)
 - 0.22 (2026-12-28): Any operation makes a build stale (CCR-BR-050)
