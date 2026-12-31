@@ -60,16 +60,18 @@ tlc pair pair.cfg 1 &
   for m in blind-queue no-refusal no-look-ahead; do mutant "$m" turns-two.cfg; tlc "$m" "$out/$m.cfg" 1; done
   module=BuildWork; tlc build-work build-work.cfg 1 -coverage 1
   for m in unknown-jobs forgets-inner; do mutant "$m" build-work.cfg; tlc "$m" "$out/$m.cfg" 1; done
+  module=RealmRetire; tlc retire retire.cfg 1 -coverage 1
+  for m in one-look from-outside early-find unseen-caller blind-end by-name reopens still-lent; do mutant "$m" retire.cfg; tlc "$m" "$out/$m.cfg" 1; done
 ) &
 wait
 
-for case in pair chain diamond liveness family used nested family-liveness deaths family-deaths deaths-liveness endless turns turns-two build-work; do passes "$case"; done
+for case in pair chain diamond liveness family used nested family-liveness deaths family-deaths deaths-liveness endless turns turns-two build-work retire; do passes "$case"; done
 # In neither of the two that count them.
 idle() { grep -E '^<[A-Za-z]+ line .*>: 0:0$' "$out/$1.log" | cut -d' ' -f1 | sort -u; }
 never="$(comm -12 <(idle used) <(idle family-deaths))"
 for case in used family-deaths; do grep -qE '^<Take line .*>: [0-9]+:[1-9]' "$out/$case.log" || bad "$case" "TLC did not say which actions were taken"; done
 [ -z "$never" ] || bad used "actions that never happen: $never"
-for case in turns-two build-work; do [ -z "$(idle "$case")" ] || bad "$case" "actions that never happen: $(idle "$case")"; done
+for case in turns-two build-work retire; do [ -z "$(idle "$case")" ] || bad "$case" "actions that never happen: $(idle "$case")"; done
 breaks no-leases "Invariant NoCloseUnderLease is violated"
 breaks early-release "Invariant NoCloseUnderLease is violated"
 breaks no-dependents "Invariant DependentsCloseFirst is violated"
@@ -88,5 +90,13 @@ breaks no-refusal "Temporal properties were violated"
 breaks no-look-ahead "Invariant WholeSeesItself is violated"
 breaks unknown-jobs "Invariant JobsHaveWhatTheyUse is violated"
 breaks forgets-inner "Invariant JobsHaveWhatTheyUse is violated"
+breaks one-look "Action property NothingNew is violated"
+breaks from-outside "Action property NothingNew is violated"
+breaks early-find "Action property NothingMissed is violated"
+breaks unseen-caller "Invariant CallerSeenFirst is violated"
+breaks blind-end "Invariant GoneIsEmpty is violated"
+breaks by-name "Action property OwnRealmOnly is violated"
+breaks reopens "Action property NeverOpensAgain is violated"
+breaks still-lent "Temporal properties were violated"
 echo "formal: $fail failure(s)"
 exit $((fail > 0))
