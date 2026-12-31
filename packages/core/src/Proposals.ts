@@ -7,7 +7,7 @@ import type { ContractVersion, LocalMember, MethodSpec } from "./Contract.js"
 import type { ContractReader, ContractRegistry, ImplementationEntry } from "./ContributionRegistry.js"
 import { LeaseTimeout, ProposalsFailed, type ProposalFailure } from "./Errors.js"
 import { HostLink } from "./HostLink.js"
-import { contributors, readers } from "./internal/contributors.js"
+import { readers, type Participant } from "./internal/contributors.js"
 import { isPositiveFinite } from "./internal/duration.js"
 import { isCount } from "./internal/isCount.js"
 import { withNames, type Names } from "./internal/options.js"
@@ -141,6 +141,9 @@ const awake = (registry: string, realm: string, limit: Duration.Duration): Effec
 
 const isOf = ({ id, realm }: PluginId) => ({ owner }: Pick<ImplementationEntry<unknown>, "owner">): boolean => owner?.id === id && owner.realm === realm
 
+/** The registry has a contract, so each of its entries says of which version it is. */
+const isImplementation = (one: Participant): one is Participant<ImplementationEntry<unknown>> => "version" in one.entry
+
 type Asked<A> = ContractReader<A> | ContractRegistry<A>
 /** Runs `effect` with a deadline that is `within` from now, unless the caller has an earlier one. */
 const endingWithin = <A, E, R>(within: Duration.Input | undefined, effect: Effect.Effect<A, E, R>): Effect.Effect<A, E, R> => {
@@ -152,7 +155,7 @@ const endingWithin = <A, E, R>(within: Duration.Input | undefined, effect: Effec
 /** What everybody answers, and who does not: what `collect` and `decide` have in common. */
 const gather = <A, K extends keyof A & string>(from: Asked<A>, method: K, payload: PayloadOf<A[K]>, { concurrency = 8, deadline, required = [], requiredFrom = [], timeout }: AskOptions): Effect.Effect<Collected<SuccessOf<A[K]>>> => Effect.suspend(() => endingWithin(deadline, Effect.gen(function* () {
   // Of one realm from here on: each participant is asked in a fiber that runs for that one.
-  const registry = "forRealm" in from ? from.forRealm(yield* callingRealm) : from, { realm, registry: asked } = present(readers.get(registry), "the registry of a reader")
+  const registry = "forRealm" in from ? from.forRealm(yield* callingRealm) : from, inside = present(readers.get(registry), "the registry of a reader"), asked = inside.registry, realm = yield* inside.realm
   const { contract, name } = registry, spec = contract.descriptor.proposal && Object.hasOwn(contract.methods, method) ? contract.methods[method] : undefined
   if (!gives<SuccessOf<A[K]>>(spec)) throw new Error(`proposals: registry ${name} has no proposal contract with a method ${method}`)
   if (!isPositiveFinite(timeout)) throw new Error("proposals: timeout must be a positive finite duration")
@@ -174,27 +177,24 @@ const gather = <A, K extends keyof A & string>(from: Asked<A>, method: K, payloa
     return yield* Effect.match(Effect.catchDefect(Effect.flatten(sent(spec.success, said)), Effect.fail), { onFailure: () => failed("invalid"), onSuccess: (value): Answer => ({ value }) })
   }).pipe(Effect.catchCause((cause) => Effect.succeed(failed(Cause.hasFails(cause) ? "failed" : "defect", Cause.squash(cause)))))
 
-  /** Whether the entry is still the one that the view showed: another may have come under its id. */
-  const isStill = (entry: ImplementationEntry<A>) => Effect.map(registry.view, ({ entries }) => entries.some(({ id, value, version }) => id === entry.id && value === entry.value && version === entry.version))
-  const ask = (entry: ImplementationEntry<A>): Effect.Effect<Answer> => Effect.uninterruptibleMask((restore) => Effect.gen(function* () {
+  const ask = ({ actsFor, isStill, use }: Participant): Effect.Effect<Answer> => Effect.uninterruptibleMask((restore) => Effect.gen(function* () {
     const left = yield* withinDeadline(yield* Annotation.current, timeout)
     if (left === "past") return failed("timeout")
-    const asking = registry.use(entry.id, (value) => Effect.flatMap(isStill(entry), (isSame) => isSame ? answerOf(value) : Effect.succeed(failed("withdrawn"))), { timeout })
     // A fiber of its own, which was never given what the caller has.
-    const fiber = yield* Effect.forkDetach(runAs({ kind: "participant", owner: contributors.get(entry) })(Effect.provideService(asking, Collecting, new Set([...collecting, asked]))))
+    const fiber = yield* Effect.forkDetach(runAs({ kind: "participant", owner: actsFor })(Effect.provideService(use(answerOf, { timeout }), Collecting, new Set([...collecting, asked]))))
     const end = yield* restore(Effect.timeoutOption(Fiber.await(fiber), Duration.sum(Duration.millis(left), GRACE))).pipe(
       Effect.onInterrupt(() => Effect.andThen(Effect.forkDetach(Fiber.interrupt(fiber)), Effect.timeoutOption(Fiber.await(fiber), GRACE))))
     if (Option.isNone(end)) return failed("timeout")
     if (Exit.isSuccess(end.value)) return end.value.value
     if (Cause.squash(end.value.cause) instanceof LeaseTimeout) return failed("timeout")
     // It was taken back, or it has ended its own fiber.
-    return failed((yield* isStill(entry)) ? "defect" : "withdrawn")
+    return failed(isStill() ? "defect" : "withdrawn")
   }))
 
   const waits = yield* withinDeadline(yield* Annotation.current, timeout)
   if (waits !== "past") yield* awake(name, realm, Duration.millis(waits))
-  const vetoes = yield* declaredVetoes(name, realm), { entries } = yield* registry.view
-  const answers = yield* Effect.forEach(entries, (entry) => Effect.map(ask(entry), (answer) => ({ entry, answer })), { concurrency })
+  const vetoes = yield* declaredVetoes(name, realm), participants = (yield* inside.participants).filter(isImplementation), entries = participants.map(({ entry }) => entry)
+  const answers = yield* Effect.forEach(participants, (one) => Effect.map(ask(one), (answer) => ({ entry: one.entry, answer })), { concurrency })
   // Of the plugin that declares it: that another has an entry of the same id does not make up for it.
   const lacking = vetoes.filter(({ id, owner }) => !entries.some((entry) => entry.id === id && isOf(owner)(entry)))
   const failures: ReadonlyArray<ProposalFailure> = [

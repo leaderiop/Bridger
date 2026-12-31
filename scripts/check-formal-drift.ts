@@ -22,6 +22,13 @@ const tokensOf = (node: ts.Node): Array<string> => {
   const children = node.getChildren()
   return children.length === 0 ? [node.getText()] : children.flatMap(tokensOf)
 }
+/** By its text: the models name many functions of one file. */
+const parsed = new Map<string, ts.SourceFile>()
+const parse = (source: string): ts.SourceFile => {
+  const known = parsed.get(source) ?? ts.createSourceFile("source.ts", source, ts.ScriptTarget.Latest, true)
+  parsed.set(source, known)
+  return known
+}
 /** Every declaration of that name in a file, without comments and layout; "" when there is none. */
 export const codeOf = (source: string, name: string): string => {
   const found: Array<string> = []
@@ -30,7 +37,7 @@ export const codeOf = (source: string, name: string): string => {
       && node.name && ts.isIdentifier(node.name) && node.name.text === name) found.push(tokensOf(node).join(" "))
     ts.forEachChild(node, visit)
   }
-  visit(ts.createSourceFile("source.ts", source, ts.ScriptTarget.Latest, true))
+  visit(parse(source))
   return found.join("\n")
 }
 

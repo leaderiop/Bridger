@@ -23,6 +23,9 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `kit/README.md`
 
+- 0.34 (2026-12-29): CCR-KT-031 registered (CCR-KT-031)
+- 0.33 (2026-12-29): CCR-KT-030 registered (CCR-KT-030)
+- 0.32 (2026-12-29): CCR-KT-029 registered (CCR-KT-029)
 - 0.31 (2026-12-29): CCR-KT-028 registered; `implementation: absent`: `packages/kit` is removed (CCR-KT-028)
 - 0.30 (2026-12-29): `implementation: partial`: `packages/kit` exists (CCR-KT-027)
 - 0.29 (2026-12-29): CCR-KT-027 registered; `definePlugin` is implemented (coupling answer to core CCR-BR-109 to CCR-BR-116) (CCR-BR-115)
