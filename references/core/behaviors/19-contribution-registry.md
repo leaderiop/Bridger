@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-BEH-19                                               |
-> | Revision       | 0.33                                                        |
+> | Revision       | 0.34                                                        |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.33 (2026-12-30): BEH-BR-168: what a `Broker` can send; BEH-BR-238: the points of a service have a type that a package can name (CCR-BR-162)<br>0.32 (2026-12-30): BEH-BR-161: one name in one realm; BEH-BR-168: a required extension (CCR-BR-160)<br>0.31 (2026-12-30): BEH-BR-163: a realm arranges, and an entry keeps the place that its manifest gives; BEH-BR-168: a broker chooses by the realm; the owner calls its service as it is extended (CCR-BR-159)<br>0.30 (2026-12-30): BEH-BR-168: a broker takes a point, and what it does not cover is said; limits of an extension (CCR-BR-158)<br>0.29 (2026-12-30): BEH-BR-163: what is said of an arrangement; BEH-BR-165: an entry moves itself; BEH-BR-168: `open` (CCR-BR-157)<br>0.28 (2026-12-30): BEH-BR-163: `schema`, and an arrangement by the application; BEH-BR-165: `before` and `after`; BEH-BR-168: `Extensible.opening`, and sleeping contributors come first (CCR-BR-156)<br>0.27 (2026-12-30): BEH-BR-163: `arrange`; BEH-BR-168: a call fails only with what its service declares (CCR-BR-155)<br>0.26 (2026-12-30): BEH-BR-168: a defect of an extension is logged with its name (CCR-BR-154)<br>0.25 (2026-12-30): decisions with `Proposals.decide` in place of hook points (CCR-BR-148)<br>0.24 (2026-12-30): BEH-BR-168: an extension of a service with a contract is checked (CCR-BR-143)<br>0.23 (2026-12-29): BEH-BR-168: `Extensible` (CCR-BR-137)<br>0.22 (2026-12-29): BEH-BR-162, 163, 165, 168: a registry per realm; `forRealm` (CCR-BR-134)<br>0.21 (2026-12-29): BEH-BR-168: when to take a broker and when a `Selector` (CCR-BR-116)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-19) |
+> | Change History | 0.34 (2026-12-31): BEH-BR-168: the same, also for an implementation; a stream that comes back to itself (CCR-BR-180)<br>0.33 (2026-12-30): BEH-BR-168: what a `Broker` can send; BEH-BR-238: the points of a service have a type that a package can name (CCR-BR-162)<br>0.32 (2026-12-30): BEH-BR-161: one name in one realm; BEH-BR-168: a required extension (CCR-BR-160)<br>0.31 (2026-12-30): BEH-BR-163: a realm arranges, and an entry keeps the place that its manifest gives; BEH-BR-168: a broker chooses by the realm; the owner calls its service as it is extended (CCR-BR-159)<br>0.30 (2026-12-30): BEH-BR-168: a broker takes a point, and what it does not cover is said; limits of an extension (CCR-BR-158)<br>0.29 (2026-12-30): BEH-BR-163: what is said of an arrangement; BEH-BR-165: an entry moves itself; BEH-BR-168: `open` (CCR-BR-157)<br>0.28 (2026-12-30): BEH-BR-163: `schema`, and an arrangement by the application; BEH-BR-165: `before` and `after`; BEH-BR-168: `Extensible.opening`, and sleeping contributors come first (CCR-BR-156)<br>0.27 (2026-12-30): BEH-BR-163: `arrange`; BEH-BR-168: a call fails only with what its service declares (CCR-BR-155)<br>0.26 (2026-12-30): BEH-BR-168: a defect of an extension is logged with its name (CCR-BR-154)<br>0.25 (2026-12-30): decisions with `Proposals.decide` in place of hook points (CCR-BR-148)<br>0.24 (2026-12-30): BEH-BR-168: an extension of a service with a contract is checked (CCR-BR-143)<br>0.23 (2026-12-29): BEH-BR-168: `Extensible` (CCR-BR-137)<br>0.22 (2026-12-29): BEH-BR-162, 163, 165, 168: a registry per realm; `forRealm` (CCR-BR-134)<br>0.21 (2026-12-29): BEH-BR-168: when to take a broker and when a `Selector` (CCR-BR-116)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-19) |
 
 ---
 
@@ -27,7 +27,7 @@ namespace and its rules. This file owns BEH-BR-161–168 and uses all eight.
 
 Source: `packages/core/src/ContributionRegistry.ts`, on the leases of
 `packages/core/src/Lease.ts`, `packages/core/src/Broker.ts`, and
-`packages/core/src/Extensible.ts`. The
+`packages/core/src/Extensible.ts`, which share `packages/core/src/internal/memberCall.ts`. The
 event bus keeps its listeners itself
 ([16 — Event Bus](./16-event-bus.md), BEH-BR-140; CCR-BR-061); `Generation`, the second helper, is in
 [20 — Generation](./20-generation.md).
@@ -678,6 +678,8 @@ REQUIREMENT: A member of a contribution that is not a function MUST be a
              defect naming the broker and the member, as is one that returns
              no `Effect`, or no `Stream` where the method is declared
              `stream`. The lease of a stream MUST last until it has ended.
+             A defect of an implementation MUST be logged as one of an
+             extension is (below; CCR-BR-180).
 ```
 
 **Settled here (CCR-BR-105).** (1) A stream is held until it has ended, with
@@ -751,7 +753,12 @@ REQUIREMENT: A defect of an extension MUST reach the caller as it is, and MUST
              be logged as a warning that names the registry, the extension,
              its plugin when it has one, and the member. One that came to the
              extension out of `next` is not its own and MUST NOT be laid to
-             it (CCR-BR-154).
+             it (CCR-BR-154). When calls are nested, through extensions of
+             other services or listeners of events (16, BEH-BR-142), it MUST
+             be logged once in each outermost call, for the innermost whose
+             work it leaves, also when somebody on its way catches it and
+             dies with it again. That an extension had to go MUST NOT be
+             laid to anybody (CCR-BR-180).
 ```
 
 ```
@@ -835,8 +842,8 @@ REQUIREMENT: When a call of a `Broker` finds implementations and none that has t
 REQUIREMENT: With `stepTimeout`, an extension that has taken longer than that in one call,
              for itself and not inside `next`, MUST be interrupted, and the call MUST
              end with a defect of that extension. An extension, or an implementation of a
-             `Broker`, that comes back to itself without an end MUST end with a defect
-             that names it (CCR-BR-158).
+             `Broker`, that comes back to itself without an end, also in a stream, MUST end
+             with a defect that names it (CCR-BR-158, CCR-BR-180).
 ```
 
 ```

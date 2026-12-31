@@ -1,17 +1,16 @@
 // One service that other plugins extend, because its owner lets them (references/core BEH-BR-168; ADR-BR-056).
-import { Cause, Context, Duration, Effect, Exit, Option, type Scope, Stream } from "effect"
+import { Context, Duration, Effect, Option, type Scope, Stream } from "effect"
 import { extended, extensionMismatch, providedBy, referenceProblem, type Contract, type ContractClaim, type Members } from "./Contract.js"
 import * as ContributionRegistry from "./ContributionRegistry.js"
 import { IncompatibleContract, type DuplicateContribution } from "./Errors.js"
 import { extendableOf, isService, runningAs, viewOf, type AnyStream, type Method, type Work } from "./internal/members.js"
 import { MandatoryInterception } from "./Interception.js"
+import { nobodys } from "./internal/blame.js"
 import { addressed, type Addressed, type Declaring } from "./internal/addressed.js"
 import { contributorsUp } from "./internal/contributorsUp.js"
-import { messagesOf } from "./Lifecycle.js"
 import { ActivePlugin, nameOf } from "./Registration.js"
-import { identified } from "./Telemetry.js"
 import { isPositiveFinite } from "./internal/duration.js"
-import { isEndless, nested } from "./internal/nested.js"
+import { effectFrom, memberCalls, streamFrom } from "./internal/memberCall.js"
 import { ownTime } from "./internal/ownTime.js"
 import { extensionsOf } from "./internal/pointName.js"
 import type { ByMember, Runs } from "./internal/work.js"
@@ -132,64 +131,33 @@ const opened = Effect.fnUntraced(function*<I, S>(key: Context.Key<I, S>, { requi
     if (missing.length > 0) throw new Error(`extensible ${name}: ${member} needs the extension ${missing.join(", ")}, which is not there`)
     return entries.filter(({ value }) => stepOf(value, member) !== undefined)
   })
-  /** The caller gets a defect of an extension as if it were one of the service: the log says whose it is. */
-  /** A call without an end is told of once, and not at each level of it. */
-  const toldOf = new WeakSet<object>()
-  const watched = ({ id, owner }: Extending, member: string) => {
-    const passedOn = new Set<unknown>(), defectsOf = (cause: Cause.Cause<unknown>) => cause.reasons.filter(Cause.isDieReason)
-    return {
-      /** For what comes out of `next`: that is not its own. */
-      ofNext: (cause: Cause.Cause<unknown>) => Effect.sync(() => { for (const { defect } of defectsOf(cause)) passedOn.add(defect) }),
-      ofStep: (cause: Cause.Cause<unknown>) => Effect.suspend(() => {
-        const own = defectsOf(cause).filter(({ defect }) => !passedOn.has(defect) && !(isEndless(defect) && toldOf.has(defect)))
-        for (const { defect } of own) if (isEndless(defect)) toldOf.add(defect)
-        if (own.length === 0) return Effect.void
-        const log = Effect.logWarning(`Bridger: extension ${id} of ${name}${owner ? `, from plugin ${owner.id},` : ""} failed in ${member}: ${messagesOf(Exit.failCause(Cause.fromReasons(own))).join("; ")}`, cause)
-        return owner ? identified(owner)(log) : log
-      })
-    }
-  }
-  const effect = (made: unknown, who: string): Work => {
-    if (!Effect.isEffect(made)) throw new Error(`extensible ${name}: ${who} returned no Effect`)
-    return made
-  }
-  const stream = (made: unknown, who: string): AnyStream => {
-    if (!Stream.isStream(made)) throw new Error(`extensible ${name}: ${who} returned no Stream`)
-    return made
-  }
+  const calls = memberCalls(registry, {
+    service: `extensible ${name}`, contribution: (id) => `extension ${id} of ${name}`,
+    endless: (id, member) => `in ${id}, ${member} calls itself through the service, without an end: call \`next\` for the member as it was`
+  })
 
   /** `last` behind these extensions, the first of them outermost. `shown` makes of it what an extension gets as its `next`. */
   const effects = (member: string, [first, ...rest]: ReadonlyArray<Extending>, last: Run<Work>, shown: (run: Run<Work>) => unknown): Run<Work> => {
     if (first === undefined) return last
-    const { id } = first, inside = effects(member, rest, last, shown)
-    return (...args) => Effect.suspend(() => {
-      // What the extension answers comes as a value, a failure too: any error beside that is one of the registry.
-      const answered = registry.use(id, (extension) => {
-        const step = stepOf(extension, member), { ofNext, ofStep } = watched(first, member)
-        if (!step) return Effect.result(inside(...args))
-        const running = (away: <A, E, R>(other: Effect.Effect<A, E, R>) => Effect.Effect<A, E, R>) =>
-          Effect.suspend(() => effect(step(shown((...given) => away(Effect.tapCause(inside(...given), ofNext))), ...args), `${member} of ${id}`))
-        const ran = limit ? ownTime(limit, () => new Error(`it took more than ${Duration.format(limit)} for itself`), running) : running((other) => other)
-        return Effect.result(Effect.tapCause(nested(`${registry.name} ${id}`, () => `${member} calls itself through the service, without an end: call \`next\` for the member as it was`)(ran), ofStep))
-      })
-      return Effect.matchEffect(answered, {
-        onFailure: (error) => error._tag === "ContributionUnavailable" ? inside(...args) : Effect.die(error),
-        onSuccess: Effect.fromResult
-      })
-    })
+    const inside = effects(member, rest, last, shown)
+    return (...args) => Effect.suspend(() => Effect.matchEffect(calls.effect(first, member, (extension, passedOn) => {
+      const step = stepOf(extension, member), behind = (...given: ReadonlyArray<unknown>) => Effect.tapCause(inside(...given), passedOn)
+      if (!step) return behind(...args)
+      if (!limit) return step(shown(behind), ...args)
+      return ownTime(limit, () => new Error(`it took more than ${Duration.format(limit)} for itself`), (away) =>
+        Effect.suspend(() => effectFrom(step(shown((...given) => away(behind(...given))), ...args), `extensible ${name}: ${member} of ${first.id}`)))
+    }), {
+      onFailure: (error) => error._tag === "ContributionUnavailable" ? inside(...args) : nobodys(error),
+      onSuccess: Effect.fromResult
+    }))
   }
   const streams = (member: string, [first, ...rest]: ReadonlyArray<Extending>, last: Run<AnyStream>): Run<AnyStream> => {
     if (first === undefined) return last
-    const { id } = first, inside = streams(member, rest, last)
-    return (...args) => Stream.unwrap(Effect.match(registry.acquire(id), {
-      onFailure: () => inside(...args),
-      onSuccess: (extension) => {
-        const step = stepOf(extension, member), { ofNext, ofStep } = watched(first, member)
-        if (!step) return inside(...args)
-        const next: Run<AnyStream> = (...given) => Stream.tapCause(inside(...given), ofNext)
-        return Stream.tapCause(Stream.suspend(() => stream(step(next, ...args), `${member} of ${id}`)), ofStep)
-      }
-    }))
+    const inside = streams(member, rest, last)
+    return (...args) => Stream.unwrap(Effect.catch(calls.stream(first, member, (extension, passedOn) => {
+      const step = stepOf(extension, member), behind = (...given: ReadonlyArray<unknown>) => Stream.tapCause(inside(...given), passedOn)
+      return step ? step(behind, ...args) : behind(...args)
+    }), () => Effect.succeed(inside(...args))))
   }
 
   const extend = (inner: S): S => {
@@ -199,9 +167,9 @@ const opened = Effect.fnUntraced(function*<I, S>(key: Context.Key<I, S>, { requi
       method: (member, method) => (args) => {
         const call: Method = (...given) => Reflect.apply(method, inner, given), made = call(...args)
         if (Effect.isEffect(made)) return runningAs(made, Effect.flatMap(extending(member), (found) =>
-          found.length === 0 ? made : effects(member, found, (...given) => effect(call(...given), member), (run) => run)(...args)))
+          found.length === 0 ? made : effects(member, found, (...given) => effectFrom(call(...given), `extensible ${name}: ${member}`), (run) => run)(...args)))
         if (Stream.isStream(made)) return Stream.unwrap(Effect.map(extending(member), (found) =>
-          found.length === 0 ? made : streams(member, found, (...given) => stream(call(...given), member))(...args)))
+          found.length === 0 ? made : streams(member, found, (...given) => streamFrom(call(...given), `extensible ${name}: ${member}`))(...args)))
         return made
       },
       work: (work, member) => Effect.flatMap(extending(member), (found) => effects(member, found, () => work, (run) => run())())

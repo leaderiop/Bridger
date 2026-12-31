@@ -49,6 +49,23 @@ it.effect("BEH-BR-168: one that calls itself through the service, in place of `n
   expect(died(yield* Effect.exit(broker.service.charge(Infinity)))).toContain("broker test/Pay@1: halves calls itself through the service")
 }))
 
+it.effect("BEH-BR-168: a stream that calls itself through the service is told so too, by an extension and by an implementation", () => Effect.gen(function* () {
+  interface Feed { readonly tail: (from: number) => Stream.Stream<number> }
+  class Tail extends Context.Service<Tail, Feed>()("test/Tail@1") {}
+  const { layer, lines } = logged(), TailContract = Contract.make(Tail, { version: "1.0.0", methods: { tail: Contract.method({ payload: Schema.Number, success: Schema.Number, stream: true }) } })
+  yield* Effect.gen(function* () {
+    const extended = yield* Extensible.make(Tail, () => ({ tail: (from) => Stream.make(from) })), broker = yield* Broker.make(ContributionRegistry.pointOf(TailContract), { unavailable: Effect.die })
+    yield* extended.registry.add("loops", { tail: (_next, from) => from === 0 ? Stream.make(0) : Stream.suspend(() => extended.service.tail(from - 1)) })
+    yield* broker.registry.add("loops", { tail: (from) => from === 0 ? Stream.make(0) : broker.service.tail(from - 1) }, { implements: TailContract })
+    for (const [{ service }, told] of [[extended, "extension loops of test/Tail@1 failed in tail: extensible test/Tail@1: in loops, tail calls itself"], [broker, "implementation loops of test/Tail@1 failed in tail: broker test/Tail@1: loops calls itself"]] as const) {
+      expect(yield* Stream.runCollect(service.tail(200))).toEqual([0])
+      expect(lines).toEqual([])
+      expect(died(yield* Effect.exit(Stream.runDrain(service.tail(Infinity))))).toContain("calls itself through the service, without an end")
+      expect(lines.splice(0)).toEqual([containing(told)])
+    }
+  }).pipe(Effect.provide(layer))
+}))
+
 it.effect("BEH-BR-041: a listener that crashes in the middle of a dispatch is named, once, as the dispatcher cannot see whose it is; a refusal is none of that", () => Effect.gen(function* () {
   const { layer, lines } = logged(), Rule = Event.check<string, string>("t/rule"), Asked = Event.ask<string, string>("t/asked"), Around = Event.waterfall<string, string>("t/around"), All = Event.parallel<string>("t/all")
   yield* Effect.gen(function* () {
@@ -74,6 +91,59 @@ it.effect("BEH-BR-041: a listener that crashes in the middle of a dispatch is na
     expect(told()).toEqual([containing("a listener of t/around, from plugin bad, failed: around")])
     yield* Effect.exit(events.waterfall(Around, "x")(Effect.die("the dispatcher's own")))
     expect(told()).toEqual([])
+  }).pipe(Effect.provide(layer))
+}))
+
+it.effect("BEH-BR-142, 168: a defect that goes through extensions and listeners is told once, for the one that had it", () => Effect.gen(function* () {
+  const { layer, lines } = logged(), Rule = Event.check("t/rule"), Outer = Event.check("t/outer"), All = Event.parallel("t/all"), Around = Event.waterfall("t/around"), bug = new Error("boom")
+  class Taxes extends Context.Service<Taxes, PricesShape>()("test/Taxes") {}
+  yield* Effect.gen(function* () {
+    const { host } = yield* installed([]), { events } = yield* host.use(Bridger.Events, (events) => Effect.succeed({ events }))
+    const prices_ = yield* Extensible.make(Prices, () => prices(Effect.succeed(1))), taxes = yield* Extensible.make(Taxes, () => prices(Effect.succeed(1)))
+    const told = (work: Effect.Effect<unknown, unknown>) => Effect.map(Effect.exit(work), () => lines.splice(0).filter((line) => line.includes("failed")))
+    yield* taxes.registry.add("culprit", { of: () => Effect.die(bug) })
+    yield* prices_.registry.add("innocent", { of: (_next, item) => item === "asks" ? Effect.as(Effect.orDie(events.check(Rule)), 1) : taxes.service.of(item) })
+    const culprit = ["Warn Bridger: extension culprit of test/Taxes failed in of: boom"]
+    expect(yield* told(prices_.service.of("x"))).toEqual(culprit)
+    yield* Effect.scoped(Effect.gen(function* () {
+      yield* events.on(Rule, () => Effect.asVoid(prices_.service.of("x")))
+      yield* events.on(All, () => Effect.asVoid(prices_.service.of("x")))
+      yield* events.around(Around, (next) => next)
+      for (const work of [events.check(Rule), events.parallel(All), events.waterfall(Around)(Effect.asVoid(prices_.service.of("x")))]) expect(yield* told(work)).toEqual(culprit)
+    }))
+    // The same object in the next dispatch, and from another listener, is another defect; so is a text.
+    for (const defect of [bug, "boom"]) yield* Effect.scoped(Effect.gen(function* () {
+      yield* events.on(Rule, () => Effect.die(defect))
+      yield* events.on(Outer, () => Effect.asVoid(prices_.service.of("asks")))
+      for (const work of [events.check(Rule), events.check(Outer)]) expect(yield* told(work)).toEqual(["Warn Bridger: a listener of t/rule failed: boom"])
+      yield* events.on(Outer, () => Effect.die(defect), { priority: -1 })
+      expect(yield* told(events.check(Outer))).toEqual(["Warn Bridger: a listener of t/outer failed: boom"])
+    }))
+  }).pipe(Effect.provide(layer))
+}))
+
+it.effect("BEH-BR-168: that an extension or a listener had to go is not told as a defect of whoever called through it", () => Effect.gen(function* () {
+  const { layer, lines } = logged()
+  class Taxes extends Context.Service<Taxes, PricesShape>()("test/Taxes") {}
+  yield* Effect.gen(function* () {
+    const outer = yield* Extensible.make(Prices, () => prices(Effect.succeed(1))), taxes = yield* Extensible.make(Taxes, () => prices(Effect.succeed(1)), { drainTimeout: "1 second" }), leaves = yield* Scope.make()
+    yield* Scope.provide(taxes.registry.add("gone", { of: () => Effect.never }), leaves)
+    yield* outer.registry.add("innocent", { of: (_next, item) => taxes.service.of(item) })
+    const call = yield* fork(outer.service.of("x")), leaving = yield* fork(Scope.close(leaves, Exit.void))
+    yield* pass("1 second")
+    yield* Fiber.join(leaving)
+    expect(String(yield* Fiber.join(call))).toContain("contribution gone had to go")
+    expect(lines.filter((line) => line.includes("failed"))).toEqual([])
+    // A listener that has gone before its turn is the same (found by formal/MemberCall.tla).
+    const { host } = yield* installed([]), { events } = yield* host.use(Bridger.Events, (events) => Effect.succeed({ events })), Rule = Event.check("t/rule"), turn = yield* Deferred.make<void>(), goes = yield* Scope.make()
+    yield* events.on(Rule, () => Deferred.await(turn))
+    yield* Scope.provide(events.on(Rule, () => Effect.void), goes)
+    yield* outer.registry.add("first", { of: () => Effect.as(Effect.orDie(events.check(Rule)), 1) }, { priority: -1 })
+    const asking = yield* fork(outer.service.of("x"))
+    yield* Scope.close(goes, Exit.void)
+    yield* Deferred.succeed(turn, undefined)
+    expect(String(yield* Fiber.join(asking))).toContain("a listener of t/rule was removed during the dispatch")
+    expect(lines.filter((line) => line.includes("failed"))).toEqual([])
   }).pipe(Effect.provide(layer))
 }))
 

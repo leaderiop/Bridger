@@ -1,5 +1,5 @@
 // Typed events between plugins (references/core behaviour 16). What happens to plugins themselves is on `Host.events`.
-import { Cause, Context, Deferred, Effect, Equal, Exit, Fiber, Option, Predicate, Scope, type Duration, Schema, type Types } from "effect"
+import { Cause, Context, Deferred, Effect, Equal, Exit, Fiber, Option, Scope, type Duration, Schema, type Types } from "effect"
 import { permitted, type AccessPolicyShape } from "./AccessPolicy.js"
 import { Annotation, Annotations } from "./Annotations.js"
 import { CurrentCorrelation } from "./Attribution.js"
@@ -8,6 +8,7 @@ import { eventDescriptor, isSameEvent, type ContractVersion, type EventDescripto
 import type { HostEvent } from "./Events.js"
 import { HostLink } from "./HostLink.js"
 import type { EventMode } from "./internal/eventMode.js"
+import { asWorkOf } from "./internal/blame.js"
 import { byCodeUnit } from "./internal/byCodeUnit.js"
 import { isCount } from "./internal/isCount.js"
 import { checkNames, type Names } from "./internal/options.js"
@@ -344,20 +345,8 @@ export const makeBus = ({ dispatched, drainTimeout, emitDepthCap, isRealm, link,
     return Effect.andThen(listener.owner ? identified(nameOf(listener.owner.registration))(log) : log, tell({ type: "listener-failed", ...whose(listener), message }))
   }
 
-  /**
-   * For a listener whose failure goes to the dispatcher, who cannot see whose it is: a defect is told as one of it. What it fails with is its answer.
-   * `known`: the defects of this dispatch that are somebody else's, or told already.
-   */
-  // One defect goes up through every dispatch around it: the first listener that it leaves is the one that had it.
-  const told = new WeakSet<object>()
-  const blamed = <A, E, R>(listener: Listener, call: Effect.Effect<A, E, R>, known = new Set<unknown>()): Effect.Effect<A, E, R> => Effect.tapCause(call, (cause) => {
-    const own = cause.reasons.filter(Cause.isDieReason).filter(({ defect }) => !known.has(defect) && !(Predicate.isObject(defect) && told.has(defect)))
-    for (const { defect } of own) {
-      known.add(defect)
-      if (Predicate.isObject(defect)) told.add(defect)
-    }
-    return own.length === 0 ? Effect.void : failedWith(listener, Cause.fromReasons(own))
-  })
+  /** For a listener whose failure goes to the dispatcher, who cannot see whose it is: a defect is told as one of it. What it fails with is its answer. */
+  const blamed = (listener: Listener) => asWorkOf((own) => failedWith(listener, own))
 
   const register = (key: Declared, used: Listener["by"], make: (registered: Registered) => Listener, options: ListenerOptions = {}) => Effect.uninterruptible(Effect.gen(function* () {
     const { maxInFlight, prepend = false, priority = 0, serialised } = options
@@ -483,12 +472,17 @@ export const makeBus = ({ dispatched, drainTimeout, emitDepthCap, isRealm, link,
     parallel: (event, ...args) => Effect.gen(function* () {
       const { dispatch, listeners: heard } = yield* begin(event, "parallel", args), listeners = heard.filter(isOn(event)), { concurrency = listenerConcurrency, failure } = event
       const call = (listener: (typeof listeners)[number]) => invoke(dispatch, listener, () => listener.run(args))
-      if (failure === "fail-fast") return yield* Effect.forEach(listeners, (listener) => blamed(listener, call(listener)), { concurrency })
-      const ended = yield* Effect.forEach(listeners, (listener) => Effect.map(Effect.exit(call(listener)), (exit) => ({ exit, listener })), { concurrency })
-      const [first, ...others] = ended.flatMap(({ exit, listener }) => Exit.isFailure(exit) ? [{ cause: exit.cause, listener }] : [])
+      if (failure === "fail-fast") return yield* Effect.forEach(listeners, (listener) => blamed(listener)(() => call(listener)), { concurrency })
+      const ended = yield* Effect.forEach(listeners, (listener) => Effect.suspend(() => {
+        let own: Cause.Cause<never> = Cause.empty
+        return Effect.map(Effect.exit(asWorkOf((defects) => Effect.sync(() => { own = defects }))(() => call(listener))), (exit) => ({ exit, listener, own }))
+      }), { concurrency })
+      const [first, ...others] = ended.flatMap(({ exit, listener, own }) => Exit.isFailure(exit) ? [{ cause: exit.cause, listener, own }] : [])
       if (!first) return ended.flatMap(({ exit }) => Exit.isSuccess(exit) ? [exit.value] : [])
+      // The dispatcher gets the first alone, so of the others all is told.
       yield* Effect.forEach(others, ({ cause, listener }) => failedWith(listener, cause), { discard: true })
-      return yield* blamed(first.listener, Effect.failCause(first.cause))
+      if (first.own.reasons.length > 0) yield* failedWith(first.listener, first.own)
+      return yield* Effect.failCause(first.cause)
     }),
     check: (event, ...args) => Effect.gen(function* () {
       const { dispatch, listeners: heard, realm } = yield* begin(event, "check", args), listeners = heard.filter(isOn(event))
@@ -498,7 +492,7 @@ export const makeBus = ({ dispatched, drainTimeout, emitDepthCap, isRealm, link,
       const plugins = absent.filter((x, i) => absent.findIndex(({ id, realm }) => id === x.id && realm === x.realm) === i)
       if (plugins.length > 0) return yield* new RuleMissing({ event: event.id, plugins })
       for (const listener of listeners) {
-        const returned = yield* blamed(listener, invoke(dispatch, listener, () => listener.run(args)))
+        const returned = yield* blamed(listener)(() => invoke(dispatch, listener, () => listener.run(args)))
         // It may mean a refusal by it, such as `false`.
         if (returned !== undefined) return yield* Effect.die(new Error(`event ${event.id}: the rule of ${whose(listener).plugin?.id ?? "the application"} returned a value: a rule refuses by failing, and returns nothing`))
       }
@@ -506,23 +500,23 @@ export const makeBus = ({ dispatched, drainTimeout, emitDepthCap, isRealm, link,
     ask: (event, ...args) => Effect.gen(function* () {
       const { dispatch, listeners } = yield* begin(event, "ask", args)
       for (const listener of listeners.filter(isOn(event))) {
-        const answer = yield* blamed(listener, invoke(dispatch, listener, () => listener.run(args)))
+        const answer = yield* blamed(listener)(() => invoke(dispatch, listener, () => listener.run(args)))
         if (Option.isSome(answer)) return answer
       }
       return Option.none()
     }),
     waterfall: <Args extends EventArgs, Result, E>(event: EventKey<Args, Result, E, "waterfall">, ...args: NoInfer<Args>) => (final: Effect.Effect<NoInfer<Result>, NoInfer<E>>) => Effect.gen(function* () {
-      const { dispatch, listeners: heard } = yield* begin(event, "waterfall", args), listeners = heard.filter(isAround(event)), observers = heard.filter(isObserve(event)), dispatcher = yield* Effect.context<never>(), known = new Set<unknown>()
+      const { dispatch, listeners: heard } = yield* begin(event, "waterfall", args), listeners = heard.filter(isAround(event)), observers = heard.filter(isObserve(event)), dispatcher = yield* Effect.context<never>()
       const from = (i: number): Effect.Effect<Result, E> => {
         const listener = listeners[i]
         // `final` is the dispatcher's own code, but runs while the listeners around it hold their plugins.
-        if (!listener) return Effect.tapCause(Effect.updateContext(final, (inner: Context.Context<never>) => holdingAs(inner)(dispatcher)), (cause) => Effect.sync(() => { for (const { defect } of cause.reasons.filter(Cause.isDieReason)) known.add(defect) }))
-        return blamed(listener, invoke(dispatch, listener, () => {
+        if (!listener) return Effect.updateContext(final, (inner: Context.Context<never>) => holdingAs(inner)(dispatcher))
+        return blamed(listener)((passedOn) => invoke(dispatch, listener, () => {
           let next: "unused" | "used" | "used twice" | "too late" = "unused"
           const twice = Effect.die(new Error(`a listener of ${event.id} ran \`next\` twice`))
           const runNext = Effect.suspend(() => {
             switch (next) {
-              case "unused": next = "used"; return from(i + 1)
+              case "unused": next = "used"; return Effect.tapCause(from(i + 1), passedOn)
               case "used": case "used twice": next = "used twice"; return twice
               case "too late": return twice
             }
@@ -533,7 +527,7 @@ export const makeBus = ({ dispatched, drainTimeout, emitDepthCap, isRealm, link,
             next = "too late"
             return exit
           })
-        }), known)
+        }))
       }
       return yield* Effect.onExit(from(0), (exit) => Effect.forEach(observers, (listener) => start(dispatch, listener, () => listener.run(args, exit)), { discard: true }))
     })
