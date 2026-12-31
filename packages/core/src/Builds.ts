@@ -16,7 +16,7 @@ import type { Realm } from "./Realm.js"
 import { madeRegistries } from "./internal/contributors.js"
 import { become, buildOf, codeOf, isBuilding, isQueued, isUnderway, isUp, load, nameOf, OFF, pendingOf, type Activation, type Active, type Building, type Built, type Course, type Drive, type Owner, type Registration, type Status } from "./Registration.js"
 import { refusalOf, type RefusalListShape } from "./RefusalList.js"
-import { blockersOf, childrenOf, find, isClosing, isInstalled, isReady, isRequiredBy, missing, resolve, verdictOnSignal, type Registry, isOffered, untilClosing } from "./Resolver.js"
+import { blockersOf, familyOf, find, isClosing, isInstalled, isReady, isRequiredBy, missing, resolve, verdictOnSignal, type Registry, isOffered, untilClosing } from "./Resolver.js"
 import type { Revisions, UnderLock, Why, Writer } from "./Revisions.js"
 import type { Injection } from "./Injection.js"
 import type { Scheduler } from "./Scheduler.js"
@@ -140,8 +140,7 @@ export const makeBuilds = ({ activationScopes, buildTimeout, cleanup, concurrenc
   }
   /** What was given with its installation to wrap services that neither it nor a child of it uses: a name that is not the right one protects nothing. */
   const wrapsNothing = (r: Registration): ReadonlyArray<string> => {
-    const family = (of: Registration): ReadonlyArray<Registration> => [of, ...childrenOf(registry, of).flatMap(family)]
-    const used = new Set(family(r).flatMap(({ def }) => [...def.requires, ...def.optional ?? []]).map(({ key }) => key))
+    const used = new Set(familyOf(registry, r).flatMap(({ def }) => [...def.requires, ...def.optional ?? []]).map(({ key }) => key))
     // Those that its parent passes on may be for another child.
     const passedOn = r.parent?.registration.policy.mandatoryInterceptions ?? []
     const given = [...(r.interceptions.source === "install" ? r.interceptions.list : []), ...r.policy.mandatoryInterceptions.filter((x) => !passedOn.includes(x))]

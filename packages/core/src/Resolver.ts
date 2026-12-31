@@ -309,6 +309,8 @@ export type Placed = Pick<Registration, "def" | "realm">
 /** Neither gone, nor followed by another installation of its name. */
 export const isInstalled = <P extends Placed>(registry: Registry, r: P | Registration): r is Registration => find(registry, nameOf(r)) === r
 export const childrenOf = ({ plugins }: Registry, r: Registration) => Array.from(plugins.values()).filter(({ parent }) => parent?.registration === r)
+/** `r` and all that is there as a part of it, at any depth: it goes when `r` does. */
+export const familyOf = (registry: Registry, r: Registration): ReadonlyArray<Registration> => [r, ...childrenOf(registry, r).flatMap((child) => familyOf(registry, child))]
 interface Dependent { readonly d: Registration; readonly running: Activation }
 /** Answers `dependentsOf` for any plugin after one pass over all of them. Only until the next change. */
 const dependentsIn = ({ plugins }: Registry): (r: Registration) => ReadonlyArray<Dependent> => {
