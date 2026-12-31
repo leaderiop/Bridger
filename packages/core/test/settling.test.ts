@@ -57,6 +57,17 @@ it.effect("ADR-BR-016: one that waits for the caller ends the wait at the call, 
   expect(other.pollUnsafe()).toBeUndefined()
 }).pipe(Effect.scoped))
 
+it.effect("with \"pass over\" it ends only when all that still move wait for the caller, and tells what became of the others", () => Effect.gen(function* () {
+  const { add, put, settling } = yield* made, a = add("a", A), b = add("b", B)
+  yield* put(a, "draining")
+  yield* put(b, "building")
+  const waiting = yield* Effect.forkScoped(settling.rest(() => [a, b], states(b), { onStuck: "pass over" }).pipe(holding("a")))
+  yield* settle
+  expect(waiting.pollUnsafe()).toBeUndefined()
+  yield* put(b, "broken")
+  expect(yield* Fiber.join(waiting)).toEqual({ waited: "deadlock", stuck: id("a"), told: ["b failed"] })
+}).pipe(Effect.scoped))
+
 it.effect("one that waits for the caller is passed over by `restOfFree`, which still waits for the others", () => Effect.gen(function* () {
   const { add, put, settling } = yield* made, a = add("a", A), b = add("b", B)
   yield* put(a, "draining")
@@ -90,7 +101,7 @@ it.effect("one that stays where it is waits for nobody, whatever the caller hold
 it.effect("when the time is up it names those that still move", () => Effect.gen(function* () {
   const { add, put, settling } = yield* made, a = add("a", A), b = add("b", B)
   yield* put(b, "building")
-  const waiting = yield* Effect.forkScoped(settling.rest(() => [a, b], states(b), "1 minute"))
+  const waiting = yield* Effect.forkScoped(settling.rest(() => [a, b], states(b), { timeout: "1 minute" }))
   yield* pass("59 seconds")
   expect(waiting.pollUnsafe()).toBeUndefined()
   yield* pass("1 second")

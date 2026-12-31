@@ -19,8 +19,11 @@ export type Rest<A> = { readonly told: A } & (
 )
 /** Every wait ends when the host closes, also of a host that is too broken to tell anything more. A build that waits lends its place meanwhile. */
 export interface Settling {
-  /** Until none of `these` changes by itself any more, or cannot before the caller has ended. Both are asked again after each change; `tell` only at the end. */
-  readonly rest: <A>(these: () => ReadonlyArray<Registration>, tell: Effect.Effect<A>, timeout?: Duration.Input) => Effect.Effect<Rest<A>, HostClosed>
+  /**
+   * Until none of `these` changes by itself any more, or cannot before the caller has ended. Both are asked again after each change; `tell` only at the end.
+   * `onStuck` is for one that waits for the caller. "end", the default: the wait ends at once. "pass over": it ends when all that still move wait for the caller, so that it can be told what became of the others.
+   */
+  readonly rest: <A>(these: () => ReadonlyArray<Registration>, tell: Effect.Effect<A>, options?: { readonly timeout?: Duration.Input | undefined; readonly onStuck?: "end" | "pass over" }) => Effect.Effect<Rest<A>, HostClosed>
   /** The same for those of them that can come to rest during the call: it passes over one that waits for the caller, and still waits for the others. */
   readonly restOfFree: (these: () => ReadonlyArray<Registration>) => Effect.Effect<void, HostClosed>
   /** Fails once one of those that `ids` gives waits for the caller. Else it does not end: whoever asks also waits for something else, which ends when the host closes. */
@@ -33,11 +36,16 @@ export const makeSettling = ({ lending, registry, revisions: { between, changes 
   readonly lending: <A, E>(wait: Effect.Effect<A, E>) => Effect.Effect<A, E>
 }): Settling => {
   const movingOf = (these: ReadonlyArray<Registration>) => these.filter(isUnsettled(registry))
-  const stuckOf = (moving: ReadonlyArray<Registration>, held: HashSet.HashSet<PluginId>) => moving.find(isHeldUp(registry, held))
-  const rest: Settling["rest"] = <A>(these: () => ReadonlyArray<Registration>, tell: Effect.Effect<A>, timeout?: Duration.Input) => lending(Effect.flatMap(heldHere, (held) => {
+  const stuckOf = (moving: ReadonlyArray<Registration>, held: HashSet.HashSet<PluginId>, onStuck: "end" | "pass over") => {
+    switch (onStuck) {
+      case "end": return moving.find(isHeldUp(registry, held))
+      case "pass over": return moving.every((r) => isHeldUp(registry, held)(r)) ? moving[0] : undefined
+    }
+  }
+  const rest: Settling["rest"] = <A>(these: () => ReadonlyArray<Registration>, tell: Effect.Effect<A>, { onStuck = "end", timeout }: NonNullable<Parameters<Settling["rest"]>[2]> = {}) => lending(Effect.flatMap(heldHere, (held) => {
     const look = <B>(whileMoving: (moving: ReadonlyArray<PluginId>) => Effect.Effect<B>) => between((): Effect.Effect<Rest<A> | B, HostClosed> => {
       if (isClosing(registry)) return Effect.fail(new HostClosed())
-      const moving = movingOf(these()), stuck = stuckOf(moving, held)
+      const moving = movingOf(these()), stuck = stuckOf(moving, held, onStuck)
       if (stuck) return Effect.map(tell, (told) => ({ waited: "deadlock", stuck: nameOf(stuck), told }))
       return moving.length > 0 ? whileMoving(moving.map(nameOf)) : Effect.map(tell, (told) => ({ waited: "settled", told }))
     })
@@ -47,9 +55,9 @@ export const makeSettling = ({ lending, registry, revisions: { between, changes 
   }))
   return {
     rest,
-    restOfFree: (these) => Effect.flatMap(heldHere, (held) => Effect.asVoid(rest(() => these().filter((r) => !isHeldUp(registry, held)(r)), Effect.void))),
+    restOfFree: (these) => Effect.asVoid(rest(these, Effect.void, { onStuck: "pass over" })),
     stuckOn: (ids) => Effect.flatMap(heldHere, (held) => Stream.zipLatestWith(changes, ids, (_, now) => now).pipe(
-      Stream.mapEffect((now) => between(() => Effect.sync(() => stuckOf(movingOf(standingOf(registry, now)), held)))),
+      Stream.mapEffect((now) => between(() => Effect.sync(() => stuckOf(movingOf(standingOf(registry, now)), held, "end")))),
       Stream.filter((r) => r !== undefined), Stream.runHead, Effect.flatMap(Option.match({ onNone: () => Effect.never, onSome: (r) => Effect.fail(new WouldDeadlock(nameOf(r))) }))))
   }
 }
