@@ -584,7 +584,7 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
       realms.set(id, realm)
       return done(realmHandle(realm))
     })))
-    return Effect.flatMap(standing, (there) => there ? Effect.succeed(realmHandle(there)) : Effect.tap(defines, () => Effect.andThen(watchForUnprovided(realm), watchArrangements(realm.arrange))))
+    return Effect.flatMap(standing, (there) => there ? Effect.succeed(realmHandle(there)) : Effect.tap(defines, () => Effect.andThen(watchForUnprovided(realm), watchArrangements(realm))))
   }
   const realmHandle = (realm: Realm): RealmHandle => ({
     id: realm.id,
@@ -609,13 +609,16 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
     const serviceIds = serviceIdsOf((realm ?? options).interceptions)
     return [{ kind: "a mandatory interception", ...mandatoryIn(realm) }, { kind: "an interception", serviceIds, unprovided: unprovidedIn(serviceIds, realm) }]
   }
+  /** For what was given for a realm, or for the whole host. A realm that is being retired needs none of it any more, and never opens again. */
+  const laterIn = (realm: Realm | undefined, tell: Effect.Effect<void>) => later(Effect.suspend(() => realm?.state === "retiring" ? Effect.void : tell))
   /** One for a misspelt registry arranges nothing. */
-  const watchArrangements = (arrange: ReadonlyArray<Arrangement>) => arrange.length === 0 ? Effect.void : later(Effect.suspend(() => {
+  const watchArrangements = (realm?: Realm) => (realm ?? options).arrange.length === 0 ? Effect.void : laterIn(realm, Effect.suspend(() => {
+    const { arrange } = realm ?? options
     const unmade = [...new Set(arrange.map(({ registry }) => registry))].filter((name) => !madeRegistries.has(name))
     return unmade.length === 0 ? Effect.void : Effect.logWarning(`Bridger: \`arrange\` names ${unmade.join(", ")}, a registry that nobody has made so far: is the name the right one?`)
   }))
   /** One for a misspelt service changes or protects nothing, and nobody would hear of it. */
-  const watchForUnprovided = (realm?: Realm) => interceptedIn(realm).every(({ serviceIds }) => serviceIds.length === 0) ? Effect.void : later(Effect.suspend(() => {
+  const watchForUnprovided = (realm?: Realm) => interceptedIn(realm).every(({ serviceIds }) => serviceIds.length === 0) ? Effect.void : laterIn(realm, Effect.suspend(() => {
     const whose = realm ? `of realm ${realm.id}` : "of the host"
     return Effect.forEach(interceptedIn(realm), ({ kind, unprovided }) => unprovided.length === 0 ? Effect.void
       : Effect.logWarning(`Bridger: ${kind} ${whose} is for ${unprovided.join(", ")}, which nobody provides: is the key the right one?`), { discard: true })
@@ -691,7 +694,7 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
   const deliveryTo = (owner: Owner) => captures.deliveryTo(toPlugin(registry, owner))
   yield* Effect.forkIn(captures.followPolicy, activationScopes)
   yield* watchForUnprovided()
-  yield* watchArrangements(options.arrange)
+  yield* watchArrangements()
   const builds: Builds = makeBuilds({
     ...options, registry, revisions, scheduler, transitions, stops, activationScopes, cleanup, nextRecordId, deliveryTo, injection,
     // Without an end: whoever waits for a service there would else ask again and again once the host has closed.

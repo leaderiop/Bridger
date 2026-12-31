@@ -1,9 +1,9 @@
 // What keeps one plugin's mistake from being everybody's riddle: who hangs, who calls itself, who crashed, what is misspelt (references/core BEH-BR-168, 212; ADR-BR-056).
 import { expect } from "@effect/vitest"
-import { Context, Effect, Exit, Layer, Schema, Stream } from "effect"
+import { Context, Deferred, Effect, Exit, Fiber, Layer, Schema, Stream } from "effect"
 import { TestClock } from "effect/testing"
 import { Bridger, Broker, Contract, ContributionRegistry, Event, Extensible, Interception, Plugin } from "../src/index.js"
-import { A, B, closable, containing, fork, installed, logged, pass } from "./support.js"
+import { A, B, closable, containing, fork, installed, logged, pass, service } from "./support.js"
 import { it } from "./watched.js"
 
 interface PricesShape { readonly of: (item: string) => Effect.Effect<number>; readonly list: Stream.Stream<number> }
@@ -95,6 +95,24 @@ it.effect("BEH-BR-212: one of a realm is looked for in that realm, and told with
     yield* host.realms.open("acme", { isolate: [A], interceptions: [Interception.make({ key: A, wrap: (x) => x })] })
     yield* TestClock.adjust("31 seconds")
     expect(lines).toEqual([containing("an interception of realm acme is for test/A, which nobody provides")])
+  }).pipe(Effect.provide(layer))
+}))
+
+it.effect("BEH-BR-212, 250: what was given for a realm is not told of once that is being retired", () => Effect.gen(function* () {
+  const { layer, lines } = logged(), given = (id: string) => ({ isolate: [A, B], interceptions: [Interception.make({ key: A, wrap: (x: string) => x })], arrange: [ContributionRegistry.arrangement<string>(`safeguards/${id}`, () => { throw new Error("never asked") })] })
+  yield* Effect.gen(function* () {
+    const { host } = yield* closable({ limits: { stallWarning: "30 seconds" } }), gate = yield* Deferred.make<void>()
+    const [gone, leaving] = [yield* host.realms.open("gone", given("gone")), yield* host.realms.open("leaving", given("leaving"))]
+    yield* host.realms.open("stays", given("stays"))
+    yield* gone.retire()
+    yield* leaving.install(service("b", B, []))
+    yield* fork(leaving.use(B, () => Deferred.await(gate)))
+    const retiring = yield* fork(leaving.retire({ drain: "forever" }))
+    yield* pass("31 seconds")
+    expect((yield* host.snapshot).realms.map(({ id, state }) => [id, state])).toEqual([["default", "open"], ["leaving", "retiring"], ["stays", "open"]])
+    expect(lines.toSorted()).toEqual([containing("`arrange` names safeguards/stays, a registry"), containing("an interception of realm stays is for test/A, which")])
+    yield* Deferred.succeed(gate, undefined)
+    yield* Fiber.join(retiring)
   }).pipe(Effect.provide(layer))
 }))
 
