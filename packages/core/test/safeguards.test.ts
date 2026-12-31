@@ -87,6 +87,17 @@ it.effect("BEH-BR-212: an ordinary interception of a service that nobody provide
   }).pipe(Effect.provide(layer))
 }))
 
+it.effect("BEH-BR-212: one of a realm is looked for in that realm, and told with its name", () => Effect.gen(function* () {
+  const { layer, lines } = logged()
+  yield* Effect.gen(function* () {
+    const { host } = yield* closable({ limits: { stallWarning: "30 seconds" } })
+    yield* host.install(Plugin.fromLayer({ id: "a", requires: [], provides: [A] }, () => Layer.succeed(A, "a")))
+    yield* host.realms.open("acme", { isolate: [A], interceptions: [Interception.make({ key: A, wrap: (x) => x })] })
+    yield* TestClock.adjust("31 seconds")
+    expect(lines).toEqual([containing("an interception of realm acme is for test/A, which nobody provides")])
+  }).pipe(Effect.provide(layer))
+}))
+
 it.effect("BEH-BR-135: two plugins that use each other without an end are told so, when one does so through `optional`", () => Effect.gen(function* () {
   interface Step { readonly go: () => Effect.Effect<unknown> }
   class Log extends Context.Service<Log, Step>()("test/Log") {}

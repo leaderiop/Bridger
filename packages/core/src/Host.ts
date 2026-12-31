@@ -32,6 +32,7 @@ import { idProblem } from "./internal/idProblem.js"
 import type { ErrorOf } from "./internal/operationErrors.js"
 import { checkNames, withNames, type Names } from "./internal/options.js"
 import { giving } from "./internal/members.js"
+import { warnLater } from "./internal/later.js"
 import { present } from "./internal/present.js"
 import { servicesOf } from "./internal/servicesOf.js"
 import { madeRegistries } from "./internal/contributors.js"
@@ -583,7 +584,7 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
       realms.set(id, realm)
       return done(realmHandle(realm))
     })))
-    return Effect.flatMap(standing, (there) => there ? Effect.succeed(realmHandle(there)) : Effect.tap(defines, () => Effect.andThen(watchInterceptions(realm), watchArrangements(realm.arrange))))
+    return Effect.flatMap(standing, (there) => there ? Effect.succeed(realmHandle(there)) : Effect.tap(defines, () => Effect.andThen(watchForUnprovided(realm), watchArrangements(realm.arrange))))
   }
   const realmHandle = (realm: Realm): RealmHandle => ({
     id: realm.id,
@@ -609,16 +610,16 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
     return [{ kind: "a mandatory interception", ...mandatoryIn(realm) }, { kind: "an interception", serviceIds, unprovided: unprovidedIn(serviceIds, realm) }]
   }
   /** One for a misspelt registry arranges nothing. */
-  const watchArrangements = (arrange: ReadonlyArray<Arrangement>) => options.stallWarning === "never" || arrange.length === 0 ? Effect.void : Effect.suspend(() => {
+  const watchArrangements = (arrange: ReadonlyArray<Arrangement>) => arrange.length === 0 ? Effect.void : later(Effect.suspend(() => {
     const unmade = [...new Set(arrange.map(({ registry }) => registry))].filter((name) => !madeRegistries.has(name))
     return unmade.length === 0 ? Effect.void : Effect.logWarning(`Bridger: \`arrange\` names ${unmade.join(", ")}, a registry that nobody has made so far: is the name the right one?`)
-  }).pipe(Effect.delay(options.stallWarning), Effect.forkIn(activationScopes), Effect.asVoid)
+  }))
   /** One for a misspelt service changes or protects nothing, and nobody would hear of it. */
-  const watchInterceptions = (realm?: Realm) => options.stallWarning === "never" || interceptedIn(realm).every(({ serviceIds }) => serviceIds.length === 0) ? Effect.void : Effect.suspend(() => {
+  const watchForUnprovided = (realm?: Realm) => interceptedIn(realm).every(({ serviceIds }) => serviceIds.length === 0) ? Effect.void : later(Effect.suspend(() => {
     const whose = realm ? `of realm ${realm.id}` : "of the host"
     return Effect.forEach(interceptedIn(realm), ({ kind, unprovided }) => unprovided.length === 0 ? Effect.void
       : Effect.logWarning(`Bridger: ${kind} ${whose} is for ${unprovided.join(", ")}, which nobody provides: is the key the right one?`), { discard: true })
-  }).pipe(Effect.delay(options.stallWarning), Effect.forkIn(activationScopes), Effect.asVoid)
+  }))
 
   /** It is not refused, as nothing may keep a host from closing (ADR-BR-016). */
   const warnOfOwnHold = Effect.flatMap(heldHere, (held) => HashSet.isEmpty(held) ? Effect.void
@@ -686,10 +687,10 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
   })
   const close: Close = makeClose({ registry, revisions, stops, audit, endLists: oversight.endLists, onClose: options.onClose })
   // Forked before the shutdown finalizer is added: scopes close last-in first-out, so every plugin has stopped before this closes.
-  const activationScopes = yield* Scope.fork(yield* Effect.scope, "sequential")
+  const activationScopes = yield* Scope.fork(yield* Effect.scope, "sequential"), later = warnLater(options.stallWarning, activationScopes)
   const deliveryTo = (owner: Owner) => captures.deliveryTo(toPlugin(registry, owner))
   yield* Effect.forkIn(captures.followPolicy, activationScopes)
-  yield* watchInterceptions()
+  yield* watchForUnprovided()
   yield* watchArrangements(options.arrange)
   const builds: Builds = makeBuilds({
     ...options, registry, revisions, scheduler, transitions, stops, activationScopes, cleanup, nextRecordId, deliveryTo, injection,
