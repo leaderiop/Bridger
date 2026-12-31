@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-BEH-18                                               |
-> | Revision       | 0.45                                                         |
+> | Revision       | 0.46                                                         |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.45 (2026-12-31): BEH-BR-157: the same of a list (CCR-BR-175)<br>0.44 (2026-12-31): BEH-BR-157: the same of a list, for each change; Source: `Settling.ts` (CCR-BR-174)<br>0.43 (2026-12-31): BEH-BR-157: a list tells of what it has broken; BEH-BR-159: `onUnchanged` (CCR-BR-172)<br>0.42 (2026-12-31): BEH-BR-155: `configFrom` in place of `NextConfig` (CCR-BR-171)<br>0.41 (2026-12-31): BEH-BR-156: a plugin stays when what was to take its place is refused; BEH-BR-157: `waited` of `NotActive` (CCR-BR-170)<br>0.40 (2026-12-30): BEH-BR-156: a list that waits for its turn behind one that waits for its caller (CCR-BR-169)<br>0.39 (2026-12-30): BEH-BR-157: `ListNotApplied` has the whole report, and what does not run (CCR-BR-168)<br>0.38 (2026-12-31): BEH-BR-153, 155: a list has a name; BEH-BR-157: `onFailure`, and a list that is not applied fails; the two warnings are gone (CCR-BR-167)<br>0.37 (2026-12-30): BEH-BR-155: `NotOwned` in place of `DuplicatePlugin`; an empty list is told of (CCR-BR-159)<br>0.36 (2026-12-30): BEH-BR-154: a list that removes all that another left says so; `ReplaceError` is gone (CCR-BR-158)<br>0.35 (2026-12-30): BEH-BR-154, 157: words for a replacement without a version, and for a refused entry (CCR-BR-157)<br>0.34 (2026-12-30): BEH-BR-153, 154: `retryFailed`; BEH-BR-156: removals that need not wait for each other do not (CCR-BR-156)<br>0.33 (2026-12-30): `DefinitionError` in place of `InstallError` (CCR-BR-154)<br>0.32 (2026-12-30): BEH-BR-157: `requireApplied` (CCR-BR-149)<br>0.31 (2026-12-30): BEH-BR-155: when two groups are the same definition (CCR-BR-145)<br>0.30 (2026-12-30): BEH-BR-157: `expectedActive` (CCR-BR-139)<br>0.29 (2026-12-29): `interceptions`, `mandatoryInterceptions`, `interceptionCatalog`, `mandatoryInterceptionIds` (CCR-BR-136)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-18) |
+> | Change History | 0.46 (2026-12-31): BEH-BR-157: a lazy plugin that the list names, and one that has waited for what the list installs (CCR-BR-182)<br>0.45 (2026-12-31): BEH-BR-157: the same of a list (CCR-BR-175)<br>0.44 (2026-12-31): BEH-BR-157: the same of a list, for each change; Source: `Settling.ts` (CCR-BR-174)<br>0.43 (2026-12-31): BEH-BR-157: a list tells of what it has broken; BEH-BR-159: `onUnchanged` (CCR-BR-172)<br>0.42 (2026-12-31): BEH-BR-155: `configFrom` in place of `NextConfig` (CCR-BR-171)<br>0.41 (2026-12-31): BEH-BR-156: a plugin stays when what was to take its place is refused; BEH-BR-157: `waited` of `NotActive` (CCR-BR-170)<br>0.40 (2026-12-30): BEH-BR-156: a list that waits for its turn behind one that waits for its caller (CCR-BR-169)<br>0.39 (2026-12-30): BEH-BR-157: `ListNotApplied` has the whole report, and what does not run (CCR-BR-168)<br>0.38 (2026-12-31): BEH-BR-153, 155: a list has a name; BEH-BR-157: `onFailure`, and a list that is not applied fails; the two warnings are gone (CCR-BR-167)<br>0.37 (2026-12-30): BEH-BR-155: `NotOwned` in place of `DuplicatePlugin`; an empty list is told of (CCR-BR-159)<br>0.36 (2026-12-30): BEH-BR-154: a list that removes all that another left says so; `ReplaceError` is gone (CCR-BR-158)<br>0.35 (2026-12-30): BEH-BR-154, 157: words for a replacement without a version, and for a refused entry (CCR-BR-157)<br>0.34 (2026-12-30): BEH-BR-153, 154: `retryFailed`; BEH-BR-156: removals that need not wait for each other do not (CCR-BR-156)<br>0.33 (2026-12-30): `DefinitionError` in place of `InstallError` (CCR-BR-154)<br>0.32 (2026-12-30): BEH-BR-157: `requireApplied` (CCR-BR-149)<br>0.31 (2026-12-30): BEH-BR-155: when two groups are the same definition (CCR-BR-145)<br>0.30 (2026-12-30): BEH-BR-157: `expectedActive` (CCR-BR-139)<br>0.29 (2026-12-29): `interceptions`, `mandatoryInterceptions`, `interceptionCatalog`, `mandatoryInterceptionIds` (CCR-BR-136)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-18) |
 
 ---
 
@@ -27,8 +27,8 @@ eight.
 Source: `packages/core/src/Desired.ts` (the entries and `Desired.overlay`),
 `packages/core/src/Reconcile.ts` (the whole call: its turn, the diff with its
 order and its validation, the steps and the report), `packages/core/src/Host.ts` (`install`) and
-`packages/core/src/Operations.ts` (the other operations that the steps are), and `packages/core/src/Settling.ts` (the wait
-for what they change). Not implemented: the options
+`packages/core/src/Operations.ts` (the other operations that the steps are), `packages/core/src/Settling.ts` (the wait
+for what they change) and `packages/core/src/Aftermath.ts` (what they have broken). Not implemented: the options
 `pruneAcknowledgeLeaks`, `expect` (32), and `cold` (34). Without
 `pruneAcknowledgeLeaks`, a plugin whose cleanup failed in a prune stays
 `failed` and the next run lets it go. The individual operations
@@ -851,6 +851,16 @@ REQUIREMENT: With "fail", a plugin that the list does not name, that needs one t
              once nothing changes by itself any more. One that waits because the list has removed or disabled its
              provider, or for one that waits for that reason, MUST NOT (CCR-BR-172, CCR-BR-174).
 ```
+
+```
+REQUIREMENT: The same MUST hold for a lazy plugin that the list names and that ran, though the list asks of it no
+             more than to be there; and for one that had waited for a plugin that the list installs, and has failed
+             since. One that waited for a plugin whose stop is for good was not on its way back (CCR-BR-182).
+```
+
+**Settled here (CCR-BR-182).** A call on one plugin, a rollback and a list each worked out by themselves what they had broken.
+A list passed over a lazy plugin that it names, and what failed beside a plugin that it had installed, where `install` told of
+both.
 
 ## BEH-BR-158: Each entry action is gated and audited on its own
 

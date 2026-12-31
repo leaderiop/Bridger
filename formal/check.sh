@@ -93,6 +93,12 @@ if has smaller; then
     module=LateWarning; tlc late-plugins late-plugins.cfg 1 -coverage 1; tlc late-realms late-realms.cfg 1 -coverage 1
     for m in by-state by-id left-behind no-second-look each-stay stopping-too first-only outlives; do mutant "$m" late-plugins.cfg; tlc "$m" "$out/$m.cfg" 1; done
     for m in no-realm-check realm-by-name while-closing host-only; do mutant "$m" late-realms.cfg; tlc "$m" "$out/$m.cfg" 1; done
+    module=Aftermath; tlc aftermath aftermath.cfg 1 -coverage 1; tlc aftermath-held aftermath-held.cfg 1
+    for m in early-read one-step-lost any-stop-returns unseen-install early-revival no-revival; do mutant "$m" aftermath.cfg; tlc "$m" "$out/$m.cfg" 1; done
+    for m in stops-at-stuck waits-for-caller; do mutant "$m" aftermath-held.cfg; tlc "$m" "$out/$m.cfg" 1; done
+    # It breaks two of them, and TLC names the first that it finds.
+    mutant names-apart aftermath.cfg; sed -i.bak 's/^PROPERTIES.*/PROPERTIES NobodyMissed/' "$out/names-apart.cfg"
+    tlc names-apart "$out/names-apart.cfg" 1
   ) &
 fi
 wait
@@ -120,10 +126,10 @@ if has stop-protocol; then
   breaks patient-revoke "Temporal properties were violated"
 fi
 if has smaller; then
-  for case in turns turns-two turns-limited build-work retire retire-closing port-call member-call member-again late-plugins late-realms; do passes "$case"; done
+  for case in turns turns-two turns-limited build-work retire retire-closing port-call member-call member-again late-plugins late-realms aftermath aftermath-held; do passes "$case"; done
   never="$(comm -12 <(idle turns-two) <(idle turns-limited))"
   [ -z "$never" ] || bad turns-two "actions that never happen: $never"
-  for case in build-work retire port-call member-call late-plugins late-realms; do [ -z "$(idle "$case")" ] || bad "$case" "actions that never happen: $(idle "$case")"; done
+  for case in build-work retire port-call member-call late-plugins late-realms aftermath; do [ -z "$(idle "$case")" ] || bad "$case" "actions that never happen: $(idle "$case")"; done
   breaks blind-queue "Temporal properties were violated"
   breaks no-refusal "Temporal properties were violated"
   breaks no-look-ahead "Invariant WholeSeesItself is violated"
@@ -167,6 +173,15 @@ if has smaller; then
   breaks while-closing "Action property NothingOnceClosing is violated"
   breaks first-only "Temporal properties were violated"
   breaks host-only "Temporal properties were violated"
+  breaks early-read "Action property NobodyBlamed is violated"
+  breaks one-step-lost "Action property NobodyBlamed is violated"
+  breaks any-stop-returns "Action property NobodyBlamed is violated"
+  breaks names-apart "Action property NobodyMissed is violated"
+  breaks unseen-install "Action property InstallTells is violated"
+  breaks early-revival "Action property UndoneRunsAgain is violated"
+  breaks no-revival "Action property UndoneRunsAgain is violated"
+  breaks stops-at-stuck "Action property ToldAtRest is violated"
+  breaks waits-for-caller "Temporal properties were violated"
 fi
 echo "formal: $fail failure(s)"
 exit $((fail > 0))

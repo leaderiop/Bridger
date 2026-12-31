@@ -71,7 +71,7 @@ audit and gates, and realms. Of the steps that die: that of a call before it has
 gives up on a cleanup that takes too long: here it ends. `disable` and
 `reconfigure` stop a plugin as `remove` and `restart` do. `reconcile` only makes ordinary calls.
 
-## Six smaller models
+## Seven smaller models
 
 | Model | What it is about | Properties |
 | --- | --- | --- |
@@ -81,6 +81,7 @@ gives up on a cleanup that takes too long: here it ends. `disable` and
 | `PortCall.tla` | The host asks ports of the application that have to answer (`askPort` in `Port.ts`, `internal/detached.ts`, `ask` in `OperationGate.ts`), while callers leave and the host closes. A port may answer, die or never answer, and may not let itself be interrupted. `port-call.cfg` has one ask of the gate, with or without a limit, and one of another port | `Once`: an ask has one outcome, and a late answer is no other (BEH-BR-221, 274). `OnlyYes`: whatever is no yes refuses. `OnlyApproved`, `NoneOnceClosing`: nothing is changed without a yes, or once the host closes (BEH-BR-108, 218). `EndsInTime`, `LeavingEnds`: the limit and the caller each end the wait, whatever the port does (BEH-BR-188). `CloseEnds`: no gate keeps a host open. `PortsStop`: a port that nobody waits for is stopped, if it lets itself be |
 | `MemberCall.tla` | One fiber that calls listeners and contributions, which call each other, while one of them is removed (`internal/memberCall.ts`, `internal/blame.ts`; `blamed` and `invoke` in `EventBus.ts`). `member-call.cfg` has one call from outside with two inside it and one crash, `member-again.cfg` two with one inside and two crashes of the same value | `NoOneElse`: of a defect nobody hears twice, nor anybody but the one in whose work it arose, and nobody of one that was removed. `SomebodyHears`: that one does, once it has left the work (both BEH-BR-142, 168). `HeldWhileItRuns` (BEH-BR-166, 168). `CallsEnd`: also of one that only calls itself (BEH-BR-168) |
 | `LateWarning.tla` | What the host tells of once `stallWarning` has passed (`LateWarnings.ts`). `late-plugins.cfg` has one id that is installed twice, with three status objects each: it waits, runs, stops, and comes back from a stop. `late-realms.cfg` has the host, and a realm name that is used twice, while providers come and go | `ToldIsTrue`: a warning is about what is there now, in the very stay or run that it was armed for, and lacks it now (BEH-BR-120, 151, 250, 265). `ToldOnce`: for a stall, for an activation whose stops were undone, for a realm. `NothingOnceClosing`. `TimersEnd`. `LastingIsTold`, `RealmsLookedAt`: what lasts is told of |
+| `Aftermath.tla` | What a call or a list breaks among the plugins that need what it changes (`Aftermath.ts`; `guard` and `revive` in `Operations.ts`; `applyWhole` and `takeBack` in `Reconcile.ts`), while others restart, remove or disable a plugin, or one breaks. `aftermath.cfg` has a chain of three plugins and up to two changes, `aftermath-held.cfg` a plugin that the caller may hold | `NobodyMissed`: what ran when a change was decided, and is down once all is at rest, is told, unless it lacks what was taken away on purpose. `NobodyBlamed`: nobody else is. `InstallTells`: also what an `install` has brought up only to fail (BEH-BR-049, 068, 157, 322). `ToldAtRest`: that is told once only those still move that wait for the caller, and `CallsEnd` (BEH-BR-068). `UndoneRunsAgain`: after "rolled back" all that ran runs again (BEH-BR-049, 322) |
 
 `ListTurns` takes for granted that a caller lets go once its call has ended. It leaves out what a list installs, builds that call `reconcile`, and a
 call that is interrupted: `packages/core/test/in-force.test.ts` has these. What needs a plugin that starts again is no plugin of its own there: a
@@ -105,6 +106,11 @@ granted that a work which has seen a value, and meets an equal one again, sees t
 
 `LateWarning` takes for granted that a plugin which has added what its manifest declares does not lack it later: the code arms no timer then. A look is
 one step in it, as the code looks between two changes. It leaves out how long a timer runs, "never", and the warning that does not wait.
+
+`Aftermath` takes for granted that a drain has a limit, or that whoever else uses a plugin lets it go; that a caller holds none that the call stops, for
+which it gets `WouldDeadlock`; and that a build with the same providers ends in the same way. The retries after an undo are one step in it. It leaves out
+turns, which `ListTurns` has, `timeout`, children and groups, lazy plugins but for the name of one in a list, parked stops, a `retry` or `enable` by others, and
+a host that closes. Of an undo that is refused halfway it says nothing. Others do one thing in all, and at most two plugins are changed.
 
 ## What a pass means
 
