@@ -54,11 +54,12 @@ export const isConfiguredAs = (r: Registration, was: Configured): boolean => {
 }
 
 /** An author's own message can quote the value it rejects, so only texts that Effect derives from the schema are kept (BEH-BR-103). */
+const UNKNOWN_FIELD = "Unknown field"
 const issuesOf = SchemaIssue.makeFormatterStandardSchemaV1({
   leafHook: (issue) => {
     switch (issue._tag) {
       case "InvalidType": case "MissingKey": return SchemaIssue.defaultLeafHook(issue)
-      case "UnexpectedKey": return "Unknown field"
+      case "UnexpectedKey": return UNKNOWN_FIELD
       default: return "Not a valid value"
     }
   },
@@ -68,7 +69,7 @@ const issuesOf = SchemaIssue.makeFormatterStandardSchemaV1({
 /** Not a text, as a source may fail with any. */
 const NOT_GIVEN = Symbol("no configuration was given")
 /** The configuration of one activation, read and decoded afresh (BEH-BR-097 to 099); fails with the message of a "ConfigInvalid" failure. */
-export const readConfig = ({ def, override, realm }: Pick<Registration, "realm"> & { readonly def: Plugin.Any; readonly override?: Override | undefined }, ofHost: ConfigSource, limit: Duration.Duration): Effect.Effect<unknown, string> => {
+export const readConfig = ({ def, override, realm }: Pick<Registration, "realm"> & { readonly def: Plugin.Any; readonly override?: Override | undefined }, ofHost: ConfigSource, limit: Duration.Duration, ignores: (fields: ReadonlyArray<string>) => Effect.Effect<void> = () => Effect.void): Effect.Effect<unknown, string> => {
   const { config, id } = def, source = realm.config ?? ofHost
   if (config === undefined) return override?.raw === undefined ? Effect.void : Effect.fail("the plugin takes no configuration")
   const read = (): Effect.Effect<unknown, unknown> => {
@@ -79,9 +80,17 @@ export const readConfig = ({ def, override, realm }: Pick<Registration, "realm">
     if (override) return decode("error")(override.raw)
     // Settings that may all be left out are complete when all of them are.
     const orDefaults = Effect.catch((error: unknown) => error === NOT_GIVEN ? Effect.mapError(decode("ignore")({}), () => NOT_GIVEN) : Effect.fail(error))
-    if (typeof source === "function") return orDefaults(Effect.flatMap(source(nameOf({ def, realm })), decode("ignore")))
-    return orDefaults(Effect.catch(Config.schema(config, id).parse(source), ({ cause }) =>
-      Schema.isSchemaError(cause) ? Effect.flatMap(source.load([id]), (node) => Effect.fail(node === undefined ? NOT_GIVEN : cause)) : Effect.fail(cause)))
+    /** It may be for another version, and so it is no error; or misspelt, and then the plugin runs on a default that nobody meant. */
+    const tellOf = (raw: unknown, isSure: (fields: ReadonlyArray<string>) => boolean = () => true) => Effect.flatMap(Effect.exit(Schema.decodeUnknownEffect(config, { errors: "all", onExcessProperty: "error" })(raw)), (exit) => {
+      const error = Option.getOrUndefined(Exit.findErrorOption(exit)), fields = error ? issuesOf(error.issue).issues.flatMap(({ message, path = [] }) => message === UNKNOWN_FIELD ? [path.map(String).join(".")] : []) : []
+      return fields.length > 0 && isSure(fields) ? ignores([...new Set(fields)]) : Effect.void
+    })
+    if (typeof source === "function") return orDefaults(Effect.flatMap(source(nameOf({ def, realm })), (raw) => Effect.tap(decode("ignore")(raw), () => tellOf(raw))))
+    // Of a provider only the names of the top are compared, and only when one of them is that of a field: it may have a way of its own to write them.
+    const tellOfProvider = Effect.flatMap(source.load([id]), (node) => node?._tag !== "Record" ? Effect.void
+      : tellOf(Object.fromEntries(Array.from(node.keys, (key) => [key, ""])), (fields) => fields.length < node.keys.size))
+    return Effect.tap(orDefaults(Effect.catch(Config.schema(config, id).parse(source), ({ cause }) =>
+      Schema.isSchemaError(cause) ? Effect.flatMap(source.load([id]), (node) => Effect.fail(node === undefined ? NOT_GIVEN : cause)) : Effect.fail(cause))), () => Effect.ignore(tellOfProvider))
   }
   // The limit bounds the wait, whatever the source does with an interruption.
   return Effect.flatten(detached(read)).pipe(

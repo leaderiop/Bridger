@@ -24,7 +24,12 @@ it.effect("BEH-BR-040: with `dependents` it is up only when all that needs it is
   yield* host.disable("off")
   gate = Deferred.await(open)
   const a = yield* host.replace(service("a", A, []), { config: NextConfig.current })
-  yield* a.requireActive()
+  // Without it the others are waited for all the same, but for no longer than the call may take, and none of them fails it.
+  const alone = yield* fork(a.requireActive({ timeout: "500 millis" }))
+  yield* pass("499 millis")
+  expect(alone.pollUnsafe()).toBeUndefined()
+  yield* pass("1 millis")
+  expect(yield* Fiber.join(alone)).toEqual(Exit.void)
   const all = yield* Effect.forEach([a.requireActive({ dependents: true }), host.requireActive(["a", "b"], { dependents: true })], (call) => fork(call))
   expect(all.map((call) => call.pollUnsafe())).toEqual([undefined, undefined])
   const late = yield* fork(errorOf(a.requireActive({ dependents: true, timeout: "1 second" })))

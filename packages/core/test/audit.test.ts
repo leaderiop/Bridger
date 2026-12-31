@@ -85,7 +85,7 @@ it.effect("BEH-BR-188: what is refused before the request writes nothing; what i
   yield* Effect.flip(host.abort("a"))
   yield* host.disable("c", by("1", "why"))
   yield* next(records).pipe(Effect.map((r) => expect(r.map((x) => [told(x), x.error?.message])).toEqual([
-    ["remove a requested", undefined], ["remove a failed WouldDeadlock", "this would wait for plugin a, which waits for the caller"], ["abort a requested", undefined], ["abort a failed Conflict", "not possible for plugin a now (pending: not-parked)"],
+    ["remove a requested", undefined], ["remove a failed WouldDeadlock", "this would wait for plugin a, which waits for the caller"], ["abort a requested", undefined], ["abort a failed Conflict", "not possible for plugin a now: none of its stops is parked (not-parked)"],
     ["disable c requested", undefined], ["system-stop c >disabled", undefined], ["disable c completed", undefined]
   ])))
   yield* host.disable("c", by("2", "again"))
@@ -214,7 +214,7 @@ it.effect("BEH-BR-197, 103: a record names fields, never values, and the applica
     ["reconfigure a requested {password}", undefined], ["system-stop a >failed CleanupError", "cannot forget ***"], ["reconfigure a failed {password} CleanupError", "cannot forget ***"],
     ["remove a requested", undefined], ["remove a completed", undefined],
     ["install a requested {password,n}", undefined], ["install a completed {password,n}", undefined], ["system-start a >failed CleanupError", "*** is wrong; then its cleanup failed: cannot forget ***"],
-    ["disable a requested", undefined], ["disable a failed Conflict", "not possible for plugin a now (pending: cleanup-failure)"]
+    ["disable a requested", undefined], ["disable a failed Conflict", "not possible for plugin a now: its cleanup has failed, so call `retryCleanup` or `remove` (cleanup-failure)"]
   ])
   yield* host.replace(digested("1"), { config: NextConfig.source, rollback: digested("1") }).pipe(Effect.exit)
   yield* host.remove("a").pipe(Effect.exit)

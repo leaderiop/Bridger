@@ -114,20 +114,21 @@ const loadedOf = (def: Plugin.Lazy, load: Plugin.Lazy["load"], limit: Duration.D
 })
 
 /** Of what was still coming up: nothing is wrong with it. */
-const CUT_SHORT = "the host closed before it was done"
+export const HOST_CLOSED = "the host closed before it was done", TAKEN_AWAY = "it was stopped before it was done, as its time to drain had passed"
+const CUT_SHORT = new Set([HOST_CLOSED, TAKEN_AWAY])
 /** Never fails and never publishes: the host decides what the result means. The scope stays open either way. */
 export const build = (
-  registration: Registration, building: Building, runtime: Context.Context<Plugin.Runtime>, options: { readonly config: ConfigSource; readonly injection: Injection; readonly buildTimeout: Duration.Duration; readonly cleanup: CleanupLimits; /** Ends when the host begins to close: nobody would use what the build makes. */ readonly cutShort: Effect.Effect<void>; /** Whether the host has a service of this id for the plugin. */ readonly isOffered: (serviceId: string) => boolean; /** Has the code that a lazy plugin has loaded kept, and shown. */ readonly keep: (code: Plugin.Any) => Effect.Effect<void>; readonly delivery: Delivery }
+  registration: Registration, building: Building, runtime: Context.Context<Plugin.Runtime>, options: { readonly config: ConfigSource; readonly injection: Injection; readonly buildTimeout: Duration.Duration; readonly cleanup: CleanupLimits; /** Ends, and says why, when nobody would use what the build makes. */ readonly cutShort: Effect.Effect<string>; /** Whether the host has a service of this id for the plugin. */ readonly isOffered: (serviceId: string) => boolean; /** Has the code that a lazy plugin has loaded kept, and shown. */ readonly keep: (code: Plugin.Any) => Effect.Effect<void>; readonly delivery: Delivery }
 ): Effect.Effect<Exit.Exit<Built, BuildFailure>> => Effect.gen(function* () {
   const { def: installed } = registration, { running } = building, { finalizers, providers, scope } = running
   // The full cause goes to the log alone: a snapshot, an event and an error carry its message (BEH-BR-116).
   const fail = (failure: PluginFailure, end: BuildFailure["end"], cause: Cause.Cause<unknown> = Cause.empty) =>
     // Whoever has named a rollback is told of the failure, and has an answer to it.
-    Effect.andThen((failure.message === CUT_SHORT ? Effect.logInfo : registration.fallback ? Effect.logWarning : Effect.logError)(`Bridger: plugin ${installed.id} did not start: ${failure.message}`, cause), Effect.fail<BuildFailure>({ message: failure.message, failure, end }))
+    Effect.andThen((CUT_SHORT.has(failure.message) ? Effect.logInfo : registration.fallback ? Effect.logWarning : Effect.logError)(`Bridger: plugin ${installed.id} did not start: ${failure.message}`, cause), Effect.fail<BuildFailure>({ message: failure.message, failure, end }))
   /** Before anything of the plugin has run. */
   const unbegun = (phase: "load" | "activation") => (code: PluginFailure["code"], message: string, cause?: Cause.Cause<unknown>) => fail({ phase, code, message }, (clear) => Effect.as(clear, []), cause)
   const activation = unbegun("activation"), there = codeOf(registration)
-  const orCutShort = <A>(step: Effect.Effect<A, BuildFailure>, phase: "load" | "activation") => Effect.raceFirst(step, Effect.andThen(options.cutShort, unbegun(phase)("BuildTimeout", CUT_SHORT)))
+  const orCutShort = <A>(step: Effect.Effect<A, BuildFailure>, phase: "load" | "activation") => Effect.raceFirst(step, Effect.flatMap(options.cutShort, (why) => unbegun(phase)("BuildTimeout", why)))
   const def = there ?? (yield* Plugin.isLazy(installed) ? orCutShort(loadedOf(installed, options.injection.loadOf(nameOf(registration), installed), options.buildTimeout, unbegun("load")), "load") : Effect.die(new Error("Bridger: a definition without code")))
   if (!there) yield* options.keep(def)
   const wrapped: Array<Context.Context<unknown>> = []
@@ -144,7 +145,8 @@ export const build = (
     wrapped.push(given.value)
   }
   const required = Context.mergeAll(...wrapped)
-  const config = yield* orCutShort(Effect.catch(readConfig({ def, override: registration.override, realm: registration.realm }, options.config, options.buildTimeout), (message) => activation("ConfigInvalid", message)), "activation")
+  const config = yield* orCutShort(Effect.catch(readConfig({ def, override: registration.override, realm: registration.realm }, options.config, options.buildTimeout, (fields) =>
+    Effect.logWarning(`Bridger: plugin ${def.id}: its configuration has ${fields.join(", ")}, which it does not know: is the name the right one?`)), (message) => activation("ConfigInvalid", message)), "activation")
   const current = building.config = yield* SubscriptionRef.make(config)
   const captured = required.pipe(Context.merge(runtime),
     Context.add(Plugin.Config<unknown>(), { config: without(config, def.volatile ?? []), current: SubscriptionRef.get(current), changes: def.config === undefined ? Stream.empty : SubscriptionRef.changes(current) }))
@@ -158,7 +160,7 @@ export const build = (
     Effect.updateContext((inherited: Context.Context<never>) => watchedContext(captured, inherited, miss)),
     Effect.forkDetach)
   const late = `the build took longer than ${Duration.toMillis(options.buildTimeout)} ms`
-  const built = yield* Effect.raceFirst(Effect.map(awaitWithin(fiber, options.buildTimeout), Option.getOrElse(() => ({ late }))), Effect.as(options.cutShort, { late: CUT_SHORT }))
+  const built = yield* Effect.raceFirst(Effect.map(awaitWithin(fiber, options.buildTimeout), Option.getOrElse(() => ({ late }))), Effect.map(options.cutShort, (why) => ({ late: why })))
   if ("late" in built) return yield* fail({ phase: "build", code: "BuildTimeout", message: built.late }, (clear) => Effect.gen(function* () {
     yield* Effect.forkDetach(Fiber.interrupt(fiber))
     yield* clear

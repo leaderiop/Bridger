@@ -22,8 +22,8 @@ Which call do you need?
 
 **`install` does not wait for the plugin to start.** It fails when the plugin cannot be
 installed, as when its id is taken. Whether it starts is told by `requireActive`, of
-the host or of the handle that `install` gives. The handle also has `reconfigure`,
-whose configuration is checked by the compiler, as the host knows only the id.
+the host or of the handle that `install` gives. `requireActive` also waits for the plugins that stopped with it and come back after it.
+Give `reconfigure` the definition or the handle, and the compiler checks the configuration; of an id it knows nothing.
 
 ### What each call waits for
 
@@ -37,8 +37,8 @@ whose configuration is checked by the compiler, as the host knows only the id.
 
 Each of these but `install` stops a plugin that ran, and what that had in memory is gone.
 
-So after a change that starts something again, wait before you use it, **also for the plugins
-that need it**, which start after it:
+So after a change that starts something again, wait before you use it. `requireActive` of the changed
+plugin also waits for those that need it, which start after it:
 
 ```ts product
 // waiting.ts
@@ -66,7 +66,7 @@ Without the second `requireActive()`, `use` fails with `ServiceUnavailable`.
 
 **A request that must not see a replacement waits for the service itself:**
 `host.use(Mailer, ({ send }) => send("ada"), { waitFor: "5 seconds" })`. It waits while the plugin is on its way, for so long at
-most, and fails at once when nobody brings the service by itself, as when its plugin has failed. `useAll` and
+most, and fails at once when its plugin has failed, is turned off or sleeps. When no plugin provides the service at all it waits too, as one may be on its way in. `useAll` and
 `lease` take the same. The `timeout` of `use` is another limit: that of the callback, once it has the service.
 
 **Do not keep a service beyond the callback of `use`.** The plugin may be replaced at any time, and a
@@ -610,7 +610,8 @@ for (const signal of ["SIGINT", "SIGTERM"] as const) process.once(signal, () => 
 - **`timeouts.shutdown` limits the whole end.** Set it below the time after which your platform kills the
   process, often 30 seconds. `host.shutdown()` ends the host earlier, with a reason for the audit trail.
 - **A plugin that still starts is interrupted when the host closes,** and what it has acquired is released. `remove`, `disable` and
-  `replace` wait for such a build to end, for `timeouts.build` at most.
+  `replace` wait for such a build to end, for `timeouts.build` at most; with `{ drain: "5 seconds", onDrainTimeout: "revoke" }` it is interrupted
+  after that time. So a new version that hangs does not hold up the way back.
 - **A plugin that fails later does not end the application.** Follow `host.events`, or look at
   `host.snapshot` where your platform asks whether the process is well.
 

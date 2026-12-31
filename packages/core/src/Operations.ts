@@ -172,13 +172,16 @@ export const makeOperations = ({ configurations, drainTimeout, enter, land, lend
   const carriedOut = ({ commit }: UnderLock, asking: AskingOf, r: Registration, write: (w: Writer) => void, then: Attempt): Decided => Effect.andThen(commit((w) => Effect.sync(() => write(w))), accepted(asking, r, then))
   const flightOf = ({ call, limits: { drain, onDrainTimeout }, outcome }: Asking, r: Registration, request: Request): Flight =>
     ({ request, origin: call.origin, target: r, expiry: Effect.sleep(limitOf(drain)), onDrainTimeout, outcome, over: Deferred.makeUnsafe(), settled: false })
+  /** With "revoke" a build of the plugin itself gets the time to drain too, and is interrupted then: what it makes would be thrown away. */
+  const endsBuildLater = ({ limits: { drain, onDrainTimeout } }: Asking, { status }: Registration): Effect.Effect<void> => onDrainTimeout !== "revoke" || status.state !== "starting" || status.phase !== "building" ? Effect.void
+    : Effect.asVoid(Effect.forkDetach(Effect.andThen(Effect.sleep(limitOf(drain)), Deferred.succeed(status.unwanted, undefined))))
   /** The verdict brings what each case needs. */
   const byVerdict = (under: UnderLock, asking: AskingOf, r: Registration, verdict: Exclude<Verdict, { readonly kind: "going" | "waits" }>): Decided => {
     const { by, outcome } = asking, ends = Deferred.await(outcome)
     switch (verdict.kind) {
       case "stops": return carriedOut(under, asking, r, (w) => beginStop(w, r, verdict.status, flightOf(asking, r, verdict.request), false, { trigger: "operator" }), ends)
-      case "awaits build": return Effect.suspend(() => { awaitBuild(under, verdict.status, flightOf(asking, r, verdict.request)); return accepted(asking, r, ends) })
-      case "joins": return Effect.sync(() => {
+      case "awaits build": return Effect.suspend(() => { awaitBuild(under, verdict.status, flightOf(asking, r, verdict.request)); return Effect.andThen(endsBuildLater(asking, r), accepted(asking, r, ends)) })
+      case "joins": return Effect.map(endsBuildLater(asking, r), () => {
         const { flight } = verdict
         flight.request = verdict.request
         return Effect.map(Deferred.await(flight.outcome), ({ exit }) => ({ exit, how: { as: "joined", by: flight.origin } }))

@@ -24,7 +24,7 @@ export interface MethodSpec {
   readonly digest?: string
 }
 /** A member that runs only in the process of its caller. */
-export interface LocalMember { readonly local: true }
+export interface LocalMember { readonly local: true; readonly stream?: true }
 export type Methods = Readonly<Record<string, MethodSpec>>
 export type Members = Readonly<Record<string, MethodSpec | LocalMember>>
 
@@ -225,6 +225,9 @@ export type Describes<Shape, M extends Methods> =
   & { readonly [K in Exclude<keyof Shape, keyof M>]: MethodSpec }
 type Exhaustive<Shape, N extends ReadonlyArray<string>> = [Exclude<keyof Shape & string, N[number]>] extends [never] ? unknown : { readonly missingMembers: Exclude<keyof Shape & string, N[number]> }
 
+type StreamsOf<Shape> = { [N in keyof Shape & string]-?: NonNullable<Shape[N]> extends (...args: never) => Stream.Stream<unknown, unknown, unknown> ? N : never }[keyof Shape & string]
+/** Which methods return a `Stream`: a `Broker` has to know that before it calls one. Only for a service that has such methods, and then all of them. */
+type Streaming<Shape> = [StreamsOf<Shape>] extends [never] ? { readonly streams?: never } : { readonly streams: ReadonlyArray<StreamsOf<Shape>> }
 /** Keeps the types of its schemas. */
 export const method = <const M extends MethodSpec>(spec: M): M => spec
 /**
@@ -240,9 +243,9 @@ export const makeUnchecked = <Self, Shape, const M extends Methods>(key: Context
  * The contract of a service that cannot leave the process: its members take the transaction of their caller, or an effect, or are
  * objects. All of them are listed, by name. Nobody may serve it to another host, provide it from one or generate a client for it.
  */
-export const local = <Self, Shape, const N extends ReadonlyArray<keyof Shape & string>>(key: Context.Key<Self, Shape>, { members, version }: { readonly version: ContractVersion; readonly members: N & Exhaustive<Shape, NoInfer<N>> }): Contract<Self, Shape, Readonly<Record<string, LocalMember>>> => {
-  const listed: ReadonlyArray<string> = members
-  return build(key, version, Object.fromEntries(listed.map((member) => [member, { local: true } as const])), "local", { listed })
+export const local = <Self, Shape, const N extends ReadonlyArray<keyof Shape & string>>(key: Context.Key<Self, Shape>, { members, streams = [], version }: { readonly version: ContractVersion; readonly members: N & Exhaustive<Shape, NoInfer<N>> } & Streaming<Shape>): Contract<Self, Shape, Readonly<Record<string, LocalMember>>> => {
+  const listed: ReadonlyArray<string> = members, streaming: ReadonlyArray<string> = streams
+  return build(key, version, Object.fromEntries(listed.map((member) => [member, { local: true, ...(streaming.includes(member) && { stream: true as const }) } as const])), "local", { listed })
 }
 export interface ProposalOptions<Shape, M extends Methods> {
   readonly version: ContractVersion

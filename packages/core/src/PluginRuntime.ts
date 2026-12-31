@@ -133,6 +133,7 @@ export const makeRuntime = (registration: Registration, running: Activation, { f
       }
     })
     return Effect.suspend(() => {
+      if (isAsked && Deferred.isDoneUnsafe(running.ended)) return identified(nameOf(registration))(Effect.logWarning(`Bridger: plugin ${def.id}: ${what} was started after the plugin had stopped, and does not run`))
       // One that is over gives way to the next of its name, so that a plugin may start one for each piece of work.
       running.background = [...running.background.filter((x) => x.state !== "over" || x.name !== name), work]
       // Not a finalizer of the work: a scope that has ended already has it end before it begins. Uninterruptible, so that work which was started is always observed.

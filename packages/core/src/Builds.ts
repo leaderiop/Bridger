@@ -7,7 +7,7 @@ import { wholeMillis } from "./internal/duration.js"
 import { only } from "./internal/only.js"
 import { present } from "./internal/present.js"
 import { onItsOwn, rescued } from "./internal/rescued.js"
-import { build, HOST_DIED, keeping, type BuildFailure, type CleanupLimits } from "./Lifecycle.js"
+import { HOST_CLOSED, TAKEN_AWAY, build, HOST_DIED, keeping, type BuildFailure, type CleanupLimits } from "./Lifecycle.js"
 import { makePlaces } from "./Places.js"
 import * as Plugin from "./Plugin.js"
 import { mint, principalFor } from "./Principal.js"
@@ -210,7 +210,7 @@ export const makeBuilds = ({ activationScopes, buildTimeout, cleanup, concurrenc
     yield* places.admit(queue, ({ r, status: { activation: number, madeReadyIn = here, revision } }) => Effect.gen(function* () {
       const providers = new Map(r.def.requires.map(({ key }) => [key, present(resolve(registry, r.realm, key), `the provider of ${key}`)]))
       const running: Activation = { number, principal: principalFor(r, revision), providers, ...keeping(yield* Scope.fork(activationScopes, "sequential")), ended: yield* Deferred.make<void>(), leases: new Set(), listeners: new Set(), contributions: new Set(), registries: new Set(), reactive: [], background: [], health: "unknown", failedChecks: 0 }
-      const building: Building = { state: "starting", phase: "building", activation: number, running, config: undefined, place: { state: "held" } }
+      const building: Building = { state: "starting", phase: "building", activation: number, running, config: undefined, unwanted: Deferred.makeUnsafe(), place: { state: "held" } }
       mint({ registration: r, running })
       become(w, r, building)
       w.event({ type: "build-started", ...about(r) })
@@ -273,7 +273,7 @@ export const makeBuilds = ({ activationScopes, buildTimeout, cleanup, concurrenc
   })
   const buildOnce = (r: Registration, building: Building): Effect.Effect<void> => Effect.gen(function* () {
     const { running } = building, mine = yield* origin, owner: Owner = { registration: r, running }
-    const [took, result] = yield* Effect.timed(build(r, building, runtimeOf(owner, mine, { fail: signal(r, running), mayRunAgain: mayRunAgain(r, running) }), { config, injection, buildTimeout, cleanup, cutShort: untilClosing(registry), delivery: deliveryTo(owner), isOffered: (id) => isOffered(registry, r.realm, id), keep: (code) => revisions.commit((w) => Effect.sync(() => { load(w, r, code) })) }))
+    const [took, result] = yield* Effect.timed(build(r, building, runtimeOf(owner, mine, { fail: signal(r, running), mayRunAgain: mayRunAgain(r, running) }), { config, injection, buildTimeout, cleanup, cutShort: Effect.raceFirst(Effect.as(untilClosing(registry), HOST_CLOSED), Effect.as(Deferred.await(building.unwanted), TAKEN_AWAY)), delivery: deliveryTo(owner), isOffered: (id) => isOffered(registry, r.realm, id), keep: (code) => revisions.commit((w) => Effect.sync(() => { load(w, r, code) })) }))
     const durationMs = wholeMillis(took)
     if (Exit.isFailure(result)) return yield* clearFailed(r, building, Option.getOrElse(Exit.findErrorOption(result), () => brokeWhileBuilding(running)), durationMs, mine)
     const outcome = yield* publishBuilt(r, running, result.value, durationMs, mine)

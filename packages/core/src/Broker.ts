@@ -49,13 +49,16 @@ export const first: Select<unknown> = ({ entries }) => Effect.succeed(Option.map
 /** By the id that a call names in its arguments, such as a region or a currency. */
 export const byKey = <A>(keyOf: (call: Call) => string | undefined): Select<A> => (_view, call) => Effect.succeed(Option.fromUndefinedOr(keyOf(call)))
 
+type NoMethod<Shape> = { [N in keyof Shape & string]-?: Shape[N] extends (...args: never) => Effect.Effect<unknown, unknown, unknown> | Stream.Stream<unknown, unknown, unknown> ? never : N }[keyof Shape & string]
+/** Nothing, for a service of methods alone: anything else would have to be there before one of the implementations is chosen. */
+type Callable<Shape> = [NoMethod<Shape>] extends [never] ? unknown : `${NoMethod<Shape>} is no method that returns an Effect or a Stream, so no call of it can be sent to an implementation`
 /** The compiler does not follow members that are made one by one; the contract was checked against the type of the service. */
 const stands = <Shape>(members: object, methods: ReadonlyArray<string>): members is object & Shape => methods.every((method) => Object.hasOwn(members, method))
 
 /**
  * For the extension point of a contract, `ContributionRegistry.pointOf(contract)`: provide the `registry` under it, and the `service` under the contract. Lives as long as the scope.
  */
-export const make = <Of, Shape>(point: ContributionRegistry.ImplementationPoint<Of, Shape>, { drainTimeout, select = first, unavailable }: BrokerOptions<Shape>): Effect.Effect<Broker<Shape>, never, Scope.Scope> => Effect.gen(function* () {
+export const make = <Of, Shape>(point: ContributionRegistry.ImplementationPoint<Of, Shape> & Callable<Shape>, { drainTimeout, select = first, unavailable }: BrokerOptions<Shape>): Effect.Effect<Broker<Shape>, never, Scope.Scope> => Effect.gen(function* () {
   const { contract } = point, name = contract.key, registry = yield* point.make(drainTimeout === undefined ? {} : { drainTimeout })
   /** The methods of which it has been said that nobody has them. */
   const told = new Set<string>()

@@ -50,7 +50,9 @@ export interface MountOptions<Raw = unknown> extends Omit<InstallOptions<Raw>, "
 type Alone<R> = [Exclude<R, Scope.Scope>] extends [never] ? unknown : `it uses ${Needed<Exclude<R, Scope.Scope>>}, which this work does not have: get it in make first`
 /** For work of one call among many, when it can fail: nobody but the author knows whether that is the end of the whole plugin. */
 type Decided<E, O> = [E] extends [never] ? unknown : O extends { readonly onFailure: string } ? unknown : "it can fail: say in the options, with onFailure, what happens to the plugin then"
-type Start = <A, E, R, const O extends BackgroundOptions = {}>(name: string, effect: Effect.Effect<A, E, R> & Alone<R> & Whole<A> & Decided<E, NoInfer<O>>, options?: O & { readonly [K in Exclude<keyof O, keyof BackgroundOptions>]: never }) => Effect.Effect<void>
+/** One call of a method starts it, and anything can crash: so also for work that cannot fail. */
+type Chosen<O> = O extends { readonly onFailure: string } ? unknown : "say in the options, with onFailure, what happens to the plugin when this fails or crashes"
+type Start = <A, E, R, const O extends BackgroundOptions = {}>(name: string, effect: Effect.Effect<A, E, R> & Alone<R> & Whole<A> & Chosen<NoInfer<O>>, options?: O & { readonly [K in Exclude<keyof O, keyof BackgroundOptions>]: never }) => Effect.Effect<void>
 /** What the host gives one run of a plugin: its work, its health, its children, and who it is. */
 export interface RuntimeShape {
   /** The plugin itself, by the name that the host knows it by: for a child that is "<parent>/<child>", and the realm is the one it was installed into. */
@@ -65,7 +67,7 @@ export interface RuntimeShape {
   readonly background: <A, E, R, const O extends BackgroundOptions = {}>(name: string, effect: Effect.Effect<A, E, R> & Alone<R> & Whole<A> & Decided<E, NoInfer<O>>, options?: O & { readonly [K in Exclude<keyof O, keyof BackgroundOptions>]: never }) => Effect.Effect<void, never, Scope.Scope>
   /**
    * `background` for a method of a service, which has no scope to end with: the work goes on until it ends or the plugin does, whoever
-   * asked for it. Work that can fail needs an `onFailure`: with "fail-plugin" one bad call stops the service for everybody. In a build use `background`, whose work ends before what the build acquired is released, also when the build fails.
+   * asked for it. It always says `onFailure`, as any work can crash: with "fail-plugin" one bad call stops the service for everybody. In a build use `background`, whose work ends before what the build acquired is released, also when the build fails.
    *
    * @example
    * ```ts
@@ -120,7 +122,7 @@ type IsIndex<K extends PropertyKey> = Record<never, never> extends Record<K, 1> 
 /** The fields that `volatile` may list. None that an index signature covers: `value.name` would have the type of that signature, though the field is not there. */
 export type FieldOf<C> = Exclude<keyof { readonly [K in keyof C as IsIndex<K> extends true ? never : K]: 1 }, keyof { readonly [K in keyof C as IsIndex<K> extends true ? K : never]: 1 }> extends infer Name extends string ? Name : never
 /** Stands in `config` for a volatile field that is optional, and is never there. Without it `config` would pass for the whole configuration, with that field not set. */
-export interface ReadFromCurrent { readonly [ConfigTypeId]: "it may change without a restart: read it from `current`" }
+export type ReadFromCurrent = symbol & { readonly [ConfigTypeId]: "it may change without a restart: read it from `current`" }
 type OptionalAmong<C, Names extends string> = { readonly [K in keyof C & Names & FieldOf<C>]: Record<never, never> extends Pick<C, K> ? K : never }[keyof C & Names & FieldOf<C>]
 /** `Omit`, under a name that the compiler shows to whoever reads such a field. */
 type WithoutVolatile<C, Names extends string> = { [K in keyof C as K extends Names ? never : K]: C[K] }
@@ -166,7 +168,7 @@ export interface PluginDefinition<Requires extends Keys, Provides extends Keys, 
   readonly config?: Schema.Codec<C, Raw>
   /** Top-level `config` fields that may change without a restart. The build names them too, in `Plugin.Config<C, Volatile>()`. */
   readonly volatile?: ReadonlyArray<Volatile & FieldOf<NoInfer<C>>>
-  /** Used when present, through `Plugin.Optional`; never holds back activation. */
+  /** Used when present, with `yield* Plugin.Optional(Key)` in the build; never holds back activation. Never with `Effect.serviceOption`: that has nothing in the build, and in a method it asks what the caller has. */
   readonly optional?: Optionals
   readonly meta?: Meta
   /** The same as data, for those who decide about the plugin without its code: it has to agree with `id`, `meta` and the services here. */
@@ -250,7 +252,7 @@ type Failure<E> = E extends { readonly _tag: infer T extends string } ? T : "an 
 /** Why the member `A` is not an `S`, as far as that can be told: each reason, and none if there is no such difference. */
 type Reasons<A, S, Id extends string> =
   | (S extends (...args: infer P) => unknown ? A extends (...args: P) => unknown ? never : A extends (...args: never) => unknown ? "takes other parameters" : never : never)
-  | (Exclude<NeedsOf<Returned<A>>, NeedsOf<Returned<S>>> extends infer I ? I extends unknown ? `uses ${Needed<I>}, which a method does not have: ${I extends Scope.Scope ? "work that outlives the call is for Plugin.Runtime.start" : "get it in make"}` : never : never)
+  | (Exclude<NeedsOf<Returned<A>>, NeedsOf<Returned<S>>> extends infer I ? I extends unknown ? `uses ${Needed<I>}, which a method does not have: ${I extends Scope.Scope ? "acquire it in make, or for this call alone with Effect.scoped; work that goes on after the call is for Plugin.Runtime.start" : "get it in make"}` : never : never)
   | (GivesWork<A, S> extends true ? "succeeds with an Effect that nobody runs" : never)
   | (Exclude<ErrorsOf<Returned<A>>, ErrorsOf<Returned<S>>> extends infer E ? E extends unknown ? `can fail with ${Failure<E>}, which ${Id} does not declare` : never : never)
 /** What is left when no reason applies. */
@@ -271,8 +273,9 @@ type Faults<A, S, Id extends string> = S extends object
 type WorkIn<A> = { [N in keyof A]-?: { [K in keyof A[N]]: Gives<A[N][K]> } }
 /** The members of a service that a provider may leave out. */
 type MayLack<S> = { [N in keyof S]-?: Record<never, never> extends Pick<S, N> ? N : never }[keyof S]
-/** What `A` has and `S` does not, while `A` lacks an optional member of `S`: that is most likely the name of it, misspelt. Else a class may have more than its service. */
-type Misspelt<A, S> = A extends (...args: never) => unknown ? never : [Exclude<MayLack<S>, keyof A>] extends [never] ? never : Exclude<keyof A, keyof S>
+type FirstOf<N> = N extends `${infer First}${string}` ? Lowercase<First> : never
+/** What `A` has and `S` does not, and an optional member of `S` that `A` lacks begins with the same letter: that is most likely its name, misspelt. Else a class may have more than its service. */
+type Misspelt<A, S> = A extends (...args: never) => unknown ? never : { [N in Exclude<keyof A, keyof S>]: FirstOf<N> extends FirstOf<Exclude<MayLack<S>, keyof A>> ? N : never }[Exclude<keyof A, keyof S>]
 type MisspeltIn<A, P> = { [N in keyof P & keyof A]: Misspelt<A[N], ShapeOf<P[N]>> }[keyof P & keyof A]
 type Mismatch<A, P> = [keyof P] extends [never] ? "make returns a value, but the definition has no provides"
   : { [N in keyof P & string]: N extends keyof A ? IsUnknown<A[N]> extends true ? `make returns ${N} with a type that is not known: say its type, or correct the other errors first`
@@ -330,6 +333,7 @@ export interface PluginSpec<Id extends string, Requires extends Keys, P extends 
  * gives them. Nothing runs, and nothing is registered or allocated, before a host starts the plugin; a module that exports one must
  * do nothing else when it is imported. For a `Layer` that you have already, there is `fromLayer`.
  * `make` stands beside the definition and not in it, as only then the compiler knows the types of the parameters of the methods that it returns.
+ * For work beside the plugin there is `Plugin.Runtime.background`: nobody sees a fork of your own fail.
  * Get services in `make`. A method that it returns runs in the context of whoever calls it, where they are not, whatever `requires` lists.
  *
  * @example

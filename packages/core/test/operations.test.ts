@@ -979,7 +979,7 @@ it.effect("BEH-BR-049: a rollback that fails too, or cannot be made, is said to 
   expect(yield* Effect.flip(host.replace(broken("a", [A]), { config: NextConfig.source, rollback: broken("a", [A]) }))).toMatchObject({ _tag: "ReplaceRolledBack", message: "plugin a failed and could not be rolled back (broken): broken", rollback: { state: "failed", message: "broken" } })
   expect(states(yield* host.awaitIdle())).toEqual({ a: "failed" })
   const leaking = Plugin.fromLayer({ id: "a", requires: [], provides: [A], build: Layer.effect(A, Effect.andThen(Effect.addFinalizer(() => Effect.die("stuck")), Effect.fail("no"))) })
-  expect(yield* Effect.flip(host.replace(leaking, { config: NextConfig.source, rollback: service("a", A, []) }))).toMatchObject({ failure: { phase: "cleanup", causes: [{}] }, rollback: { state: "failed", message: "not possible for plugin a now (pending: cleanup-failure)" } })
+  expect(yield* Effect.flip(host.replace(leaking, { config: NextConfig.source, rollback: service("a", A, []) }))).toMatchObject({ failure: { phase: "cleanup", causes: [{}] }, rollback: { state: "failed", message: "not possible for plugin a now: its cleanup has failed, so call `retryCleanup` or `remove` (cleanup-failure)" } })
   expect(yield* entry(host, "a")).toMatchObject({ state: "failed", failure: { phase: "cleanup" } })
 }))
 

@@ -169,7 +169,20 @@ export class ConfigInvalid extends Schema.TaggedError<ConfigInvalid>()("ConfigIn
 export class Conflict extends Schema.TaggedError<Conflict>()("Conflict", {
   ...Plugin, pending: Schema.Literals([...Operation.literals, "disabled", "cleanup-failure", "dependency-loss", "runtime-failure", "not-parked", "provider-stopping", "not-cleanup-failed", "activation-over"])
 }) {
-  override get message() { return `not possible for ${named(this)} now (pending: ${this.pending})` }
+  override get message() { return `not possible for ${named(this)} now: ${inTheWay(this.pending)} (${this.pending})` }
+}
+const inTheWay = (pending: Conflict["pending"]): string => {
+  switch (pending) {
+    case "disabled": return "it is disabled, so call `enable` first"
+    case "cleanup-failure": return "its cleanup has failed, so call `retryCleanup` or `remove`"
+    case "not-cleanup-failed": return "its cleanup has not failed"
+    case "not-parked": return "none of its stops is parked"
+    case "dependency-loss": return "it stops with a provider that is on its way out"
+    case "provider-stopping": return "its provider stops, so end that first"
+    case "runtime-failure": return "it has broken, and stops"
+    case "activation-over": return "that run of it is over"
+    default: return `a call of \`${pending}\` is not done yet`
+  }
 }
 /** A later, stronger operation took this one over: what this call asked for will not happen. */
 export class Superseded extends Schema.TaggedError<Superseded>()("Superseded", Plugin) {
@@ -204,9 +217,11 @@ export class ServiceUnavailable extends Schema.TaggedError<ServiceUnavailable>()
     const missing = `${serviceId} is not available${realm === undefined || realm === "default" ? "" : ` in realm ${realm}`}`
     if (!provider) return `${missing}: nobody provides it`
     if (provider.state === "other-version") return `${serviceId} ${provider.required} is not available${realm === undefined || realm === "default" ? "" : ` in realm ${realm}`}: ${providerName(provider.of)} provides ${provider.provided ?? "it without a version"}`
-    return `${missing}: ${named(provider)}, which provides it, ${whyInactive(provider)}${provider.state === "starting" ? ": give the call `waitFor`, or call `requireActive` first" : ""}`
+    return `${missing}: ${named(provider)}, which provides it, ${whyInactive(provider)}${isOnItsWay(provider) ? ": give the call `waitFor`, or call `requireActive` first" : ""}`
   }
 }
+/** Nobody has to do anything but wait. */
+const isOnItsWay = (x: InactivePlugin): boolean => x.state === "starting" || (x.state === "waiting" && x.waitsFor.length > 0 && x.waitsFor.every(({ provider }) => provider?.state === "starting"))
 /**
  * The service is there, but its provider declares it under another key object of the same id: usually a package that is
  * bundled twice, whose copies may differ in type. The other key is that of the caller, or of an interception that the plugin has for the service.

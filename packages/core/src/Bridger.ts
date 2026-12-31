@@ -227,6 +227,8 @@ export const make = <EBase = never, const Requires extends ReadonlyArray<Port> =
     if (!isCount(queue)) return yield* Effect.die(new Error("CallLog.queue must be a positive integer"))
     calls = yield* makeCallLogWriter({ log: callLog.value, nextId, timeout: callLogTimeout })
   }
+  const lacks = [...(Option.isSome(gate) ? [] : ["OperationGate, so nobody approves a change"]), ...(Option.isSome(sink) ? [] : ["AuditSink, so none is recorded"])]
+  if (lacks.length > 0) yield* Effect.logInfo(`Bridger: this host has no ${lacks.join(", and no ")}. One that you have provided does not reach it: name it in \`requires\`, and the compiler sees that`)
   const own = yield* buildBase(options.base ?? base({ provides: [], build: Layer.empty }))
   const limits = {
     concurrency: concurrency === "unbounded" ? Infinity : concurrency, buildTimeout: Duration.fromInputUnsafe(timeouts.build ?? "60 seconds"),

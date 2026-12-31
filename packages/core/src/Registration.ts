@@ -230,6 +230,8 @@ export interface Building extends Placed {
   config: RunConfig | undefined
   /** The operation that stops the plugin once the build has ended. */
   readonly awaitedBy?: Flight | undefined
+  /** Done when a call with "revoke" does not wait for the build any longer. */
+  readonly unwanted: Deferred.Deferred<void>
 }
 /** The build has failed. Its children stop under `drive`, then its scope closes. */
 export interface Clearing {

@@ -539,7 +539,7 @@ it.effect("BEH-BR-090: work that a method starts goes on after the call, until t
   class Jobs extends Context.Service<Jobs, { readonly run: Effect.Effect<void> }>()("test/Jobs") {}
   const seen: Array<string> = [], note = (text: string) => Effect.sync(() => { seen.push(text) })
   const { host } = yield* installed([Plugin.define({ id: "a", provides: { jobs: Jobs } }, () => Effect.map(Plugin.Runtime, ({ start }) => ({
-    jobs: { run: start("job", Effect.andThen(Effect.addFinalizer(() => note("closed")), Effect.andThen(note("began"), Effect.never))) }
+    jobs: { run: start("job", Effect.andThen(Effect.addFinalizer(() => note("closed")), Effect.andThen(note("began"), Effect.never)), { onFailure: "fail-plugin" }) }
   })))])
   yield* host.use(Jobs, (jobs) => jobs.run)
   yield* settle
