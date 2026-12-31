@@ -7,7 +7,7 @@ import { keeping } from "../src/Lifecycle.js"
 import { UNBOUND } from "../src/Policy.js"
 import { principalFor } from "../src/Principal.js"
 import { defaultRealm, keyOf, type Realm } from "../src/Realm.js"
-import { awaitBuild, become, isUnderway, OFF, type Activation, type Drive, type Flight, type Registration, type Request, type Status, type Stopping } from "../src/Registration.js"
+import { awaitBuild, become, isUnderway, OFF, type Activation, type Drive, type Final, type Flight, type Registration, type Request, type Returnable, type Status, type Stopping } from "../src/Registration.js"
 import { resolve, type Life, type Registry } from "../src/Resolver.js"
 import type { Locked } from "../src/Revisions.js"
 import { DEFAULT } from "../src/Snapshot.js"
@@ -16,6 +16,10 @@ import { service, the } from "./support.js"
 export const origin = { correlationId: "x", recordId: undefined }, everywhere = defaultRealm
 export const drive = (): Drive => ({ expiry: Effect.never, over: Deferred.makeUnsafe(), origin, settled: false })
 export const flight = (target: Registration, request: Request, of: Drive & Partial<Pick<Flight, "onDrainTimeout">>): Flight => ({ onDrainTimeout: "park", ...of, target, request, outcome: Deferred.makeUnsafe() })
+
+/** Of a call on a plugin that is not there: what stops under it does not do so for a call of its own. */
+export const elsewhere = (): Flight => flight(world().add("elsewhere", Elsewhere), { operation: "restart" }, drive())
+class Elsewhere extends Context.Service<Elsewhere, string>()("test/Elsewhere") {}
 
 export const world = () => {
   const plugins = new Plugins(), realms = new Map([[DEFAULT, everywhere]]), registry: Registry & { life: Life } = { base: { keys: new Map(), services: Context.empty() }, baseFor: Context.empty, interceptions: [], mandatoryInterceptions: [], catalog: new Map(), realms, shared: "anything", requireDigest: false, plugins, life: { state: "open", over: Deferred.makeUnsafe() } }
@@ -47,14 +51,18 @@ export const ask = (r: Registration, request: Request, of: Drive = drive()): Fli
   else throw new Error(`${r.def.id} neither builds nor stops`)
   return own
 }
-/** Its stop has begun, whatever it did before. */
-export const stop = (r: Registration, of: Drive, more: Partial<Stopping> = {}): Stopping => {
+type More = Partial<Pick<Stopping, "system" | "seq" | "awaitedBy">>
+const stopping = (r: Registration, how: Pick<Returnable, "phase" | "drive"> | Pick<Final, "phase" | "drive">, more: More): Stopping => {
   if (r.status.state !== "active" && r.status.state !== "stopping") throw new Error(`${r.def.id} does not run`)
   const { built, running } = r.status
-  const status: Stopping = { state: "stopping", running, built, phase: "draining", system: false, drive: of, course: { kind: "asked" }, seq: 1, ...more }
+  const status: Stopping = { state: "stopping", running, built, system: false, course: { kind: "asked" }, seq: 1, ...how, ...more }
   become(unlocked, r, status)
   return status
 }
+/** Its stop has begun for a call, whatever it did before. */
+export const stop = (r: Registration, of: Flight, { phase = "draining", ...more }: More & { readonly phase?: Stopping["phase"] } = {}): Stopping => stopping(r, { phase, drive: of }, more)
+/** Its stop can not be undone any more, whoever began it. */
+export const stopForGood = (r: Registration, of: Drive, { phase = "ending", ...more }: More & { readonly phase?: Final["phase"] } = {}): Stopping => stopping(r, { phase, drive: of }, more)
 
 const failure = { phase: "cleanup", code: "CleanupFailed", message: "stuck", causes: [{ message: "stuck" }] } as const
 /** Puts an active plugin in each state that the host tells apart. */
@@ -65,10 +73,10 @@ export const PUT = {
   building: (r) => ({ state: "starting", phase: "building", activation: 1, running: runningOf(r), config: undefined, unwanted: Deferred.makeUnsafe<void>(), place: { state: "held" } }),
   clearing: (r) => ({ state: "starting", phase: "clearing", activation: 1, running: runningOf(r), config: undefined, drive: drive() }),
   active: ({ status }) => status,
-  draining: (r) => stop(r, drive(), { system: true }),
-  ending: (r) => stop(r, drive(), { system: true, phase: "ending" }),
-  closing: (r) => stop(r, drive(), { system: true, phase: "closing" }),
-  parked: (r) => stop(r, drive(), { system: true, phase: "parked" }),
+  draining: (r) => stop(r, elsewhere(), { system: true }),
+  ending: (r) => stopForGood(r, drive(), { system: true }),
+  closing: (r) => stopForGood(r, drive(), { system: true, phase: "closing" }),
+  parked: (r) => stop(r, elsewhere(), { system: true, phase: "parked" }),
   broken: () => ({ state: "failed", phase: "broken", failure: { phase: "build", code: "BuildFailed", message: "broken" } }),
   leaked: (r) => ({ state: "failed", phase: "leaked", of: runningOf(r), failure, leaks: [{ message: "stuck" }] }),
   cleaning: (r) => ({ state: "failed", phase: "cleaning", of: runningOf(r), failure, over: Deferred.makeUnsafe() }),

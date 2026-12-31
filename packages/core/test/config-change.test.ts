@@ -5,7 +5,7 @@ import { asFound, changesBetween, fieldsOf, isConfiguredAs, makeConfigurations, 
 import { ConfigFingerprintUnavailable, ConfigInvalid, type Plugin } from "../src/index.js"
 import { become, define, type Registration, type Status } from "../src/Registration.js"
 import { A, stamp } from "./support.js"
-import { drive, PUT, stop, unlocked, world } from "./world.js"
+import { elsewhere, PUT, stop, unlocked, world } from "./world.js"
 
 it("BEH-BR-197: a change names the fields that differ, at any depth, and \"\" for a value without fields", () => {
   const before = { port: 1, db: { host: "x", pool: 1 }, hosts: ["a", "b"] }
@@ -97,7 +97,7 @@ it.effect("BEH-BR-050, 054: a replace has the source read only for a plugin with
   // Those that `PUT` has stopping do so for the host: their run goes whatever the call does. One that stops for an operation may still be left as it was.
   expect(refused).toEqual(["building", "clearing", "active"])
   const parked = w.add("a", A)
-  stop(parked, drive(), { phase: "parked" })
+  stop(parked, elsewhere(), { phase: "parked" })
   expect([yield* isRefused(parked), yield* isRefused(w.add("b", A), w.add("plain", A).def)]).toEqual([true, false])
 }))
 

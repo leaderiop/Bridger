@@ -10,7 +10,7 @@ import { reasonOf } from "./Observation.js"
 import type { Subject } from "./Oversight.js"
 import type * as Plugin from "./Plugin.js"
 import { keyOf } from "./Realm.js"
-import { become, leakOf, nameOf, pendingIn, type Activation, type Active, type Built, type Registration, type Status, type Stopping } from "./Registration.js"
+import { become, leakOf, nameOf, pendingIn, type Activation, type Active, type Built, type Registration, type Status, type Stopping, type Unnumbered } from "./Registration.js"
 import { logRefusal } from "./RefusalList.js"
 import { isInstalled, type Registry, type Placed } from "./Resolver.js"
 import type { Why, Writer } from "./Revisions.js"
@@ -18,7 +18,7 @@ import type { Failure, PluginState } from "./Snapshot.js"
 import { identified } from "./Telemetry.js"
 
 /** What `move` is given: it numbers a stop itself. */
-export type Next = Exclude<Status, Stopping> | Omit<Stopping, "seq">
+export type Next = Exclude<Status, Stopping> | Unnumbered
 const activationOf = (status: Next) => "running" in status ? status.running.number : status.state === "starting" ? status.activation : undefined
 export const about = (r: Registration, activation = activationOf(r.status)) => ({ plugin: nameOf(r), ...(activation !== undefined && { activation }) })
 export const up = (running: Activation, built: Built): Active => ({ state: "active", running, built, leaving: Deferred.makeUnsafe() })

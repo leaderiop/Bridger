@@ -1,6 +1,6 @@
 // What becomes of an operation on an installed plugin (references/core behaviour 08): by the operation in flight on it (BEH-BR-072), else by what it does (BEH-BR-071, 073, 074). Reads the registry; the host carries out what this says.
 import type { Conflict } from "./Errors.js"
-import { configOf, isParked, isQueued, isSameConfig, joinedBy, pendingOf, turnedOffBy, type Active, type Building, type Clearing, type Flight, type Leaked, type Own, type Registration, type Replacing, type Request, type Status, type Stopping, type TurnedOff } from "./Registration.js"
+import { configOf, isParked, isQueued, isSameConfig, joinedBy, pendingOf, turnedOffBy, type Active, type Building, type Clearing, type Flight, type Leaked, type Own, type Registration, type Replacing, type Request, type Returnable, type Status, type Stopping, type TurnedOff } from "./Registration.js"
 import { isBoundToGo, isParkedForGood, lossOf, returnsWith, type Registry } from "./Resolver.js"
 import type { Operation, StopLeft } from "./Snapshot.js"
 
@@ -43,7 +43,7 @@ export type Verdict =
   | { readonly kind: "joins"; readonly request: Request; readonly flight: Flight }
   | { readonly kind: "overtakes"; readonly request: Request; readonly flight: Flight }
   /** Takes the parked stop up. `met` is absent for a stop of the host's own. */
-  | { readonly kind: "resumes"; readonly request: Request; readonly status: Stopping; readonly met: Met | undefined }
+  | { readonly kind: "resumes"; readonly request: Request; readonly status: Returnable; readonly met: Met | undefined }
   | { readonly kind: "cleans"; readonly status: Leaked }
 
 const refused = (pending: Conflict["pending"]): Refused => ({ kind: "refused", pending })
