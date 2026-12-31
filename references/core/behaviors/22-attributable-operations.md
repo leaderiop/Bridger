@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-BEH-22                                               |
-> | Revision       | 0.46                                                         |
+> | Revision       | 0.47                                                         |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.46 (2026-12-31): `mount` of `Plugin.Runtime` (CCR-BR-172)<br>0.45 (2026-12-31): BEH-BR-188: `configFrom` in place of `NextConfig` (CCR-BR-171)<br>0.44 (2026-12-31): the operations have their places (ADR-BR-059) (CCR-BR-167)<br>0.43 (2026-12-30): `awaitSettled` is gone (CCR-BR-161)<br>0.42 (2026-12-30): BEH-BR-185, 187: `actor` of a context may be left out (CCR-BR-157)<br>0.41 (2026-12-30): decisions with `Proposals.decide` in place of hook points (CCR-BR-148)<br>0.40 (2026-12-30): `install` checks `config` (CCR-BR-144)<br>0.39 (2026-12-29): `interceptions`, `mandatoryInterceptions`, `interceptionCatalog`, `mandatoryInterceptionIds` (CCR-BR-136)<br>0.38 (2026-12-29): `requireActive` is read-only (CCR-BR-128)<br>0.37 (2026-12-29): BEH-BR-186: `StopOptions`, `ReplaceOptions.rollback` and `NextConfig`; BEH-BR-188: what the source has is decoded at step 4 too, and a clear by `replace` asks no port (CCR-BR-110, CCR-BR-114); BEH-BR-190: the cause of an `intent-ended` record of an undone operation (CCR-BR-109)<br>0.36 (2026-12-29): Source: `Operations.ts` (CCR-BR-094)<br>0.35 (2026-12-29): Source: `Configuration.ts` (CCR-BR-093)<br>0.34 (2026-12-29): BEH-BR-188: the port has one method, `forChange` (CCR-BR-088)<br>0.33 (2026-12-29): BEH-BR-186: no `realm` in the options (CCR-BR-086)<br>0.32 (2026-12-29): BEH-BR-186: the type of `acknowledgeAuditDegraded` asks for a `reason` (CCR-BR-084)<br>0.31 (2026-12-29): BEH-BR-191: `CloseReport.audit` (CCR-BR-081)<br>0.30 (2026-12-29): `unmount` belongs to the handle of a child (CCR-BR-078)<br>0.29 (2026-12-29): BEH-BR-188: steps 4 and 4a cover `replace` with `config` (CCR-BR-076)<br>0.28 (2026-12-28): Source: `Oversight.ts` and `CodeContext.ts` (CCR-BR-070)<br>0.27 (2026-12-28): Source: the actions of a `reconcile` are attributed to its call (CCR-BR-069)<br>0.26 (2026-12-28): Source: child mounts and unmounts are recorded (CCR-BR-063)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-22) |
+> | Change History | 0.47 (2026-12-31): BEH-BR-187: the policy, the sinks and `onClose` find no correlation; `Port.ts` (CCR-BR-179)<br>0.46 (2026-12-31): `mount` of `Plugin.Runtime` (CCR-BR-172)<br>0.45 (2026-12-31): BEH-BR-188: `configFrom` in place of `NextConfig` (CCR-BR-171)<br>0.44 (2026-12-31): the operations have their places (ADR-BR-059) (CCR-BR-167)<br>0.43 (2026-12-30): `awaitSettled` is gone (CCR-BR-161)<br>0.42 (2026-12-30): BEH-BR-185, 187: `actor` of a context may be left out (CCR-BR-157)<br>0.41 (2026-12-30): decisions with `Proposals.decide` in place of hook points (CCR-BR-148)<br>0.40 (2026-12-30): `install` checks `config` (CCR-BR-144)<br>0.39 (2026-12-29): `interceptions`, `mandatoryInterceptions`, `interceptionCatalog`, `mandatoryInterceptionIds` (CCR-BR-136)<br>0.38 (2026-12-29): `requireActive` is read-only (CCR-BR-128)<br>0.37 (2026-12-29): BEH-BR-186: `StopOptions`, `ReplaceOptions.rollback` and `NextConfig`; BEH-BR-188: what the source has is decoded at step 4 too, and a clear by `replace` asks no port (CCR-BR-110, CCR-BR-114); BEH-BR-190: the cause of an `intent-ended` record of an undone operation (CCR-BR-109)<br>0.36 (2026-12-29): Source: `Operations.ts` (CCR-BR-094)<br>0.35 (2026-12-29): Source: `Configuration.ts` (CCR-BR-093)<br>0.34 (2026-12-29): BEH-BR-188: the port has one method, `forChange` (CCR-BR-088)<br>0.33 (2026-12-29): BEH-BR-186: no `realm` in the options (CCR-BR-086)<br>0.32 (2026-12-29): BEH-BR-186: the type of `acknowledgeAuditDegraded` asks for a `reason` (CCR-BR-084)<br>0.31 (2026-12-29): BEH-BR-191: `CloseReport.audit` (CCR-BR-081)<br>0.30 (2026-12-29): `unmount` belongs to the handle of a child (CCR-BR-078)<br>0.29 (2026-12-29): BEH-BR-188: steps 4 and 4a cover `replace` with `config` (CCR-BR-076)<br>0.28 (2026-12-28): Source: `Oversight.ts` and `CodeContext.ts` (CCR-BR-070)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-22) |
 
 ---
 
@@ -46,7 +46,7 @@ BEH-BR-185–192 and uses all eight.
 Source: `packages/core/src/Attribution.ts`, `packages/core/src/Annotations.ts`,
 `packages/core/src/Configuration.ts` (step 4, what a call changes in the
 configuration), `packages/core/src/ConfigFingerprinter.ts` (step 4a), `packages/core/src/Oversight.ts` (the order of the steps, and the records
-of a call), `packages/core/src/CodeContext.ts` (what a plugin's code is part of), `packages/core/src/Operations.ts`
+of a call), `packages/core/src/CodeContext.ts` (what a plugin's code, and that of a port, is part of), `packages/core/src/Port.ts` (how a port is asked), `packages/core/src/Operations.ts`
 (what is checked in step 4 and asked again in step 7) and `packages/core/src/Host.ts`,
 which implement BEH-BR-185 (without `Actor.narrow`), 186,
 187, 189, 190 and 191 for the operations that exist, children and `reconcile` included, and BEH-BR-188
@@ -323,8 +323,11 @@ REQUIREMENT: Core MUST set `CurrentCorrelation` (identifier
              A build or finalizer run by a system transition with no
              operator call at its root MUST see the `correlationId` of the
              root system record (23 — Audit Sink and Record, BEH-BR-199).
-             Core MUST run the `ConfigFingerprinter` with
-             `CurrentCorrelation` unset (BEH-BR-192).
+             Core MUST run the `ConfigFingerprinter`, the
+             `CapabilityPolicy`, the `AuditSink`, the `CallLog` and
+             `onClose` with `CurrentCorrelation` unset (BEH-BR-192): a
+             record or an entry names the correlation itself
+             (CCR-BR-179).
 ```
 
 ```

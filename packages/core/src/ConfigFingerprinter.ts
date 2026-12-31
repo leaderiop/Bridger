@@ -1,12 +1,10 @@
 // The port that stands a string for a configuration value (references/core behaviour 22, step 4a of BEH-BR-188).
-import { Context, Effect, Exit, Option, Schema, type Duration } from "effect"
-import { Annotations, CurrentAnnotations } from "./Annotations.js"
-import { Actor, CurrentActor, CurrentCorrelation } from "./Attribution.js"
+import { Context, Effect, Schema, type Duration } from "effect"
+import { Annotations } from "./Annotations.js"
 import type { ConfigChange } from "./Audit.js"
 import { ConfigFingerprintUnavailable } from "./Errors.js"
 import { copied } from "./internal/copied.js"
-import { detached } from "./internal/detached.js"
-import { asApplication } from "./internal/principal.js"
+import { askPort, type Wired } from "./Port.js"
 import type { PluginId } from "./Snapshot.js"
 
 /** The change that fingerprints are wanted for. */
@@ -42,12 +40,12 @@ export interface Entry { readonly path: string; readonly value: unknown }
 const isFingerprint = (given: unknown): given is string => typeof given === "string" && /^[A-Za-z0-9._:-]{1,200}$/.test(given)
 
 /** What a record says of a change to the configuration, given what each changed field becomes. It never fails with a text of the port's. */
-export const describeChange = (port: ConfigFingerprinter["Service"] | undefined, timeout: Duration.Duration, query: FingerprintQuery, entries: ReadonlyArray<Entry>): Effect.Effect<ConfigChange, ConfigFingerprintUnavailable> => {
+export const describeChange = (wired: Wired<ConfigFingerprinter["Service"]> | undefined, timeout: Duration.Duration, query: FingerprintQuery, entries: ReadonlyArray<Entry>): Effect.Effect<ConfigChange, ConfigFingerprintUnavailable> => {
   const paths = [...new Set(entries.map(({ path }) => path))]
-  if (!port || paths.length === 0) return Effect.succeed({ paths })
+  if (!wired || paths.length === 0) return Effect.succeed({ paths })
   const refused = (why: string) => Effect.fail(new ConfigFingerprintUnavailable({ operation: query.operation, message: `configuration fingerprints unavailable: ${why}` }))
-  const answer = detached(() => Effect.gen(function* () {
-    const makerFor = yield* port.forChange({ ...query }), makers = new Map(paths.map((path) => [path, makerFor(path)]))
+  const question = () => Effect.gen(function* () {
+    const makerFor = yield* wired.port.forChange({ ...query }), makers = new Map(paths.map((path) => [path, makerFor(path)]))
     const chosen = entries.flatMap(({ path, value }) => {
       const make = makers.get(path)
       return make ? [{ path, value, make }] : []
@@ -61,12 +59,15 @@ export const describeChange = (port: ConfigFingerprinter["Service"] | undefined,
       Effect.catchDefect(() => refused("defect")),
       Effect.flatMap((fingerprint) => isFingerprint(fingerprint) ? Effect.succeed({ path, fingerprint }) : refused("malformed answer"))), { concurrency: "unbounded" })
     return { paths, fingerprints }
-  // It sees values, so it does not learn whose they are.
-  })).pipe(Effect.provideService(CurrentActor, Actor.unattributed), Effect.provideService(CurrentAnnotations, Annotations.empty), CurrentCorrelation.with(""), asApplication)
-  return Effect.flatMap(Effect.timeoutOption(answer, timeout), (ended): Effect.Effect<ConfigChange, ConfigFingerprintUnavailable> => {
-    if (Option.isNone(ended)) return refused("timeout")
-    if (Exit.isSuccess(ended.value)) return Effect.succeed(ended.value.value)
-    const error = Option.getOrUndefined(Exit.findErrorOption(ended.value))
-    return error instanceof ConfigFingerprintUnavailable ? Effect.fail(error) : refused(error instanceof ConfigFingerprintFailed ? error._tag : "defect")
+  })
+  const isRefusal = (error: unknown): error is ConfigFingerprintUnavailable | ConfigFingerprintFailed => error instanceof ConfigFingerprintUnavailable || error instanceof ConfigFingerprintFailed
+  // Everybody's deadline is about the wait for the gate and for a service.
+  return Effect.flatMap(askPort(wired, { as: { kind: "fingerprinter" }, question, isRefusal, timeout, deadlineOf: Annotations.empty }), (answer): Effect.Effect<ConfigChange, ConfigFingerprintUnavailable> => {
+    switch (answer.outcome) {
+      case "answered": return Effect.succeed(answer.value)
+      case "refused": return answer.refusal instanceof ConfigFingerprintUnavailable ? Effect.fail(answer.refusal) : refused(answer.refusal._tag)
+      case "timed out": return refused("timeout")
+      case "defect": return refused("defect")
+    }
   }).pipe(Effect.tapError(({ message }) => Effect.logError(`Bridger: ${query.operation} ${query.target.id}@${query.target.realm}: ${message}`)))
 }

@@ -1,6 +1,7 @@
 // Registrations as plain data, for the questions that are asked without a host.
 import { Context, Deferred, Effect, Scope, SubscriptionRef } from "effect"
 import type { Plugin } from "../src/index.js"
+import { wiredIn } from "../src/CodeContext.js"
 import { HostLink } from "../src/HostLink.js"
 import { Plugins } from "../src/Installed.js"
 import { keeping } from "../src/Lifecycle.js"
@@ -92,3 +93,6 @@ const runningOf = ({ status }: Registration) => {
 }
 /** Of a shutdown that has all the time there is. */
 export const unlimited = { half: Effect.never, share: Effect.never }
+
+/** As an application gives it that has nothing else. */
+export const alone = wiredIn(Context.empty())

@@ -1,15 +1,13 @@
 // One service on its way to one consumer: granted, wrapped, narrowed and recorded (references/core behaviour 29, BEH-BR-273 to 276 and 281).
-import { Cause, Clock, Context, type Duration, Effect, Exit, Option, Predicate, Scope, Stream } from "effect"
-import { Annotations, CurrentAnnotations, withinDeadline } from "./Annotations.js"
-import { Actor, CurrentActor } from "./Attribution.js"
+import { Cause, Clock, Context, type Duration, Effect, Exit, Predicate, Scope, Stream } from "effect"
+import { Annotations, CurrentAnnotations } from "./Annotations.js"
 import { callerOf, isoOf, type CallLogWriter } from "./CallLogWriter.js"
 import { guarded, type Granted } from "./Calls.js"
 import { consumerName, type CapabilityPolicyShape, type Grant, type ResolutionRequest, type ResolveAgain, type Route, type ServedBy } from "./Capability.js"
 import { ResolutionRefused } from "./Errors.js"
 import { providedBy } from "./Contract.js"
-import { detached } from "./internal/detached.js"
 import { grantableOf } from "./internal/members.js"
-import { asApplication } from "./internal/principal.js"
+import { askPort, type Wired } from "./Port.js"
 import { refOf } from "./Principal.js"
 import type { Provider } from "./Registration.js"
 import type { PluginId } from "./Snapshot.js"
@@ -54,17 +52,19 @@ const membersIn = (grant: unknown, serviceId: string): Members | undefined => {
   return Array.isArray(members) && members.every((name) => typeof name === "string") ? [...members] : undefined
 }
 /** Asks once. `bag` is where a deadline comes from. */
-const ask = Effect.fnUntraced(function* (policy: CapabilityPolicyShape, request: ResolutionRequest, bag: Annotations, timeout: Duration.Duration): Effect.fn.Return<Members, ResolutionRefused> {
-  const { annotations, serviceId } = request, limit = yield* withinDeadline(bag, timeout)
-  if (limit === "past") return yield* refusalOf(request, "policy-timeout")
-  const answer = yield* detached(() => policy.resolve(request)).pipe(
-    asApplication, Effect.provideService(CurrentAnnotations, annotations), Effect.provideService(CurrentActor, Actor.unattributed), Effect.timeoutOption(limit))
-  if (Option.isNone(answer)) return yield* refusalOf(request, "policy-timeout")
-  if (Exit.isSuccess(answer.value)) return membersIn(answer.value.value, serviceId) ?? (yield* refusalOf(request, "malformed grant"))
-  const refusal = Option.getOrUndefined(Exit.findErrorOption(answer.value))
-  if (refusal instanceof ResolutionRefused) return yield* refusalOf(request, refusal.reason)
-  yield* Effect.logError(`Bridger: the capability policy failed, so ${consumerName(request.consumer)} does not get ${serviceId}`, answer.value.cause)
-  return yield* refusalOf(request, "policy-defect")
+const ask = Effect.fnUntraced(function* (policy: Wired<CapabilityPolicyShape>, request: ResolutionRequest, bag: Annotations, timeout: Duration.Duration): Effect.fn.Return<Members, ResolutionRefused> {
+  const { annotations, serviceId } = request
+  const answer = yield* askPort(policy, {
+    as: { kind: "policy", annotations }, question: () => policy.port.resolve(request), isRefusal: (error) => error instanceof ResolutionRefused, timeout, deadlineOf: bag
+  })
+  switch (answer.outcome) {
+    case "answered": return membersIn(answer.value, serviceId) ?? (yield* refusalOf(request, "malformed grant"))
+    case "refused": return yield* refusalOf(request, answer.refusal.reason)
+    case "timed out": return yield* refusalOf(request, "policy-timeout")
+    case "defect":
+      yield* Effect.logError(`Bridger: the capability policy failed, so ${consumerName(request.consumer)} does not get ${serviceId}`, answer.cause)
+      return yield* refusalOf(request, "policy-defect")
+  }
 })
 /** A grant of what the service does not have is none. */
 const fitting = (request: ResolutionRequest, members: Members, service: unknown): Effect.Effect<Members, ResolutionRefused> => {
@@ -82,7 +82,7 @@ const isSilent = (route: Route): boolean => {
 }
 
 export const makeCaptures = ({ log, nextId, policy, resolutionTimeout, tell }: {
-  readonly policy: CapabilityPolicyShape | undefined
+  readonly policy: Wired<CapabilityPolicyShape> | undefined
   readonly log: CallLogWriter | undefined
   readonly resolutionTimeout: Duration.Duration
   readonly nextId: Effect.Effect<string>
@@ -90,7 +90,7 @@ export const makeCaptures = ({ log, nextId, policy, resolutionTimeout, tell }: {
   readonly tell: (refused: { readonly plugin?: PluginId; readonly serviceId: string; readonly route: Route }) => Effect.Effect<void>
 }): Captures => {
   /** Only of a policy that can change its mind. */
-  const captures = new Set<Capture>(), changes = policy?.changes
+  const captures = new Set<Capture>(), changes = policy?.port.changes
   const warn = ({ consumer, serviceId }: ResolutionRequest, { reason }: ResolutionRefused) => Effect.logWarning(`Bridger: ${consumerName(consumer)} does not get ${serviceId}: ${JSON.stringify(reason)}`)
   const published = ({ consumer, route, serviceId }: ResolutionRequest) => tell({ ...(consumer.kind === "plugin" && { plugin: { id: consumer.principal.id, realm: consumer.principal.realm } }), serviceId, route })
   /** Tells of a service that was asked for in vain since `started`. */
@@ -108,7 +108,7 @@ export const makeCaptures = ({ log, nextId, policy, resolutionTimeout, tell }: {
     const { consumer, keysFor, wrap } = recipient
     const serviceIn = <S>(key: Context.Key<unknown, S>, from: Provider) => Context.getUnsafe(from.services, key)
     /** The members that the policy grants, which `service` has. */
-    const granted = Effect.fnUntraced(function* (policy: CapabilityPolicyShape, capture: Capture, service: () => unknown) {
+    const granted = Effect.fnUntraced(function* (policy: Wired<CapabilityPolicyShape>, capture: Capture, service: () => unknown) {
       const started = yield* Clock.currentTimeMillis, bag = yield* CurrentAnnotations, { request } = capture
       return yield* Effect.gen(function* () {
         let members: Members, asking: Asking
@@ -144,7 +144,7 @@ export const makeCaptures = ({ log, nextId, policy, resolutionTimeout, tell }: {
     }
   }
 
-  const askAgain = (policy: CapabilityPolicyShape, capture: Capture): Effect.Effect<void> => Effect.suspend(() => {
+  const askAgain = (policy: Wired<CapabilityPolicyShape>, capture: Capture): Effect.Effect<void> => Effect.suspend(() => {
     const { at, request } = capture
     switch (at.state) {
       case "asking": at.isOutdated = true; return Effect.void
@@ -157,7 +157,7 @@ export const makeCaptures = ({ log, nextId, policy, resolutionTimeout, tell }: {
   return {
     deliveryTo,
     followPolicy: !policy || !changes ? Effect.void : Effect.flatMap(
-      Effect.exit(asApplication(Stream.runForEach(changes, (again) => Effect.forEach([...captures].filter(({ request }) => isMeant(again, request)), (capture) => askAgain(policy, capture), { concurrency: "unbounded", discard: true })))),
+      Effect.exit(policy.runs({ kind: "told" })(Stream.runForEach(changes, (again) => Effect.forEach([...captures].filter(({ request }) => isMeant(again, request)), (capture) => askAgain(policy, capture), { concurrency: "unbounded", discard: true })))),
       (end) => Effect.logError("Bridger: `changes` of the capability policy is over, so grants stay as they are now", Exit.isFailure(end) ? end.cause : Cause.empty))
   }
 }

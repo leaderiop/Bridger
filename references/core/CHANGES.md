@@ -23,6 +23,8 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/README.md`
 
+- 0.135 (2026-12-30): CCR-BR-147 registered (CCR-BR-147)
+- 0.134 (2026-12-30): CCR-BR-146 registered (CCR-BR-146)
 - 0.133 (2026-12-30): CCR-BR-145 registered (CCR-BR-145)
 - 0.132 (2026-12-30): CCR-BR-144 registered (CCR-BR-144)
 - 0.131 (2026-12-30): CCR-BR-143 registered (CCR-BR-143)
@@ -1091,6 +1093,8 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/behaviors/22-attributable-operations.md`
 
+- 0.27 (2026-12-28): Source: the actions of a `reconcile` are attributed to its call (CCR-BR-069)
+- 0.26 (2026-12-28): Source: child mounts and unmounts are recorded (CCR-BR-063)
 - 0.25 (2026-12-28): Source: `annotations` exists; `background` work that a service starts for a caller sees no actor (CCR-BR-060)
 - 0.24 (2026-12-28): Source: step 4a exists; `select` may fail as `fingerprint` does; a failure that is not the port's own is a "defect"; "ambiguous paths" and "definition changed"; the port gets copies (CCR-BR-059)
 - 0.23 (2026-12-28): Source: step 5 of BEH-BR-188 exists; a host that closes during step 5; step 7 may find another definition than the approved one (CCR-BR-058)
@@ -1236,6 +1240,8 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/behaviors/28-plugin-principal-and-mandatory-policy.md`
 
+- 0.19 (2026-12-29): an optional service is reached through `Plugin.Optional` (CCR-BR-080)
+- 0.18 (2026-12-27): `Resolver.ts` exists, without principals (CCR-BR-046)
 - 0.17 (2026-11-22): S70: child mounts follow the parent's manifest; digests can be required (improvement report 06)
 - 0.16 (2026-11-22): BEH-BR-258 the stale rationale about method entries replaced: core delivers every service, and `bridger:via` names the provider (29, BEH-BR-282) (improvement report 06, R6)
 - 0.15 (2026-11-22): BEH-BR-268 `declaredOnly` also compares `emit` and `child` requests, against the manifest's `emits` and `mounts`; `AccessRequest` `emit` and `child` carry `declared` (improvement report 06, R2)
@@ -1332,6 +1338,8 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/traceability.md`
 
+- 0.56 (2026-12-29): BEH-BR-097 to 104: `ConfigFingerprinter.ts` (CCR-BR-091)
+- 0.55 (2026-12-29): REQ-BR-057: `CloseTail.state` (CCR-BR-081)
 - 0.54 (2026-12-28): the modules that `Host.ts` and `Resolver.ts` were split into (CCR-BR-070)
 - 0.53 (2026-12-28): `Reconcile.ts` and `Desired.ts` exist (CCR-BR-069)
 - 0.52 (2026-12-28): `Interception.ts` exists (CCR-BR-068)

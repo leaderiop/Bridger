@@ -2,9 +2,9 @@
 import { Cause, DateTime, Deferred, Effect, Exit, Fiber, Option, Queue, Scope, Struct } from "effect"
 import { AuditWriteFailed, type AuditRecord, type AuditSink } from "./Audit.js"
 import { only } from "./internal/only.js"
-import { asApplication } from "./internal/principal.js"
 import { storable } from "./internal/wellFormed.js"
 import type * as Plugin from "./Plugin.js"
+import type { Wired } from "./Port.js"
 
 /** A record before it has an identity and a number. The writer adds what only it knows. */
 export type RecordDraft = Omit<AuditRecord, "schemaVersion" | "recordId" | "hostId" | "auditSeq" | "timestamp" | "auditDropped" | "droppedSinceAck" | "sanitized">
@@ -45,7 +45,7 @@ export const showing = <K extends "dropped" | "lastNumbered" | "lastWritten">(au
   audit ? Struct.pick(audit.trail(), ["state", ...counts]) : { state: "unwired" }
 
 /** Lives as long as the scope, whose end waits for what is left, at most `timeout`. */
-export const makeAuditWriter = (options: { readonly sink: AuditSink["Service"]; readonly hostId: string; readonly nextId: Effect.Effect<string>; readonly timeout: number }): Effect.Effect<AuditWriter, never, Scope.Scope> => Effect.gen(function* () {
+export const makeAuditWriter = (options: { readonly sink: Wired<AuditSink["Service"]>; readonly hostId: string; readonly nextId: Effect.Effect<string>; readonly timeout: number }): Effect.Effect<AuditWriter, never, Scope.Scope> => Effect.gen(function* () {
   const queue = yield* Queue.unbounded<Pending>(), unwritten = new Set<Pending>(), watching = yield* Scope.make()
   let last: Deferred.Deferred<void> | undefined, latch: Latch = { state: "recording" }, sinceRequest: Latch = latch, told = Effect.void
   let dropped = 0, droppedSinceAck = 0, lastNumbered = 0, lastWritten = 0
@@ -96,7 +96,7 @@ export const makeAuditWriter = (options: { readonly sink: AuditSink["Service"]; 
     // Numbered here and only once: a number never belongs to two records, and none is skipped.
     let record: AuditRecord = Object.freeze({ ...pending.content, auditSeq: ++lastNumbered, auditDropped: dropped }), stub = false
     for (let delay = 100, tries = 1; ; tries++) {
-      const exit = yield* Effect.exit(Effect.timeoutOrElse(Effect.suspend(() => options.sink.record(record)), { duration: options.timeout, orElse: () => Effect.fail(new AuditWriteFailed({ message: `no answer in ${options.timeout} ms` })) }))
+      const exit = yield* Effect.exit(Effect.timeoutOrElse(Effect.suspend(() => options.sink.port.record(record)), { duration: options.timeout, orElse: () => Effect.fail(new AuditWriteFailed({ message: `no answer in ${options.timeout} ms` })) }))
       if (Exit.isSuccess(exit)) break
       if (tries === 1) yield* Effect.logWarning(`Bridger: the audit sink did not take ${nameOf(pending)}, number ${record.auditSeq}; it is tried again`, exit.cause)
       const error = Cause.squash(exit.cause)
@@ -113,8 +113,7 @@ export const makeAuditWriter = (options: { readonly sink: AuditSink["Service"]; 
     unwritten.delete(pending)
     Deferred.doneUnsafe(pending.written, Exit.void)
   })
-  // Also when it is a plugin that makes the host.
-  const loop = yield* Effect.forkDetach(asApplication(Effect.forever(Effect.flatMap(Queue.take(queue), write))))
+  const loop = yield* Effect.forkDetach(options.sink.runs({ kind: "told" })(Effect.forever(Effect.flatMap(Queue.take(queue), write))))
 
   yield* Effect.addFinalizer(() => Effect.gen(function* () {
     if (last) yield* Effect.timeoutOption(Deferred.await(last), options.timeout)

@@ -5,8 +5,8 @@ import { CurrentActor, CurrentCorrelation } from "./Attribution.js"
 import { CallLogUnavailable, type CallCapture, type CallEntry, type CallLogShape, type OnFailure } from "./CallLog.js"
 import { detached } from "./internal/detached.js"
 import { only } from "./internal/only.js"
-import { asApplication } from "./internal/principal.js"
 import { storable } from "./internal/wellFormed.js"
+import type { Wired } from "./Port.js"
 
 type OmitEach<T, K extends PropertyKey> = T extends unknown ? Omit<T, K> : never
 /** An entry whose identifier may still have to be made: a method that returns no effect cannot ask for one. */
@@ -45,7 +45,7 @@ export const isoOf = (millis: number) => DateTime.formatIso(DateTime.makeUnsafe(
 
 interface Pending { readonly draft: Draft; readonly done: Deferred.Deferred<Fate> }
 /** Lives as long as the scope, whose end waits for what is left, at most `timeout` from when the last of it came. */
-export const makeCallLogWriter = ({ log, nextId, timeout }: { readonly log: CallLogShape; readonly nextId: Effect.Effect<string>; readonly timeout: Duration.Duration }): Effect.Effect<CallLogWriter, never, Scope.Scope> => Effect.gen(function* () {
+export const makeCallLogWriter = ({ log: { port: log, runs }, nextId, timeout }: { readonly log: Wired<CallLogShape>; readonly nextId: Effect.Effect<string>; readonly timeout: Duration.Duration }): Effect.Effect<CallLogWriter, never, Scope.Scope> => Effect.gen(function* () {
   const pending = yield* Queue.unbounded<Pending>(), waiting = new Set<Pending>(), clock = yield* Clock.Clock
   const { onFailure = "drop", queue = QUEUE } = log
   /** `last`: the latest entry, and when it came. */
@@ -88,7 +88,7 @@ export const makeCallLogWriter = ({ log, nextId, timeout }: { readonly log: Call
     settle(entry, "record-failed")
     yield* lost(draft, "`record` failed", inTime.value.cause)
   })
-  const loop = yield* Effect.forkDetach(asApplication(Effect.forever(Effect.flatMap(Queue.take(pending), write))))
+  const loop = yield* Effect.forkDetach(runs({ kind: "told" })(Effect.forever(Effect.flatMap(Queue.take(pending), write))))
   yield* Effect.addFinalizer(() => Effect.gen(function* () {
     isClosing = true
     if (last) yield* Effect.timeoutOption(Deferred.await(last.entry.done), Math.max(0, last.at + Duration.toMillis(timeout) - (yield* Clock.currentTimeMillis)))

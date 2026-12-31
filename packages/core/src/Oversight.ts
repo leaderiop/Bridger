@@ -12,6 +12,7 @@ import { frozen } from "./internal/wellFormed.js"
 import { ask, type OperationGate, type OperationRequest } from "./OperationGate.js"
 import type * as Plugin from "./Plugin.js"
 import type { Policy } from "./Policy.js"
+import type { Wired } from "./Port.js"
 import { actingOwner, refOf } from "./Principal.js"
 import { logRefusal, refusalOf, refusedDigest, type RefusalListShape, type Startable } from "./RefusalList.js"
 import type { Outcome, Registration } from "./Registration.js"
@@ -118,7 +119,7 @@ const causeOf = (role: Role): string | undefined => {
 export const makeOversight = ({ attribution, audit, controls, fingerprinter, gate, nextId, redacted, refusalList, registry, withoutPorts }: {
   readonly attribution: AttributionPolicy
   readonly audit: AuditWriter | undefined
-  readonly gate: OperationGate["Service"] | undefined
+  readonly gate: Wired<OperationGate["Service"]> | undefined
   readonly refusalList: RefusalListShape | undefined
   /** Only whether there is one matters here. */
   readonly fingerprinter: unknown

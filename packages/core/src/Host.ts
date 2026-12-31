@@ -51,6 +51,7 @@ import { defaultRealm, hears, isDefined, isOpen, REALM, realmNamed, standing, wh
 import { makeRealms, type Realms } from "./Realms.js"
 import { failingFor, makeReconcile, RECONCILE, type OnListFailure, type ReconcileFailure, type ReconcileOptions, type ReconcileReport } from "./Reconcile.js"
 import { policyWithin, UNBOUND } from "./Policy.js"
+import type { Wired } from "./Port.js"
 import { callingRealm, callingOwner } from "./Principal.js"
 import { ActivePlugin, nameOf, type Outcome, type Own, type Owner, type Registration } from "./Registration.js"
 import { refusalOf, type RefusalListShape } from "./RefusalList.js"
@@ -247,16 +248,16 @@ export interface HostConfig {
   readonly nextId: Effect.Effect<string>
   readonly attribution: AttributionPolicy
   readonly audit: AuditWriter | undefined
-  readonly gate: OperationGate["Service"] | undefined
+  readonly gate: Wired<OperationGate["Service"]> | undefined
   readonly access: AccessPolicyShape | undefined
   readonly refusalList: RefusalListShape | undefined
-  readonly capabilities: CapabilityPolicyShape | undefined
+  readonly capabilities: Wired<CapabilityPolicyShape> | undefined
   readonly callLog: CallLogWriter | undefined
   readonly resolutionTimeout: Duration.Duration
   readonly requireDigest: Registry["requireDigest"]
-  readonly fingerprinter: ConfigFingerprinter["Service"] | undefined
+  readonly fingerprinter: Wired<ConfigFingerprinter["Service"]> | undefined
   readonly auditMessage: (message: string) => string
-  readonly onClose: (report: CloseReport) => Effect.Effect<void>
+  readonly onClose: Wired<(report: CloseReport) => Effect.Effect<void>>
   readonly staleFailureLimit: number
   readonly eventBuffer: number
   readonly listenerConcurrency: number
