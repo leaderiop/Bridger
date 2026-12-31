@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-BEH-10                                               |
-> | Revision       | 0.31                                                         |
+> | Revision       | 0.32                                                         |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.31 (2026-12-30): BEH-BR-090: `background` that ends with a call is told of (CCR-BR-156)<br>0.30 (2026-12-30): BEH-BR-089, 092: `checkHealth` in the build, in place of `health` in the definition (CCR-BR-155)<br>0.29 (2026-12-30): BEH-BR-089: `ChildInstallError` (CCR-BR-154)<br>0.28 (2026-12-30): BEH-BR-089, 090: `start`, for work that a method starts (CCR-BR-149)<br>0.27 (2026-12-29): BEH-BR-089: `Plugin.Runtime.plugin`, one form of `install`; BEH-BR-090: `schedule` beside `onFailure: "restart"` (CCR-BR-115); BEH-BR-091, 093 to 095: a stop is undone at a drain limit too, a runtime failure never is (CCR-BR-109, CCR-BR-110)<br>0.26 (2026-12-29): The `RefusalList`, `principal` and `asSelf` exist (CCR-BR-107)<br>0.25 (2026-12-29): Source: `Builds.ts` (CCR-BR-095)<br>0.24 (2026-12-29): BEH-BR-089: `optional` and `useOptional` left `Plugin.Runtime` for `Plugin.Optional` (CCR-BR-080)<br>0.23 (2026-12-29): BEH-BR-089: `unmount` left `Plugin.Runtime` for the handle of a child (CCR-BR-078)<br>0.22 (2026-12-29): BEH-BR-089 and BEH-BR-090: the restart schedule is part of the failure policy (CCR-BR-076)<br>0.21 (2026-12-28): the type of `whenAvailable` (CCR-BR-072)<br>0.20 (2026-12-28): BEH-BR-089 and 090 the work asks for no service but its scope (CCR-BR-071)<br>0.19 (2026-12-28): Source: `CodeContext.ts` (CCR-BR-070)<br>0.18 (2026-12-28): BEH-BR-090 a failed finalizer of work whose own scope closes; BEH-BR-092 a threshold is an integer (CCR-BR-064)<br>0.17 (2026-12-28): Source: `install` and `unmount` exist (CCR-BR-063)<br>0.16 (2026-12-28): Source: `optional`, `useOptional` and `whenAvailable` exist; the interface shows `optional` as the witness it is (CCR-BR-062)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-10) |
+> | Change History | 0.32 (2026-12-30): BEH-BR-090: `resetAfter` (CCR-BR-159)<br>0.31 (2026-12-30): BEH-BR-090: `background` that ends with a call is told of (CCR-BR-156)<br>0.30 (2026-12-30): BEH-BR-089, 092: `checkHealth` in the build, in place of `health` in the definition (CCR-BR-155)<br>0.29 (2026-12-30): BEH-BR-089: `ChildInstallError` (CCR-BR-154)<br>0.28 (2026-12-30): BEH-BR-089, 090: `start`, for work that a method starts (CCR-BR-149)<br>0.27 (2026-12-29): BEH-BR-089: `Plugin.Runtime.plugin`, one form of `install`; BEH-BR-090: `schedule` beside `onFailure: "restart"` (CCR-BR-115); BEH-BR-091, 093 to 095: a stop is undone at a drain limit too, a runtime failure never is (CCR-BR-109, CCR-BR-110)<br>0.26 (2026-12-29): The `RefusalList`, `principal` and `asSelf` exist (CCR-BR-107)<br>0.25 (2026-12-29): Source: `Builds.ts` (CCR-BR-095)<br>0.24 (2026-12-29): BEH-BR-089: `optional` and `useOptional` left `Plugin.Runtime` for `Plugin.Optional` (CCR-BR-080)<br>0.23 (2026-12-29): BEH-BR-089: `unmount` left `Plugin.Runtime` for the handle of a child (CCR-BR-078)<br>0.22 (2026-12-29): BEH-BR-089 and BEH-BR-090: the restart schedule is part of the failure policy (CCR-BR-076)<br>0.21 (2026-12-28): the type of `whenAvailable` (CCR-BR-072)<br>0.20 (2026-12-28): BEH-BR-089 and 090 the work asks for no service but its scope (CCR-BR-071)<br>0.19 (2026-12-28): Source: `CodeContext.ts` (CCR-BR-070)<br>0.18 (2026-12-28): BEH-BR-090 a failed finalizer of work whose own scope closes; BEH-BR-092 a threshold is an integer (CCR-BR-064)<br>0.17 (2026-12-28): Source: `install` and `unmount` exist (CCR-BR-063)<br>0.16 (2026-12-28): Source: `optional`, `useOptional` and `whenAvailable` exist; the interface shows `optional` as the witness it is (CCR-BR-062)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-10) |
 
 ---
 
@@ -54,7 +54,7 @@ interface PluginRuntime {
     effect: Effect.Effect<A, E, Scope.Scope>,
     options?:
       | { readonly onFailure?: "fail-plugin" | "ignore" }          // a `schedule` does not compile
-      | { readonly onFailure: "restart"; readonly schedule?: Schedule.Schedule<unknown, unknown> }
+      | { readonly onFailure: "restart"; readonly schedule?: Schedule.Schedule<unknown, unknown>; readonly resetAfter?: Duration.Input | "forever" }
   ) => Effect.Effect<void, never, Scope.Scope>
   // The same for work that outlives the call of a method: no scope of the caller ends it (BEH-BR-090).
   readonly start: <A, E>(name: string, effect: Effect.Effect<A, E, Scope.Scope>, options?: /* as background */) => Effect.Effect<void>
@@ -323,10 +323,11 @@ seconds (CCR-BR-053). (2) When a restart schedule is exhausted, the final failur
 handled as "fail-plugin". Both settle a gap in SPEC.md in the direction that
 never leaves a failure unbounded or unreported.
 
-**Settled here (CCR-BR-053).** One schedule counts for the whole activation: a
-long good run does not start it over, since the host cannot know how long is
-long enough. Work that fails now and then over weeks therefore needs a
-schedule of its own. `inspect` lists work that is over until other work of
+**Settled here (CCR-BR-159).** A run that has lasted `resetAfter`, one minute by
+default, was a good one: the schedule begins anew with the failure that ends it.
+Until then one schedule counted for the whole activation, since the host cannot
+know how long is long enough; so work that failed once a day stopped its plugin
+within a week. The author can know it, and says "forever" to have the count go on. `inspect` lists work that is over until other work of
 the same name begins, so that a plugin may start one for each job it gets
 without the list growing. `running` is false between a failure and the
 restart.

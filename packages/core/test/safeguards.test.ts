@@ -14,7 +14,7 @@ const died = (exit: Exit.Exit<unknown, unknown> | undefined): string => exit && 
 it.effect("BEH-BR-168: an extension that takes too long for itself ends with a defect that names it; what the service takes is not its time", () => Effect.gen(function* () {
   const { layer, lines } = logged()
   yield* Effect.gen(function* () {
-    const slow = prices(Effect.as(Effect.sleep("1 minute"), 100)), { registry, service } = yield* Extensible.make(Prices, slow, { stepTimeout: "5 seconds" })
+    const slow = prices(Effect.as(Effect.sleep("1 minute"), 100)), { registry, service } = yield* Extensible.make(Prices, () => slow, { stepTimeout: "5 seconds" })
     yield* registry.add("fine", { of: (next, item) => Effect.gen(function* () {
       yield* Effect.sleep("2 seconds")
       const [one, two] = yield* Effect.all([next(item), next(item)], { concurrency: 2 })
@@ -33,11 +33,11 @@ it.effect("BEH-BR-168: an extension that takes too long for itself ends with a d
     expect(lines.filter((line) => line.includes("extension hangs of test/Prices"))).toHaveLength(1)
     expect(lines.filter((line) => line.includes("extension fine"))).toEqual([])
   }).pipe(Effect.provide(layer))
-  expect(died(yield* Effect.exit(Effect.scoped(Extensible.make(Prices, prices(Effect.never), { stepTimeout: 0 }))))).toContain("`stepTimeout` must be more than 0")
+  expect(died(yield* Effect.exit(Effect.scoped(Extensible.make(Prices, () => prices(Effect.never), { stepTimeout: 0 }))))).toContain("`stepTimeout` must be more than 0")
 }))
 
 it.effect("BEH-BR-168: one that calls itself through the service, in place of `next`, is told so and does not run for ever", () => Effect.gen(function* () {
-  const { registry, service } = yield* Extensible.make(Prices, prices(Effect.succeed(1)))
+  const { registry, service } = yield* Extensible.make(Prices, () => prices(Effect.succeed(1)))
   yield* registry.add("loops", { of: (_next, item) => service.of(item) })
   expect(died(yield* Effect.exit(service.of("x")))).toContain("of calls itself through the service, without an end: call `next`")
   class Pay extends Context.Service<Pay, { readonly charge: (cents: number) => Effect.Effect<string> }>()("test/Pay@1") {}
@@ -85,4 +85,14 @@ it.effect("BEH-BR-212: an ordinary interception of a service that nobody provide
     yield* TestClock.adjust("31 seconds")
     expect(lines).toEqual([containing("an interception of the host is for test/B, which nobody provides")])
   }).pipe(Effect.provide(layer))
+}))
+
+it.effect("BEH-BR-135: two plugins that use each other without an end are told so, when one does so through `optional`", () => Effect.gen(function* () {
+  interface Step { readonly go: () => Effect.Effect<unknown> }
+  class Log extends Context.Service<Log, Step>()("test/Log") {}
+  class Db extends Context.Service<Db, Step>()("test/Db") {}
+  const log = Plugin.define({ id: "log", provides: { log: Log }, optional: [Db] }, () => Effect.map(Plugin.Optional(Db), (db) => ({ log: { go: () => db.attempt((x) => x.go()) } })))
+  const db = Plugin.define({ id: "db", provides: { db: Db }, requires: [Log] }, () => Effect.map(Log, (log) => ({ db: { go: () => log.go() } })))
+  const { host } = yield* installed([log, db])
+  expect(died(yield* Effect.exit(host.use(Log, (x) => x.go())))).toContain("plugin log uses test/Db, which uses it again, without an end")
 }))

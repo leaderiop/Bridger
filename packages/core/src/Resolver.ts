@@ -86,7 +86,7 @@ export const resolve = (registry: Registry, realm: Realm, serviceId: string): Pr
 }
 
 /** When `resolve` finds none: the plugin that would provide the service if it were active. A disabled one holds no service, so any other goes before it. */
-const absentProvider = ({ plugins }: Registry, realm: Realm, serviceId: string): Registration | undefined => {
+export const absentProvider = ({ plugins }: Registry, realm: Realm, serviceId: string): Registration | undefined => {
   const absent = Array.from(plugins.providing(realm, serviceId)).filter(({ status }) => status.state !== "active")
   return absent.find(({ status }) => status.state !== "disabled") ?? absent[0]
 }

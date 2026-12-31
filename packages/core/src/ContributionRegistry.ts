@@ -1,7 +1,7 @@
 // Values that many plugins add to one place, each for as long as a scope of its own lasts (references/core behaviour 19).
 import { type Context, type Duration, Effect, Option, Result, Schema, type Scope, Stream } from "effect"
 import { AccessPolicy, permitted } from "./AccessPolicy.js"
-import { compatibleWith, isLocal, isPoint, mismatchOf, pointed, rangeProblem, referenceProblem, satisfies, undeclared, type Contract, type ContractClaim, type ContractRange, type ContractVersion, type Members, type Mismatch } from "./Contract.js"
+import { compatibleWith, isEarlier, isLocal, isPoint, mismatchOf, pointed, rangeProblem, referenceProblem, satisfies, undeclared, type Contract, type ContractClaim, type ContractRange, type ContractVersion, type Members, type Mismatch } from "./Contract.js"
 import type { Arranged, Arrangement, DeclaredContribution, EntryPlace, RegistryEntry } from "./Arrangement.js"
 import { type HostClosed, AccessDenied, ContributionUnavailable, DuplicateContribution, IncompatibleContract, type Leased, type LeaseRevoked, type LeaseTimeout } from "./Errors.js"
 import { HostLink } from "./HostLink.js"
@@ -15,6 +15,7 @@ import { makeLatest, makeNotices, type Numbered } from "./internal/feeds.js"
 import { placed, reachable } from "./internal/ordered.js"
 import { present } from "./internal/present.js"
 import type { Runs } from "./internal/work.js"
+import { toldIfKept } from "./internal/work.js"
 import { endWithin, leased, leasing, runWithin, takeBack, type Leasing, type UseOptions } from "./Lease.js"
 import { callingOwner, callingRealm } from "./Principal.js"
 import { hears } from "./Realm.js"
@@ -204,8 +205,8 @@ const isOf = <A>(registry: string) => (x: Arrangement): x is Arrangement<A> => x
 const realmOf = ({ owner }: RegistryEntry<unknown>): string => owner?.realm ?? DEFAULT
 
 /** The keys for which a plugin may not contribute proposals: its own, and those of the plugins that it is a part of. */
-const forbidden = ({ def, parent }: Registration, withheld: ReadonlySet<string>): ReadonlyArray<string> => [
-  ...[...def.requires, ...def.optional ?? []].filter((key) => (isLocal(key) && !isPoint(key)) || withheld.has(key.key)).map(({ key }) => key), ...(parent ? forbidden(parent.registration, withheld) : [])
+const forbidden = ({ def, parent }: Registration, withheld: ReadonlySet<string>, isClosed: boolean): ReadonlyArray<string> => [
+  ...[...def.requires, ...def.optional ?? []].filter((key) => (isClosed && isLocal(key) && !isPoint(key)) || withheld.has(key.key)).map(({ key }) => key), ...(parent ? forbidden(parent.registration, withheld, isClosed) : [])
 ]
 
 /** What a registry is, whatever its entries say of themselves. */
@@ -250,33 +251,48 @@ const opened = <A, Entry extends RegistryEntry<A>>({ arrange, drainTimeout = "30
     if (ofId?.size === 0) contributions.delete(id)
   })
 
-  /** What there is for the realm that `asked` says, as if there were only those that `isIn` lets through. */
-  const reading = (asked: Effect.Effect<string>, isIn: (entry: Entry) => boolean = () => true): RegistryReader<A, Entry> => {
-    const found = (id: string, realm: string) => {
+  /** What a realm makes of each entry, asked once: the same entry is the same to it until its value is another. */
+  const ofRealms = new WeakMap<Arrangement, WeakMap<Entry, Option.Option<Entry>>>()
+  const arrangedBy = (arrangement: Arrangement<A>, entry: Entry): Option.Option<Entry> => {
+    const known = ofRealms.get(arrangement) ?? new WeakMap<Entry, Option.Option<Entry>>(), shown = known.get(entry) ?? arrangedOnce(entry, "of the realm", (now) => arrangement.arrange(now))
+    ofRealms.set(arrangement, known.set(entry, shown))
+    return shown
+  }
+  /** Who asks: from which realm, and what that makes of the entries. */
+  interface Asking { readonly realm: string; readonly by: ReadonlyArray<Arrangement<A>> }
+  /** What there is for the realm that `from` says, as if there were only those that `isIn` lets through. */
+  const reading = (from: Effect.Effect<string>, isIn: (entry: Entry) => boolean = () => true): RegistryReader<A, Entry> => {
+    const asked: Effect.Effect<Asking> = Effect.zipWith(from, HostLink.reference, (realm, link) => ({ realm, by: Option.match(link, { onNone: () => [], onSome: ({ arrangementsOf }) => arrangementsOf(realm).filter(isOf<A>(name)) }) }))
+    const shownTo = (entry: Entry, by: Asking["by"]) => by.reduce<Option.Option<Entry>>((shown, arrangement) => Option.flatMap(shown, (now) => arrangedBy(arrangement, now)), Option.some(entry))
+    const found = (id: string, { by, realm }: Asking): { readonly contribution: Contribution<Entry>; readonly value: A } | undefined => {
       const contribution = taken(id, realm)
-      return contribution && isThere(contribution) && isIn(contribution.entry) ? contribution : undefined
+      if (!contribution || !isThere(contribution) || !isIn(contribution.entry)) return undefined
+      return Option.getOrUndefined(Option.map(shownTo(contribution.entry, by), ({ value }) => ({ contribution, value })))
     }
     /** The rule of events: who hears what concerns a realm is also who contributes to it. */
     const isFor = (realm: string) => (entry: Entry) => hears(realmOf(entry), realm) && isIn(entry)
-    const only = ({ entries, revision }: RegistryView<A, Entry>, realm: string): RegistryView<A, Entry> => ({ revision, entries: entries.filter(isFor(realm)) })
+    const only = ({ entries, revision }: RegistryView<A, Entry>, { by, realm }: Asking): RegistryView<A, Entry> => {
+      const its = entries.filter(isFor(realm))
+      return { revision, entries: by.length === 0 ? its : inOrder(its.flatMap((entry) => Option.toArray(shownTo(entry, by))), (entry) => entry) }
+    }
     return {
       name,
-      get: (id) => Effect.map(asked, (realm) => Option.map(Option.fromUndefinedOr(found(id, realm)), ({ entry }) => entry.value)),
-      view: Effect.map(asked, (realm) => only(upToDate(), realm)),
-      changes: Stream.unwrap(Effect.map(asked, (realm) => Stream.map(views.changes, (view) => only(view, realm)))),
-      use: <B, E, R>(id: string, run: (value: A) => Effect.Effect<B, E, R>, { timeout }: UseOptions = {}) => Effect.flatMap(asked, (realm) => leasing((): Leasing<B, E | ContributionUnavailable | LeaseRevoked | LeaseTimeout, R> | Effect.Effect<never, ContributionUnavailable> => {
-        const contribution = found(id, realm)
-        if (!contribution) return Effect.fail(new ContributionUnavailable({ id }))
-        const on = holding([contribution])
-        return { on, use: (runLeased) => runWithin(runLeased, Effect.suspend(() => run(contribution.entry.value)), { timeout, first: contributionOf(id) }) }
+      get: (id) => Effect.map(asked, (asking) => Option.map(Option.fromUndefinedOr(found(id, asking)), ({ value }) => value)),
+      view: Effect.map(asked, (asking) => only(upToDate(), asking)),
+      changes: Stream.unwrap(Effect.map(asked, (asking) => Stream.map(views.changes, (view) => only(view, asking)))),
+      use: <B, E, R>(id: string, run: (value: A) => Effect.Effect<B, E, R>, { timeout }: UseOptions = {}) => Effect.flatMap(asked, (asking) => leasing((): Leasing<B, E | ContributionUnavailable | LeaseRevoked | LeaseTimeout, R> | Effect.Effect<never, ContributionUnavailable> => {
+        const there = found(id, asking)
+        if (!there) return Effect.fail(new ContributionUnavailable({ id }))
+        const { contribution, value } = there, on = holding([contribution])
+        return { on, use: (runLeased) => runWithin(runLeased, Effect.tap(Effect.suspend(() => run(value)), toldIfKept(`the use of ${id} of registry ${name}`, [value])), { timeout, first: contributionOf(id) }) }
       })),
-      useAll: (run, { timeout } = {}) => Effect.flatMap(asked, (realm) => leasing(() => {
-        const view = only(upToDate(), realm), on = holding(allThere().filter(({ entry }) => isFor(realm)(entry)))
+      useAll: (run, { timeout } = {}) => Effect.flatMap(asked, (asking) => leasing(() => {
+        const view = only(upToDate(), asking), ids = new Set(view.entries.map(({ id }) => id)), on = holding(allThere().filter(({ entry }) => isFor(asking.realm)(entry) && ids.has(entry.id)))
         return { on, use: (runLeased) => runWithin(runLeased, Effect.suspend(() => run(view)), { timeout }) }
       })),
-      acquire: (id) => Effect.flatMap(asked, (realm) => leased(() => {
-        const contribution = found(id, realm)
-        return contribution ? { on: holding([contribution]), value: contribution.entry.value } : Effect.fail(new ContributionUnavailable({ id }))
+      acquire: (id) => Effect.flatMap(asked, (asking) => leased(() => {
+        const there = found(id, asking)
+        return there ? { on: holding([there.contribution]), value: there.value } : Effect.fail(new ContributionUnavailable({ id }))
       }))
     }
   }
@@ -289,23 +305,27 @@ const opened = <A, Entry extends RegistryEntry<A>>({ arrange, drainTimeout = "30
   const arranging = (arrange: (entry: Entry) => Option.Option<Arranged<A>>, entry: Entry, whose: string) => {
     try { return arrange(entry) } catch (cause) { throw new Error(`registry ${name}: arrange ${whose} throws for ${entry.id}: ${cause instanceof Error ? cause.message : String(cause)}`, { cause }) }
   }
+  const arrangedOnce = (now: Entry, whose: string, arrange: (entry: Entry) => Option.Option<Arranged<A>>): Option.Option<Entry> => Option.map(arranging(arrange, now, whose), ({ after, before, priority, value }) => {
+    if (!Number.isFinite(priority)) throw new Error(`registry ${name}: arrange ${whose} gives ${now.id} a priority that is no finite number`)
+    fits(`what arrange ${whose} makes of ${now.id}`, value)
+    return { ...now, value, priority, before, after }
+  })
   /** What is shown of an entry, once the maker of the registry and then the application of the host have arranged it. */
   const shownAs = (entry: Entry, arrangements: ReadonlyArray<Arrangement>): Option.Option<Entry> => {
     const own = arrange ? [{ whose: "of the registry", arrange }] : [], ofHost = arrangements.filter(isOf<A>(name)).map((by) => ({ whose: "of the host", arrange: (now: Entry) => by.arrange(now) }))
-    return [...own, ...ofHost].reduce<Option.Option<Entry>>((shown, { arrange, whose }) => Option.flatMap(shown, (now) => Option.map(arranging(arrange, now, whose), ({ after, before, priority, value }) => {
-      if (!Number.isFinite(priority)) throw new Error(`registry ${name}: arrange ${whose} gives ${entry.id} a priority that is no finite number`)
-      fits(`what arrange ${whose} makes of ${entry.id}`, value)
-      return { ...now, value, priority, before, after }
-    })), Option.some(entry))
+    return [...own, ...ofHost].reduce<Option.Option<Entry>>((shown, { arrange, whose }) => Option.flatMap(shown, (now) => arrangedOnce(now, whose, arrange)), Option.some(entry))
   }
 
   /** `entered` makes the entry of that plugin, or of the application, or refuses it. */
   const put = <E>(id: string, value: A, options: AddOptions, entered: (plugin: Owner | undefined, entry: RegistryEntry<A>) => Effect.Effect<Entry, E>) => Effect.uninterruptible(Effect.gen(function* () {
-    const { after, before, priority = 0 } = options, wrong = idProblem(id)
+    const wrong = idProblem(id)
     if (wrong !== undefined) throw new Error(`registry ${name}: ${JSON.stringify(id)} is no id of an entry: ${wrong}`)
     checkNames(`registry ${name}, ${id}`, ADD, options)
-    if (!Number.isFinite(priority)) throw new Error(`registry ${name}: the priority of ${id} must be a finite number`)
     const adder = yield* callingOwner, plugin = Option.getOrUndefined(yield* ActivePlugin), owner = plugin && nameOf(plugin.registration)
+    // Where a list has shown it until now, while its plugin slept.
+    const declared = plugin?.registration.def.manifest?.contributions?.find((x) => x.registry === name && x.id === id)
+    const { after = declared?.after, before = declared?.before, priority = declared?.priority ?? 0 } = options
+    if (!Number.isFinite(priority)) throw new Error(`registry ${name}: the priority of ${id} must be a finite number`)
     yield* permitted(policy, { kind: "contribute", registry: name, id })
     const entry = yield* entered(plugin, { id, priority, ...(before && { before }), ...(after && { after }), value, ...(owner && { owner }) })
     const realm = realmOf(entry), other = inTheWay(id, realm)
@@ -353,7 +373,7 @@ const plain = <A>(options: AnyOptions<A>): Effect.Effect<Registry<A>, never, Sco
   return registry
 })
 const implementing = <A>({ contract, range, schema, withheld, ...options }: AnyOptions<A> & Pick<ContractOptions<unknown, A>, "contract">): Effect.Effect<ContractRegistry<A>, never, Scope.Scope> => Effect.map(opened<A, ImplementationEntry<A>>(options), ({ name, put, reading, revocations, update }) => {
-  const accepts = range ?? compatibleWith(contract.version), isForProposals = contract.descriptor.proposal === true, kept = new Set(withheld?.map(({ key }) => key))
+  const accepts = range ?? compatibleWith(contract.version), isForProposals = contract.descriptor.proposal !== undefined, kept = new Set(withheld?.map(({ key }) => key))
   const checkRange = (range: ContractRange) => {
     const problem = contract.invalid ?? rangeProblem(contract, range)
     if (problem !== undefined) throw new Error(`registry ${name}: ${problem}`)
@@ -363,14 +383,14 @@ const implementing = <A>({ contract, range, schema, withheld, ...options }: AnyO
   if (withheld && !isForProposals) throw new Error(`registry ${name}: withheld is only for a proposal contract`)
   /** Untyped code may leave the claim out. */
   const fitting = (id: string, claim: ContractClaim<unknown, A> | undefined) => (plugin: Owner | undefined, entry: RegistryEntry<A>): Effect.Effect<ImplementationEntry<A>, IncompatibleContract> => Effect.suspend(() => {
-    const barred = plugin && isForProposals ? [...new Set(forbidden(plugin.registration, kept))] : []
-    if (plugin && barred.length > 0) return Effect.die(new AccessDenied({ kind: "contribute", subject: `${name}/${id}`, principal: plugin.registration.def.id, reason: `whoever proposes must not declare ${barred.join(", ")}` }))
+    const barred = plugin && isForProposals ? [...new Set(forbidden(plugin.registration, kept, contract.descriptor.proposal === "closed"))] : []
+    if (plugin && barred.length > 0) return Effect.die(new AccessDenied({ kind: "contribute", subject: `${name}/${id}`, principal: plugin.registration.def.id, reason: `whoever proposes must not declare ${barred.join(", ")}: put this in a plugin of its own, or have the contract say \`participants: "open"\`` }))
     const problem = claim && referenceProblem(claim, "provides")
     if (problem !== undefined) throw new Error(`registry ${name}: what ${id} implements: ${problem}`)
     const refused = (mismatch: Mismatch) => Effect.fail(new IncompatibleContract({ serviceId: contract.key, dependent: { registry: name }, provider: plugin ? nameOf(plugin.registration) : "application", required: accepts, ...mismatch }))
     // One of another service says nothing of this one.
     if (claim?.key !== contract.key) return refused(undeclared)
-    const { descriptor } = claim, mismatch = mismatchOf({ range: accepts, contract: contract.descriptor }, descriptor)
+    const { descriptor } = claim, mismatch = mismatchOf({ range: accepts, contract: contract.descriptor, sometimes: isEarlier(descriptor.version, contract.version) ? contract.descriptor.methods : [] }, descriptor)
     return mismatch ? refused(mismatch) : Effect.succeed({ ...entry, version: descriptor.version, methods: descriptor.methods })
   })
   const reader = (asked: Effect.Effect<string>): ContractReader<A> => ({
@@ -519,7 +539,7 @@ const isSameList = <A>(a: ReadonlyArray<Listed<A, unknown>>, b: ReadonlyArray<Li
 export const listing = <A, Target>(from: RegistryReader<A>, target: Schema.Codec<Target, unknown>): Stream.Stream<ReadonlyArray<Listed<A, Target>>> => Stream.unwrap(Effect.gen(function* () {
   const realm = readers.get(from)?.realm ?? (yield* callingRealm), link = yield* HostLink.reference, warned = new Set<string>()
   const declared = Option.match(link, { onNone: () => Stream.make<[ReadonlyArray<DeclaredContribution>]>([]), onSome: ({ declaredChanges }) => declaredChanges(from.name) })
-  const arrangements = Option.match(link, { onNone: () => [], onSome: ({ arrangements }) => arrangements }).filter(({ registry }) => registry === from.name)
+  const arrangements = Option.match(link, { onNone: () => [], onSome: ({ arrangements, arrangementsOf }) => [...arrangements, ...arrangementsOf(realm)] }).filter(({ registry }) => registry === from.name)
   const read = (one: DeclaredContribution) => Effect.gen(function* () {
     const { id, owner } = one, found = Schema.decodeUnknownOption(target)(one.target), place = `${owner.realm}/${owner.id}/${id}`
     if (Option.isSome(found)) return Option.toArray(Option.map(shownDeclared(one, arrangements), ({ after, before, priority }) =>

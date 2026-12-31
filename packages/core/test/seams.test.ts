@@ -50,7 +50,7 @@ it.effect("BEH-BR-040, 244: a dormant plugin has settled; one that needs it has 
 
 it.effect("BEH-BR-190, 246: a lazy plugin takes the next configuration like any other, and the trail says when its origin is not known yet", () => Effect.gen(function* () {
   const { records, wired } = audit(), { host } = yield* installed([]).pipe(wired)
-  const sized = Plugin.fromLayer({ id: "a", requires: [], provides: [A], config: Schema.Struct({ size: Schema.Number }), build: Layer.effect(A, Effect.map(Plugin.Config<{ readonly size: number }>(), ({ value }) => `a${value.size}`)) })
+  const sized = Plugin.fromLayer({ id: "a", requires: [], provides: [A], config: Schema.Struct({ size: Schema.Number }), build: Layer.effect(A, Effect.map(Plugin.Config<{ readonly size: number }>(), ({ config: value }) => `a${value.size}`)) })
   yield* host.install(sized, { config: { size: 1 } })
   yield* host.awaitIdle()
   const moved = (operation: string) => records.filter((r) => r.operation === operation && r.phase === "requested").map((r) => r.configFrom)

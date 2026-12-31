@@ -176,7 +176,7 @@ it.effect("BEH-BR-049: replace gives the handle of the installation, which stays
 it.effect("BEH-BR-054, 058, 060: restart and disable keep the plugin's own config, replace drops it", () => Effect.gen(function* () {
   const built: Array<unknown> = []
   const { host } = yield* closable({ config: () => Effect.succeed("source") })
-  const def = Plugin.fromLayer({ id: "a", requires: [], provides: [], config: Schema.String, build: Layer.effectDiscard(Effect.map(Plugin.Config<string>(), ({ value }) => { built.push(value) })) })
+  const def = Plugin.fromLayer({ id: "a", requires: [], provides: [], config: Schema.String, build: Layer.effectDiscard(Effect.map(Plugin.Config<string>(), ({ config: value }) => { built.push(value) })) })
   yield* host.install(def, { config: "own" })
   yield* host.awaitIdle()
   yield* host.restart("a")
@@ -361,7 +361,7 @@ it.effect("BEH-BR-056, 057, 099: retry builds a failed plugin again, or lets it 
   const { host } = yield* closable()
   yield* host.install(service("b", B, []))
   yield* host.install(Plugin.fromLayer({ id: "a", requires: [B], provides: [A], config: Schema.String, build: Layer.effect(A, Effect.gen(function* () {
-    built.push((yield* Plugin.Config<string>()).value)
+    built.push((yield* Plugin.Config<string>()).config)
     return broken ? yield* Effect.fail("down") : "x"
   })) }), { config: "own" })
   yield* host.awaitIdle()
@@ -483,7 +483,7 @@ const Settings = Schema.Struct({ port: Schema.Number, level: Schema.String, key:
 type Settings = typeof Settings.Type
 /** Provides `A`; notes the port and level of every build, and of every change it is told while it runs. */
 const tunable = (built: Array<string> = [], told: Array<string> = [], requires: Plugin.Keys = []): Plugin.Any => Plugin.fromLayer({ id: "a", requires, provides: [A], config: Settings, volatile: ["level", "key"], build: Layer.effect(A, Effect.gen(function* () {
-  const { changes, current, value } = yield* Plugin.Config<Settings, "level" | "key">()
+  const { changes, current, config: value } = yield* Plugin.Config<Settings, "level" | "key">()
   built.push(`${value.port} ${(yield* current).level}`)
   yield* Effect.forkScoped(Stream.runForEach(changes, ({ level, port }) => Effect.sync(() => { told.push(`${port} ${level}`) })))
   return "x"
@@ -515,7 +515,7 @@ it.effect("BEH-BR-100, 101, 102: a change in volatile fields reaches the running
 it.effect("BEH-BR-100: `value` lacks the volatile fields, set or not, and stays what it was; `current` and `changes` have them", () => Effect.gen(function* () {
   class Tuned extends Schema.Class<Tuned>("Tuned")({ port: Schema.Number, rate: Schema.optionalKey(Schema.Number) }) { get address() { return `:${this.port}` } }
   const both: Array<unknown> = [], plugin = (id: string, config: Schema.Codec<unknown, unknown>, volatile?: ReadonlyArray<string>): Plugin.Any => ({ ...Plugin.fromLayer({ id, requires: [], provides: [], config, build: Layer.effectDiscard(Effect.gen(function* () {
-    const { changes, current, value } = yield* Plugin.Config<unknown>()
+    const { changes, current, config: value } = yield* Plugin.Config<unknown>()
     both.push(value, yield* current, yield* Stream.runHead(changes))
   })) }), ...(volatile && { volatile }) })
   const { host } = yield* closable(), Fields = Schema.Struct({ port: Schema.Number, rate: Schema.optionalKey(Schema.Number) })
@@ -679,7 +679,7 @@ it.effect("BEH-BR-050, 054: the new definition decodes the configuration that co
 
 it.effect("BEH-BR-097, 101, 103: a field that the schema does not know is a mistake in a value that a call brings, at any depth; a source may hold more", () => Effect.gen(function* () {
   const Pool = Schema.Struct({ pool: Schema.optionalKey(Schema.Struct({ max: Schema.optionalKey(Schema.Number) })), labels: Schema.optionalKey(Schema.Record(Schema.String, Schema.String)) })
-  const built: Array<unknown> = [], pooled = (): Plugin.Any => Plugin.fromLayer({ id: "a", requires: [], provides: [A], config: Pool, build: Layer.effect(A, Effect.map(Plugin.Config<typeof Pool.Type>(), ({ value }) => { built.push(value); return "x" })) })
+  const built: Array<unknown> = [], pooled = (): Plugin.Any => Plugin.fromLayer({ id: "a", requires: [], provides: [A], config: Pool, build: Layer.effect(A, Effect.map(Plugin.Config<typeof Pool.Type>(), ({ config: value }) => { built.push(value); return "x" })) })
   const { host } = yield* closable({ config: () => Effect.succeed({ pool: { max: 1, later: "version" }, more: true }) })
   yield* host.install(pooled())
   const before = yield* host.awaitIdle(), refused = (reason: string) => ({ _tag: "ConfigInvalid", ...id("a"), reason })
@@ -718,7 +718,7 @@ it.effect("BEH-BR-061, 099, 101: a plugin that waits or is disabled gets the val
   yield* host.reconfigure("a", NextConfig.source)
   yield* host.awaitIdle()
   expect(built).toEqual(["1 waited", "2 disabled", "0 bad"])
-  yield* host.install(Plugin.fromLayer({ id: "f", requires: [], provides: [], config: Settings, build: Layer.effectDiscard(Effect.flatMap(Plugin.Config<Settings>(), ({ value }) => value.level === "bad" ? Effect.fail("bad") : Effect.void)) }))
+  yield* host.install(Plugin.fromLayer({ id: "f", requires: [], provides: [], config: Settings, build: Layer.effectDiscard(Effect.flatMap(Plugin.Config<Settings>(), ({ config: value }) => value.level === "bad" ? Effect.fail("bad") : Effect.void)) }))
   expect(states(yield* host.awaitIdle())).toMatchObject({ f: "failed" })
   yield* host.reconfigure("f", NextConfig.value({ port: 1, level: "good" }))
   expect(states(yield* host.awaitIdle())).toMatchObject({ f: "active" })

@@ -65,7 +65,7 @@ it.effect("BEH-BR-040: it waits for what is on its way, for members too, and wit
   const limited = yield* Effect.forkChild(Effect.flip(host.requireActive(["g"], { timeout: "1 second" }))), open = yield* Effect.forkChild(host.requireActive(["g"]))
   yield* settle
   yield* TestClock.adjust("1 second")
-  expect((yield* Fiber.join(limited)).message).toBe("plugin g/slow is starting")
+  expect((yield* Fiber.join(limited)).message).toBe("plugin g/slow is starting, and the time to wait is up")
   yield* TestClock.adjust("4 seconds")
   yield* Fiber.join(open)
 }))

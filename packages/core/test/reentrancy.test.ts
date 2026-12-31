@@ -113,7 +113,7 @@ it.effect("BEH-BR-024: code that is done before what it waits for still waits: b
   yield* settle
   expect(log).toEqual([])
   yield* pass("1 second")
-  expect(log).toEqual([new NotActive({ plugins: [{ ...id("other"), state: "starting" }] }), "needs is up"])
+  expect(log).toEqual([new NotActive({ plugins: [{ ...id("other"), state: "starting" }], timedOut: true }), "needs is up"])
 }))
 
 it.effect("BEH-BR-088: a finalizer does not wait for a plugin that goes and comes back with its own", () => Effect.gen(function* () {

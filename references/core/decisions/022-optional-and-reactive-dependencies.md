@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-ADR-022                                              |
-> | Revision       | 0.6                                                          |
+> | Revision       | 0.7                                                          |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Proposed                                                     |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Architecture Decision Record                                 |
-> | Change History | 0.6 (2026-12-30): `onFailure` is asked for when the run can fail (CCR-BR-158)<br>0.5 (2026-12-29): An optional service looked up in the context is refused (CCR-BR-120)<br>0.4 (2026-12-29): A service under another key object fails with `KeyMismatch` (CCR-BR-113)<br>0.3 (2026-12-29): Reverses the rule for an undeclared optional key: it does not compile, and fails an untyped build; `Plugin.Optional` replaces `Runtime.optional` and `useOptional` (CCR-BR-080)<br>0.2 (2026-11-22): Non-goal stated: no "required at install, tolerate later loss" form (report 02 X3, D-11)<br>0.1 (2026-10-02): Initial draft (CCR-BR-001)                 |
+> | Change History | 0.7 (2026-12-30): two plugins that use each other without an end are told so (CCR-BR-159)<br>0.6 (2026-12-30): `onFailure` is asked for when the run can fail (CCR-BR-158)<br>0.5 (2026-12-29): An optional service looked up in the context is refused (CCR-BR-120)<br>0.4 (2026-12-29): A service under another key object fails with `KeyMismatch` (CCR-BR-113)<br>0.3 (2026-12-29): Reverses the rule for an undeclared optional key: it does not compile, and fails an untyped build; `Plugin.Optional` replaces `Runtime.optional` and `useOptional` (CCR-BR-080)<br>0.2 (2026-11-22): Non-goal stated: no "required at install, tolerate later loss" form (report 02 X3, D-11)<br>0.1 (2026-10-02): Initial draft (CCR-BR-001)                 |
 
 ---
 
@@ -68,6 +68,7 @@ Two forms cover soft dependencies, and neither ever gates activation.
 - A plugin's observable behaviour now depends on which optional providers happen to be present, which the snapshot shows only indirectly (through the other plugins' states).
 
 **Trade-off accepted**: soft dependencies are invisible to gating, ordering and cycle checks, at the cost of behaviour that varies with what else is installed, in exchange for no cascading stops over non-essential services.
+- As an optional edge is in no cycle check, two plugins can call each other without an end. The call ends with a defect that names both at a depth of 1,000 (CCR-BR-159).
 
 ## References
 

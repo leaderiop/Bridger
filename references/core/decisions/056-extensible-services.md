@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-ADR-056                                              |
-> | Revision       | 0.5                                                          |
+> | Revision       | 0.6                                                          |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Proposed                                                     |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Architecture Decision Record                                 |
-> | Change History | 0.5 (2026-12-30): the extension point has a key of its own; a limit for an extension (CCR-BR-158)<br>0.4 (2026-12-30): the application may open a service (CCR-BR-156)<br>0.3 (2026-12-30): a revoked extension is a defect (CCR-BR-155)<br>0.2 (2026-12-30): an owner with a contract has the version of an extension checked (CCR-BR-143)<br>0.1 (2026-12-29): Initial draft (CCR-BR-137) |
+> | Change History | 0.6 (2026-12-30): the owner can call its service as it is extended (CCR-BR-159)<br>0.5 (2026-12-30): the extension point has a key of its own; a limit for an extension (CCR-BR-158)<br>0.4 (2026-12-30): the application may open a service (CCR-BR-156)<br>0.3 (2026-12-30): a revoked extension is a defect (CCR-BR-155)<br>0.2 (2026-12-30): an owner with a contract has the version of an extension checked (CCR-BR-143)<br>0.1 (2026-12-29): Initial draft (CCR-BR-137) |
 
 ---
 
@@ -53,6 +53,7 @@ A module often has to change what the service of another module does: a discount
 **Trade-off accepted**: a service that nobody opened stays closed to other plugins, so an author has to think of it, or the application has to step in with an interception.
 - The application can open a service whose owner has not, with `Extensible.opening`. A plugin cannot open that of another (CCR-BR-156).
 - An extension that hangs holds up every caller of the service. `stepTimeout` limits what each may take for itself; there is no default, as only the owner knows what is long (CCR-BR-158).
+- An extension of one method does not show in another that calls it, unless the owner calls it through what `make` hands over. An application that opens the service of somebody else cannot change that (CCR-BR-159).
 
 ## References
 

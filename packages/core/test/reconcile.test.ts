@@ -14,7 +14,7 @@ const listing = (plugin: Plugin.Any, more: Omit<DesiredPlugin, "plugin"> = {}): 
 /** Logs each build with its version and what it was configured with. */
 const versioned = (id: string, version: string, log: Array<string> = [], more: Partial<Plugin.Any> = {}): Plugin.Any => ({ ...Plugin.fromLayer({
   id, requires: [], provides: [], config: Schema.UndefinedOr(Schema.Struct({ port: Schema.optionalKey(Schema.Number) })), meta: { version, digest: `sha-${version}` },
-  build: Layer.effectDiscard(Effect.map(Plugin.Config<{ readonly port?: number } | undefined>(), ({ value }) => { log.push(`${id} ${version} ${value?.port ?? "-"}`) }))
+  build: Layer.effectDiscard(Effect.map(Plugin.Config<{ readonly port?: number } | undefined>(), ({ config: value }) => { log.push(`${id} ${version} ${value?.port ?? "-"}`) }))
 }), ...more })
 const a = service("a", A, []), b = service("b", B, [A]), c = service("c", C, [B])
 /** What was asked of the host, in order: the names of the operations and their plugins. */
@@ -75,7 +75,7 @@ it.effect("BEH-BR-155: a scope changes only what it installed itself, for as lon
   yield* host.install(a)
   yield* host.reconcile([listing(b)], { scope: "site" })
   const report = yield* host.reconcile([listing(a, { disabled: true }), listing(b, { disabled: true }), listing(c)])
-  expect(report).toEqual({ ...lists, installed: [one("c")], rejected: [{ ...one("a"), reason: including({ _tag: "DuplicatePlugin", ...one("a") }) }, { ...one("b"), reason: including({ _tag: "DuplicatePlugin" }) }], expectedActive: [one("c")] })
+  expect(report).toEqual({ ...lists, installed: [one("c")], rejected: [{ ...one("a"), reason: including({ _tag: "NotOwned", ...one("a") }) }, { ...one("b"), reason: including({ _tag: "NotOwned" }) }], expectedActive: [one("c")] })
   expect(shown(yield* host.reconcile([]))).toEqual({ removed: ["c"] })
   expect(states(yield* host.awaitIdle())).toEqual({ a: "active", b: "active" })
   // Once it has gone and somebody installs it by hand, it is theirs.
@@ -101,7 +101,7 @@ it.effect("BEH-BR-155: a list speaks for its realm alone, whatever the scope is 
   expect(yield* at).toEqual(["a@acme default", "a@globex default"])
   // Within the realm the scopes are as in any other, and what is there by hand is nobody's.
   yield* acme.install(b)
-  expect(shown(yield* acme.reconcile([listing(a), listing(b), listing(c)], { scope: "site" }))).toEqual({ installed: ["c"], rejected: ["a DuplicatePlugin", "b DuplicatePlugin"] })
+  expect(shown(yield* acme.reconcile([listing(a), listing(b), listing(c)], { scope: "site" }))).toEqual({ installed: ["c"], rejected: ["a NotOwned", "b NotOwned"] })
   expect(shown(yield* acme.reconcile([]))).toEqual({ removed: ["a"] })
   expect(yield* at).toEqual(["a@globex default", "b@acme by hand", "c@acme site"])
   // What the realms are, the snapshot says: so an application finds the one that no list names any more.
@@ -131,7 +131,7 @@ it.effect("BEH-BR-155: a child in another realm goes with its parent, not by the
   yield* host.reconcile([listing(parent)])
   yield* host.awaitIdle()
   expect(shown(yield* acme.reconcile([]))).toEqual({})
-  expect(shown(yield* acme.reconcile([listing({ ...a, id: "p/a" })]))).toEqual({ rejected: ["p/a DuplicatePlugin"] })
+  expect(shown(yield* acme.reconcile([listing({ ...a, id: "p/a" })]))).toEqual({ rejected: ["p/a NotOwned"] })
   yield* host.reconcile([])
   expect((yield* host.snapshot).plugins).toEqual([])
 }))
@@ -217,7 +217,7 @@ it.effect("BEH-BR-156: children go with their parent, and are nobody's to list",
   const app = Plugin.group({ id: "app" }, [{ plugin: a }])
   yield* host.reconcile([listing(app)])
   yield* host.awaitIdle()
-  expect(shown(yield* host.reconcile([listing(app), listing({ ...a, id: "app/a" })]))).toEqual({ unchanged: ["app"], rejected: ["app/a DuplicatePlugin"] })
+  expect(shown(yield* host.reconcile([listing(app), listing({ ...a, id: "app/a" })]))).toEqual({ unchanged: ["app"], rejected: ["app/a NotOwned"] })
   // What the child provides is free once its parent is turned off.
   expect(shown(yield* host.reconcile([listing(app, { disabled: true }), listing(a)]))).toEqual({ disabled: ["app"], installed: ["a"] })
 }))

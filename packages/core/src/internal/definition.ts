@@ -46,7 +46,7 @@ const listsProblem = (def: Plugin.Declared): string | undefined => {
     for (const id of ids[a]) if (ids[b].has(id)) return `${id} is in both ${a} and ${b}`
   return undefined
 }
-const META: Names<Plugin.Meta> = { version: true, digest: true, description: true, tags: true }
+const META: Names<Plugin.Meta> = { version: true, digest: true, description: true }
 const DECLARED: Names<Plugin.Declared> = { id: true, requires: true, provides: true, optional: true, meta: true, manifest: true }
 // The brand is there in the types only.
 const CODE: { readonly [K in Exclude<keyof Plugin.Any, `~${string}`>]-?: true } = { ...DECLARED, config: true, volatile: true, closeTimeout: true, group: true, build: true }

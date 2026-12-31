@@ -53,7 +53,7 @@ it.effect("BEH-BR-121, 122, 125: a child is a plugin of its own, named after its
 it.effect("BEH-BR-122: a child is configured under its full name, or by its parent, and can be mounted disabled", () => Effect.gen(function* () {
   const seen: Array<string> = []
   const asked: Array<string> = []
-  const kid = (name: string) => Plugin.fromLayer({ id: name, requires: [], provides: [], config: Schema.String, build: Layer.effectDiscard(Effect.map(Plugin.Config<string>(), ({ value }) => { seen.push(value) })) })
+  const kid = (name: string) => Plugin.fromLayer({ id: name, requires: [], provides: [], config: Schema.String, build: Layer.effectDiscard(Effect.map(Plugin.Config<string>(), ({ config: value }) => { seen.push(value) })) })
   const { host } = yield* installed([parent((runtime) => Effect.andThen(runtime.install(kid("one")), Effect.andThen(runtime.install(kid("two"), { config: "given" }), runtime.install(kid("three"), { disabled: true }))))], { config: ({ id }) => Effect.sync(() => { asked.push(id); return `from ${id}` }) })
   expect(seen.toSorted()).toEqual(["from app/one", "given"])
   expect(asked).toEqual(["app/one"])
@@ -1045,7 +1045,7 @@ it.effect("BEH-BR-127: each member is mounted with what the group says of it, an
   const log: Array<string> = []
   const tuned = (name: string) => Plugin.fromLayer({
     id: name, requires: [], provides: [], config: Schema.Struct({ port: Schema.Number }),
-    build: Layer.effectDiscard(Effect.map(Plugin.Config<{ readonly port: number }>(), ({ value }) => { log.push(`${name} ${value.port}`) }))
+    build: Layer.effectDiscard(Effect.map(Plugin.Config<{ readonly port: number }>(), ({ config: value }) => { log.push(`${name} ${value.port}`) }))
   })
   const { host } = yield* closable({ config: ({ id }) => Effect.succeed(id === "suite/inner/two" ? { port: 2 } : { port: 0 }) })
   const suite = Plugin.group({ id: "suite" }, [{ plugin: tuned("one"), config: { port: 1 } }, { plugin: Plugin.group({ id: "inner" }, [{ plugin: tuned("two") }]), allowChildren: true }, { plugin: tuned("off"), disabled: true }])

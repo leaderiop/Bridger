@@ -62,7 +62,7 @@ const injected = (kind: Fault["kind"]) => new Error(`injected fault: ${kind}`)
  */
 export interface TestHost extends Host {
   /**
-   * The fault lasts until the scope closes. If no plugin of its name was in the host until then, that dies: the test would
+   * The fault lasts until the scope closes, and is at work when this returns, or from when its plugin runs. If no plugin of its name was in the host until then, that dies: the test would
    * else pass although it has tested nothing. When what ran in the scope has failed already, only that is told.
    */
   readonly inject: (fault: Fault) => Effect.Effect<void, never, Scope.Scope>
@@ -144,9 +144,7 @@ const makeFaults = () => {
   /** Of those that fail one load only. */
   const hasFailed = new Set<Fault>()
   const failing = (kind: Fault["kind"], plugin: PluginId) => Array.from(active).some(({ fault }) => fault.kind === kind && Equal.equals(fault.plugin, plugin))
-  let scopeCloses = false
   const injection: Injection = {
-    waitsForBuilds: () => !scopeCloses,
     isHere: (plugin) => { for (const x of active) if (Equal.equals(x.fault.plugin, plugin)) x.hasFound = true },
     loadOf: (plugin, { load }) => Effect.suspend(() => {
       const once = Array.from(active).find(({ fault }) => fault.kind === "loadFails" && Equal.equals(fault.plugin, plugin) && !hasFailed.has(fault))
@@ -168,43 +166,42 @@ const makeFaults = () => {
       Stream.filter(({ plugins }) => plugins.some((x) => x.id === plugin.id && x.realm === plugin.realm && x.state === "active")),
       Stream.flatMap(() => Stream.fromIterable(Option.toArray(Option.fromUndefinedOr(builds.get(keyOf(plugin)))))))
     /** In a fiber of its own, which a revocation interrupts. */
-    const hold = (plugin: PluginId, provides: Plugin.Keys) => Effect.flatMap(Effect.forkChild(Effect.scoped(
-      host.realm(plugin.realm).pipe(Effect.flatMap((realm) => realm.lease(Object.fromEntries(provides.map((key) => [key.key, key])))), Effect.andThen(Effect.never))
+    const hold = (plugin: PluginId, provides: Plugin.Keys, isHeld: Effect.Effect<unknown>) => Effect.flatMap(Effect.forkChild(Effect.scoped(
+      host.realm(plugin.realm).pipe(Effect.flatMap((realm) => realm.lease(Object.fromEntries(provides.map((key) => [key.key, key])))), Effect.andThen(isHeld), Effect.andThen(Effect.never))
     )), Fiber.await)
-    /** What it does by itself for as long as it lasts, beside what `injection` does. */
-    const acting = ({ kind, plugin }: Fault): Effect.Effect<void> => {
+    /** What it does by itself for as long as it lasts, beside what `injection` does. `begun`: it has done that once, or could not. */
+    const acting = ({ kind, plugin }: Fault, begun: Effect.Effect<unknown>): Effect.Effect<void> => {
       switch (kind) {
-        case "loadFails": case "buildFails": case "stopFails": return Effect.void
+        case "loadFails": case "buildFails": case "stopFails": return Effect.asVoid(begun)
         // The next snapshot is looked at once the lease is gone.
-        case "holdLease": return Stream.runForEach(ups(plugin), ({ provides }) => hold(plugin, provides))
-        case "runtimeFailure": return Stream.runForEach(Stream.take(ups(plugin), 1), ({ runtime }) => runtime.reportFailure(Cause.fail(injected(kind))))
+        case "holdLease": return Stream.runForEach(ups(plugin), ({ provides }) => Effect.andThen(hold(plugin, provides, begun), begun))
+        case "runtimeFailure": return Stream.runForEach(Stream.take(ups(plugin), 1), ({ runtime }) => Effect.andThen(runtime.reportFailure(Cause.fail(injected(kind))), begun))
       }
     }
     return (fault) => Effect.gen(function* () {
       const { kind, plugin } = fault
-      const mine = { fault, hasFound: (yield* host.snapshot).plugins.some(({ id, realm }) => Equal.equals({ id, realm }, plugin)) }
+      const there = (yield* host.snapshot).plugins.find(({ id, realm }) => Equal.equals({ id, realm }, plugin)), begun = yield* Deferred.make<void>()
+      const mine = { fault, hasFound: there !== undefined }
       yield* Effect.acquireRelease(Effect.sync(() => { active.add(mine) }), (_, exit) => Effect.suspend(() => {
         active.delete(mine)
         // What has failed already says more than this would.
         return mine.hasFound || Exit.isFailure(exit) ? Effect.void : Effect.die(new Error(`Fault.${kind}: no plugin ${JSON.stringify(plugin.id)} was in realm ${JSON.stringify(plugin.realm)} while the fault lasted`))
       }))
-      yield* Effect.forkScoped(acting(fault))
+      const fiber = yield* Effect.forkScoped(acting(fault, Deferred.succeed(begun, undefined)))
+      // The next line of the test finds the fault at work. `acting` ends before only when the host closes.
+      if (there?.state === "active") yield* Effect.raceFirst(Deferred.await(begun), Fiber.await(fiber))
     })
   }
-  /** The clock of a test stands still while its scope closes, so the time that a build may take to end would never pass. */
-  const letBuildsGo = Effect.sync(() => { scopeCloses = true })
-  return { injection, letBuildsGo, within }
+  return { injection, within }
 }
 
 type Make<H> = <EBase = never, const Requires extends ReadonlyArray<Bridger.Port> = readonly []>(options?: Bridger.BridgerOptions<EBase, Requires>) => Effect.Effect<H, EBase, Scope.Scope | Exclude<Plugin.IdentifiersOf<Requires>, IdGenerator>>
 type LayerOf<H> = <EBase = never, const Requires extends ReadonlyArray<Bridger.Port> = readonly []>(options?: Bridger.BridgerOptions<EBase, Requires>) => Layer.Layer<Host | H, EBase, Exclude<Plugin.IdentifiersOf<Requires>, IdGenerator | Scope.Scope>>
 
 const make: Make<TestHost> = (options) => Effect.gen(function* () {
-  const { injection, letBuildsGo, within } = makeFaults()
+  const { injection, within } = makeFaults()
   const ids = Option.getOrElse(yield* Effect.serviceOption(IdGenerator), () => counter("test-"))
   const host = yield* Bridger.make(options).pipe(Effect.provideService(CurrentInjection, injection), Effect.provideService(IdGenerator, ids))
-  // Added after those of the host, so it runs before them.
-  yield* Effect.addFinalizer(() => letBuildsGo)
   return { ...host, inject: within(host) }
 })
 const makeStepped: Make<SteppedHost> = (options) => Effect.gen(function* () {

@@ -21,7 +21,7 @@ it.effect("BEH-BR-145: the id of a realm is a name, as that of a plugin is", () 
 
 it.effect("BEH-BR-145: what is given in the wrong one of the two options of `defineRealm` is refused, not passed over", () => Effect.gen(function* () {
   const { host } = yield* closable(), realm = { isolate: [], ...by("ada") }, operation = { ...by("ada"), provideNonIsolated: "allow" }
-  expect(String(failureOf(yield* Effect.exit(host.defineRealm("acme", realm))))).toBe('Error: defineRealm: the option "context" is none of config, interceptions, isolate, mandatoryInterceptions, provideNonIsolated')
+  expect(String(failureOf(yield* Effect.exit(host.defineRealm("acme", realm))))).toBe('Error: defineRealm: the option "context" is none of arrange, config, interceptions, isolate, mandatoryInterceptions, provideNonIsolated')
   expect(String(failureOf(yield* Effect.exit(host.defineRealm("acme", { isolate: [] }, operation))))).toBe('Error: defineRealm: the option "provideNonIsolated" is none of context')
   expect(yield* Effect.flip(host.realm("acme"))).toMatchObject({ _tag: "UnknownRealm" })
 }))

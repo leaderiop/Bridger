@@ -2,7 +2,7 @@
 import { describe, expect } from "@effect/vitest"
 import { type Context, Effect, Layer, Schema, Scope } from "effect"
 import { NextConfig, type Consumer, GateRefused, HostSnapshot, Interception, type Manifest, Plugin, PluginInspection, type RealmHandle } from "../src/index.js"
-import { A, audit, B, closable, containing, D, entry, errorOf, failureOf, gate, id, installed, logged, next, recorder, service, states, the } from "./support.js"
+import { A, audit, B, C, closable, containing, D, entry, errorOf, failureOf, gate, id, installed, logged, next, recorder, service, states, the } from "./support.js"
 import { it } from "./watched.js"
 
 const must = (id: string, appliesTo?: "plugins" | "all", key: Context.Key<unknown, string> = A) => Interception.mandatory({ id, key, ...(appliesTo && { appliesTo }), wrap: (inner) => `${id}(${inner})` })
@@ -147,13 +147,14 @@ describe("BEH-BR-263: whether a plugin may mount others", () => {
     expect(yield* entry(host, "all")).toMatchObject({ state: "failed", failure: { phase: "build" } })
   }))
 
-  it.effect("a parent with a manifest mounts those that it names there, and no others", () => Effect.gen(function* () {
+  it.effect("a parent whose manifest names children mounts those and no others; one that says nothing of them mounts any", () => Effect.gen(function* () {
     const runtimes: Array<Plugin.RuntimeShape> = [], manifest = (id: string, more: Partial<Manifest.PluginManifest> = {}): Manifest.PluginManifest => ({ manifestVersion: 1, id, version: "1.0.0", provides: [], requires: [], ...more })
-    const { host } = yield* installed([open(runtimes, "app", { meta: { version: "1.0.0" }, manifest: manifest("app", { mounts: ["a"] }) }), open(runtimes, "none", { meta: { version: "1.0.0" }, manifest: manifest("none") })]), scope = yield* Effect.scope
-    const [app, none] = runtimes, mount = (from: Plugin.RuntimeShape | undefined, child: Plugin.Any) => Effect.provideService(the(from).install(child), Scope.Scope, scope)
+    const { host } = yield* installed([open(runtimes, "app", { meta: { version: "1.0.0" }, manifest: manifest("app", { mounts: ["a"] }) }), open(runtimes, "none", { meta: { version: "1.0.0" }, manifest: manifest("none", { mounts: [] }) }), open(runtimes, "silent", { meta: { version: "1.0.0" }, manifest: manifest("silent") })]), scope = yield* Effect.scope
+    const [app, none, silent] = runtimes, mount = (from: Plugin.RuntimeShape | undefined, child: Plugin.Any) => Effect.provideService(the(from).install(child), Scope.Scope, scope)
     yield* mount(app, service("a", A, []))
     for (const [from, child] of [[app, service("b", B, [])], [none, service("d", D, [])]] as const) expect(yield* errorOf(mount(from, child))).toMatchObject({ _tag: "ChildNotAllowed", reason: "undeclared child" })
-    expect(states(yield* host.snapshot)).toMatchObject({ app: "active", none: "active", "app/a": "starting" })
+    yield* mount(silent, service("c", C, []))
+    expect(states(yield* host.snapshot)).toMatchObject({ app: "active", none: "active", "app/a": "starting", "silent/c": "starting" })
   }))
 })
 

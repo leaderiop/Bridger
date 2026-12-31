@@ -94,7 +94,7 @@ export interface BridgerOptions<EBase = never, Requires extends ReadonlyArray<Po
   /** How long a stopping plugin waits for its leases, and a `remove` for a dependent that is building. `remove` can say otherwise. Default 30 seconds. */
   readonly drainTimeout?: Duration.Input | "forever"
   /**
-   * How long the whole close of the host may take. After half of it builds are interrupted and leases taken back; then each cleanup gets half of
+   * How long the whole close of the host may take. Builds are interrupted at once, and leases taken back after half of it; then each cleanup gets half of
    * what is left, or its `closeTimeout` if that is less, so that one that hangs leaves time for the others. Default 60 seconds.
    */
   readonly shutdownTimeout?: Duration.Input

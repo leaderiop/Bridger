@@ -151,6 +151,11 @@ that is its own, such as a nightly clean-up, wrap that in `asSelf` of
 | two of `requires`, `optional` and `provides` name one service | no message: `install` refuses it, with `InvalidDefinition` |
 | `provides: Mailer` or `provides: [Mailer]`, without a name for the service | `is not assignable to type 'ServicesByName'`: write `provides: { mailer: Mailer }` |
 | `declares` without a version | `Property 'meta' is missing`: a manifest needs `meta: { version: "1.0.0" }` |
+| the name of an optional member is misspelt | `"example/store: make returns reader with hnit, which example/Reader does not have, and without hint: correct the name, or give the value the type of the service"` |
+| `requires: Mailer`, without brackets | `is missing the following properties from type 'readonly Key<unknown, unknown>[]'`: write `requires: [Mailer]` |
+| a definition in a variable, with `volatile` | `Type 'string' is not assignable to type`, and the name of a field: write `volatile: ["retries"] as const`, or make the definition in a function |
+| `host.replace(mailer)` for a plugin with a `config` | `Expected 2 arguments, but got 1`: say where the configuration comes from, `{ config: NextConfig.current }` or another |
+| `reconfigure({ host: "a" })` | `'host' does not exist in type 'NextConfig'`: write `NextConfig.value({ host: "a", retries: 1 })` |
 | no `provides` | `"example/mailer: make returns a value, but the definition has no provides"` |
 
 **An effect that nobody runs does nothing,** and the compiler sees only some of them: a statement
@@ -279,7 +284,8 @@ export const digest = Plugin.define({
 ```
 
 When the work of `background` fails, the plugin fails. With `onFailure: "restart"` it begins
-again, and with `"ignore"` the failure is only logged. For `start` you have to say which of the
+again after 1, 2, 4, 8 and 16 seconds, and the next failure is the plugin's; a run that has lasted a minute begins the count anew.
+`schedule` and `resetAfter` say otherwise. With `"ignore"` the failure is only logged. `whenAvailable` takes the same. For `start` you have to say which of the
 three when the work can fail (`"fail-plugin"` is the first): one failed job among many is seldom the end of the plugin. `host.inspect` lists all
 of it. A bare fork has none of this. Do not wrap `background` in
 `Effect.scoped` inside a method: that scope ends with the call, and the work
@@ -374,7 +380,8 @@ lamp is off
 
 The host knows the child as `devices/lamp`. If it fails, only the child is
 `failed`. It may require what its parent provides, and then starts once the parent
-is active, so `make` must not wait for it.
+is active, so `make` must not wait for it. A parent whose [manifest](./lazy-plugins.md) lists children in `mounts` may mount
+those and no others; without the list it may mount any.
 
 ## Versions of a service
 
@@ -450,7 +457,8 @@ starts or stops. What a minor version may change:
 | add a value to a fixed list, or change what a method fails with | no |
 
 When you use a method that came with 2.1, but can do without it, ask for the wider
-range and name the method: `PayContract.range("^2.0", { sometimes: ["refund"] })`.
+range and name the method: `PayContract.range("^2.0", { sometimes: ["refund"] })`. Without `sometimes`, a provider
+of 2.0 is refused at `install`.
 The type then says that `refund` may be missing. Get the service with what
 `range` gives, in place of `yield* Pay`.
 
@@ -628,7 +636,7 @@ ends the `check` with a defect, so nothing passes by mistake.
 
 `requiredFrom` names the plugins that the event cannot do without. **Leave it
 out and a rule that is not running lets everything pass:** `check` succeeds
-when nobody objects. For rules that may or may not be installed that is right.
+when nobody objects. A [lazy](./lazy-plugins.md) plugin that names the event in `activation` is started and asked first. For rules that may or may not be installed that is right.
 
 When you need every objection at once, a time limit, or rules with a version of
 their own, ask them with `Proposals.decide`: [Take one decision with several
@@ -653,7 +661,7 @@ const PricesExtensions = Extensible.pointOf(Prices)
 
 const prices = Plugin.define({ id: "example/prices", provides: { prices: Prices, extensions: PricesExtensions } }, () =>
   Effect.gen(function* () {
-    const { registry, service } = yield* Extensible.make(Prices, { priceOf: () => Effect.succeed(100) })
+    const { registry, service } = yield* Extensible.make(Prices, () => ({ priceOf: () => Effect.succeed(100) }))
     return { prices: service, extensions: registry }
   }))
 
@@ -684,9 +692,14 @@ at all. The lowest `priority` sees a call first. Extensions come and go without 
 restart of the plugins that use the service, and one in a tenant changes only that
 tenant's calls.
 
+**A method that calls another of its own service** gets that as it was, without the extensions. To get it as it is extended, call it on
+what `Extensible.make` hands you: `Extensible.make(Prices, (prices) => ({ priceOf, totalOf: (items) => sumOf(items, prices().priceOf) }))`. Else a discount shows in
+the price and not in the total.
+
 When the owner of the service does not offer this, the application can. `Extensible.opening(Prices)`
 gives an `interception` for `mandatoryInterceptions` of the host, and the `registry`, which
-the application provides in its `base` under `Extensible.pointOf(Prices)`. For the plugins that extend, it is all the same. A
+the application provides in its `base` under `Extensible.pointOf(Prices)`. For the plugins that extend, it is all the same, but that the
+owner's own calls between its methods stay without them. A
 plugin alone cannot open the service of another.
 
 When an extension has a bug, the caller gets that error as if it were the service's.
@@ -724,7 +737,7 @@ A listener of an `emit` event runs beside whoever emits, and neither `emit` nor
 
 ```ts product
 // listener.test.ts
-import { Bridger, Event, Plugin } from "@bridger/core"
+import { Bridger, Event } from "@bridger/core"
 import { expect, it } from "@effect/vitest"
 import { Deferred, Effect } from "effect"
 
@@ -733,9 +746,8 @@ const Added = Event.emit<{ readonly title: string }>("example/task-added")
 it.effect("hears of a new task", () => Effect.scoped(Effect.gen(function* () {
   const heard = yield* Deferred.make<string>()
   const host = yield* Bridger.make()
-  yield* host.install(Plugin.define({ id: "test/log", requires: [Bridger.Events] }, () =>
-    Effect.flatMap(Bridger.Events, (events) => events.on(Added, ({ title }) => Deferred.succeed(heard, title)))))
-  yield* host.requireActive(["test/log"])
+  // It listens until the scope of the test ends
+  yield* host.use(Bridger.Events, (events) => events.on(Added, ({ title }) => Deferred.succeed(heard, title)))
   yield* host.use(Bridger.Events, (events) => events.emit(Added, { title: "a" }))
   expect(yield* Deferred.await(heard)).toBe("a")
 })))

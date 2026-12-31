@@ -52,6 +52,7 @@ it.effect("BEH-BR-155: a list that has nothing in common with the last one of it
     // Some went, or all of them.
     yield* host.reconcile([b, c])
     yield* host.reconcile([])
+    expect(lines.filter((line) => line.includes("an empty list for realm default"))).toHaveLength(1)
     yield* host.reconcile([a])
     expect(told()).toBe(0)
     yield* host.reconcile([b], { scope: "other" })

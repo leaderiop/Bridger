@@ -221,7 +221,7 @@ it.effect("BEH-BR-024: the handle's requireActive waits for a provider that is o
   const patient = yield* Effect.forkChild(handle.requireActive())
   yield* settle
   yield* TestClock.adjust("1 second")
-  expect(yield* Fiber.join(limited)).toMatchObject({ _tag: "NotActive", message: "plugin b waits for test/A, whose provider plugin a is starting" })
+  expect(yield* Fiber.join(limited)).toMatchObject({ _tag: "NotActive", message: "plugin b waits for test/A, whose provider plugin a is starting, and the time to wait is up", timedOut: true })
   yield* Deferred.succeed(gate, undefined)
   yield* Fiber.join(patient)
   yield* handle.requireActive({ timeout: "1 second" })
@@ -265,7 +265,7 @@ it.effect("BEH-BR-029, 030: changes begins with the current snapshot and its rev
 
 it.effect("BEH-BR-027: meta shows the version, digest and description, and nothing else", () => Effect.gen(function* () {
   const host = yield* Bridger.make()
-  yield* host.install({ ...a, meta: { version: "1.0.0", digest: "d", description: "x", tags: ["t"] } })
+  yield* host.install({ ...a, meta: { version: "1.0.0", digest: "d", description: "x" } })
   yield* host.install({ ...b, meta: {} })
   expect((yield* host.awaitIdle()).plugins.map((p) => p.meta)).toEqual([{ version: "1.0.0", digest: "d", description: "x" }, {}])
 }))
@@ -305,7 +305,7 @@ const configured = (id: string, seen: Array<unknown>) => Plugin.fromLayer({
   id, requires: [], provides: [], config: Settings,
   build: Layer.effectDiscard(Effect.gen(function* () {
     const config = yield* Plugin.Config<Settings>()
-    seen.push([config.value.port, Redacted.value(config.value.key), (yield* config.current) === config.value, (yield* Stream.runHead(config.changes))._tag])
+    seen.push([config.config.port, Redacted.value(config.config.key), (yield* config.current) === config.config, (yield* Stream.runHead(config.changes))._tag])
   }))
 })
 const raw = { port: 25, key: "s3cret" }
@@ -419,7 +419,7 @@ it.effect("BEH-BR-097: a plugin without configuration still gets the service, wi
   const host = yield* Bridger.make()
   yield* host.install(Plugin.fromLayer({ id: "p", requires: [], provides: [], build: Layer.effectDiscard(Effect.gen(function* () {
     const config = yield* Plugin.Config<void>()
-    seen = [config.value, yield* config.current, yield* Stream.runCollect(config.changes)]
+    seen = [config.config, yield* config.current, yield* Stream.runCollect(config.changes)]
   })) }))
   yield* host.awaitIdle()
   expect(seen).toEqual([undefined, undefined, []])
@@ -448,7 +448,7 @@ it.effect("BEH-BR-105: plugins close before their providers and the base, and ma
   expect(yield* Effect.flip(host.awaitIdle())).toMatchObject({ _tag: "HostClosed" })
 }))
 
-it.effect("BEH-BR-039, 105: a build that runs when the host closes is left to end, then discarded; a queued one never begins", () => Effect.gen(function* () {
+it.effect("BEH-BR-039, 105: a build that runs when the host closes is interrupted at once; a queued one never begins", () => Effect.gen(function* () {
   const log: Array<string> = []
   const { host, close } = yield* closable({ concurrency: 2 })
   const good = yield* Deferred.make<void, string>(), bad = yield* Deferred.make<void, string>()
@@ -459,14 +459,8 @@ it.effect("BEH-BR-039, 105: a build that runs when the host closes is left to en
   const idle = yield* Effect.forkChild(Effect.flip(host.awaitIdle()))
   const seen: Array<string | undefined> = []
   const reader = yield* Effect.forkChild(Stream.runForEach(host.changes, (x) => Effect.sync(() => { seen.push(states(x)["good"]) })))
-  const closing = yield* Effect.forkChild(close)
-  yield* settle
-  expect(states(yield* host.snapshot)).toEqual({ good: "starting", bad: "starting" })
-  yield* Deferred.succeed(good, undefined)
-  yield* Deferred.fail(bad, "late")
-  yield* Fiber.join(closing)
+  yield* close
   yield* Fiber.join(reader)
-  expect(seen).toContain("stopping")
   expect(seen).not.toContain("active")
   expect(log.toSorted()).toEqual(["bad began", "bad closed", "good began", "good closed"])
   expect((yield* host.snapshot).plugins).toEqual([])

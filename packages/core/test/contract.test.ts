@@ -101,9 +101,11 @@ it("BEH-BR-228: a provider fits when its version is in range, no method is missi
   expect(fit(mine, audit("2.2.0", ["read", "find"]))).toEqual(["2.2.0", [], []])
   expect(fit(mine, audit("2.4.0"))).toEqual(["2.4.0", ["find", "read"], []])
   expect(fit(mine, Contract.at(mine, "2.3.0", { methods: ["append"] }))).toEqual(["2.3.0", ["find", "read"], []])
-  // My copy is newer than the provider, which need not have what came later.
-  expect(fit(mine.range("^2.1"), audit("2.1.0"))).toBeUndefined()
-  expect(fit(mine.range("^2.1"), audit("2.1.0", ["read"], other))).toEqual(["2.1.0", [], ["read"]])
+  // My copy is newer than the provider, which need not have what I say that I can do without.
+  expect(fit(mine.range("^2.1"), audit("2.1.0"))).toEqual(["2.1.0", ["find", "read"], []])
+  const sometimes = untyped<never>(["read", "find"])
+  expect(fit(mine.range("^2.1", { sometimes }), audit("2.1.0"))).toBeUndefined()
+  expect(fit(mine.range("^2.1", { sometimes }), audit("2.1.0", ["read"], other))).toEqual(["2.1.0", [], ["read"]])
   expect(fit(mine, audit("2.3.0", ["read", "find"], other))).toEqual(["2.3.0", [], ["find", "read"]])
   expect(fit(mine, Audit)).toEqual([undefined, [], []])
   expect([requiredBy(Audit), requiredBy(Contract.at(mine, "2.0.0", { methods: untyped<never>(["read"]) })), providedBy(mine.range("^2"))]).toEqual([undefined, undefined, undefined])
@@ -274,7 +276,7 @@ it.effect("BEH-BR-227: the base declares its versions where it lists its service
 
 it.effect("BEH-BR-232: inspect tells of the versions of a plugin, and of no plain key", () => Effect.gen(function* () {
   const { host } = yield* closable(), full = audit("2.3.0", ["read"], { ...text, timeout: "1 second" })
-  yield* host.install(consumer(full.range("^2.1")))
+  yield* host.install(consumer(full.range("^2.1", { sometimes: untyped<never>(["read"]) })))
   yield* host.awaitIdle()
   expect((yield* host.inspect("consumer")).contracts).toEqual({ requires: [{ serviceId: "test/Audit@2", range: "^2.1" }], provides: [] })
   yield* host.install(provider(Contract.at(full, "2.1.0", { methods: ["append"] })))
@@ -304,7 +306,7 @@ it("BEH-BR-225, 231: a local contract lists its members, and has nothing that go
 
 it("BEH-BR-235: a proposal contract has schemas and no stream", () => {
   const made = (spec: Partial<Record<keyof Contract.MethodSpec, unknown>>) => Contract.proposal(Audit, { version: "2.0.0", methods: { append: untyped<typeof text>({ ...text, ...spec }) } })
-  expect(made({}).descriptor.proposal).toBe(true)
+  expect(made({}).descriptor.proposal).toBe("closed")
   expect(audit("2.0.0").descriptor).not.toHaveProperty("proposal")
   expect(made({ stream: true }).invalid).toContain("a stream")
   for (const name of ["payload", "success"]) expect(made({ [name]: undefined }).invalid).toContain("no schema")

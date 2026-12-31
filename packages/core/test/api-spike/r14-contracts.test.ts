@@ -141,5 +141,5 @@ it.effect("13. a provider that says it is new enough, but does not list a member
   yield* host.install(Plugin.fromLayer({ id: "pay", requires: [], provides: [liar], build: Layer.succeed(PayOld, { charge }) }))
   const error = yield* Effect.flip(host.install(checkout()))
   expect(error).toMatchObject({ ...incompatible, provided: "2.1.0", missingMethods: ["refund"] })
-  expect(error.message).toBe("plugin checkout requires shop/Pay@2 ^2.1, but plugin pay provides 2.1.0, without refund")
+  expect(error.message).toBe("plugin checkout requires shop/Pay@2 ^2.1, but plugin pay provides 2.1.0, without refund: list in `sometimes` of its range what it can do without")
 }))

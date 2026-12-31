@@ -47,7 +47,7 @@ export interface Extensible<S, Registry = Extensions<S>> {
   /**
    * The service to provide. Each call goes through the extensions that there are for its realm when it begins, and keeps the plugin of
    * each while that one works. A lazy plugin whose manifest declares an extension is started first; one that is gone by then is passed over. A call fails with what the service declares and nothing else: when an
-   * extension had to go in the middle of it, `LeaseRevoked` is a defect. The owner's own methods call each other without extensions.
+   * extension had to go in the middle of it, `LeaseRevoked` is a defect. The owner's own methods call each other without extensions, unless they do so through `extended`.
    */
   readonly service: S
 }
@@ -215,13 +215,26 @@ const opened = <I, S>(key: Context.Key<I, S>, { stepTimeout, ...options }: Exten
 })
 
 /**
+ * The service as its owner has it. A method of it that calls another as `extended().priceOf(item)` gets what the extensions make of that; called directly, it is the
+ * owner's own: `(extended) => ({ priceOf, total: (items) => sum(items, extended().priceOf) })`.
+ */
+export type Own<S> = (extended: () => S) => S
+/**
  * Lives as long as the scope, as the registry does. A method is called once to see what it returns, and does its work only when that runs, as any
  * that returns an `Effect` should. With a contract in place of the key, whoever extends the service says for which version, and that is checked.
  */
-export function make<Self, S, M extends Members>(contract: Contract<Self, S, M>, inner: NoInfer<S>, options?: ExtensibleOptions): Effect.Effect<Extensible<S, ContractExtensions<S>>, never, Scope.Scope>
-export function make<I, S>(key: Context.Key<I, S>, inner: NoInfer<S>, options?: ExtensibleOptions): Effect.Effect<Extensible<S>, never, Scope.Scope>
-export function make<I, S>(key: Context.Key<I, S>, inner: S, options: ExtensibleOptions = {}): Effect.Effect<Extensible<S, Extensions<S> | ContractExtensions<S>>, never, Scope.Scope> {
-  return Effect.map(opened(key, options), ({ extend, registry }) => ({ registry, service: extend(inner) }))
+export function make<Self, S, M extends Members>(contract: Contract<Self, S, M>, own: Own<NoInfer<S>>, options?: ExtensibleOptions): Effect.Effect<Extensible<S, ContractExtensions<S>>, never, Scope.Scope>
+export function make<I, S>(key: Context.Key<I, S>, own: Own<NoInfer<S>>, options?: ExtensibleOptions): Effect.Effect<Extensible<S>, never, Scope.Scope>
+export function make<I, S>(key: Context.Key<I, S>, own: Own<S>, options: ExtensibleOptions = {}): Effect.Effect<Extensible<S, Extensions<S> | ContractExtensions<S>>, never, Scope.Scope> {
+  return Effect.map(opened(key, options), ({ extend, registry }) => {
+    let extended: { readonly service: S } | undefined
+    const service = extend(own(() => {
+      if (!extended) throw new Error(`extensible ${options.name ?? key.key}: its own service asks for the extended one before it is there: do so in a method`)
+      return extended.service
+    }))
+    extended = { service }
+    return { registry, service }
+  })
 }
 
 export interface Opening<S, Registry = Extensions<S>> {
@@ -232,7 +245,7 @@ export interface Opening<S, Registry = Extensions<S>> {
 }
 /**
  * Opens a service that its own plugin has not opened, for an application that wants others to extend it. It is `make` without the service, which may come and go:
- * whoever gets it from the host gets it with the extensions, but for the plugin that provides it. Until the service is there, nobody can tell whether an extension names a member
+ * whoever gets it from the host gets it with the extensions, but for the plugin that provides it: its methods call each other as they were, so an extension of `priceOf` does not show in its `total`. Until the service is there, nobody can tell whether an extension names a member
  * that it does not have; then a warning does.
  */
 export function opening<Self, S, M extends Members>(contract: Contract<Self, S, M>, options?: ExtensibleOptions): Effect.Effect<Opening<S, ContractExtensions<S>>, never, Scope.Scope>
