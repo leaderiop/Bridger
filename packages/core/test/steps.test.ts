@@ -8,7 +8,7 @@ import { makeReconcile, type Hosting, type ReconcileOptions } from "../src/Recon
 import { become, incoming, OFF, type Request } from "../src/Registration.js"
 import type { Registry } from "../src/Resolver.js"
 import { A, B, C, D, errorOf, fork, id, service, settle } from "./support.js"
-import { ask, drive, origin, stop, unlimited, unlocked, world } from "./world.js"
+import { ask, elsewhere, origin, stop, unlimited, unlocked, world } from "./world.js"
 
 const ours = { scope: "default" }
 const listing = (plugin: Plugin.Installable, more: Omit<DesiredPlugin, "plugin"> = {}): DesiredPlugin => ({ plugin, ...more })
@@ -33,7 +33,7 @@ const planned = (registry: Registry, list: ReadonlyArray<DesiredPlugin>, realm =
 }
 
 it("BEH-BR-154: what an operation in flight will still make of a plugin counts, also while a stop of the host's own delays it", () => {
-  const { add, registry } = world(), a = add("a", A, [], ours), of = drive(), listed = { override: { raw: 1 } }, other = { override: { raw: 2 } }
+  const { add, registry } = world(), a = add("a", A, [], ours), of = elsewhere(), listed = { override: { raw: 1 } }, other = { override: { raw: 2 } }
   a.override = listed.override
   const cases: ReadonlyArray<readonly [Request, ReturnType<typeof planned>]> = [
     [{ operation: "replace", def: a.def, config: listed }, { calls: ["replace a"] }],

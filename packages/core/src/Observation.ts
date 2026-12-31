@@ -5,7 +5,7 @@ import { present } from "./internal/present.js"
 import { triggersOf } from "./internal/manifest.js"
 import { originOf } from "./Configuration.js"
 import * as Plugin from "./Plugin.js"
-import { codeOf, holdersOf, incoming, isOver, isParked, isBuilding, nameOf, pendingIn, pendingOf, runOf, turnedOffBy, type Provider, type Registration, type Stopping } from "./Registration.js"
+import { codeOf, holdersOf, incoming, isOver, isParked, isBuilding, nameOf, pendingIn, pendingOf, runOf, turnedOffBy, type Provider, type Registration, type Stopping, type Unnumbered } from "./Registration.js"
 import { childrenOf, fateOf, holderOf, inactiveOf, isRequiredBy, missing, relyingOn, resolve, successorOf, stopEndsAfter, type Registry } from "./Resolver.js"
 import { keyOf } from "./Realm.js"
 import type { InactivePlugin, PluginId, PluginInspection, PluginSnapshot, ProviderId, StopNext, StopReason } from "./Snapshot.js"
@@ -24,7 +24,7 @@ const providerIds = (registry: Registry, { def, realm }: Registration, captured?
   return [...owners.values()]
 }
 /** Derived, so that a stop always says what it is for now, whoever has taken it over meanwhile (BEH-BR-027). */
-export const reasonOf = (registry: Registry, r: Registration, stopping: Omit<Stopping, "seq">): StopReason => {
+export const reasonOf = (registry: Registry, r: Registration, stopping: Unnumbered): StopReason => {
   const { course, drive } = stopping
   const fate = fateOf(registry, r)
   if (fate.kind === "host-closes") return "shutdown"

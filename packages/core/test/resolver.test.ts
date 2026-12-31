@@ -6,7 +6,7 @@ import { realmOf } from "../src/Realm.js"
 import { become, pendingOf, runOf, type Lease, type Registration } from "../src/Registration.js"
 import { available, dependentsOf, fateOf, goingWith, heldUpBy, isRequiredBy, lossOf, missing, returnsWith, closesAfter, stopEndsAfter } from "../src/Resolver.js"
 import { A, B, C, D, id, the } from "./support.js"
-import { ask, drive, everywhere, flight, origin, stop, unlimited, unlocked, world } from "./world.js"
+import { ask, drive, elsewhere, everywhere, flight, origin, stop, stopForGood, unlimited, unlocked, world } from "./world.js"
 
 const names = (rs: Iterable<Registration>) => Array.from(rs, ({ def }) => def.id)
 const diamond = () => {
@@ -24,13 +24,13 @@ it("dependents are those that captured a service, or were mounted, and a holder 
 })
 
 it("a child stays, goes with its parent's drive, with its own removal, or with the host, in rising order of strength", () => {
-  const { add, registry } = world(), parent = add("p", A), child = add("p/c", B, [], { parent }), ending = drive(), removal = drive()
+  const { add, registry } = world(), parent = add("p", A), child = add("p/c", B, [], { parent }), ending = elsewhere(), removal = drive()
   expect(fateOf(registry, child)).toEqual({ kind: "stays" })
   for (const phase of ["draining", "parked"] as const) {
     stop(parent, ending, { phase })
     expect(fateOf(registry, child)).toEqual({ kind: "parent-stops" })
   }
-  stop(parent, ending, { phase: "ending" })
+  stopForGood(parent, ending)
   expect(fateOf(registry, child)).toEqual({ kind: "parent-ends", drive: ending })
   the(child.parent).bond = { state: "leaving", by: "unmount", drive: removal }
   expect(fateOf(registry, child)).toEqual({ kind: "removed", by: "unmount", drive: removal })
@@ -39,7 +39,7 @@ it("a child stays, goes with its parent's drive, with its own removal, or with t
 })
 
 it("BEH-BR-027: a stop says what it is for and what follows, whoever drives it now", () => {
-  const { a, b, registry } = diamond(), own = drive()
+  const { a, b, registry } = diamond(), own = elsewhere()
   stop(a, own)
   for (const [operation, next] of [["remove", "gone"], ["disable", "disabled"], ["restart", "starting"]] as const) {
     ask(a, { operation }, own)
@@ -52,7 +52,7 @@ it("BEH-BR-027: a stop says what it is for and what follows, whoever drives it n
 })
 
 it("BEH-BR-074: with a plugin come back those that stopped only because it did, once all they use is back", () => {
-  const { a, b, c, d, registry } = diamond(), own = drive(), parked = stop(a, own, { phase: "parked" })
+  const { a, b, c, d, registry } = diamond(), own = elsewhere(), parked = stop(a, own, { phase: "parked" })
   for (const r of [b, c]) stop(r, own, { phase: "parked", system: true })
   const last = stop(d, own, { phase: "parked", system: true })
   expect(names(returnsWith(registry, a, parked).keys())).toEqual(["a", "b", "c", "d"])
@@ -64,14 +64,14 @@ it("BEH-BR-074: with a plugin come back those that stopped only because it did, 
 })
 
 it("BEH-BR-074: one with an operation of its own comes back only if that was to be undone too", () => {
-  const { a, b, c, registry } = diamond(), parked = stop(a, drive(), { phase: "parked" })
+  const { a, b, c, registry } = diamond(), parked = stop(a, elsewhere(), { phase: "parked" })
   stop(b, flight(b, { operation: "restart" }, { ...drive(), onDrainTimeout: "abort" }), { phase: "parked" })
   stop(c, flight(c, { operation: "restart" }, { ...drive(), onDrainTimeout: "park" }), { phase: "parked" })
   expect(names(returnsWith(registry, a, parked).keys())).toEqual(["a", "b"])
 })
 
 it("BEH-BR-074, 079: what goes with a plugin has drained once nobody uses it but those of them that close before it", () => {
-  const { a, b, c, d, registry } = diamond(), own = drive(), runs = new Map([a, b, c, d].map((r) => [r, the(runOf(r))]))
+  const { a, b, c, d, registry } = diamond(), own = elsewhere(), runs = new Map([a, b, c, d].map((r) => [r, the(runOf(r))]))
   const run = (r: typeof a) => the(runs.get(r))
   const lease = (on: typeof a, by?: typeof a): Lease => {
     const held: Lease = { on: new Map([[run(on), { of: { kind: "service", id: "s" } }]]), by: by ? Option.some({ registration: by, running: run(by) }) : Option.none(), interrupt: Effect.void }
@@ -81,7 +81,7 @@ it("BEH-BR-074, 079: what goes with a plugin has drained once nobody uses it but
   expect(names(goingWith(registry, a).keys())).toEqual(["d", "b", "c", "a"])
   // Whoever stops them, for whichever call.
   stop(a, own)
-  stop(b, drive())
+  stop(b, elsewhere())
   stop(c, own, { phase: "parked" })
   stop(d, own)
   expect(heldUpBy(registry, a)).toBeUndefined()
@@ -95,7 +95,7 @@ it("BEH-BR-074, 079: what goes with a plugin has drained once nobody uses it but
   run(b).leases.clear()
   expect(heldUpBy(registry, a)).toEqual({ by: "leases", r: a, running: run(a), leases: [outside] })
   run(a).leases.clear()
-  stop(b, drive(), { phase: "ending" })
+  stopForGood(b, drive())
   expect(heldUpBy(registry, a)).toEqual({ by: "end", r: b, running: run(b) })
 })
 
@@ -111,7 +111,7 @@ it("BEH-BR-088: until all that stops for a call has drained, each of them waits 
 it("a realm sees a service only while the provider that it means is active", () => {
   const { add, registry } = world(), tenant = realmOf("tenant", { isolate: [A] }), shared = add("a", A), own = add("a", A, [], { realm: tenant }), user = add("b", B, [A], { realm: tenant })
   expect([isRequiredBy(own, user), isRequiredBy(shared, user)]).toEqual([true, false])
-  stop(own, drive())
+  stop(own, elsewhere())
   expect(available(registry)(tenant)).toEqual(["test/B"])
   expect(available(registry)(everywhere)).toEqual(["test/A", "test/B"])
   expect(missing(registry, tenant, user.def)).toEqual(["test/A"])
@@ -123,7 +123,7 @@ it("a realm sees a service only while the provider that it means is active", () 
 })
 
 it("BEH-BR-072, 079: the operation in flight is the one the plugin stops under, or that waits for its build, and goes with that", () => {
-  const { a, b } = diamond(), own = flight(a, { operation: "restart" }, drive()), other = drive(), { status: active } = a
+  const { a, b } = diamond(), own = flight(a, { operation: "restart" }, drive()), other = elsewhere(), { status: active } = a
   expect(pendingOf(a)).toBeUndefined()
   for (const phase of ["draining", "parked", "closing"] as const) {
     stop(a, own, { phase })

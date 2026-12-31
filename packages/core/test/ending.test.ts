@@ -7,19 +7,19 @@ import { leakedWith, remainsOf } from "../src/Lifecycle.js"
 import { become, define, driveOf, isAtRest, runOf, stopOf, verdictOnClose, verdictOnRemoval, type AtClose, type AtRemoval, type Flight, type Request } from "../src/Registration.js"
 import { verdictOnSignal, type AfterSignal, type Fate } from "../src/Resolver.js"
 import { A, B, C, failureOf, the } from "./support.js"
-import { ask, drive, origin, PUT, stop, unlimited, unlocked, world, type Standing } from "./world.js"
+import { ask, drive, elsewhere, origin, PUT, stop, stopForGood, unlimited, unlocked, world, type Standing } from "./world.js"
 
 const FATES = ["stays", "host-closes", "removed", "parent-stops", "parent-ends"] as const satisfies ReadonlyArray<Fate["kind"]>
 /** The child `kid`, in a state and with a fate; `going` is what it goes under, should it have to. */
 const given = (standing: Standing, fate: Fate["kind"]) => {
-  const { add, registry } = world(), app = add("app", A), kid = add("kid", B, [], { parent: app }), going = drive()
+  const { add, registry } = world(), app = add("app", A), kid = add("kid", B, [], { parent: app }), going = elsewhere()
   become(unlocked, kid, PUT[standing](kid))
   switch (fate) {
     case "stays": break
     case "host-closes": registry.life = { state: "closing", origin, limits: unlimited }; break
     case "removed": the(kid.parent).bond = { state: "leaving", by: "unmount", drive: going }; break
     case "parent-stops": stop(app, going); break
-    case "parent-ends": stop(app, going, { phase: "ending" }); break
+    case "parent-ends": stopForGood(app, going); break
   }
   return { registry, app, kid, going }
 }
@@ -30,12 +30,12 @@ describe("BEH-BR-039, 091, 125: a build that made what it should", () => {
   const mine = { correlationId: "mine", recordId: undefined }, theirs = { correlationId: "theirs", recordId: undefined }
   /** `kid` builds, and requires what `a` provides. */
   const building = (fate: Fate["kind"]) => {
-    const { add, registry } = world(), app = add("app", A), a = add("a", C), kid = add("kid", B, [C], { parent: app }), running = the(runOf(kid)), going = { ...drive(), origin: theirs }
+    const { add, registry } = world(), app = add("app", A), a = add("a", C), kid = add("kid", B, [C], { parent: app }), running = the(runOf(kid)), going = { ...elsewhere(), origin: theirs }
     become(unlocked, kid, PUT.building(kid))
     if (fate === "host-closes") registry.life = { state: "closing", origin: theirs, limits: unlimited }
     if (fate === "removed") the(kid.parent).bond = { state: "leaving", by: "unmount", drive: going }
     if (fate === "parent-stops") stop(app, going, { seq: 7 })
-    if (fate === "parent-ends") stop(app, going, { seq: 7, phase: "ending" })
+    if (fate === "parent-ends") stopForGood(app, going, { seq: 7 })
     return { registry, a, app, kid, running, going, verdict: () => verdictOnBuild(registry, kid, running, mine) }
   }
   const own = (origin: typeof mine) => ({ kind: "own", origin })
@@ -68,16 +68,16 @@ describe("BEH-BR-039, 091, 125: a build that made what it should", () => {
   it("joins the stop of its parent or its provider while that can be undone, but not one that has lost another", () => {
     const { a, app, kid, verdict } = building("parent-stops"), status = the(stopOf(app))
     expect(verdict()).toEqual({ kind: "joins the stop", loss: { kind: "may return", of: app, status } })
-    stop(a, drive(), { phase: "ending" })
+    stopForGood(a, drive())
     expect(verdict()).toMatchObject({ kind: "discarded" })
-    const other = building("stays"), parked = stop(other.a, drive(), { phase: "parked" })
+    const other = building("stays"), parked = stop(other.a, elsewhere(), { phase: "parked" })
     expect(other.verdict()).toEqual({ kind: "joins the stop", loss: { kind: "may return", of: other.a, status: parked } })
     ask(kid, { operation: "disable" })
     expect(verdict()).toMatchObject({ kind: "discarded", unwanted: { system: false } })
   })
   it("a lost provider is named by its stop, and one at rest by nothing: then it follows what began the build", () => {
     const { a, verdict } = building("stays")
-    stop(a, { ...drive(), origin: theirs }, { seq: 9, phase: "ending" })
+    stopForGood(a, { ...drive(), origin: theirs }, { seq: 9 })
     expect(verdict()).toEqual({ kind: "discarded", unwanted: { why: { trigger: "dependency-loss", causeSeq: 9 }, system: true, under: own(theirs) } })
     become(unlocked, a, { state: "waiting" })
     expect(driveOf(a)).toBeUndefined()
@@ -151,7 +151,7 @@ describe("BEH-BR-047, 073, 074, 105, 125: a run that ended", () => {
       const { going, kid, registry } = given("closing", fate), then = (onRecord: boolean, own?: Flight) => ({ kind: "goes", onRecord, drive: going, flight: own })
       // `PUT` stops it under a drive of its own, with an origin that all share.
       expect(verdictOnEnd(registry, kid, clean).next).toEqual(then(true))
-      stop(kid, { ...drive(), origin: { ...origin } })
+      stop(kid, { ...elsewhere(), origin: { ...origin } })
       expect(verdictOnEnd(registry, kid, clean).next).toEqual(then(false))
       for (const request of [remove, disable]) {
         const own = ask(kid, request, { ...drive(), origin: { ...origin } })
@@ -185,7 +185,7 @@ describe("BEH-BR-047, 073, 074, 105, 125: a run that ended", () => {
   it("ends under what it goes by now, or under the close", () => {
     for (const fate of FATES) {
       const { kid, registry } = given("closing", "stays"), own = { correlationId: "own", recordId: undefined }, closing = { correlationId: "close", recordId: undefined }
-      stop(kid, { ...drive(), origin: own }, { phase: "closing" })
+      stopForGood(kid, { ...drive(), origin: own }, { phase: "closing" })
       if (fate === "removed") the(kid.parent).bond = { state: "leaving", by: "unmount", drive: drive() }
       if (fate === "host-closes") registry.life = { state: "closing", origin: closing, limits: unlimited }
       expect(verdictOnEnd(registry, kid, clean).origin).toBe(fate === "host-closes" ? closing : own)

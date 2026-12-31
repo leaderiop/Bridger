@@ -4,7 +4,7 @@ import { Deferred, Duration, Effect, Exit, Fiber, Option, type Scope } from "eff
 import { TestClock } from "effect/testing"
 import { DrainTimeout, Superseded } from "../src/index.js"
 import { leasing } from "../src/Lease.js"
-import { OFF, pendingOf, runOf, type Flight, type Registration, type Request } from "../src/Registration.js"
+import { isParked, OFF, pendingOf, runOf, type Flight, type Registration, type Request } from "../src/Registration.js"
 import { A, B, id, pass, settle, the } from "./support.js"
 import { it, plants } from "./watched.js"
 import { wired } from "./wired.js"
@@ -43,7 +43,7 @@ it.effect("BEH-BR-074: a stop that nobody forces parks at its limit with its lea
   yield* Deferred.succeed(gate, undefined)
   yield* pass("1 hour")
   expect(phaseOf(a)).toBe("parked")
-  yield* revisions.commit((w) => Effect.sync(() => { if (a.status.state === "stopping") stops.resume(w, a, a.status, { asked: "operator", flight: second }) }))
+  yield* revisions.commit((w) => Effect.sync(() => { if (isParked(a.status)) stops.resume(w, a, a.status, { asked: "operator", flight: second }) }))
   yield* settle
   expect([phaseOf(a), pendingOf(a), yield* answer(second)]).toEqual(["disabled", undefined, { ok: true }])
   expect(log).toEqual(["active>stopping a operator", "drain-timeout a 1", "stop-parked a 1", "stop-resumed a operator", "a disables", "stopping>disabled a operator"])
@@ -75,7 +75,7 @@ it.effect("ADR-BR-038: a provider closes after its dependent, and both park when
   expect([phaseOf(a), phaseOf(b), yield* answer(first)]).toEqual(["parked", "parked", { error: new DrainTimeout({ ...id("b"), leases: 1, holders: [{ of: { kind: "service", id: "s" }, leases: 1 }], target: id("a"), stop: { state: "parked", because: "asked" } }) }])
   log.length = 0
   const again = asked(a, { operation: "remove" }, "1 second", { onDrainTimeout: "revoke" })
-  yield* revisions.commit((w) => Effect.sync(() => { if (a.status.state === "stopping") stops.resume(w, a, a.status, { asked: "operator", flight: again }) }))
+  yield* revisions.commit((w) => Effect.sync(() => { if (isParked(a.status)) stops.resume(w, a, a.status, { asked: "operator", flight: again }) }))
   yield* settle
   // It stays parked until the provider can no longer be taken back; the limit of that takes its lease back.
   expect([phaseOf(a), phaseOf(b)]).toEqual(["draining", "parked"])

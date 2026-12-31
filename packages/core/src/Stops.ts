@@ -44,7 +44,7 @@ export interface Stops {
   /** Has a plugin that has just come up stop with what it has captured, or with its parent: that stops, or is parked. */
   readonly joinStop: (w: Writer, r: Registration, status: Active, loss: Extract<Loss, { readonly kind: "may return" }>) => void
   /** Takes a parked stop up again. Only a call for this very plugin, its `flight`, keeps an operation alive (BEH-BR-080). */
-  readonly resume: (w: Writer, r: Registration, status: Stopping, by: Resumer) => void
+  readonly resume: (w: Writer, r: Registration, status: Returnable, by: Resumer) => void
   /** All that waits or stops for `from` goes on for the operation that overtook it, under that one's limits. */
   readonly takeOver: (w: Writer, from: Flight, to: Flight) => void
   /** Takes back parked stops, of which nothing has closed yet. */
@@ -212,10 +212,15 @@ export const makeStops = ({ cleanup, drainTimeout, fulfil, nextRecordId, registr
   }
 
   const beginStop = (w: Writer, r: Registration, { built, running }: Active, drive: Drive, system: boolean, why: Why, course: Course = ASKED) => {
-    move(w, r, { state: "stopping", running, built, phase: isFlight(drive) ? "draining" : "ending", system, drive, course }, why)
-    if (!isFlight(drive)) w.after(stop(r, running, drive))
-    // Once for all that stops for it.
-    else if (drive.target === r) w.after(drain(drive))
+    const begun = { running, built, system, course }
+    if (isFlight(drive)) {
+      move(w, r, { state: "stopping", phase: "draining", drive, ...begun }, why)
+      // Once for all that stops for it.
+      if (drive.target === r) w.after(drain(drive))
+    } else {
+      move(w, r, { state: "stopping", phase: "ending", drive, ...begun }, why)
+      w.after(stop(r, running, drive))
+    }
     cascade(w, r, drive)
     for (const d of plugins.values())
       if (isQueued(d.status) && (isRequiredBy(r, d) || d.parent?.registration === r)) move(w, d, { state: "waiting" }, lostTo(r))
@@ -227,14 +232,16 @@ export const makeStops = ({ cleanup, drainTimeout, fulfil, nextRecordId, registr
 
   /** What a record says of a parked operation that will not be carried out, and of the configuration it does not bring. */
   const endOf = ({ origin, request, target }: Flight) => ({ ...only("endsIntentOf", origin.recordId), ...only("configChange", takenBack(configOf(request)?.change, target.override?.change)) })
-  const resume = (w: Writer, r: Registration, status: Stopping, by: Resumer) => {
+  const resume = (w: Writer, r: Registration, status: Returnable, by: Resumer) => {
     const flight = by.asked === "operator" ? by.flight : undefined, drive = by.asked === "operator" ? by.flight : by.drive
     const pending = flight ? undefined : pendingOf(r), fate = fateOf(registry, r), who = fate.kind === "removed" && fate.drive === drive ? fate.by : by.asked
     if (pending) note(w, "intent-ended", r, drive.origin, endOf(pending))
     w.event({ type: "stop-resumed", ...about(r), by: who, ...(pending && { endsIntent: pending.request.operation }) })
-    become(w, r, { ...status, phase: flight ? "draining" : "ending", system: status.system || !flight, drive })
-    if (flight) w.after(drain(flight))
-    else {
+    if (flight) {
+      become(w, r, { ...status, phase: "draining", drive: flight })
+      w.after(drain(flight))
+    } else {
+      become(w, r, { ...status, phase: "ending", system: true, drive })
       dropAtRest(w, r, drive)
       w.after(stop(r, status.running, drive))
     }
@@ -288,7 +295,7 @@ export const makeStops = ({ cleanup, drainTimeout, fulfil, nextRecordId, registr
       switch (phase) {
         // Nobody waits for it any more.
         case "parked": return flight
-        case "draining": return isFlight(drive) && all.has(drive.target) ? drive : flight
+        case "draining": return all.has(drive.target) ? drive : flight
       }
     }
     const end = (w: Writer) => {

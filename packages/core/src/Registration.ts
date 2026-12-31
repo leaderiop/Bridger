@@ -208,29 +208,42 @@ export type Course =
 /** Why a dormant plugin starts, and the change that this follows from: one without a record for a root. */
 export interface Woken { readonly trigger: LazyTrigger; readonly cause: Origin; /** Of a root: for which plugin somebody asked. */ readonly onBehalfOf?: PrincipalRef }
 
-export interface Stopping {
+interface StopBegun {
   readonly state: "stopping"
   readonly running: Activation
   /** It provides this again if the stop is aborted. */
   readonly built: Built
-  /**
-   * "draining": admits nobody, until all that stops for the same call has drained. "parked": the same, but nobody waits for that: a
-   * call, a provider's stop or the shutdown takes it up again (BEH-BR-074). In both nothing has closed, so the stop can be undone,
-   * and its drive is a `Flight`. "ending": it can not any more. It closes once its dependents have and its leases have ended. A stop
-   * that nobody could undo begins here. "closing": the scope has begun to close, so nobody can take the stop over either.
-   */
-  readonly phase: "draining" | "parked" | "ending" | "closing"
   /** The `seq` of the event that told of it. */
   readonly seq: number
   /** Begun because a provider left. An operation that took it up is decided only when it is over (BEH-BR-073). */
   readonly system: boolean
   /** All but "asked" are the host's own: such a stop takes the leases back at its limit, so it never parks (BEH-BR-095). */
   readonly course: Course
-  /** Of a build that was discarded, one that nobody waits for: nobody ever held the plugin, so it closes at once. */
-  readonly drive: Drive
   /** Of a build that was discarded: the operation that has waited for it. Any other has its stop run under itself, as its `drive`. */
   readonly awaitedBy?: Flight | undefined
 }
+/** Nothing of it has closed, nor of what goes with it: its stop can be undone. Only a call stops a plugin like that. */
+export interface Returnable extends StopBegun {
+  /**
+   * "draining": admits nobody, until all that stops for the same call has drained. "parked": the same, but nobody waits for that: a
+   * call, a provider's stop or the shutdown takes it up again (BEH-BR-074).
+   */
+  readonly phase: "draining" | "parked"
+  readonly drive: Flight
+}
+/** Its stop can not be undone any more. One that nobody could undo begins here. */
+export interface Final extends StopBegun {
+  /**
+   * "ending": it closes once its dependents have and its leases have ended. "closing": the scope has begun to close, so nobody can take
+   * the stop over either.
+   */
+  readonly phase: "ending" | "closing"
+  /** Of a build that was discarded, one that nobody waits for: nobody ever held the plugin, so it closes at once. */
+  readonly drive: Drive
+}
+export type Stopping = Returnable | Final
+/** A stop that no event has told of yet. */
+export type Unnumbered = Omit<Returnable, "seq"> | Omit<Final, "seq">
 
 /** `revision` is that of the first snapshot that shows it. `madeReadyIn` is the context of the change that made it start, not of the one that frees its place. */
 export interface Queued { readonly state: "starting"; readonly phase: "queued"; readonly activation: number; readonly revision: number; madeReadyIn?: Context.Context<never> }
@@ -412,8 +425,6 @@ export const isUnderway = (status: Status): status is Building | Clearing => sta
 export const isBuilding = (status: Status): status is Building => status.state === "starting" && status.phase === "building"
 /** Its stop waits for somebody to take it up again. */
 export const isParked = (status: Status): status is Stopping & { readonly phase: "parked" } => status.state === "stopping" && status.phase === "parked"
-/** Nothing of it has closed, nor of what goes with it: its stop can be undone. */
-export type Returnable = Stopping & { readonly phase: "draining" | "parked" }
 export const canReturn = (status: Status): status is Returnable => {
   switch (status.state) {
     case "stopping": switch (status.phase) {
@@ -443,7 +454,7 @@ export const driveOf = ({ status }: Registration): Drive | undefined => {
 }
 export const isFlight = (drive: Drive): drive is Flight => "outcome" in drive
 /** The operation in flight on `r`, also while it is parked, if this is what `r` does. */
-export const pendingIn = (r: Registration, status: Status | Omit<Stopping, "seq">): Flight | undefined => {
+export const pendingIn = (r: Registration, status: Status | Unnumbered): Flight | undefined => {
   switch (status.state) {
     case "starting": return status.phase === "queued" ? undefined : status.awaitedBy
     // Else it stops for another plugin, or for the host.
@@ -466,9 +477,9 @@ export type AtClose =
   | { readonly kind: "stops"; readonly status: Active }
   /** Its stop goes on under the limit of the close. */
   | { readonly kind: "takes over"; readonly status: Stopping }
-  | { readonly kind: "resumes"; readonly status: Stopping }
+  | { readonly kind: "resumes"; readonly status: Returnable }
   /** Its scope closes already, which nobody can begin again. */
-  | { readonly kind: "lets close"; readonly status: Stopping }
+  | { readonly kind: "lets close"; readonly status: Final }
   | { readonly kind: "forgets" }
   /** A build, or a cleanup that runs again, ends by itself. */
   | { readonly kind: "lets end" }

@@ -11,7 +11,7 @@ import { isLazy, type Declared, type Installable } from "./Plugin.js"
 import { keyOf, scopeOf, sharesSlot, type Realm } from "./Realm.js"
 import { only } from "./internal/only.js"
 import { present } from "./internal/present.js"
-import { canReturn, codeOf, driveOf, incoming, isAtRest, isOver, isParked, nameOf, pendingOf, runOf, stopOf, type Activation, type Drive, type Lease, type Owner, type Provider, type Registration, type Status, type Stopping } from "./Registration.js"
+import { canReturn, codeOf, driveOf, incoming, isAtRest, isOver, isParked, nameOf, pendingOf, runOf, stopOf, type Activation, type Drive, type Lease, type Owner, type Provider, type Registration, type Returnable, type Status, type Stopping } from "./Registration.js"
 import { type Blocker, DEFAULT, type InactivePlugin, type PluginId } from "./Snapshot.js"
 
 /** Closing from the change that stops everything, and closed with the one after which nothing runs any more. `over` is done when it is no longer open, `origin` the shutdown's. */
@@ -373,7 +373,7 @@ export const closesAfter = (registry: Registry, held: HashSet.HashSet<PluginId>)
 /** Whether the stop of `r`, one that runs or one that is asked for, cannot end before one of `held` closes. One that drains for a call ends only once all has drained that stops for that call. */
 export const stopEndsAfter = (registry: Registry, held: HashSet.HashSet<PluginId>) => (r: Registration): boolean => {
   const waits = closesAfter(registry, held), stop = stopOf(r)
-  return waits(r) || (stop?.phase === "draining" && stop.drive.target !== undefined && waits(stop.drive.target))
+  return waits(r) || (stop?.phase === "draining" && waits(stop.drive.target))
 }
 /** `r` and all that has to close before it does, in the order in which they can. */
 export const goingWith = (registry: Registry, r: Registration): ReadonlyMap<Registration, Activation> => {
@@ -417,7 +417,7 @@ export const heldUpBy = (registry: Registry, target: Registration): HeldUp | und
 export type Loss =
   | { readonly kind: "none" }
   /** `of` them stops, and no other has gone: it comes back if that is undone. */
-  | { readonly kind: "may return"; readonly of: Registration; readonly status: Stopping }
+  | { readonly kind: "may return"; readonly of: Registration; readonly status: Returnable }
   | { readonly kind: "gone"; readonly of: Registration }
 export const lossOf = ({ parent }: Registration, { providers }: Activation): Loss => {
   const lost = Array.from(providers.values()).flatMap(({ owner }) => owner !== "base" && owner.registration.status.state !== "active" ? [owner.registration] : [])

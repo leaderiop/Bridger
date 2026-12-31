@@ -8,7 +8,7 @@ import type { Unborn } from "../src/Stops.js"
 import { A, B, the } from "./support.js"
 import { it } from "./watched.js"
 import { wired } from "./wired.js"
-import { drive, origin, PUT, stop, unlocked } from "./world.js"
+import { drive, origin, PUT, stopForGood, unlocked } from "./world.js"
 
 const made = Effect.gen(function* () {
   const { add, log, stops } = yield* wired()
@@ -19,7 +19,7 @@ const made = Effect.gen(function* () {
       log.push(`${r.def.id} closed`)
       return leaks && r === parent ? Effect.die("stuck") : Effect.void
     }))
-    if (how.kind === "built") stop(parent, how.drive, { system: true, phase: "closing" })
+    if (how.kind === "built") stopForGood(parent, how.drive, { system: true, phase: "closing" })
     else become(unlocked, parent, PUT.clearing(parent))
     yield* stops.endUnborn(parent, running, how)
     expect(yield* Deferred.isDone(running.ended)).toBe(true)

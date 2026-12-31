@@ -6,7 +6,7 @@ import { isLeaving, letsStart, verdictAfter, verdictOn, verdictOnAbort, type Ask
 import { become, OFF, type Request } from "../src/Registration.js"
 import { checkInstall } from "../src/Resolver.js"
 import { A, B, service, the } from "./support.js"
-import { ask, drive, everywhere, PUT, stop, unlocked, world, type Standing } from "./world.js"
+import { ask, elsewhere, everywhere, PUT, stop, unlocked, world, type Standing } from "./world.js"
 
 const ledger = readFileSync(new URL("../../../references/core/transitions.yaml", import.meta.url), "utf8")
 const rows = (part: "rows" | "in-flight") => the(ledger.slice(ledger.indexOf(`\n${part}:\n`) + part.length + 3).split(/\n(?=\S)/)[0]).trim().split("\n").map((line) => {
@@ -111,8 +111,8 @@ it("BEH-BR-072: a stop that is joined goes on for the operation that it had, one
 
 it("BEH-BR-125: of a child that goes with its parent, only a removal takes up the parked stop", () => {
   const { add, registry } = world(), parent = add("p", A), child = add("p/c", B, [], { parent })
-  stop(parent, drive())
-  stop(child, drive(), { phase: "parked", system: true })
+  stop(parent, elsewhere())
+  stop(child, elsewhere(), { phase: "parked", system: true })
   ask(child, { operation: "restart" })
   for (const asked of [...STOPS, ...STARTS]) expect(verdictOn(registry, child, askedOf(asked)).kind).toBe(asked === "remove" ? "resumes" : "going")
   expect(verdictOnAbort(registry, child)).toEqual({ kind: "refused", pending: "remove" })
@@ -124,10 +124,10 @@ it("BEH-BR-125: of a child that goes with its parent, only a removal takes up th
 
 it("BEH-BR-074: abort names the provider that stops, and else says who comes back", () => {
   const { add, registry } = world(), a = add("a", A), b = add("b", B, [A])
-  stop(b, drive(), { phase: "parked" })
+  stop(b, elsewhere(), { phase: "parked" })
   const own = ask(b, { operation: "restart" })
   const provider = a.status
-  stop(a, drive())
+  stop(a, elsewhere())
   expect(verdictOnAbort(registry, b)).toEqual({ kind: "refused", pending: "provider-stopping" })
   become(unlocked, a, provider)
   const parked = stop(b, own, { phase: "parked" })
