@@ -1,7 +1,7 @@
 // What a change breaks beside its own plugin, and what is told of what does not fit (references/core BEH-BR-049, 068, 141, 142, 159, 241, 322).
 import { describe, expect } from "@effect/vitest"
 import { Context, Deferred, Effect, Fiber, Layer, Option, Result, Schema } from "effect"
-import { Bridger, Contract, ContributionRegistry, Event, Interception, Manifest, Plugin, type DesiredPlugin } from "../src/index.js"
+import { Bridger, Contract, ContributionRegistry, Event, MandatoryInterception, Manifest, Plugin, type DesiredPlugin } from "../src/index.js"
 import { A, B, C, audit, containing, errorOf, failureOf, gate, id, installed, logged, next, pass, problemOf, service, settle, states, untyped } from "./support.js"
 import { it } from "./watched.js"
 
@@ -323,7 +323,7 @@ it.effect("BEH-BR-212: a mandatory interception of an installation that wraps no
   const { layer, lines } = logged()
   yield* Effect.gen(function* () {
     const { host } = yield* installed([service("a", A, [])], { limits: { stallWarning: "1 second" } })
-    yield* host.install(service("user", B, [A]), { mandatoryInterceptions: [Interception.mandatory({ key: C, wrap: (x) => x }), Interception.mandatory({ key: A, wrap: (x) => x })] })
+    yield* host.install(service("user", B, [A]), { mandatoryInterceptions: [MandatoryInterception.replace(C, (x) => x), MandatoryInterception.replace(A, (x) => x)] })
     yield* pass("2 seconds")
   }).pipe(Effect.provide(layer))
   expect(lines.filter((line) => line.includes("was installed with an interception for test/C"))).toHaveLength(1)

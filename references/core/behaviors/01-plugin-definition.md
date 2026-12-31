@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-BEH-01                                               |
-> | Revision       | 0.33                                                         |
+> | Revision       | 0.34                                                         |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.33 (2026-12-31): BEH-BR-004: `make` and every other function may be made by `Effect.fnUntraced` or `Effect.fn` (CCR-BR-173)<br>0.32 (2026-12-31): BEH-BR-003: `listens` and `emits` of a definition (CCR-BR-172)<br>0.31 (2026-12-31): BEH-BR-001: `fromLayer` takes a function that gets the configuration; BEH-BR-004: a layer that closes under its plugin (CCR-BR-170)<br>0.30 (2026-12-30): BEH-BR-004: work of a method that returns nothing (CCR-BR-169)<br>0.29 (2026-12-30): BEH-BR-004: work that is only sometimes there, a list of it, a `Stream` and a `Promise` (CCR-BR-168)<br>0.28 (2026-12-30): `meta.tags` is gone; BEH-BR-004: a misspelt optional member (CCR-BR-159)<br>0.27 (2026-12-30): BEH-BR-001: `declares` in place of `manifest`; BEH-BR-002: what the compiler says (CCR-BR-157)<br>0.26 (2026-12-30): BEH-BR-001: `fromLayer` leaves out empty lists; BEH-BR-002: work that gives work (CCR-BR-156)<br>0.25 (2026-12-30): BEH-BR-001, 003: `health` left the definition (CCR-BR-155)<br>0.24 (2026-12-30): BEH-BR-003 (l): a field that nobody reads (CCR-BR-149)<br>0.23 (2026-12-30): BEH-BR-004: the messages give the reason (CCR-BR-147)<br>0.22 (2026-12-30): BEH-BR-002: services are for the build to get (CCR-BR-138)<br>0.21 (2026-12-29): BEH-BR-004: a `make` that always fails (CCR-BR-132)<br>0.20 (2026-12-29): BEH-BR-001, 002: two functions make a definition, `Plugin.define` and `Plugin.fromLayer`, which is the earlier `define`; BEH-BR-004: `define` takes a function `make`, as `definePlugin` of the kit did; `fromEffect` is withdrawn (CCR-BR-124)<br>0.19 (2026-12-29): BEH-BR-001 and 002: the volatile fields are part of a definition's type and of `Plugin.Config`; BEH-BR-003: the list of `Bridger.base` obeys the same rules; BEH-BR-006: the key object counts for the base and for interceptions too (CCR-BR-110, CCR-BR-113, CCR-BR-115)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-01) |
+> | Change History | 0.34 (2026-12-31): BEH-BR-004: a method that changes a member in an interception, without the limit that `wrap` had (CCR-BR-177)<br>0.33 (2026-12-31): BEH-BR-004: `make` and every other function may be made by `Effect.fnUntraced` or `Effect.fn` (CCR-BR-173)<br>0.32 (2026-12-31): BEH-BR-003: `listens` and `emits` of a definition (CCR-BR-172)<br>0.31 (2026-12-31): BEH-BR-001: `fromLayer` takes a function that gets the configuration; BEH-BR-004: a layer that closes under its plugin (CCR-BR-170)<br>0.30 (2026-12-30): BEH-BR-004: work of a method that returns nothing (CCR-BR-169)<br>0.29 (2026-12-30): BEH-BR-004: work that is only sometimes there, a list of it, a `Stream` and a `Promise` (CCR-BR-168)<br>0.28 (2026-12-30): `meta.tags` is gone; BEH-BR-004: a misspelt optional member (CCR-BR-159)<br>0.27 (2026-12-30): BEH-BR-001: `declares` in place of `manifest`; BEH-BR-002: what the compiler says (CCR-BR-157)<br>0.26 (2026-12-30): BEH-BR-001: `fromLayer` leaves out empty lists; BEH-BR-002: work that gives work (CCR-BR-156)<br>0.25 (2026-12-30): BEH-BR-001, 003: `health` left the definition (CCR-BR-155)<br>0.24 (2026-12-30): BEH-BR-003 (l): a field that nobody reads (CCR-BR-149)<br>0.23 (2026-12-30): BEH-BR-004: the messages give the reason (CCR-BR-147)<br>0.22 (2026-12-30): BEH-BR-002: services are for the build to get (CCR-BR-138)<br>0.21 (2026-12-29): BEH-BR-004: a `make` that always fails (CCR-BR-132)<br>0.20 (2026-12-29): BEH-BR-001, 002: two functions make a definition, `Plugin.define` and `Plugin.fromLayer`, which is the earlier `define`; BEH-BR-004: `define` takes a function `make`, as `definePlugin` of the kit did; `fromEffect` is withdrawn (CCR-BR-124)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-01) |
 
 ---
 
@@ -455,15 +455,16 @@ REQUIREMENT: `make` MAY be what `Effect.fnUntraced` or `Effect.fn` gives for a
              does for an arrow. None of them MUST be `any`, and the messages
              above MUST be the same. The same holds for a listener (16), for
              what `use`, `useAll`, `open` and `whenAvailable` run, for a
-             method that extends or implements one, and for one in what
-             `wrap` returns, if `wrap` takes the service (CCR-BR-173).
+             method that extends or implements one, and for what an
+             interception puts in front of a member or of every one (17,
+             BEH-BR-151; CCR-BR-173, CCR-BR-177).
 ```
 
 **Settled here (CCR-BR-173).** `Effect.fnUntraced(function* …)` is how Effect writes a function that returns an
 Effect, and Effect's own guide says to prefer it. Here it compiled before, but `config` could be `any` without a word: the
 compiler looks into such a call before it has inferred `define`. **Rejected:** a plain `function*` as `make`, which would be a
 second spelling that the tools of Effect do not know. **Known limits:** a parameter has to be given its type when `Effect.fn` or `Effect.fnUntraced`
-gets more than the generator, when `wrap` does not take the service, and in a method that `Effect.fn` makes in `make`
+gets more than the generator, and in a method that `Effect.fn` makes in `make`
 when a generic call other than that of `config` stands in the definition itself, such as `Contract.at(…)` or
 `range(…, { sometimes })`: give that a name first. The fix rests on how TypeScript 5.9 and 7.1 infer, which no document promises;
 `packages/core/test/types/effect-fn.tst.ts` tells when that changes.
@@ -503,7 +504,7 @@ REQUIREMENT: When what `make` returns for a service has a member that the servic
 ```
 
 ```
-REQUIREMENT: The type of a service method that `make` returns, of `wrap` in an interception, of an
+REQUIREMENT: The type of a service method that `make` returns, of an interception, of an
              extension, an implementation and a listener, and of the work given to `background`,
              `start` and `whenAvailable` MUST refuse a success that is, may be, or lists one level
              deep, an `Effect`, a `Stream` or a `Promise`, where the declared type has none. An

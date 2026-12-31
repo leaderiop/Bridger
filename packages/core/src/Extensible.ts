@@ -4,7 +4,7 @@ import { extended, extensionMismatch, providedBy, referenceProblem, type Contrac
 import * as ContributionRegistry from "./ContributionRegistry.js"
 import { IncompatibleContract, type DuplicateContribution } from "./Errors.js"
 import { extendableOf, isService, runningAs, viewOf, type AnyStream, type Method, type Work } from "./internal/members.js"
-import { Interception, type MandatoryInterception } from "./Interception.js"
+import { MandatoryInterception } from "./Interception.js"
 import { addressed, type Addressed, type Declaring } from "./internal/addressed.js"
 import { contributorsUp } from "./internal/contributorsUp.js"
 import { messagesOf } from "./Lifecycle.js"
@@ -268,5 +268,5 @@ export interface Opening<S, Registry = Extensions<S>> {
 export function opening<Self, S, M extends Members>(contract: Contract<Self, S, M>, options?: ExtensibleOptions): Effect.Effect<Opening<S, ContractExtensions<S>>, never, Scope.Scope>
 export function opening<I, S>(key: Context.Key<I, S>, options?: ExtensibleOptions): Effect.Effect<Opening<S>, never, Scope.Scope>
 export function opening<I, S>(key: Context.Key<I, S>, options: ExtensibleOptions = {}): Effect.Effect<Opening<S, Extensions<S> | ContractExtensions<S>>, never, Scope.Scope> {
-  return Effect.map(opened(key, options), ({ extend, registry }) => ({ registry, interception: Interception.mandatory({ id: `extensible ${options.name ?? key.key}`, key, wrap: (service) => extend(service) }) }))
+  return Effect.map(opened(key, options), ({ extend, registry }) => ({ registry, interception: MandatoryInterception.replace(key, extend, { id: `extensible ${options.name ?? key.key}` }) }))
 }

@@ -165,7 +165,7 @@ it.effect("BEH-BR-090: background work of a method that ends with the call is to
 }))
 it.effect("BEH-BR-151: an interception given with an installation that wraps nothing is told of", () => Effect.gen(function* () {
   const { layer, lines } = logged(), { host } = yield* installed([shell]).pipe(Effect.provide(layer))
-  yield* host.install(page("a"), { interceptions: [Interception.make({ key: Menu, wrap: (menu) => menu }), Interception.make({ key: Mail, wrap: (mail) => mail })] }).pipe(Effect.provide(layer))
+  yield* host.install(page("a"), { interceptions: [Interception.replace(Menu, (menu) => menu), Interception.replace(Mail, (mail) => mail)] }).pipe(Effect.provide(layer))
   yield* host.awaitIdle()
   yield* settle
   yield* TestClock.adjust("30 seconds")
@@ -174,7 +174,7 @@ it.effect("BEH-BR-151: an interception given with an installation that wraps not
 }))
 it.effect("BEH-BR-151: one that a member of the plugin uses wraps something", () => Effect.gen(function* () {
   const { layer, lines } = logged(), { host } = yield* installed([shell]).pipe(Effect.provide(layer))
-  yield* host.install(Plugin.group({ id: "pages" }, [{ plugin: page("a") }]), { interceptions: [Interception.make({ key: Menu, wrap: (menu) => menu }), Interception.make({ key: Mail, wrap: (mail) => mail })] }).pipe(Effect.provide(layer))
+  yield* host.install(Plugin.group({ id: "pages" }, [{ plugin: page("a") }]), { interceptions: [Interception.replace(Menu, (menu) => menu), Interception.replace(Mail, (mail) => mail)] }).pipe(Effect.provide(layer))
   yield* pass("30 seconds")
   expect(lines).toEqual([containing("plugin pages was installed with an interception for test/Mail, which neither")])
 }))

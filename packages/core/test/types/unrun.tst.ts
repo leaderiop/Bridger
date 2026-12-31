@@ -1,7 +1,7 @@
 // Work that nobody would run: an `Effect` inside another passes for one that gives nothing, wherever a type of the service is all that counts.
 import { Context, Effect, Stream } from "effect"
-import { expect, test } from "tstyche"
-import { Contract, type ContributionRegistry, Event, type EventBus, type Extensible, Interception, Plugin } from "../../src/index.js"
+import { test } from "tstyche"
+import { Contract, type ContributionRegistry, Event, type EventBus, type Extensible, Interception, MandatoryInterception, Plugin } from "../../src/index.js"
 
 interface Shape { readonly send: (text: string) => Effect.Effect<void>; readonly all?: Stream.Stream<number>; readonly prepare?: Effect.Effect<Effect.Effect<void>> }
 class Mail extends Context.Service<Mail, Shape>()("t/Mail@1") {}
@@ -9,15 +9,20 @@ const V1 = Contract.local(Mail, { version: "1.0.0", members: ["send", "all", "pr
 declare const events: EventBus, mails: ContributionRegistry.ContractRegistry<Shape>, extensions: Extensible.Extensions<Shape>
 
 test("an interception", () => {
-  Interception.make({ key: Mail, wrap: (mail) => ({ ...mail, send: (text) => Effect.andThen(Effect.log(text), mail.send(text)) }) })
+  Interception.make(Mail, () => ({ send: (next, text) => Effect.andThen(Effect.log(text), next(text)) }))
   // Its type says that somebody runs this one.
-  Interception.mandatory({ id: "x", key: Mail, wrap: (mail, who) => ({ send: (text) => who.kind === "plugin" ? mail.send(text) : Effect.void, prepare: Effect.succeed(Effect.void) }) })
+  MandatoryInterception.make(Mail, (who) => ({ send: (next, text) => who.kind === "plugin" ? next(text) : Effect.void, prepare: () => Effect.succeed(Effect.void) }), { id: "x" })
   // @ts-expect-error send succeeds with an Effect, a Stream or a Promise that nobody waits for
-  Interception.make({ key: Mail, wrap: (mail) => ({ ...mail, send: (text: string) => Effect.sync(() => mail.send(text)) }) })
-  expect(Interception.mandatory).type.not.toBeCallableWith({ key: Mail, wrap: (mail: Shape) => ({ send: (text: string) => Effect.sync(() => mail.send(text)) }) })
+  Interception.make(Mail, () => ({ send: (next, text) => Effect.sync(() => next(text)) }))
+  // @ts-expect-error send succeeds with an Effect, a Stream or a Promise that nobody waits for
+  MandatoryInterception.make(Mail, () => ({ send: (next, text) => Effect.sync(() => next(text)) }))
+  // @ts-expect-error send succeeds with an Effect, a Stream or a Promise that nobody waits for
+  Interception.replace(Mail, (mail) => ({ ...mail, send: (text: string) => Effect.sync(() => mail.send(text)) }))
+  // @ts-expect-error is not assignable
+  Interception.every(Mail, (next) => Effect.sync(() => next))
 })
 test("one that is generic in the service", () => {
-  const same = <I, S>(key: Context.Key<I, S>) => Interception.make({ key, wrap: (service) => service })
+  const same = <I, S>(key: Context.Key<I, S>) => Interception.replace(key, (service) => service)
   same(Mail)
 })
 test("a listener around a waterfall, and what the waterfall runs", () => {
@@ -33,7 +38,7 @@ test("a listener around a waterfall, and what the waterfall runs", () => {
 declare const ready: boolean, later: () => Promise<void>, runtime: Plugin.RuntimeShape
 test("work that is only sometimes there, a list of it, a stream and a Promise", () => {
   // @ts-expect-error send succeeds with an Effect, a Stream or a Promise that nobody waits for
-  Interception.make({ key: Mail, wrap: (mail) => ({ ...mail, send: (text: string) => Effect.sync(() => ready ? mail.send(text) : undefined) }) })
+  Interception.make(Mail, () => ({ send: (next, text) => Effect.sync(() => ready ? next(text) : undefined) }))
   // @ts-expect-error it succeeds with an Effect, a Stream or a Promise that nobody waits for
   events.around(Posting, (_, next) => Effect.sync(() => ready ? next : undefined))
   // @ts-expect-error it succeeds with an Effect, a Stream or a Promise that nobody waits for
@@ -60,15 +65,15 @@ test("an implementation and an extension", () => {
 interface Mute { readonly notify: (n: number) => void; readonly on?: { readonly close: () => void }; readonly get: (n: number) => unknown }
 class Bell extends Context.Service<Bell, Mute>()("t/Bell@1") {}
 test("a method that returns nothing, of which nobody would look at the work", () => {
-  Interception.make({ key: Bell, wrap: (bell) => ({ ...bell, notify: (n) => { bell.notify(n) } }) })
+  Interception.make(Bell, () => ({ notify: (next, n) => { next(n) } }))
   // Whoever calls this one sees what it gives.
-  Interception.make({ key: Bell, wrap: (bell) => ({ ...bell, get: () => Effect.void }) })
+  Interception.make(Bell, () => ({ get: () => Effect.void }))
   // @ts-expect-error notify succeeds with an Effect, a Stream or a Promise that nobody waits for
-  Interception.make({ key: Bell, wrap: (bell) => ({ ...bell, notify: (n: number) => Effect.sync(() => { bell.notify(n) }) }) })
+  Interception.make(Bell, () => ({ notify: (next, n) => Effect.sync(() => { next(n) }) }))
   // @ts-expect-error notify succeeds with an Effect, a Stream or a Promise that nobody waits for
-  Interception.make({ key: Bell, wrap: (bell) => ({ ...bell, notify: async () => { await later() } }) })
+  Interception.make(Bell, () => ({ notify: async () => { await later() } }))
   // @ts-expect-error on succeeds with an Effect, a Stream or a Promise that nobody waits for
-  Interception.make({ key: Bell, wrap: (bell) => ({ ...bell, on: { close: () => Effect.void } }) })
+  Interception.make(Bell, () => ({ on: { close: () => Effect.void } }))
 })
 test("a plugin that provides one", () => {
   Plugin.define({ id: "bell", provides: { bell: Bell } }, () => Effect.succeed({ bell: { notify: () => undefined, get: () => 1 } }))

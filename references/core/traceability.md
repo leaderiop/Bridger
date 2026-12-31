@@ -220,7 +220,7 @@ are mainly about; the second to the file per behaviour that is planned. Type-lev
 | [14-children-and-groups.md](behaviors/14-children-and-groups.md) | `packages/core/test/children.test.ts`, `packages/core/test/child-removal.test.ts`, `packages/core/test/types/children.tst.ts` |
 | [15-optional-and-reactive.md](behaviors/15-optional-and-reactive.md) | `packages/core/test/optional.test.ts`, `packages/core/test/types/optional.tst.ts` |
 | [16-event-bus.md](behaviors/16-event-bus.md) | `packages/core/test/bus.test.ts`, `packages/core/test/types/bus.tst.ts` |
-| [17-realms-and-interception.md](behaviors/17-realms-and-interception.md) | `packages/core/test/realms.test.ts`, `packages/core/test/interception.test.ts` |
+| [17-realms-and-interception.md](behaviors/17-realms-and-interception.md) | `packages/core/test/realms.test.ts`, `packages/core/test/interception.test.ts`, `packages/core/test/interception-members.test.ts` |
 | [18-reconciliation-and-confluence.md](behaviors/18-reconciliation-and-confluence.md) | `packages/core/test/reconcile.test.ts`, `packages/core/test/confluence.test.ts`, `packages/core/test/steps.test.ts` |
 | [19-contribution-registry.md](behaviors/19-contribution-registry.md) | `packages/core/test/contribution-registry.test.ts`, `packages/core/test/implementations.test.ts`, `packages/core/test/extensible.test.ts`, `packages/core/test/feeds.test.ts`, `packages/core/test/types/contracts.tst.ts`, `packages/core/test/types/extensible.tst.ts` |
 | [20-generation.md](behaviors/20-generation.md) | `packages/core/test/generation.test.ts`, `packages/core/test/feeds.test.ts` |

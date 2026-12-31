@@ -1,7 +1,7 @@
 // One definition once per tenant: which provider a service means where (references/core behaviour 17, BEH-BR-145 to 150).
 import { describe, expect } from "@effect/vitest"
 import { Context, Deferred, Effect, Exit, Fiber, Layer, Option, Scope, Stream } from "effect"
-import { ContributionRegistry, Interception, GateRefused, Bridger, RealmMismatch, HostClosed, HostSnapshot, InvalidDefinition, Plugin, RealmInUse, ServiceUnavailable, UnknownPlugin, UnknownRealm, RealmRetiring, WouldDeadlock } from "../src/index.js"
+import { ContributionRegistry, Interception, MandatoryInterception, GateRefused, Bridger, RealmMismatch, HostClosed, HostSnapshot, InvalidDefinition, Plugin, RealmInUse, ServiceUnavailable, UnknownPlugin, UnknownRealm, RealmRetiring, WouldDeadlock } from "../src/index.js"
 import { A, audit, B, brief, by, C, closable, failureOf, fork, gate, holding, recorder, service, settle, told, containing, D, based } from "./support.js"
 import { it } from "./watched.js"
 
@@ -270,7 +270,7 @@ it.effect("BEH-BR-188, 196, 210: the definition of a realm is approved and recor
 
 it.effect("BEH-BR-145: `open` gives the realm that is there, if it is the same, and asks and records nothing; else it says what differs", () => Effect.gen(function* () {
   const store = audit(), port = gate(), scope = yield* Scope.make(), host = yield* port.guarded(store.wired(Scope.provide(Bridger.make(), scope)))
-  const interceptions = [Interception.make({ key: A, wrap: (x) => x })], config = () => Effect.succeed({}), arrange = [ContributionRegistry.arrangement<string>("menu", Option.some)]
+  const interceptions = [Interception.replace(A, (x) => x)], config = () => Effect.succeed({}), arrange = [ContributionRegistry.arrangement<string>("menu", Option.some)]
   const options = { isolate: [A, B], interceptions, config, arrange }, first = yield* host.realms.open("tenant", options)
   yield* first.install(named("db", "x"))
   yield* settle
@@ -282,7 +282,7 @@ it.effect("BEH-BR-145: `open` gives the realm that is there, if it is the same, 
   expect((yield* host.realms.open("default", { isolate: [], provideNonIsolated: "allow" })).id).toBe("default")
   for (const [differs, other] of [
     ["isolate", { isolate: [A] }], ["isolate", { isolate: [A, C] }], ["provideNonIsolated", { provideNonIsolated: "allow" }], ["interceptions", { interceptions: [] }], ["config", { config: () => Effect.succeed({}) }], ["arrange", { arrange: [] }],
-    ["mandatoryInterceptions", { mandatoryInterceptions: [Interception.mandatory({ key: A, wrap: (x) => x })] }]
+    ["mandatoryInterceptions", { mandatoryInterceptions: [MandatoryInterception.replace(A, (x) => x)] }]
   ] as const) expect(yield* Effect.flip(host.realms.open("tenant", { ...options, ...other }))).toEqual(new RealmMismatch({ id: "tenant", differs: [differs] }))
   expect(String(yield* Effect.flip(host.realms.open("tenant", { isolate: [A, B] })))).toContain("realm tenant is there already, with another interceptions, config, arrange: `realms.get` gives it as it is. A function, a provider or an interception is the same only if it is the same object")
   yield* Scope.close(scope, Exit.void)

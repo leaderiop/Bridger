@@ -1,7 +1,7 @@
 // Where two parts of the host meet that were each written without the other: who wakes, what a key is checked against, and what a list or a kill finds.
 import { expect } from "@effect/vitest"
 import { Context, Deferred, Effect, Fiber, Layer, Schema } from "effect"
-import { Bridger, Event, Interception, type Manifest, Plugin } from "../src/index.js"
+import { Bridger, Event, MandatoryInterception, type Manifest, Plugin } from "../src/index.js"
 import { A, audit, B, closable, containing, entry, errorOf, fork, holding, id, installed, pass, service, states, settledIn } from "./support.js"
 import { it } from "./watched.js"
 
@@ -13,7 +13,7 @@ const lazy = (def: Plugin.Any, fields: Partial<Manifest.PluginManifest> = {}) =>
 
 it.effect("BEH-BR-005, 260: what is mandatory for a service is found by its id, and has to be written against its key", () => Effect.gen(function* () {
   class Copy extends Context.Service<Copy, string>()("test/A") {}
-  const { host } = yield* closable({ mandatoryInterceptions: [Interception.mandatory({ id: "seal", key: Copy, wrap: (inner) => `seal(${inner})` })] })
+  const { host } = yield* closable({ mandatoryInterceptions: [MandatoryInterception.replace(Copy, (inner) => `seal(${inner})`, { id: "seal" })] })
   yield* host.install(service("a", A, []))
   yield* host.install(service("b", B, [A]), { onFailure: "report" })
   yield* host.awaitIdle()

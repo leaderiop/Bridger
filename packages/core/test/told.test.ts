@@ -15,8 +15,8 @@ const asleep = (name: string, contributions: Manifest.PluginManifest["contributi
   Plugin.lazy({ manifest: { manifestVersion: 1, id: name, version: "1.0.0", provides: [], requires: [], ...(contributions && { contributions }) }, load })
 
 it.effect("BEH-BR-282: nobody can change a service for the others, neither who uses it nor who wraps it", () => Effect.gen(function* () {
-  const spoils = Interception.make({ id: "spoils", key: Printer, wrap: (real) => Object.assign(real, { print: () => Effect.succeed("spoilt") }) })
-  const wraps = Interception.make({ id: "wraps", key: Printer, wrap: (real) => ({ ...real, print: (text) => Effect.map(real.print(text), (x) => `${x}!`) }) })
+  const spoils = Interception.replace(Printer, (real) => Object.assign(real, { print: () => Effect.succeed("spoilt") }), { id: "spoils" })
+  const wraps = Interception.replace(Printer, (real) => ({ ...real, print: (text) => Effect.map(real.print(text), (x) => `${x}!`) }), { id: "wraps" })
   const reads = (name: string, seen: Array<string>) => Plugin.define({ id: name, requires: [Printer] }, () => Effect.gen(function* () { seen.push(yield* (yield* Printer).print(name)) }))
   const seen: Array<string> = [], { host } = yield* installed([printer])
   yield* host.install(reads("bad", seen), { interceptions: [spoils], onFailure: "report" })

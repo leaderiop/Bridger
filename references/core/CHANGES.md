@@ -23,6 +23,8 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/README.md`
 
+- 0.133 (2026-12-30): CCR-BR-145 registered (CCR-BR-145)
+- 0.132 (2026-12-30): CCR-BR-144 registered (CCR-BR-144)
 - 0.131 (2026-12-30): CCR-BR-143 registered (CCR-BR-143)
 - 0.130 (2026-12-30): CCR-BR-142 registered (CCR-BR-142)
 - 0.129 (2026-12-30): CCR-BR-141 registered (CCR-BR-141)
@@ -242,6 +244,8 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/overview.md`
 
+- 0.28 (2026-12-29): `GateRefused`; `CloseReport.audit` (CCR-BR-081)
+- 0.27 (2026-12-29): `Plugin.Optional` listed (CCR-BR-080)
 - 0.26 (2026-12-29): `DesiredChange` and `DesiredPatch` listed (CCR-BR-079)
 - 0.25 (2026-12-29): `ChildHandle` listed (CCR-BR-078)
 - 0.24 (2026-12-29): One constructor of `Event` for each dispatch mode (CCR-BR-077)
@@ -528,6 +532,7 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/behaviors/01-plugin-definition.md`
 
+- 0.19 (2026-12-29): BEH-BR-001 and 002: the volatile fields are part of a definition's type and of `Plugin.Config`; BEH-BR-003: the list of `Bridger.base` obeys the same rules; BEH-BR-006: the key object counts for the base and for interceptions too (CCR-BR-110, CCR-BR-113, CCR-BR-115)
 - 0.18 (2026-12-29): BEH-BR-003 (k): a key that the host itself gives to an activation cannot be listed (CCR-BR-082)
 - 0.17 (2026-12-29): BEH-BR-001 and 002: the build may ask for `Plugin.Optional` of what `optional` lists (CCR-BR-080)
 - 0.16 (2026-12-29): BEH-BR-001: a definition carries the encoded form of its configuration in its type (CCR-BR-076)
@@ -942,6 +947,8 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/behaviors/17-realms-and-interception.md`
 
+- 0.29 (2026-12-29): BEH-BR-147: a `RealmHandle` takes a `PluginRef` (CCR-BR-133)
+- 0.28 (2026-12-29): BEH-BR-147: `requireActive` acts in the realm it is called on (CCR-BR-128)
 - 0.27 (2026-12-29): BEH-BR-151: `BridgerOptions.interceptors`, the innermost (CCR-BR-126)
 - 0.26 (2026-12-29): BEH-BR-145: `RealmOptions.config` (CCR-BR-117)
 - 0.25 (2026-12-29): BEH-BR-147: `reconcile` and `awaitSettled` act in the realm they are called on, and a list names no realm (CCR-BR-112); BEH-BR-150: an event may say which realm it concerns (CCR-BR-111); BEH-BR-151 and 152: the key of an interception is compared with that of the provider (CCR-BR-113)
@@ -1224,6 +1231,7 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/behaviors/28-plugin-principal-and-mandatory-policy.md`
 
+- 0.17 (2026-11-22): S70: child mounts follow the parent's manifest; digests can be required (improvement report 06)
 - 0.16 (2026-11-22): BEH-BR-258 the stale rationale about method entries replaced: core delivers every service, and `bridger:via` names the provider (29, BEH-BR-282) (improvement report 06, R6)
 - 0.15 (2026-11-22): BEH-BR-268 `declaredOnly` also compares `emit` and `child` requests, against the manifest's `emits` and `mounts`; `AccessRequest` `emit` and `child` carry `declared` (improvement report 06, R2)
 - 0.14 (2026-11-22): `MandatoryInterception.id`, shown by `inspect` (report 02 R4, D-09)

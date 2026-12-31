@@ -1,7 +1,7 @@
 // Which plugin may listen, emit, contribute and mount (references/core BEH-BR-264, 265, 268 and 269; INV-BR-037).
 import { describe, expect } from "@effect/vitest"
 import { type Context, Effect, Layer, Schema, Scope } from "effect"
-import { AccessDenied, AccessPolicy, type AccessDecision, type AccessRequest, Bridger, type CompanionAccessRequest, ContributionRegistry, CurrentPlugin, Event, HostControlsData, Interception, type Manifest, Plugin, type PluginPrincipal } from "../src/index.js"
+import { AccessDenied, AccessPolicy, type AccessDecision, type AccessRequest, Bridger, type CompanionAccessRequest, ContributionRegistry, CurrentPlugin, Event, HostControlsData, MandatoryInterception, type Manifest, Plugin, type PluginPrincipal } from "../src/index.js"
 import { TestClock } from "effect/testing"
 import { TestHost } from "../src/testing/TestHost.js"
 import { A, B, closable, errorOf, failureOf, id, installed, logged, next, recorder, service, settle, states, the } from "./support.js"
@@ -129,7 +129,7 @@ describe("BEH-BR-264: what the policy is asked", () => {
 
 describe("BEH-BR-265: what can be seen of it", () => {
   it.effect("the controls say whether the host has one and what is mandatory; a contribution, whether its registry has", () => Effect.gen(function* () {
-    const around = (key: Context.Key<unknown, string>) => Interception.mandatory({ key, wrap: (x) => x })
+    const around = (key: Context.Key<unknown, string>) => MandatoryInterception.replace(key, (x) => x)
     const { made: { host }, registry } = yield* policed(allow, closable({ mandatoryInterceptions: [around(B), around(A), around(A)] })), bare = yield* ContributionRegistry.make<string>({ name: "bare" }), runtimes: Array<Plugin.RuntimeShape> = []
     yield* host.realms.open("r", { isolate: [], mandatoryInterceptions: [around(B)] })
     yield* host.realms.open("s", { isolate: [] })
@@ -184,7 +184,7 @@ describe("BEH-BR-269: `ask`, for the bus of a companion", () => {
 })
 
 it.effect("BEH-BR-265: a mandatory interception of a service that nobody provides is told once, and shown until somebody does", () => Effect.gen(function* () {
-  const { layer, lines } = logged(), around = (key: Context.Key<unknown, string>) => Interception.mandatory({ key, wrap: (x) => x })
+  const { layer, lines } = logged(), around = (key: Context.Key<unknown, string>) => MandatoryInterception.replace(key, (x) => x)
   yield* Effect.gen(function* () {
     const { host } = yield* closable({ mandatoryInterceptions: [around(A), around(B)], limits: { stallWarning: "30 seconds" } })
     const acme = yield* host.realms.open("acme", { isolate: [A], mandatoryInterceptions: [around(A)] })

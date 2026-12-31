@@ -1,7 +1,7 @@
 // What a consumer gets of a service, as a policy decides (BEH-BR-273, 274, 275, 281 and 282).
 import { expect } from "@effect/vitest"
 import { Context, Deferred, Effect, Exit, Fiber, Layer, Option, Queue, Schema, Scope, Stream } from "effect"
-import { Actor, Annotation, Bridger, CallLog, type CallEntry, CapabilityDenied, CapabilityPolicy, CurrentActor, CurrentAnnotations, CurrentPlugin, Grant, Interception, Plugin, ResolutionRefused, type CapabilityPolicyShape, type ResolutionRequest, type Flow, type ResolveAgain } from "../src/index.js"
+import { Actor, Annotation, Bridger, CallLog, type CallEntry, CapabilityDenied, CapabilityPolicy, CurrentActor, CurrentAnnotations, CurrentPlugin, Grant, MandatoryInterception, Plugin, ResolutionRefused, type CapabilityPolicyShape, type ResolutionRequest, type Flow, type ResolveAgain } from "../src/index.js"
 import { TestHost } from "../src/testing/TestHost.js"
 import { Price, PriceKey, priced, Stock, stock, stocked, taker, type StockShape } from "./calls.js"
 import { A, ann, B, brief, closable, entry, failureOf, fork, id, logged, pass, recorder, service, settle, states, the, untyped, listed } from "./support.js"
@@ -256,7 +256,7 @@ it.effect("BEH-BR-275: a grant of all adds nothing: two consumers have the same 
 it.effect("BEH-BR-275: narrowing is outside every interception, which is asked for nothing that is not granted", () => Effect.gen(function* () {
   const calls: Array<string> = []
   let wraps = 0
-  const spy = Interception.mandatory({ key: Stock, wrap: (inner) => (wraps++, { ...inner, site: inner.site, total: inner.total, get: inner.get.bind(inner), adjust: (item) => { calls.push(item); return Effect.void }, has: () => true }) })
+  const spy = MandatoryInterception.replace(Stock, (inner) => (wraps++, { ...inner, site: inner.site, total: inner.total, get: inner.get.bind(inner), adjust: (item) => { calls.push(item); return Effect.void }, has: () => true }))
   const { host } = yield* guardedBy(({ serviceId }) => ({ serviceId, members: ["has"] }), { mandatoryInterceptions: [spy] })
   yield* host.install(stocked())
   yield* host.awaitIdle()
@@ -491,4 +491,13 @@ it.effect("BEH-BR-282: while a method runs, `via` names its provider, and those 
   yield* host.awaitIdle()
   expect(yield* host.use(Outer, ({ ask }) => ask)).toEqual(["outer"])
   expect(seen).toEqual([["outer", "stock"]])
+}))
+
+it.effect("BEH-BR-275, 276: a part of a member can be granted of a service that a plugin provides, and is recorded under its own name", () => Effect.gen(function* () {
+  interface Shape { readonly orders: { readonly list: () => Effect.Effect<string>; readonly drop: Effect.Effect<string> } }
+  class Shop extends Context.Service<Shop, Shape>()("test/Shop") {}
+  const { host } = yield* guardedBy(() => Grant.of(Shop, { methods: ["orders.list"] }))
+  yield* host.install(Plugin.define({ id: "shop", provides: { shop: Shop } }, () => Effect.succeed({ shop: { orders: { list: () => Effect.succeed("all"), drop: Effect.succeed("gone") } } })))
+  expect(yield* host.use(Shop, ({ orders }) => orders.list())).toBe("all")
+  expect(yield* Effect.flip(host.use(Shop, ({ orders }) => Effect.catchDefect(orders.drop, Effect.fail)))).toEqual(new CapabilityDenied({ serviceId: "test/Shop", consumer: "application@default", member: "orders.drop" }))
 }))

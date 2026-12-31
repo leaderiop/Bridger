@@ -544,10 +544,9 @@ import { Bridger, Interception, Plugin } from "@bridger/core"
 import { Effect, References } from "effect"
 import { Logger, logger } from "./plugins.js"
 
-const labelled = Interception.make({
-  key: Logger,
-  wrap: ({ log }, plugin) => ({ log: (message) => log(`[${plugin.id}] ${message}`) })
-})
+const labelled = Interception.make(Logger, ({ id }) => ({
+  log: (next, message) => next(`[${id}] ${message}`)
+}))
 
 const hello = Plugin.define({ id: "example/hello", requires: [Logger] }, () =>
   Effect.flatMap(Logger, ({ log }) => log("hello")))
@@ -564,18 +563,44 @@ await Effect.runPromise(program.pipe(Effect.provideService(References.MinimumLog
 log: [example/hello] hello
 ```
 
-For a service with more members, `{ ...service, log: … }` changes one and keeps
-the others, also when the service is an instance of a class. A getter is read once
-for such a copy: write one of your own if its value changes. The service itself cannot be
-changed: assigning to a member of it throws, as every plugin has the same one.
+You name only the members that you change; all others stay as they are. Each gets `next`,
+the member as it was, and then the arguments of the call, and can be written with
+`Effect.fnUntraced` or `Effect.fn`. A member that is itself an `Effect` or a `Stream` gets
+only `next`. The function runs once for each plugin that uses the service, so what stands before the
+`return` is that plugin's own: here each has ten calls.
+
+```ts product
+// limited.ts
+import { Interception } from "@bridger/core"
+import { Effect } from "effect"
+import { Logger } from "./plugins.js"
+
+export const limited = Interception.make(Logger, () => {
+  let left = 10
+  return { log: (next, message) => left-- > 0 ? next(message) : Effect.void }
+})
+```
+
+| To change | Use |
+|---|---|
+| some members | `Interception.make(Key, (plugin, service) => ({ member: (next, ...args) => … }))` |
+| all of them in one place, such as for a log of who uses the service | `Interception.every(Key, (next, { member, args, consumer }) => …)` |
+| the whole service, or one that is a plain value | `Interception.replace(Key, (service, plugin) => other)` |
+
+`every` also stands in front of members that the service gets later. It gives each caller what the
+member gives, so it can wait, log, run `next` again or die, but not answer
+something of its own; for a `Stream`, `next` is over when the stream begins. A service with a method that returns
+no `Effect` and no `Stream` does not compile with it, as that call would be missed. In
+`replace`, `{ ...service, log }` reads each getter once: prefer `make` to change a member.
+The service itself cannot be changed: assigning to a member of it throws, as every plugin has the same one.
 
 `realms.open` takes `interceptions` too, for the plugins of one tenant, and
 `install` for one plugin. One given to `install` that turns out to wrap nothing is
 named in the log. The host's are closest to the service, then
 those of the realm, then those of the installation. The application's own
 `host.use` gets the service without them. For a rule that nobody may go around,
-use `Interception.mandatory` in `mandatoryInterceptions`: it is outside all of these and
-reaches `host.use` too.
+use `MandatoryInterception`, with the same three functions, in `mandatoryInterceptions`: it is outside all of these and
+reaches `host.use` too, so its `consumer` is a plugin or the application.
 
 ## Inspecting a host
 

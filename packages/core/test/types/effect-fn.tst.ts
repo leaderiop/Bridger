@@ -1,6 +1,6 @@
 // BEH-BR-004: whatever takes a function that returns an `Effect` takes one that `Effect.fnUntraced` or `Effect.fn` makes, and tells it its parameters.
 // The compiler looks into such a call before it has inferred the one around it. Get that wrong and a parameter is `any`, without an error: so each case asks for its type.
-import { Bridger, Contract, ContributionRegistry, Event, Extensible, Interception, Plugin } from "../../src/index.js"
+import { Bridger, type Consumer, Contract, ContributionRegistry, Event, Extensible, Interception, MandatoryInterception, type MemberCall, Plugin, type PluginId } from "../../src/index.js"
 import { Context, Effect, type Exit, Layer, Schema } from "effect"
 import { expect, test } from "tstyche"
 
@@ -77,8 +77,12 @@ test("what uses a service", () => {
 
 const MailerV1 = Contract.make(Mailer, { version: "1.0.0", methods: { send: Contract.method({ payload: Schema.String, success: Schema.String }) } })
 test("a method that wraps, extends or implements one of a service", () => {
-  Interception.make({ key: Mailer, wrap: (mailer) => ({ ...mailer, send: Effect.fnUntraced(function* (to) { expect(to).type.toBe<string>(); return yield* mailer.send(to) }) }) })
-  Interception.mandatory({ key: Mailer, id: "a", wrap: (mailer) => ({ send: Effect.fn("send")(function* (to) { expect(to).type.toBe<string>(); return yield* mailer.send(to) }) }) })
+  Interception.make(Mailer, () => ({ send: Effect.fnUntraced(function* (next, to) { expect(to).type.toBe<string>(); return yield* next(to) }) }))
+  Interception.make(Mailer, ({ id }, mailer) => ({ send: Effect.fn("send")(function* (_next, to) { expect(to).type.toBe<string>(); expect(id).type.toBe<string>(); return yield* mailer.send(to) }) }))
+  MandatoryInterception.make(Mailer, () => ({ send: Effect.fn("send")(function* (next, to) { expect(to).type.toBe<string>(); return yield* next(to) }) }), { id: "a" })
+  Interception.every(Mailer, Effect.fnUntraced(function* (next, call) { expect(call).type.toBe<MemberCall<PluginId>>(); return yield* next }))
+  MandatoryInterception.every(Mailer, Effect.fn("every")(function* (next, { consumer }) { expect(consumer).type.toBe<Consumer>(); return yield* next }))
+  Interception.replace(Mailer, (mailer) => ({ ...mailer, send: Effect.fnUntraced(function* (to) { expect(to).type.toBe<string>(); return yield* mailer.send(to) }) }))
   Extensible.make(Mailer, () => ({ send: Effect.fnUntraced(function* (to) { expect(to).type.toBe<string>(); return yield* Effect.succeed(to) }) }))
   Extensible.make(MailerV1, () => ({ send: Effect.fn("send")(function* (to) { expect(to).type.toBe<string>(); return yield* Effect.succeed(to) }) }))
   Effect.gen(function* () {

@@ -288,7 +288,7 @@ it.effect("BEH-BR-232: inspect tells of the versions of a plugin, and of no plai
 it.effect("BEH-BR-151, 229: an interception meets the service whatever version it is asked for with", () => Effect.gen(function* () {
   const { host } = yield* closable(), seen: Array<string> = []
   yield* host.install(provider(audit("2.0.0")))
-  yield* host.install(consumer(audit("2.0.0")), { interceptions: [Interception.make({ key: Audit, wrap: (service, { id }) => { seen.push(id); return service } })] })
+  yield* host.install(consumer(audit("2.0.0")), { interceptions: [Interception.replace(Audit, (service, { id }) => { seen.push(id); return service })] })
   yield* host.awaitIdle()
   expect(seen).toEqual(["consumer"])
 }))

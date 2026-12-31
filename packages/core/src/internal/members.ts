@@ -5,13 +5,18 @@ import { Effect, Exit, Predicate, Stream } from "effect"
 export type Work = Effect.Effect<unknown, unknown, unknown>
 export type AnyStream = Stream.Stream<unknown, unknown, unknown>
 export type Method = (...args: ReadonlyArray<unknown>) => unknown
-const isMethod = (value: unknown): value is Method => typeof value === "function"
+export const isMethod = (value: unknown): value is Method => typeof value === "function"
 /** An effect that is no function: a key of `Context` is both, and somebody who gets one wants the key. */
 const isWork = (value: unknown): value is Work => typeof value === "object" && Effect.isEffect(value)
 /** A method, and no key of `Context`, which is a function too. */
 const isCallable = (value: unknown): value is Method => isMethod(value) && !Effect.isEffect(value)
 /** A member that cannot be read has no value yet. */
 export const read = (from: object, name: PropertyKey): unknown => { try { return Reflect.get(from, name) } catch { return undefined } }
+
+/** Each view, and what it is one of. */
+const views = new WeakMap<object, object>()
+/** What the provider wrote, whatever stands in front of it. */
+const shownBy = (value: object): object => { const target = views.get(value); return target ? shownBy(target) : value }
 
 const chainOf = (service: object): ReadonlyArray<object> => {
   const chain: Array<object> = []
@@ -20,9 +25,20 @@ const chainOf = (service: object): ReadonlyArray<object> => {
 }
 /** What a service has, by name: its own and what its classes give it, private to nobody but a symbol. A service that is a function, or no object at all, has none. */
 export const membersOf = (service: unknown): ReadonlySet<string> => new Set(!Predicate.isObjectOrArray(service) ? [] : chainOf(service).flatMap((x) => Object.getOwnPropertyNames(x)).filter((name) => name !== "constructor"))
+/** Each of them with its value now. */
+export const entriesOf = (service: unknown): ReadonlyArray<readonly [name: string, member: unknown]> => Predicate.isObjectOrArray(service) ? [...membersOf(service)].map((name) => [name, read(service, name)] as const) : []
 /** Several members under one name, as in `{ orders: { list, get } }`: an object literal of which each part does something. One that also holds a value is that value's, and may be written to. */
-export const isGroup = (value: unknown): value is object => Predicate.isObjectOrArray(value) && Reflect.getPrototypeOf(value) === Object.prototype
+export const isGroup = (value: unknown): value is object => Predicate.isObjectOrArray(value) && Reflect.getPrototypeOf(shownBy(value)) === Object.prototype
   && Object.keys(value).length > 0 && Object.keys(value).every((name) => { const part = read(value, name); return isMethod(part) || isWork(part) || Stream.isStream(part) })
+/** What the library gives its own values, such as a `Ref`: they do nothing by themselves. */
+const isOfValues = (name: string): boolean => name === "pipe" || name === "toJSON" || name === "toString" || name.startsWith("~effect/")
+/** How somebody who stands in front of the members gets at this one. "closed" is an object with methods that is no group, so that they do not. */
+export const standingOf = (member: unknown): "work" | "group" | "closed" | "value" => {
+  if (isCallable(member) || isWork(member) || Stream.isStream(member)) return "work"
+  if (isGroup(member)) return "group"
+  if (!Predicate.isObjectOrArray(member) || !isService(member)) return "value"
+  return entriesOf(member).some(([name, part]) => !isOfValues(name) && (isMethod(part) || isWork(part) || Stream.isStream(part) || isGroup(part))) ? "closed" : "value"
+}
 const GIVES = Symbol("@bridger/core/gives")
 /** Marks a method that does nothing itself, and gives something of which the members with these names count as the service's own. */
 export const giving = <F extends (...args: never) => object>(names: Readonly<Record<string, true>>, method: F): F => Object.assign(method, { [GIVES]: Object.keys(names) })
@@ -76,7 +92,6 @@ export interface Around {
   /** Several under one name. */
   readonly group?: (group: object, name: string) => object
 }
-const views = new WeakSet<object>()
 const isLike = <S>(service: S, view: unknown): view is S => typeof view === typeof service
 /**
  * `service` for all who use it, down to its class and its symbols, but that its methods and effects go through `around`. It keeps
@@ -115,7 +130,7 @@ export const viewOf = <S>(service: S, { group, method: around, stream, work }: A
     }
   }])))
   if (!isLike(service, view)) return service
-  views.add(Object.preventExtensions(view))
+  views.set(Object.preventExtensions(view), target)
   return view
 }
 /** `service` for somebody who wraps it: a copy has everything, and the service itself cannot be changed. */
