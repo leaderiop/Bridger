@@ -37,7 +37,7 @@ mkdir hello-bridger && cd hello-bridger && mkdir src
 npm init -y
 npm pkg set type=module
 npm install effect@4.2.1 ../bridger-core-0.0.0.tgz
-npm install --save-dev typescript@5.9 vitest@5.1.0 @effect/vitest@4.2.1
+npm install --save-dev typescript@5.9 vitest@5.1.0 @effect/vitest@4.2.1 @effect/language-service
 ```
 
 `effect` has to be version 4: Bridger does not work with version 3. Put this in
@@ -50,6 +50,7 @@ npm install --save-dev typescript@5.9 vitest@5.1.0 @effect/vitest@4.2.1
     "module": "NodeNext",
     "strict": true,
     "skipLibCheck": true,
+    "plugins": [{ "name": "@effect/language-service" }],
     "rootDir": "src",
     "outDir": "out"
   },
@@ -57,8 +58,8 @@ npm install --save-dev typescript@5.9 vitest@5.1.0 @effect/vitest@4.2.1
 }
 ```
 
-With the [Effect language service](https://github.com/Effect-TS/language-service) your editor also shows an
-effect that you forgot to run: install `@effect/language-service`, and add `"plugins": [{ "name": "@effect/language-service" }]` to `compilerOptions`.
+The [Effect language service](https://github.com/Effect-TS/language-service) in `plugins` has your editor show an
+effect that you forgot to run. Without it such a line does nothing, and nobody tells you. Have the editor use the TypeScript of the project.
 
 Each block below begins with the name of its file. All of them go in `src/`.
 

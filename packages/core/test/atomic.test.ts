@@ -203,7 +203,7 @@ it.effect("BEH-BR-326: a closing host, or a trail that has lost a record, ends i
   expect(yield* Effect.flatten(Fiber.join(call))).toEqual(["PartialApply", ["stuck HostClosed"], [], ["install stuck HostClosed", "install a HostClosed"]])
   // Nothing was done yet, so nothing is left of it.
   let isLost = false
-  const { wired } = audit((r) => isLost && r.target ? Effect.fail(new AuditWriteFailed({ message: "full" })) : Effect.void), { host: other } = yield* wired(closable({ auditTimeout: "1 second" }))
+  const { wired } = audit((r) => isLost && r.target ? Effect.fail(new AuditWriteFailed({ message: "full" })) : Effect.void), { host: other } = yield* wired(closable({ timeouts: { audit: "1 second" } }))
   isLost = true
   const lost = yield* fork(other.reconcile([listing(a)], whole))
   yield* pass("1 minute")
@@ -212,7 +212,7 @@ it.effect("BEH-BR-326: a closing host, or a trail that has lost a record, ends i
 }))
 
 it.effect("BEH-BR-326: once a record is lost, nothing is taken back either", () => Effect.gen(function* () {
-  const { wired } = audit((r) => r.target?.id === "z" && r.phase === "completed" ? Effect.fail(new AuditWriteFailed({ message: "full" })) : Effect.void), { host } = yield* wired(closable({ auditTimeout: "1 second" }))
+  const { wired } = audit((r) => r.target?.id === "z" && r.phase === "completed" ? Effect.fail(new AuditWriteFailed({ message: "full" })) : Effect.void), { host } = yield* wired(closable({ timeouts: { audit: "1 second" } }))
   const call = yield* fork(outcome(host.reconcile([listing(a), listing(broken("z"))], whole)))
   yield* pass("1 minute")
   expect(yield* Effect.flatten(Fiber.join(call))).toEqual(["PartialApply", ["z ActivationFailed"], [], ["install z AuditUnavailable", "install a AuditUnavailable"]])

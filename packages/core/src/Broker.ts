@@ -72,7 +72,7 @@ export const make = <Of, Shape>(point: ContributionRegistry.ImplementationPoint<
     const entries = all.filter(({ methods }) => methods.includes(call.method)), id = Option.getOrUndefined(yield* select({ entries, revision }, call))
     if (id === undefined || !entries.some((entry) => entry.id === id)) {
       if (entries.length === 0 && all.length > 0) yield* uncovered(call, all)
-      return yield* new ContributionUnavailable({ id: name })
+      return yield* new ContributionUnavailable({ id: name, ...(id !== undefined && { chosen: id }) })
     }
     return yield* isLast ? use(id) : Effect.catchTag(use(id), "ContributionUnavailable", () => reaching(call, use, true))
   })

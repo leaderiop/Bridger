@@ -23,6 +23,8 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/README.md`
 
+- 0.117 (2026-12-29): CCR-BR-129 registered (CCR-BR-129)
+- 0.116 (2026-12-29): CCR-BR-128 registered (CCR-BR-128)
 - 0.115 (2026-12-29): CCR-BR-127 registered (CCR-BR-127)
 - 0.114 (2026-12-29): CCR-BR-126 registered (CCR-BR-126)
 - 0.113 (2026-12-29): CCR-BR-125 registered (CCR-BR-125)
@@ -225,6 +227,8 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/overview.md`
 
+- 0.22 (2026-12-28): `NamedKeys` (CCR-BR-072)
+- 0.21 (2026-12-28): `PluginId`; `HeldPlugins` and `CurrentTransition` hold `PluginId`s (CCR-BR-047)
 - 0.20 (2026-12-27): `@bridger/process` in the adapter list (CCR-RM-013)
 - 0.19 (2026-12-27): `Contract.proposal`, `Proposals.collect` and `ProposalsFailed` (CCR-BR-042)
 - 0.18 (2026-12-01): UI adapter references follow the Effect UI adapter (ADR-KT-006, CCR-KT-013)
@@ -250,6 +254,8 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/roadmap.md`
 
+- 0.107 (2026-12-29): CCR-BR-124; the kit has no facade (CCR-BR-124)
+- 0.106 (2026-12-29): CCR-BR-122 row (CCR-BR-122)
 - 0.105 (2026-12-29): CCR-BR-121 row (CCR-BR-121)
 - 0.104 (2026-12-29): CCR-BR-120 row (CCR-BR-120)
 - 0.103 (2026-12-29): CCR-BR-119 row (CCR-BR-119)
@@ -440,6 +446,8 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/decisions/008-error-taxonomy.md`
 
+- 0.28 (2026-12-29): `LeaseRevoked` and `LeaseTimeout`: `id` of a contribution (CCR-BR-103)
+- 0.27 (2026-12-29): `WouldDeadlock`: also from `awaitActive` (CCR-BR-101)
 - 0.26 (2026-12-29): `ConfigFingerprintUnavailable`: no selection outside the changed paths (CCR-BR-088)
 - 0.25 (2026-12-29): `UnknownRealm`: who raises it (CCR-BR-086)
 - 0.24 (2026-12-29): an audit record tells who refused (CCR-BR-083)
@@ -499,6 +507,8 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/behaviors/02-host-construction.md`
 
+- 0.37 (2026-12-29): BEH-BR-011 and 012: `Bridger.base({ provides, build })` in place of a context or layer and of `baseContracts`; BEH-BR-013: `StopOptions`, `NextConfig`, `rollback`, `awaitSettled`, `abort` and `retryCleanup`, `KeyMismatch` on `use`, `useAll` and `lease`; `reconcile` and `awaitSettled` on a realm (CCR-BR-110, CCR-BR-112, CCR-BR-113)
+- 0.36 (2026-12-29): `resolutionTimeout`, `callLogTimeout` and `offerCallEntry` exist (CCR-BR-108)
 - 0.35 (2026-12-29): BEH-BR-011: `BridgerOptions.shared` (CCR-BR-087)
 - 0.34 (2026-12-29): BEH-BR-013: `RealmHandle` and `Host.realm`; `defineRealm` gives the handle; no `realm` option on `install`, `replace`, `use`, `useAll`, `lease` (CCR-BR-086)
 - 0.33 (2026-12-29): BEH-BR-013: the type of `acknowledgeAuditDegraded` asks for a `reason` (CCR-BR-084)
@@ -570,6 +580,8 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/behaviors/05-activation.md`
 
+- 0.20 (2026-12-28): Failure codes; a service built but not listed in `provides` is logged; re-entrancy by `PluginId` (CCR-BR-047)
+- 0.19 (2026-12-27): Source exists in part; cleanup inside a failing build; the object check needs a key object, which a base service has not (CCR-BR-046)
 - 0.18 (2026-11-22): BEH-BR-036 plugin code runs in a closed context: only References survive from the install caller's fiber, never a service (improvement report 06, R1)
 - 0.17 (2026-11-22): BEH-BR-037 emissions during build are not withheld, `Plugin.Runtime.afterPublish`; BEH-BR-039 `superseded` and `whenSuperseded` (improvement report 03, R5, R6)
 - 0.16 (2026-11-22): BEH-BR-039 `build-flapping` and snapshot `flapping` at `staleFailureLimit` (improvement report 01, R1)
@@ -663,6 +675,8 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/behaviors/09-leases.md`
 
+- 0.26 (2026-12-28): BEH-BR-088 what work holds that was started from inside a `use` (CCR-BR-070)
+- 0.25 (2026-12-28): Source: `use`, `useAll` and `lease` take `realm` (CCR-BR-067)
 - 0.24 (2026-12-28): BEH-BR-084 a callback's own failure counts under a timeout too; BEH-BR-087 `LeaseTimeout` without a service (CCR-BR-064)
 - 0.23 (2026-12-28): Source: children and sub-scopes exist (CCR-BR-063)
 - 0.22 (2026-12-28): Source: `whenAvailable` exists; BEH-BR-086 a lease taken back before its callback has begun (CCR-BR-062)
@@ -734,6 +748,7 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/behaviors/12-shutdown-and-hosting.md`
 
+- 0.20 (2026-12-28): Source: `shutdown`, the `CloseReport` and `onClose` exist; BEH-BR-105 the first call's limit counts, and a taken-over stop loses its own; BEH-BR-106 what counts as stopped and as a drain failure; BEH-BR-108 who waits for `onClose`, and what is logged (CCR-BR-054)
 - 0.19 (2026-12-28): `shutdownTimeout` bounds the close (CCR-BR-049)
 - 0.18 (2026-12-28): `controls` is a value (CCR-BR-048)
 - 0.17 (2026-12-28): `snapshot` is a value; `events` ends with `closed` (CCR-BR-047)
@@ -850,6 +865,8 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/behaviors/17-realms-and-interception.md`
 
+- 0.25 (2026-12-29): BEH-BR-147: `reconcile` and `awaitSettled` act in the realm they are called on, and a list names no realm (CCR-BR-112); BEH-BR-150: an event may say which realm it concerns (CCR-BR-111); BEH-BR-151 and 152: the key of an interception is compared with that of the provider (CCR-BR-113)
+- 0.24 (2026-12-29): BEH-BR-151: `isThere` asks a `CapabilityPolicy` (CCR-BR-108)
 - 0.23 (2026-12-29): The `consumer` of a `wrap` is a `PluginId`; `mandatory` exists; Source: `Wrapping.ts` (CCR-BR-107)
 - 0.22 (2026-12-29): `DeclaredContribution` has its `PluginId` (CCR-BR-106)
 - 0.21 (2026-12-29): `IncompatibleContract` has its `PluginId` (CCR-BR-105)
@@ -1061,6 +1078,7 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/behaviors/26-versioned-contracts.md`
 
+- 0.15 (2026-12-27): BEH-BR-235 (proposal contracts) and BEH-BR-236 (`Proposals.collect`), check 118 (CCR-BR-042)
 - 0.14 (2026-11-22): BEH-BR-225 `Contract.local` is implemented: `descriptor.local`, members without codecs, no schema digests, a repeated member is invalid, an omitted member is a compile error (improvement report 05 follow-up 3)
 - 0.13 (2026-11-22): BEH-BR-225 the shape check of `Contract.make` is implemented per method (a method the service lacks, a payload, success or error that does not fit, are compile errors; an erased `Schema.Top` is not compared), and `Contract.makeUnchecked` is the same contract without that check, for tooling that builds a contract from data (improvement report 05 R7, DX-09)
 - 0.12 (2026-11-22): BEH-BR-228 clause 3b: a method both sides name must have equal schema digests, `IncompatibleContract.mismatchedMethods`; `descriptor.schemas` and `MethodSpec.digest`; BEH-BR-233 `implements` may be a `Contract.at` provision; the "core never compares schemas" requirement now limits core to opaque digests (report 02 R1, D-01)
@@ -1080,6 +1098,7 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/behaviors/27-manifest-and-lazy-activation.md`
 
+- 0.18 (2026-12-27): BEH-BR-250 reports every registration that is not active, eager or lazy; status "inactive" (URS gap G64) (CCR-BR-043)
 - 0.17 (2026-11-22): BEH-BR-241 the manifest fields `emits`, `mounts` and `hostOps`; BEH-BR-243 `consentDiff` classifies them as sets (improvement report 06, R2)
 - 0.16 (2026-11-22): BEH-BR-241 the manifest is one schema from which the type, the decoder and the JSON Schema derive; the author-written type is closed, the decoded form open (improvement report 05 R5, DX-06)
 - 0.15 (2026-11-22): BEH-BR-241 `internal` on a plain-key reference: the package declares the key never crosses its boundary; core only decodes it (report 02 R2, D-02)
@@ -1270,6 +1289,7 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/behaviors/03-installation.md`
 
+- 0.10 (2026-12-28): `DuplicateProvider.provider` and `PluginHandle.plugin` are a `PluginId`; errors carry the realm; `ActivationFailed.code` (CCR-BR-047)
 - 0.9 (2026-12-27): Source exists in part (CCR-BR-046)
 - 0.8 (2026-12-01): UI adapter references follow the Effect UI adapter (ADR-KT-006, CCR-KT-013)
 - 0.7 (2026-11-11): BEH-BR-018, BEH-BR-019 `DuplicateProvider` carries `providerRealm`; BEH-BR-018, BEH-BR-020 `DependencyCycle.path` lists `{ id, realm }` records (C2) (SPEC-AUDIT-05) (CCR-BR-037)

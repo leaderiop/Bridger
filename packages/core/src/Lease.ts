@@ -14,7 +14,7 @@ import type * as Plugin from "./Plugin.js"
 import { ActivePlugin, isUnderOtherKey, nameOf, type Activation, type Held, type Lease, type Provider } from "./Registration.js"
 import { absenteeOf, accepts, isClosing, resolve, resolveKey, versionsOf, type Registry } from "./Resolver.js"
 import type { Realm } from "./Realm.js"
-import type { PluginId } from "./Snapshot.js"
+import { DEFAULT, type PluginId } from "./Snapshot.js"
 
 /** Something that keeps a plugin from stopping, such as a lease. A fiber may outlive it: then it holds the plugin no longer. */
 export interface Hold { readonly plugin: PluginId; readonly isOver: () => boolean }
@@ -243,6 +243,7 @@ interface Admitted extends Pick<Lease, "on"> {
 export const makeLeases = (
   registry: Registry, link: HostLink, begin: () => () => void, timedOut: (serviceId: string, plugin: PluginId | undefined) => Effect.Effect<void>
 ): ((realm: Realm, delivery: Delivery) => Leases) => (realm, delivery) => {
+  const ofRealm = realm.id === DEFAULT ? {} : { realm: realm.id }
   /** All or none, so two calls cannot each hold what the other waits for: the lease is taken in the same step. Ascending ids fix which missing one is named. */
   const admit = (keys: Plugin.Keys): Admitted | Effect.Effect<never, LeaseError> => {
     const ids = [...new Set(keys.map((key) => key.key))].sort()
@@ -252,12 +253,12 @@ export const makeLeases = (
     if (isClosing(registry)) return Effect.fail(new HostClosed())
     for (const serviceId of ids) {
       const provider = resolve(registry, realm, serviceId)
-      if (provider === undefined) return Effect.fail(new ServiceUnavailable({ serviceId, ...only("provider", absenteeOf(registry, realm, serviceId)) }))
+      if (provider === undefined) return Effect.fail(new ServiceUnavailable({ serviceId, ...ofRealm, ...only("provider", absenteeOf(registry, realm, serviceId)) }))
       // A service may be asked for with several keys, each with a range of its own.
       const asked = keys.filter(({ key }) => key === serviceId).flatMap(delivery.keysFor)
       if (asked.some((key) => isUnderOtherKey(provider, key))) return Effect.fail(new KeyMismatch({ serviceId }))
       const unfit = asked.find((key) => !accepts(key, provider))
-      if (unfit) return Effect.fail(new ServiceUnavailable({ serviceId, provider: versionsOf(unfit, provider) }))
+      if (unfit) return Effect.fail(new ServiceUnavailable({ serviceId, ...ofRealm, provider: versionsOf(unfit, provider) }))
       found.set(serviceId, provider)
       if (provider.owner === "base") continue
       const { registration, running } = provider.owner

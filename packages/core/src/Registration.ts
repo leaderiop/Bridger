@@ -1,4 +1,5 @@
 // What one plugin is doing, and the questions that its own registration answers (references/core behaviours 04 to 08). The host alone changes it.
+import type { EventMode } from "./internal/eventMode.js"
 import { Context, Deferred, type Duration, Effect, Equal, Option, type Exit, type Scope, type SubscriptionRef } from "effect"
 import type { Annotations } from "./Annotations.js"
 import type { Origin } from "./Attribution.js"
@@ -149,7 +150,7 @@ export interface Activation extends Held {
   /** Done once the scope has closed. */
   readonly ended: Deferred.Deferred<void>
   /** What it listens to, as `inspect` shows it. */
-  readonly listeners: Set<{ readonly key: { readonly id: string }; readonly id: string; readonly priority: number; readonly dropped: number }>
+  readonly listeners: Set<{ readonly key: { readonly id: string; readonly mode: EventMode }; readonly id: string; readonly priority: number; readonly dropped: number }>
   /** What it has added to registries, until that is removed. A registry shows it while the run lasts, and is told by `refresh` when that begins or ends. */
   readonly contributions: Set<{ readonly registry: string; readonly id: string; readonly policed: boolean; readonly refresh: Effect.Effect<void> }>
   /** The registries that it has made, by name, while they last. */
@@ -312,6 +313,8 @@ export interface Registration {
   /** Of one that a `reconcile` installed: the scope of that. */
   readonly scope?: string
   override?: Override
+  /** The events for whose answer somebody waits, and that a run of it has listened to: they wait for the next one. */
+  asked?: Set<string>
   /** Held for a `replace` that still waits to see whether `def` starts. */
   fallback?: { readonly asked: NonNullable<Replacing["fallback"]>; readonly override: Override | undefined }
   /** Written by `become` alone. */

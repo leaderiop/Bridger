@@ -77,10 +77,10 @@ definition that was not taken.
 
 ### SettleTimeout
 
-*error* · origin: core · raised by: `awaitIdle`, `awaitSettled` (BEH-BR-040)
+*error* · origin: core · raised by: `awaitIdle` (BEH-BR-040)
 
 - **Cause.** The plugins in `ids` still started or stopped when the timeout ended.
-- **Example.** `host.awaitSettled(["example/db"], { timeout: "1 second" })` while the build of that plugin still runs.
+- **Example.** `host.awaitIdle({ plugins: ["example/db"], timeout: "1 second" })` while the build of that plugin still runs.
 - **Fix.** Inspect the plugins in `ids` (`inspect`), provide what they wait for, or raise the timeout.
 
 ### RuleMissing
@@ -184,7 +184,7 @@ definition that was not taken.
 *error* · origin: core · raised by: `use`, `useAll`, `lease`
 
 - **Cause.** No active provider for the key. `provider` is the plugin that would provide it, when one is installed, and why it is not active: its `state`, its `failure`, or what it `waitsFor` in the end. With `state: "other-version"` one is active, in a version (`provided`) that the key does not accept (`required`).
-- **Example.** `host.use(Greeter, …)`: "example/Greeter is not available: plugin example/greeter, which provides it, waits for example/Logger, which nobody provides".
+- **Example.** `host.use(Greeter, …)`: "example/Greeter is not available: plugin example/greeter, which provides it, waits for example/Logger, which nobody provides". For a tenant it says "in realm acme".
 - **Fix.** Do what the message asks for: install, enable or repair the plugin that it names last. One that "is starting" is on its way: give the call `waitFor`, or call `requireActive` first.
 
 ### ServiceEnded
@@ -2086,9 +2086,9 @@ definition that was not taken.
 
 *error* · origin: gxp/12 (BEH-GX-089, BEH-GX-094) · raised by: `ApprovalGateLink.attach`
 
-- **Cause.** The approval gate could not attach to the host (`reason`): "already-attached" to another `hostId`; "deadline-required" — the host's `gateTimeout` is "forever" and no `deadline` was given; "deadline-too-long" — the deadline leaves less than 1 second of the gate's budget; "ticket-store-unavailable". Until attached, the gate refuses every request.
-- **Example.** `ApprovalGateLink.attach(host)` on a host built with `gateTimeout: "forever"` and an `approvalGate` with no `deadline`: `GateAttachFailed { reason: "deadline-required" }`; the gate stays unattached and refuses every request (BEH-GX-089, BEH-GX-094).
-- **Fix.** Attach once per host; give a `deadline`, or a finite `gateTimeout` that leaves room for it.
+- **Cause.** The approval gate could not attach to the host (`reason`): "already-attached" to another `hostId`; "deadline-required" — the host's `timeouts.gate` is "forever" and no `deadline` was given; "deadline-too-long" — the deadline leaves less than 1 second of the gate's budget; "ticket-store-unavailable". Until attached, the gate refuses every request.
+- **Example.** `ApprovalGateLink.attach(host)` on a host built with `timeouts: { gate: "forever" }` and an `approvalGate` with no `deadline`: `GateAttachFailed { reason: "deadline-required" }`; the gate stays unattached and refuses every request (BEH-GX-089, BEH-GX-094).
+- **Fix.** Attach once per host; give a `deadline`, or a finite `timeouts.gate` that leaves room for it.
 
 ### FingerprintProposalFailed
 

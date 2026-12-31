@@ -56,7 +56,7 @@ it.effect("a build that fails once", () => Effect.gen(function* () {
 }))
 
 it.effect("a slow caller at the drain limit, on the TestClock", () => Effect.gen(function* () {
-  const host = yield* SteppedHost.make({ base, drainTimeout: "5 seconds" })
+  const host = yield* SteppedHost.make({ base, timeouts: { drain: "5 seconds" } })
   yield* host.install(invoices)
   yield* host.runUntilIdle
   const caller = yield* Effect.forkScoped(host.use(Invoices, () => Effect.sleep("1 minute")))
@@ -72,7 +72,7 @@ it.effect("a slow caller at the drain limit, on the TestClock", () => Effect.gen
 }))
 
 it.effect("the same through the fault, which needs no caller", () => Effect.gen(function* () {
-  const host = yield* SteppedHost.make({ base, drainTimeout: "5 seconds" })
+  const host = yield* SteppedHost.make({ base, timeouts: { drain: "5 seconds" } })
   yield* host.install(invoices)
   yield* host.runUntilIdle
   yield* Effect.scoped(Effect.gen(function* () {

@@ -155,6 +155,22 @@ export const isUnsettled = (registry: Registry) => {
   }
   return isComing
 }
+/** Nobody has asked for it to go, or to be off. */
+const isToStay = (registry: Registry, r: Registration): boolean => {
+  const asked = pendingOf(r)?.request.operation
+  return asked !== "remove" && asked !== "disable" && fateOf(registry, r).kind === "stays"
+}
+/** Whether it has stopped, or does, only to run again. */
+export const isComingBack = (registry: Registry) => (r: Registration): boolean => {
+  switch (r.status.state) {
+    case "starting": case "waiting": return isUnsettled(registry)(r)
+    case "stopping": return isUnsettled(registry)(r) && r.status.course.kind === "asked" && isToStay(registry, r) && r.def.requires.every(({ key }) => {
+      const provider = holderOf(registry, r.realm, key, keyOf(nameOf(r)))
+      return provider ? isToStay(registry, provider) && (provider.status.state === "active" || isComingBack(registry)(provider)) : resolve(registry, r.realm, key) !== undefined
+    })
+    case "dormant": case "active": case "failed": case "disabled": return false
+  }
+}
 /** Whether what `r` does now, on its way up, waits for one of `held` to be let go: its build runs that code, its stop waits for it, or a provider or a member of it does (BEH-BR-088). To be asked again after each change; for several plugins at once, until one is. */
 export const isHeldUp = (registry: Registry, held: HashSet.HashSet<PluginId>): (r: Registration) => boolean => {
   const isStopHeld = stopEndsAfter(registry, held), asked = new Set<Registration>()

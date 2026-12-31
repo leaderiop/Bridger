@@ -2,7 +2,7 @@
 import { expect } from "@effect/vitest"
 import { Context, Deferred, Effect, Fiber, Layer, Schema } from "effect"
 import { Bridger, Event, Interception, type Manifest, NextConfig, Plugin } from "../src/index.js"
-import { A, audit, B, closable, containing, entry, errorOf, fork, holding, id, installed, pass, service, states } from "./support.js"
+import { A, audit, B, closable, containing, entry, errorOf, fork, holding, id, installed, pass, service, states, settledIn } from "./support.js"
 import { it } from "./watched.js"
 
 /** `def` by its manifest alone. */
@@ -31,7 +31,7 @@ it.effect("BEH-BR-140, 249: an event of one realm wakes the dormant plugins that
   for (const tenant of ["acme", "globex"]) yield* (yield* host.defineRealm(tenant, { isolate: [] })).install(ear(tenant))
   yield* host.install(ear("default"))
   yield* host.use(Bridger.Events, (events) => events.emit(Posted, { tenant: "acme" }))
-  yield* host.awaitIdle()
+  yield* host.awaitIdle({ everyRealm: true })
   yield* pass("1 second")
   expect((yield* host.snapshot).plugins.map(({ realm, state }) => `${realm} ${state}`).sort()).toEqual(["acme active", "default active", "globex dormant"])
   expect(heard.sort()).toEqual(["acme hears acme", "default hears acme"])
@@ -40,9 +40,9 @@ it.effect("BEH-BR-140, 249: an event of one realm wakes the dormant plugins that
 it.effect("BEH-BR-040, 244: a dormant plugin has settled; one that needs it has not until it is up", () => Effect.gen(function* () {
   const { host } = yield* installed([]), until = yield* Deferred.make<void>(), { build, ...a } = service("a", A, [])
   yield* host.install(lazy({ ...a, build: Layer.merge(build, Layer.effectDiscard(Deferred.await(until))) }))
-  expect(yield* host.awaitSettled(["a"])).toMatchObject([{ state: "dormant" }])
+  expect(yield* settledIn(host, ["a"])).toMatchObject([{ state: "dormant" }])
   yield* host.install(service("b", B, [A]))
-  const waiting = yield* fork(host.awaitSettled(["a", "b"]))
+  const waiting = yield* fork(settledIn(host, ["a", "b"]))
   expect(waiting.pollUnsafe()).toBeUndefined()
   yield* Deferred.succeed(until, undefined)
   expect(yield* yield* Fiber.join(waiting)).toMatchObject([{ state: "active" }, { state: "active" }])

@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-BEH-26                                               |
-> | Revision       | 0.31                                                         |
+> | Revision       | 0.32                                                         |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.31 (2026-12-30): BEH-BR-227, 228: a method that a provider lacks counts unless `sometimes` lists it; BEH-BR-235: `participants` (CCR-BR-159)<br>0.30 (2026-12-30): BEH-BR-238, 239 added: an extension point is a key with a version (CCR-BR-158)<br>0.29 (2026-12-30): BEH-BR-227: `sometimes` has a key of its own; BEH-BR-233: an earlier version is accepted (CCR-BR-157)<br>0.28 (2026-12-30): BEH-BR-227: `sometimes`; BEH-BR-236, 237: sleeping participants are started first (CCR-BR-156)<br>0.27 (2026-12-30): BEH-BR-237: a refusal has details (CCR-BR-155)<br>0.26 (2026-12-30): `DefinitionError` in place of `InstallError` (CCR-BR-154)<br>0.25 (2026-12-30): BEH-BR-236: a veto that a running plugin has not added (CCR-BR-149)<br>0.24 (2026-12-30): BEH-BR-237, `Proposals.decide`; BEH-BR-236: `deadline` (CCR-BR-148)<br>0.23 (2026-12-30): BEH-BR-236: a declared veto that does not run is absent (CCR-BR-142)<br>0.22 (2026-12-29): BEH-BR-225, 228 and 230: a later version may add fields; `shapes`, `schemaVersion` (CCR-BR-135)<br>0.21 (2026-12-29): BEH-BR-236: the view of one realm (CCR-BR-134)<br>0.20 (2026-12-29): Examples: `Plugin.fromLayer` (CCR-BR-124)<br>0.19 (2026-12-29): BEH-BR-227 and 228: a base service declares its contract in `Bridger.base` (CCR-BR-113); BEH-BR-233: `implements` is a `ContractClaim` (CCR-BR-116)<br>0.18 (2026-12-29): Contracts, contract registries and proposals exist; `IncompatibleContract` names both sides by `PluginId`; a `replace` in flight counts; what a digest is; `Host.use` with a range; what a participant keeps of its caller (CCR-BR-105)<br>0.17 (2026-12-29): an optional service is reached through `Plugin.Optional` (CCR-BR-080)<br>0.16 (2026-12-27): `Resolver.ts` exists, without contracts (CCR-BR-046)<br>0.15 (2026-12-27): BEH-BR-235 (proposal contracts) and BEH-BR-236 (`Proposals.collect`), check 118 (CCR-BR-042)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-26) |
+> | Change History | 0.32 (2026-12-30): BEH-BR-239: the members that an extension changes are compared before anything stops (CCR-BR-160)<br>0.31 (2026-12-30): BEH-BR-227, 228: a method that a provider lacks counts unless `sometimes` lists it; BEH-BR-235: `participants` (CCR-BR-159)<br>0.30 (2026-12-30): BEH-BR-238, 239 added: an extension point is a key with a version (CCR-BR-158)<br>0.29 (2026-12-30): BEH-BR-227: `sometimes` has a key of its own; BEH-BR-233: an earlier version is accepted (CCR-BR-157)<br>0.28 (2026-12-30): BEH-BR-227: `sometimes`; BEH-BR-236, 237: sleeping participants are started first (CCR-BR-156)<br>0.27 (2026-12-30): BEH-BR-237: a refusal has details (CCR-BR-155)<br>0.26 (2026-12-30): `DefinitionError` in place of `InstallError` (CCR-BR-154)<br>0.25 (2026-12-30): BEH-BR-236: a veto that a running plugin has not added (CCR-BR-149)<br>0.24 (2026-12-30): BEH-BR-237, `Proposals.decide`; BEH-BR-236: `deadline` (CCR-BR-148)<br>0.23 (2026-12-30): BEH-BR-236: a declared veto that does not run is absent (CCR-BR-142)<br>0.22 (2026-12-29): BEH-BR-225, 228 and 230: a later version may add fields; `shapes`, `schemaVersion` (CCR-BR-135)<br>0.21 (2026-12-29): BEH-BR-236: the view of one realm (CCR-BR-134)<br>0.20 (2026-12-29): Examples: `Plugin.fromLayer` (CCR-BR-124)<br>0.19 (2026-12-29): BEH-BR-227 and 228: a base service declares its contract in `Bridger.base` (CCR-BR-113); BEH-BR-233: `implements` is a `ContractClaim` (CCR-BR-116)<br>0.18 (2026-12-29): Contracts, contract registries and proposals exist; `IncompatibleContract` names both sides by `PluginId`; a `replace` in flight counts; what a digest is; `Host.use` with a range; what a participant keeps of its caller (CCR-BR-105)<br>0.17 (2026-12-29): an optional service is reached through `Plugin.Optional` (CCR-BR-080)<br>0.16 (2026-12-27): `Resolver.ts` exists, without contracts (CCR-BR-046)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-26) |
 
 ---
 
@@ -1391,6 +1391,17 @@ knows, so the owner says it.
 
 The manifest of a lazy owner does not carry `accepts`: that is compared once the
 owner is loaded.
+
+```
+REQUIREMENT: The key of the extension point of a service with a contract MUST carry the schemas of the
+             members that `pointOf(contract, { members })` names, all by default. At
+             `install`, `replace` and `enable` a pair MUST be incompatible unless each of
+             these has the same digest on both sides, or, without one, unless both are of
+             one minor version (CCR-BR-160).
+```
+
+An extension both calls a member and answers for it, so what a minor version may add does not
+fit it (ADR-BR-056). That was compared only by `add`, after the old owner had stopped.
 
 ---
 

@@ -100,7 +100,7 @@ it.effect("BEH-BR-023: a realm waits for its own plugins alone, and both waits n
   yield* tenant.install(service("a", A, []))
   expect((yield* tenant.awaitIdle()).plugins).toMatchObject([{ id: "a", state: "active" }])
   yield* tenant.install(slow("own"))
-  const waits = yield* fork(Effect.all([Effect.flip(host.awaitIdle({ timeout: "1 second" })), Effect.flip(tenant.awaitIdle({ timeout: "1 second" }))], { concurrency: 2 }))
+  const waits = yield* fork(Effect.all([Effect.flip(host.awaitIdle({ timeout: "1 second", everyRealm: true })), Effect.flip(tenant.awaitIdle({ timeout: "1 second" }))], { concurrency: 2 }))
   yield* pass("1 second")
   const [all, own] = yield* yield* Fiber.join(waits)
   expect(all).toMatchObject({ _tag: "SettleTimeout", ids: [id("slow"), { id: "own", realm: "tenant" }] })
@@ -208,7 +208,7 @@ it.effect("BEH-BR-250: an arrangement and a sleeping plugin that name a registry
   yield* Effect.gen(function* () {
     yield* ContributionRegistry.make<string>({ name: "told/there" })
     const arrange = ["told/there", "told/theer"].map((name) => ContributionRegistry.arrangement<string>(name, Option.some))
-    const { host } = yield* closable({ arrange, stallWarning: "10 seconds" })
+    const { host } = yield* closable({ arrange, limits: { stallWarning: "10 seconds" } })
     yield* host.install(asleep("ok", [{ registry: "told/there", id: "ok" }]))
     yield* host.install(asleep("lost", [{ registry: "told/thre", id: "lost" }]))
     yield* host.install(asleep("left", [{ registry: "told/thre", id: "left" }]))

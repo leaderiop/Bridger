@@ -1,7 +1,7 @@
 // What the compiler must allow and refuse of a host's own types.
 import { Context, Effect, Layer, Schema, type Scope } from "effect"
 import { expect, test } from "tstyche"
-import { type DefinitionError, type RemoveAllFailed, type ReconcileError, AuditSink, IdGenerator, NextConfig, type NotActive, type ApplyRolledBack, type PartialApply, type ReconcileFailure, type ReconcileOptions, type ResolutionRefused, type IncompatibleEngine, Bridger, Desired, type DesiredPlugin, Interception, type Refusal, type ActivationFailed, type AuditUnavailable, type ConfigFingerprintUnavailable, OperationRejected, OperationGate, GateRefused, type HostEvent, type HostSnapshot, type CleanupError, type IncompatibleContract, type KeyMismatch, type ConfigInvalid, type Conflict, type DependencyCycle, type DrainTimeout, type DuplicatePlugin, type DuplicateProvider, type Host, type HostClosed, type InstallError, type InvalidDefinition, type LeaseRevoked, type LeaseTimeout, Plugin, type PluginHandle, type PluginId, type PluginInspection, type Failure, type RealmHandle, type ReplaceOptions, type ReplaceRolledBack, type ServiceUnavailable, type SettleTimeout, type Superseded, type UnknownPlugin, type UnknownRealm, type InvalidRealm, type DuplicateRealm, type RealmInUse, type WouldDeadlock } from "../../src/index.js"
+import { type DefinitionError, type RemoveAllFailed, type ReconcileError, AuditSink, IdGenerator, NextConfig, type NotActive, type ApplyRolledBack, type PartialApply, type ReconcileFailure, type ReconcileOptions, type ResolutionRefused, type IncompatibleEngine, Bridger, Desired, type DesiredPlugin, Interception, type Refusal, type ActivationFailed, type AuditUnavailable, type ConfigFingerprintUnavailable, OperationRejected, OperationGate, GateRefused, type HostEvent, type HostSnapshot, type CleanupError, type IncompatibleContract, type KeyMismatch, type ConfigInvalid, type Conflict, type DependencyCycle, type DrainTimeout, type DuplicatePlugin, type DuplicateProvider, type Host, type HostClosed, type InstallError, type InvalidDefinition, type LeaseRevoked, type LeaseTimeout, Plugin, type PluginHandle, type PluginInspection, type Failure, type RealmHandle, type ReplaceOptions, type ReplaceRolledBack, type ServiceUnavailable, type SettleTimeout, type Superseded, type UnknownPlugin, type UnknownRealm, type InvalidRealm, type DuplicateRealm, type RealmInUse, type WouldDeadlock } from "../../src/index.js"
 import { TestHost } from "../../src/testing/TestHost.js"
 
 declare const host: Bridger.Host
@@ -17,11 +17,9 @@ test("the host's key names its type, and what `make` and the key yield", () => {
   expect<Effect.Success<typeof Bridger.Host>>().type.toBe<Bridger.Host>()
 })
 
-test("a handle is not a reference: only its name can be given to an operation of the host", () => {
+test("a handle is a reference, as it has the name of its plugin", () => {
   expect(host.inspect).type.toBeCallableWith("a")
-  expect(host.inspect).type.toBeCallableWith(handle.plugin)
-  expect(host.inspect).type.not.toBeCallableWith(handle)
-  expect(handle.plugin).type.toBe<PluginId>()
+  expect(host.inspect).type.toBeCallableWith(handle)
 })
 
 test("an inspection says of a state what the snapshot says of it", () => {
@@ -79,7 +77,7 @@ test("a scoped lease needs a scope and cannot time out; a removal says all that 
   expect(lease.e).type.toBe<HostClosed | ServiceUnavailable | KeyMismatch | ResolutionRefused>()
   expect(lease.r).type.toBe<Scope.Scope>()
   expect(effectOf(host.remove("a")).e).type.toBe<Refusal | UnknownPlugin | CleanupError | DrainTimeout | WouldDeadlock | HostClosed>()
-  expect(host.remove).type.not.toBeCallableWith(handle)
+  expect(host.remove).type.toBeCallableWith(handle)
 })
 
 test("a realm takes the ids of its own plugins, and its calls may find that it is gone; the host's own realm is always there", () => {
@@ -96,14 +94,14 @@ test("a realm takes the ids of its own plugins, and its calls may find that it i
   expect(host.lease).type.not.toBeCallableWith({ log: Log }, { realm: "tenant" })
   expect(host.install).type.not.toBeCallableWith(Plugin.group({ id: "suite" }, []), { realm: "tenant" })
   expect(host.reconcile).type.not.toBeCallableWith([placed])
-  expect(effectOf(host.awaitSettled(["a", { id: "b", realm: "tenant" }])).e).type.toBe<SettleTimeout | WouldDeadlock | HostClosed>()
-  expect(effectOf(realm.awaitSettled(["a"])).e).type.toBe<SettleTimeout | WouldDeadlock | HostClosed | UnknownRealm>()
+  expect(effectOf(host.awaitIdle({ plugins: ["a", { id: "b", realm: "tenant" }] })).e).type.toBe<SettleTimeout | WouldDeadlock | HostClosed>()
+  expect(effectOf(realm.awaitIdle({ plugins: ["a"] })).e).type.toBe<SettleTimeout | WouldDeadlock | HostClosed | UnknownRealm>()
   expect(effectOf(host.requireActive(["a"])).e).type.toBe<NotActive | WouldDeadlock | HostClosed>()
   expect(effectOf(realm.requireActive(["a"], { timeout: "1 second" })).e).type.toBe<NotActive | WouldDeadlock | HostClosed | UnknownRealm>()
   // What a realm reports is what its handle takes. One of another realm is a defect.
-  expect(realm.awaitSettled).type.toBeCallableWith([{ id: "b", realm: "tenant" }])
+  expect(realm.awaitIdle).type.toBeCallableWith({ plugins: [{ id: "b", realm: "tenant" }] })
   expect(realm.remove).type.toBeCallableWith({ id: "b", realm: "tenant" })
-  expect(host.awaitSettled).type.not.toBeCallableWith("a")
+  expect(host.awaitIdle).type.not.toBeCallableWith("a")
   // The definition in place of the id says which configuration fits.
   const tuned = Plugin.define({ id: "tuned", config: Schema.Struct({ port: Schema.Number }) }, () => Effect.void)
   expect(host.reconfigure).type.toBeCallableWith(tuned, NextConfig.value({ port: 1 }))

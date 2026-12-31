@@ -87,7 +87,7 @@ it.effect("BEH-BR-197: a clear names the fields it was stored for, without finge
 }))
 
 it.effect("BEH-BR-197, 199: the fields that go back name no other's fingerprint", () => Effect.gen(function* () {
-  const { host, records } = yield* stampedHost(undefined, { drainTimeout: "1 second" })
+  const { host, records } = yield* stampedHost(undefined, { timeouts: { drain: "1 second" } })
   yield* host.reconfigure("a", NextConfig.value({ n: 2, db: { host: "x", pool: 2 } }))
   yield* host.awaitIdle()
   yield* holding(host, A, yield* Deferred.make<void>())
@@ -196,7 +196,7 @@ it.effect("BEH-BR-011, 188: a port that takes too long is stopped, and holds nob
 }))
 
 it.effect("BEH-BR-197, 200: whoever carries on a parked reconfigure records its fingerprints; one that ends goes back to those of what stays", () => Effect.gen(function* () {
-  const { asked, host, records } = yield* stampedHost(undefined, { drainTimeout: "1 second" })
+  const { asked, host, records } = yield* stampedHost(undefined, { timeouts: { drain: "1 second" } })
   yield* host.reconfigure("a", NextConfig.value({ n: 2, db: { host: "x", pool: 1 } }), by("old"))
   yield* host.awaitIdle()
   const park = (value: unknown, open: Deferred.Deferred<void>) => Effect.gen(function* () {

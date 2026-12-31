@@ -52,7 +52,7 @@ export interface EventOptions<in Payload> {
   readonly realm?: (payload: Payload) => string
 }
 export interface ParallelOptions {
-  /** How many listeners run at once. Default: the host's `listenerConcurrency`. */
+  /** How many listeners run at once. Default: the host's `limits.listenerConcurrency`. */
   readonly concurrency?: number
   /**
    * "settle", the default: every listener runs to its end, the first failure in their order fails the dispatch, and the others are
@@ -170,7 +170,7 @@ export interface OrderOptions {
 }
 /** Of a listener that nobody waits for: one of `emit`, or one that observes. The others hold up the dispatch, so that nothing piles up. */
 export interface ListenerOptions extends OrderOptions {
-  /** How many of its calls may run or wait for their turn; one more is dropped, and reported. Default: the host's `listenerConcurrency`. */
+  /** How many of its calls may run or wait for their turn; one more is dropped, and reported. Default: the host's `limits.listenerConcurrency`. */
   readonly maxInFlight?: number
   /** One call at a time, in the order of the dispatches. */
   readonly serialised?: boolean
@@ -207,8 +207,8 @@ export interface EventBus {
    * Is told, after the payload, how each dispatch has ended for whoever asked, be it by an interruption. Nobody waits for it and nothing
    * it does changes the outcome: like a listener of `emit` it may fail with anything, which is reported, and is dropped under overload.
    */
-  readonly observe: <Args extends EventArgs, Result, E>(
-    event: EventKey<Args, Result, E, "waterfall">, listener: NoInfer<(...args: [...Args, exit: Exit.Exit<Result, E>]) => Effect.Effect<unknown, unknown>>, options?: ListenerOptions
+  readonly observe: <Args extends EventArgs, Result, E, Returned extends Effect.Effect<unknown, unknown>>(
+    event: EventKey<Args, Result, E, "waterfall">, listener: (...args: [...Args, exit: Exit.Exit<NoInfer<Result>, NoInfer<E>>]) => Returned & Running<unknown, Returned>, options?: ListenerOptions
   ) => Effect.Effect<void, never, Scope.Scope>
   /** Starts every listener and waits for none. A failure is reported as `listener-failed`; under overload calls are dropped. */
   readonly emit: <Args extends EventArgs>(event: EventKey<Args, unknown, unknown, "emit">, ...args: NoInfer<Args>) => Effect.Effect<void>
@@ -298,7 +298,7 @@ export const makeBus = ({ dispatched, drainTimeout, emitDepthCap, isRealm, link,
   readonly link: HostLink
   /** Told of every `emit`, for the plugins that it wakes: they hear it once they run. */
   readonly dispatched: (event: HeldEvent) => Effect.Effect<void>
-  /** Starts whoever sleeps and listens to the event, and waits until they run or cannot: else a rule that sleeps would be passed over. */
+  /** Starts whoever sleeps and listens to the event, and waits for them and for whoever listened to it and is on its way back: else a rule would be passed over while its plugin restarts. */
   readonly listenersUp: (eventId: string, realm: string | undefined) => Effect.Effect<void>
   readonly listenerConcurrency: number
   readonly emitDepthCap: number
@@ -337,7 +337,7 @@ export const makeBus = ({ dispatched, drainTimeout, emitDepthCap, isRealm, link,
   const failedWith = (listener: Listener, cause: Cause.Cause<unknown>) => {
     const error = Cause.squash(cause)
     if (error instanceof Removed && error.listener === listener) return Effect.void
-    const message = messagesOf(Exit.failCause(cause))[0] ?? "it was interrupted", log = Effect.logWarning(`Bridger: a listener of ${listener.key.id} failed: ${message}`, cause)
+    const message = messagesOf(Exit.failCause(cause))[0] ?? "it was interrupted", log = Effect.logWarning(`Bridger: a listener of ${listener.key.id}${listener.owner ? `, from plugin ${listener.owner.registration.def.id},` : ""} failed: ${message}`, cause)
     return Effect.andThen(listener.owner ? identified(nameOf(listener.owner.registration))(log) : log, tell({ type: "listener-failed", ...whose(listener), message }))
   }
 
@@ -371,6 +371,7 @@ export const makeBus = ({ dispatched, drainTimeout, emitDepthCap, isRealm, link,
     })
     listeners.set(key.id, [...listeners.get(key.id) ?? [], listener].sort(inOrder))
     owner?.running.listeners.add(listener)
+    if (owner && key.mode !== "emit") (owner.registration.asked ??= new Set()).add(key.id)
     yield* Effect.addFinalizer((exit) => Effect.gen(function* () {
       // Its plugin is over: a stop has waited for its leases by now, and a build that failed is not to be held up. A listener that ends itself cannot wait for its own end.
       const over = !admits(listener) || (owner?.registration.status.state === "starting" && Exit.isFailure(exit)), own = (yield* CurrentDispatchChain).listeners.includes(listener)
@@ -388,7 +389,7 @@ export const makeBus = ({ dispatched, drainTimeout, emitDepthCap, isRealm, link,
   }))
   const drained = (listener: Listener) => Effect.gen(function* () {
     if (Option.isSome(yield* Effect.timeoutOption(noLeases(listener), drainTimeout))) return true
-    yield* Effect.logWarning(`Bridger: a listener of ${listener.key.id} is interrupted: it was removed, and still runs at the host's drainTimeout`)
+    yield* Effect.logWarning(`Bridger: a listener of ${listener.key.id} is interrupted: it was removed, and still runs once the host's drain time has passed`)
     return false
   })
 

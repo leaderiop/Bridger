@@ -209,6 +209,8 @@ const forbidden = ({ def, parent }: Registration, withheld: ReadonlySet<string>,
   ...[...def.requires, ...def.optional ?? []].filter((key) => (isClosed && isLocal(key) && !isPoint(key)) || withheld.has(key.key)).map(({ key }) => key), ...(parent ? forbidden(parent.registration, withheld, isClosed) : [])
 ]
 
+/** The names that are taken now, by host. */
+const namesIn = new WeakMap<HostLink, Set<string>>()
 /** What a registry is, whatever its entries say of themselves. */
 const opened = <A, Entry extends RegistryEntry<A>>({ arrange, drainTimeout = "30 seconds", name, revokeTimeout = "30 seconds", schema }: AnyOptions<A>) => Effect.gen(function* () {
   const wrongName = name === undefined ? "id is missing" : idProblem(name)
@@ -216,6 +218,13 @@ const opened = <A, Entry extends RegistryEntry<A>>({ arrange, drainTimeout = "30
   checkLimits(`registry ${name}`, { drainTimeout, revokeTimeout })
   madeRegistries.add(name)
   const maker = Option.getOrUndefined(yield* ActivePlugin)
+  const link = Option.getOrUndefined(yield* HostLink.reference)
+  if (link) {
+    const own = `${maker?.running.principal.realm ?? DEFAULT}\n${name}`, live = namesIn.get(link) ?? new Set<string>()
+    namesIn.set(link, live)
+    if (live.has(own)) throw new Error(`registry ${name}: the realm has another one of this name, and arrangements and manifests would mean both`)
+    yield* Effect.acquireRelease(Effect.sync(() => { live.add(own) }), () => Effect.sync(() => { live.delete(own) }))
+  }
   if (maker) yield* Effect.acquireRelease(Effect.sync(() => { maker.running.registries.add(name) }), () => Effect.sync(() => { maker.running.registries.delete(name) }))
   const policy = Option.getOrUndefined(yield* Effect.serviceOption(AccessPolicy)), contributions = new Map<string, Map<string, Changing<A, Entry>>>() // by id, then by realm
   const views = yield* makeLatest<RegistryView<A, Entry>>({ revision: 0, entries: [] }), notices = yield* makeNotices<Omit<HoldRevoked, keyof Numbered>>()

@@ -192,7 +192,7 @@ it.effect("BEH-BR-279: `select` can decide for its calls in place of `onFailure`
 }))
 
 it.effect("BEH-BR-279: a closing host gives the log its time from the last entry, then drops the rest", () => Effect.gen(function* () {
-  const got: Array<StockShape> = [], { close, entries, host } = yield* withStock({ record: (entry) => Effect.andThen(Effect.sleep("400 millis"), Effect.sync(() => { entries.push(entry) })) }, { callLogTimeout: "1 second" })
+  const got: Array<StockShape> = [], { close, entries, host } = yield* withStock({ record: (entry) => Effect.andThen(Effect.sleep("400 millis"), Effect.sync(() => { entries.push(entry) })) }, { timeouts: { callLog: "1 second" } })
   yield* host.install(taker(got))
   yield* host.awaitIdle()
   const { layer, lines } = logged(), stock = the(got[0])
@@ -224,7 +224,7 @@ it.effect("BEH-BR-279: a close that comes later gives no more time, and a call a
 }))
 
 it.effect("BEH-BR-279: whoever waits for the log as the host closes is told", () => Effect.gen(function* () {
-  const got: Array<StockShape> = [], { close, host } = yield* withStock({ onFailure: "refuse", record: () => Effect.uninterruptible(Effect.never) }, { callLogTimeout: "1 second" })
+  const got: Array<StockShape> = [], { close, host } = yield* withStock({ onFailure: "refuse", record: () => Effect.uninterruptible(Effect.never) }, { timeouts: { callLog: "1 second" } })
   yield* host.install(taker(got))
   yield* host.awaitIdle()
   yield* fork(the(got[0]).get("first"))
@@ -239,7 +239,7 @@ it.effect("BEH-BR-279: whoever waits for the log as the host closes is told", ()
 
 it.effect("BEH-BR-279: a log that is set up wrong is a defect of the application", () => Effect.gen(function* () {
   for (const [log, message] of [[{ queue: 0 }, "CallLog.queue"], [{ queue: 1.5 }, "CallLog.queue"], [untyped<Partial<CallLogShape>>({ onFailure: "ignore" }), "CallLog.onFailure"]] as const) expect(String(failureOf(yield* Effect.exit(recording(log))))).toContain(message)
-  expect(String(failureOf(yield* Effect.exit(recording({}, { callLogTimeout: 0 }))))).toContain("BridgerOptions.callLogTimeout")
+  expect(String(failureOf(yield* Effect.exit(recording({}, { timeouts: { callLog: 0 } }))))).toContain("BridgerOptions.timeouts.callLog")
   expect((yield* (yield* recording()).host.controls)).toMatchObject({ wired: { callLog: true, capabilityPolicy: false }, callLog: { onFailure: "drop", queue: 1024 } })
 }))
 

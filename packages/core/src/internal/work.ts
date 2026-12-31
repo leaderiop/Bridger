@@ -21,6 +21,8 @@ export type Unrun<A, S> = { [N in keyof A & keyof S]: GivesWork<A[N], S[N]> exte
 type WorkIn<A> = { readonly [N in keyof A]-?: Gives<A[N]> extends true ? "work" : never }
 /** Nothing, unless a member of `A` gives an `Effect` where that of `S` gives none: TypeScript lets that pass for one that gives nothing. */
 export type Runs<A, S> = [WorkIn<Pick<A, keyof A & keyof S>>] extends [WorkIn<Pick<S, keyof A & keyof S>>] ? unknown : `${Unrun<A, S> & string} succeeds with an Effect that nobody runs`
+/** Nothing, unless `A` has a member that `S` does not: a copy of a service with one more changes nothing about it, so its name is most likely misspelt. */
+export type NoOther<A, S> = [Exclude<keyof A, keyof S>] extends [never] ? unknown : `${Exclude<keyof A, keyof S> & string} is no member of the service: it would change nothing`
 /** The same of a value. A key, an error and an `Exit` can be run as well, but whoever answers with one means the value. */
 export const isWork = (value: unknown): boolean => Effect.isEffect(value) && !Exit.isExit(value) && !(value instanceof Error) && !Context.isKey(value)
 /** For whoever hands something out for one callback: that answers with the thing itself, which is then used without a lease. */

@@ -8,7 +8,7 @@ import { isCount } from "./internal/isCount.js"
 import { nested } from "./internal/nested.js"
 import { checkNames, type Names } from "./internal/options.js"
 import { isWork } from "./internal/work.js"
-import { optionalServicesOf } from "./internal/servicesOf.js"
+import { servicesOf } from "./internal/servicesOf.js"
 import { holdingNothing, leasing, type Leases } from "./Lease.js"
 import { messagesOf } from "./Lifecycle.js"
 import * as Plugin from "./Plugin.js"
@@ -160,11 +160,11 @@ export const makeRuntime = (registration: Registration, running: Activation, { f
     whenAvailable: (given, run, options: Plugin.WhenAvailableOptions = {}) => Effect.gen(function* () {
       const { name, onFailure: policy = "fail-plugin" } = options, clock = yield* Clock.Clock
       checkNames(`plugin ${def.id}, whenAvailable`, WHEN_AVAILABLE, options)
-      const named = { ...given }, services = Object.values(named), keys = services.map(({ key }) => key)
-      // One of another plugin or of an earlier run: this plugin would use what its definition does not say.
-      const foreign = services.find((service) => !optionals.includes(service))
-      if (foreign) return yield* Effect.die(new Error(`plugin ${def.id}: whenAvailable was given ${foreign.key.key} of another activation`))
-      const work = { name: name ?? `whenAvailable#${++registered}`, keys: services.map(({ key }) => key.key), running: false }, what = `whenAvailable ${work.name}`
+      const named = { ...given }, keys = Object.values(named), listed = new Set(def.optional?.map(({ key }) => key))
+      // The compiler asks for it too, but for code that is not typed, or that has the runtime of another plugin.
+      const foreign = keys.find(({ key }) => !listed.has(key))
+      if (foreign) return yield* Effect.die(new Error(`plugin ${def.id}: whenAvailable was given ${foreign.key}, which optional does not list`))
+      const work = { name: name ?? `whenAvailable#${++registered}`, keys: keys.map(({ key }) => key), running: false }, what = `whenAvailable ${work.name}`
       running.reactive = [...running.reactive, work]
       yield* Effect.addFinalizer(() => Effect.sync(() => { running.reactive = running.reactive.filter((x) => x !== work) }))
       /** What failed as a run was made to end. */
@@ -179,7 +179,7 @@ export const makeRuntime = (registration: Registration, running: Activation, { f
           let isRefused = false
           const given = Effect.tapError(taking, () => Effect.sync(() => { isRefused = true }))
           const fiber = yield* Effect.forkChild(Effect.scoped(Effect.andThen(
-            Effect.flatMap(given, (get) => { work.running = true; begun = clock.currentTimeMillisUnsafe(); return alone(run(optionalServicesOf(named, get))) }), Effect.never)))
+            Effect.flatMap(given, (get) => { work.running = true; begun = clock.currentTimeMillisUnsafe(); return alone(run(servicesOf(named, get))) }), Effect.never)))
           const end = Effect.map(Effect.andThen(Fiber.interrupt(fiber), Fiber.await(fiber)), (exit) => { messages = messagesOf(exit) })
           const exit = yield* Effect.onInterrupt(restore(Effect.raceFirst(Fiber.await(fiber), Effect.as(left, undefined))), () => end)
           if (exit === undefined) yield* end

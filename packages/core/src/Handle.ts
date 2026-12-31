@@ -45,7 +45,7 @@ export interface InstallOptions<Raw = unknown> extends OperationOptions, Install
 export type OnDrainTimeout = "abort" | "park" | "revoke"
 
 export interface StopOptions extends OperationOptions {
-  /** How long the call may wait, once, until neither the plugin nor any that has to stop with it is in use. A negative time is none. Default: the host's `drainTimeout`. */
+  /** How long the call may wait, once, until neither the plugin nor any that has to stop with it is in use. A negative time is none. Default: the host's `timeouts.drain`. */
   readonly drain?: Duration.Input | "forever"
   /** Default: "abort". */
   readonly onDrainTimeout?: OnDrainTimeout
@@ -54,10 +54,11 @@ export interface StopOptions extends OperationOptions {
 export const STOP: Names<StopOptions> = { ...OPERATION, drain: true, onDrainTimeout: true }
 export const INSTALL: Names<InstallOptions> = { ...OPERATION, config: true, disabled: true, interceptions: true, mandatoryInterceptions: true, allowChildren: true }
 
-/** Bound to one installation: it never speaks for a later plugin with the same id. */
-export interface PluginHandle<Raw = unknown> {
-  /** The name, for the host's own operations: those act on whatever plugin has it by then. */
-  readonly plugin: PluginId
+/**
+ * Bound to one installation: it never speaks for a later plugin with the same id. The operations of the host take it in place
+ * of an id, and then mean this installation too: `host.requireActive([handle])`.
+ */
+export interface PluginHandle<Raw = unknown> extends PluginId {
   readonly state: Effect.Effect<PluginState | "uninstalled">
   /** `Host.requireActive` for this installation only: succeeds once the plugin runs, and fails as soon as it will not by itself. One that waits for a provider that nobody installs does not: install all first, then ask. */
   readonly requireActive: (options?: ActiveOptions) => Effect.Effect<void, NotActive | HostClosed | WouldDeadlock>

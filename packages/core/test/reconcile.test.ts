@@ -129,7 +129,7 @@ it.effect("BEH-BR-155: a child in another realm goes with its parent, not by the
   const { host } = yield* closable(), acme = yield* host.defineRealm("acme", { isolate: [A] })
   const parent = Plugin.fromLayer({ id: "p", requires: [], provides: [], build: Layer.effectDiscard(Effect.flatMap(Plugin.Runtime, ({ install }) => install(a, { realm: "acme" }))) })
   yield* host.reconcile([listing(parent)])
-  yield* host.awaitIdle()
+  yield* host.awaitIdle({ everyRealm: true })
   expect(shown(yield* acme.reconcile([]))).toEqual({})
   expect(shown(yield* acme.reconcile([listing({ ...a, id: "p/a" })]))).toEqual({ rejected: ["p/a NotOwned"] })
   yield* host.reconcile([])
@@ -139,7 +139,7 @@ it.effect("BEH-BR-155: a child in another realm goes with its parent, not by the
 it.effect("BEH-BR-156: a list that waits for a lease or an approval does not hold up those of other realms", () => Effect.gen(function* () {
   const { host } = yield* closable(), acme = yield* host.defineRealm("acme", { isolate: [A, B, C] }), globex = yield* host.defineRealm("globex", { isolate: [A] }), until = yield* Deferred.make<void>()
   yield* acme.reconcile([listing(a)])
-  yield* host.awaitIdle()
+  yield* host.awaitIdle({ everyRealm: true })
   yield* Effect.forkChild(acme.use(A, () => Deferred.await(until)))
   yield* settle
   const waiting = yield* fork(acme.reconcile([])), next = yield* fork((yield* host.realm("acme")).reconcile([listing(b)]))
@@ -200,7 +200,7 @@ it.effect("BEH-BR-156: a provider moves from one plugin to another in one go, in
   expect(records.filter((r) => r.phase === "requested" && r.target).map((r) => `${r.operation} ${the(r.target).id}@${the(r.target).realm}`)).toEqual([
     "remove a@tenant", "install a2@tenant", "install b@tenant", "remove a@default", "install a2@default"
   ])
-  expect((yield* host.awaitIdle()).plugins.map((p) => p.state)).toEqual(["active", "active", "active"])
+  expect((yield* host.awaitIdle({ everyRealm: true })).plugins.map((p) => p.state)).toEqual(["active", "active", "active"])
 }))
 
 it.effect("BEH-BR-156: an entry that would close a cycle, or provide what another does, is refused before anything changes", () => Effect.gen(function* () {
@@ -302,7 +302,7 @@ it.effect("BEH-BR-155, 157: a removal that runs out of time is reported and does
 }))
 
 it.effect("BEH-BR-154: an operation in flight counts: what it will make of a plugin is put right too", () => Effect.gen(function* () {
-  const { host } = yield* closable({ drainTimeout: "1 second" }), until = yield* Deferred.make<void>()
+  const { host } = yield* closable({ timeouts: { drain: "1 second" } }), until = yield* Deferred.make<void>()
   const a = { ...versioned("a", "1"), provides: [A], build: Layer.succeed(A, "a") }
   yield* host.reconcile([listing(a)])
   yield* host.awaitIdle()
@@ -471,7 +471,7 @@ it.effect("BEH-BR-201: each record of a list names the realm and the scope of th
   const { records, wired } = audit(), { host } = yield* wired(closable()), tenant = yield* host.defineRealm("t", { isolate: [A] })
   yield* tenant.reconcile([listing(a)], { scope: "billing" })
   yield* host.reconcile([], by("r-2"))
-  yield* host.awaitIdle()
+  yield* host.awaitIdle({ everyRealm: true })
   yield* settle
   expect(records.filter((r) => r.operation === "reconcile").map((r) => [r.phase, r.list])).toEqual([{ realm: "t", scope: "billing" }, { realm: "default", scope: "default" }].flatMap((list) => [["requested", list], ["completed", list]]))
   expect(records.filter((r) => r.operation !== "reconcile" && "list" in r)).toEqual([])
@@ -509,7 +509,7 @@ it.effect("BEH-BR-158, 201: a reason that is needed only once its turn has come 
 
 it.effect("BEH-BR-157: once a change cannot be recorded, no other is made, and those made stay", () => Effect.gen(function* () {
   const { records, wired } = audit((r) => r.operation === "install" && r.target?.id === "b" && r.phase === "requested" ? Effect.fail(new AuditWriteFailed({ message: "full" })) : Effect.void)
-  const { host } = yield* wired(closable({ auditTimeout: "1 second" }))
+  const { host } = yield* wired(closable({ timeouts: { audit: "1 second" } }))
   const call = yield* fork(host.reconcile([listing(a), listing(b), listing(c)]))
   yield* pass("1 second")
   expect(failureOf(yield* Fiber.join(call))).toMatchObject({ _tag: "AuditUnavailable", operation: "install" })
@@ -520,7 +520,7 @@ it.effect("BEH-BR-157: once a change cannot be recorded, no other is made, and t
 it.effect("BEH-BR-157: a list stops when a record may have gone missing meanwhile", () => Effect.gen(function* () {
   const { wired } = audit((r) => r.operation === "install" && r.phase === "completed" ? Effect.never : Effect.void)
   const slowly = gate(({ target }) => target?.id === "b" ? Effect.sleep("2 seconds") : Effect.void)
-  const { host } = yield* wired(slowly.guarded(closable({ auditTimeout: "1 second", gateTimeout: "5 seconds" })))
+  const { host } = yield* wired(slowly.guarded(closable({ timeouts: { audit: "1 second", gate: "5 seconds" } })))
   const call = yield* fork(host.reconcile([listing(a), listing(b), listing(c)]))
   for (let i = 0; i < 4; i++) yield* pass("1 second")
   expect(failureOf(yield* Fiber.join(call))).toMatchObject({ _tag: "AuditUnavailable" })
@@ -551,7 +551,7 @@ it.effect("BEH-BR-108, 157: a closing host ends the list, whose outcome is on re
 it.effect("BEH-BR-108: an outcome that comes after the close is lost, said to be, and not written late", () => Effect.gen(function* () {
   const { records, wired } = audit(), { layer, lines } = logged(), stuck = yield* Deferred.make<void>()
   const never = fingerprints(() => Effect.as(Deferred.await(stuck), "x"))
-  const { host } = yield* wired(never.stamped(closable({ fingerprintTimeout: "1 hour", shutdownTimeout: "5 seconds" })))
+  const { host } = yield* wired(never.stamped(closable({ timeouts: { fingerprint: "1 hour", shutdown: "5 seconds" } })))
   const call = yield* fork(host.reconcile([listing(versioned("p", "1"), { config: { port: 1 } })], by("late")))
   const closing = yield* fork(Effect.provide(host.shutdown(), layer))
   yield* pass("5 seconds")
@@ -565,7 +565,7 @@ it.effect("BEH-BR-108: an outcome that comes after the close is lost, said to be
 }))
 
 it.effect("BEH-BR-124, 156: a build may ask for a list without keeping the place that others need", () => Effect.gen(function* () {
-  const { host } = yield* closable({ concurrency: 1 })
+  const { host } = yield* closable({ limits: { concurrency: 1 } })
   const loader = Plugin.fromLayer({ id: "loader", requires: [], provides: [], build: Layer.effectDiscard(Effect.suspend(() => host.reconcile([listing(a), listing(b)], { scope: "loaded" }))) })
   yield* host.install(loader)
   expect(states(yield* host.awaitIdle())).toEqual({ loader: "active", a: "active", b: "active" })

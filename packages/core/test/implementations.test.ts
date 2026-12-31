@@ -350,19 +350,19 @@ it.effect("BEH-BR-236: whoever sleeps and declares something for the registry is
   const Rule = Context.Service<RuleShape>("test/Rule@1"), judge = Contract.method({ payload: Schema.Number, success: Schema.String })
   const judging = Contract.proposal(Rule, { version: "1.0.0", methods: { judge } }), rules = yield* ContributionRegistry.make({ name: "rules", contract: judging })
   const { host } = yield* closable()
-  const rule = (name: string, role?: "veto" | "advisory", build: Effect.Effect<void, string> = Effect.void) => Plugin.lazy({
+  const rule = (name: string, role?: "veto", build: Effect.Effect<void, string> = Effect.void) => Plugin.lazy({
     manifest: { manifestVersion: 1, id: name, version: "1.0.0", provides: [], requires: [], contributions: [{ registry: "rules", id: name, ...(role && { role }) }] },
     load: Effect.succeed(Plugin.fromLayer({ id: name, requires: [], provides: [], meta: { version: "1.0.0" }, build: Layer.effectDiscard(Effect.andThen(build, rules.add(name, { judge: (n) => Effect.succeed(`${name} ${n}`) }, { implements: judging }))) }))
   })
   const [acme, beta] = [yield* host.defineRealm("acme", { isolate: [] }), yield* host.defineRealm("beta", { isolate: [] })]
   yield* host.install(rule("limit", "veto"))
-  yield* host.install(rule("hint", "advisory"))
+  yield* host.install(rule("hint"))
   yield* host.install(rule("plain"))
   yield* acme.install(rule("acme-only", "veto"))
   const collected = (realm: string) => Proposals.collect(rules.forRealm(realm), "judge", 1, { timeout: "1 second" }).pipe(Effect.provideService(HostLink.reference, Option.some(host.link)))
   const said = (...names: ReadonlyArray<string>) => ({ failures: [], proposals: names.map((id) => ({ id, version: "1.0.0", value: `${id} 1` })) })
   expect(yield* collected("beta")).toEqual(said("hint", "limit", "plain"))
-  const there = yield* host.awaitIdle()
+  const there = yield* host.awaitIdle({ everyRealm: true })
   expect(Object.fromEntries(there.plugins.map((x) => [x.id, x.state]))).toEqual({ limit: "active", hint: "active", plain: "active", "acme-only": "dormant" })
   expect(yield* collected("acme")).toEqual(said("acme-only", "hint", "limit", "plain"))
   yield* host.remove("hint")
@@ -375,7 +375,7 @@ it.effect("BEH-BR-236: whoever sleeps and declares something for the registry is
   expect(yield* collected("beta")).toEqual({ failures: [], proposals: [] })
   yield* beta.install(rule("broken", "veto", Effect.fail("no disk")))
   yield* beta.wake({ _tag: "OnContribution", registry: "rules", id: "broken" })
-  yield* host.awaitIdle()
+  yield* host.awaitIdle({ everyRealm: true })
   expect(yield* errorOf(collected("beta"))).toMatchObject({ failures: [{ id: "broken", reason: "absent" }] })
 }))
 

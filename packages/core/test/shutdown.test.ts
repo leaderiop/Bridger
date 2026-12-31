@@ -39,7 +39,7 @@ it.effect("BEH-BR-105: an install that a close has overtaken on its way installs
 }))
 
 it.effect("BEH-BR-106, 107: who needed more than the drain limit, whose callers were interrupted, and what leaked, now or before", () => Effect.gen(function* () {
-  const { host } = yield* installed([service("a", A, []), service("slow", B, []), leaky("leaks", C), leaky("old", D, "stuck")], { drainTimeout: "5 seconds" })
+  const { host } = yield* installed([service("a", A, []), service("slow", B, []), leaky("leaks", C), leaky("old", D, "stuck")], { timeouts: { drain: "5 seconds" } })
   yield* Effect.exit(host.disable("old"))
   const gate = yield* Deferred.make<void>()
   const using = [yield* holding(host, A, yield* Deferred.make<void>()), yield* holding(host, B, gate)]
@@ -64,7 +64,7 @@ it.effect("BEH-BR-106, 107: who needed more than the drain limit, whose callers 
 
 it.effect("BEH-BR-106: a host without a drain limit reports nobody as slow, and one that drains in time neither", () => Effect.gen(function* () {
   for (const drainTimeout of ["forever", "10 seconds"] as const) {
-    const { host } = yield* installed([service("a", A, [])], { drainTimeout })
+    const { host } = yield* installed([service("a", A, [])], { timeouts: { drain: drainTimeout } })
     const gate = yield* Deferred.make<void>()
     yield* holding(host, A, gate)
     yield* settle
@@ -77,7 +77,7 @@ it.effect("BEH-BR-106: a host without a drain limit reports nobody as slow, and 
 }))
 
 it.effect("BEH-BR-106: the report is about the close alone", () => Effect.gen(function* () {
-  const { host } = yield* installed([service("a", A, []), service("c", C, [])], { drainTimeout: "5 seconds" }), gate = yield* Deferred.make<void>()
+  const { host } = yield* installed([service("a", A, []), service("c", C, [])], { timeouts: { drain: "5 seconds" } }), gate = yield* Deferred.make<void>()
   yield* holding(host, A, yield* Deferred.make<void>())
   yield* holding(host, C, gate)
   yield* settle
@@ -93,7 +93,7 @@ it.effect("BEH-BR-106: the report is about the close alone", () => Effect.gen(fu
 
 it.effect("BEH-BR-105, 107: the close takes over the stop of a plugin that broke, and with it the limit", () => Effect.gen(function* () {
   let runtime!: Plugin.RuntimeShape
-  const { host } = yield* installed([Plugin.fromLayer({ id: "a", requires: [], provides: [A], build: Layer.effect(A, Effect.map(Plugin.Runtime, (x) => { runtime = x; return "a" })) })], { drainTimeout: "5 seconds" })
+  const { host } = yield* installed([Plugin.fromLayer({ id: "a", requires: [], provides: [A], build: Layer.effect(A, Effect.map(Plugin.Runtime, (x) => { runtime = x; return "a" })) })], { timeouts: { drain: "5 seconds" } })
   const using = yield* holding(host, A, yield* Deferred.make<void>())
   yield* settle
   yield* runtime.reportFailure(Cause.fail("lost"))
@@ -209,7 +209,7 @@ it.effect("BEH-BR-108: an onClose that throws is logged, and the rest still clos
 })
 
 it.effect("BEH-BR-109: `closed` stays the last event, for a late subscriber too, whatever still ends afterwards", () => Effect.gen(function* () {
-  const { host } = yield* closable({ eventBuffer: 1, base: based(A, "base") })
+  const { host } = yield* closable({ base: based(A, "base"), limits: { eventBuffer: 1 } })
   yield* Effect.forkChild(Effect.exit(host.use(A, () => Effect.never, { timeout: "5 seconds" })))
   yield* settle
   yield* host.shutdown()
@@ -231,7 +231,7 @@ it.effect("BEH-BR-105, 107: the time of a shutdown bounds all of it: builds, cal
   const { close, host } = yield* installed([
     // Each cleans up only after those that need it.
     service("a", A, [], [], Effect.never), service("b", B, [A], [], Effect.never), service("c", C, [B], [], Effect.never)
-  ], { shutdownTimeout: "10 seconds", closeTimeout: "forever" })
+  ], { timeouts: { shutdown: "10 seconds", close: "forever" } })
   yield* host.install(Plugin.fromLayer({ id: "hangs", build: Layer.effectDiscard(Effect.never) }))
   yield* host.install(Plugin.fromLayer({ id: "stubborn", build: Layer.effectDiscard(Effect.uninterruptible(Effect.never)) }))
   // It cannot be interrupted either.
@@ -255,7 +255,7 @@ it.effect("BEH-BR-105, 107: the time of a shutdown bounds all of it: builds, cal
 it.effect("BEH-BR-107: a cleanup that hangs leaves time for that of its provider", () => Effect.gen(function* () {
   yield* plants("fibers")
   const log: Array<string> = []
-  const { host } = yield* installed([service("a", A, [], log, Effect.sleep("2 seconds")), service("b", B, [A], [], Effect.never)], { shutdownTimeout: "10 seconds" })
+  const { host } = yield* installed([service("a", A, [], log, Effect.sleep("2 seconds")), service("b", B, [A], [], Effect.never)], { timeouts: { shutdown: "10 seconds" } })
   const closing = yield* Effect.forkChild(host.shutdown())
   yield* pass("10 seconds")
   expect(yield* Fiber.join(closing)).toMatchObject({ stopped: [id("a")], failed: [{ id: "b", cause: "cleanup" }], durationMs: 7000 })
@@ -265,7 +265,7 @@ it.effect("BEH-BR-107: a cleanup that hangs leaves time for that of its provider
 it.effect("BEH-BR-105: a build, a load and a source of configuration that hang are cut short at once", () => Effect.gen(function* () {
   const { layer, lines } = logged()
   yield* Effect.gen(function* () {
-    const { host } = yield* installed([], { shutdownTimeout: "10 seconds", config: () => Effect.never })
+    const { host } = yield* installed([], { config: () => Effect.never, timeouts: { shutdown: "10 seconds" } })
     yield* host.install(Plugin.define({ id: "configured", config: Schema.Struct({ n: Schema.Number }) }, () => Effect.void))
     const lazy = Plugin.lazy({ manifest: { manifestVersion: 1, id: "lazy", version: "1.0.0", requires: [], provides: [{ serviceId: A.key }] }, load: Effect.never })
     yield* host.install(lazy)

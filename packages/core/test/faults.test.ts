@@ -42,7 +42,7 @@ it.effect("BEH-BR-074, 121: a parked child whose removal has begun can only go, 
   const answers: Array<unknown> = []
   // The removal takes the parked stop up a step after it has begun: one of these falls in between.
   for (const steps of [0, 1, 2, 3]) {
-    const { host, runtime } = yield* running({ drainTimeout: "5 seconds" }), scope = yield* Scope.make(), log: Array<string> = []
+    const { host, runtime } = yield* running({ timeouts: { drain: "5 seconds" } }), scope = yield* Scope.make(), log: Array<string> = []
     yield* (yield* Scope.provide(runtime.install(service("kid", A, [], log)), scope)).requireActive()
     yield* holding(host, A, yield* Deferred.make<void>(), log)
     yield* settle
@@ -62,7 +62,7 @@ it.effect("BEH-BR-074, 121: a parked child whose removal has begun can only go, 
 
 it.effect("BEH-BR-098, CCR-BR-046: a configuration source that cannot be interrupted holds up neither its build nor the close", () => Effect.gen(function* () {
   yield* plants("fibers")
-  const { host } = yield* closable({ config: () => Effect.uninterruptible(Effect.never), buildTimeout: "10 seconds" })
+  const { host } = yield* closable({ config: () => Effect.uninterruptible(Effect.never), timeouts: { build: "10 seconds" } })
   yield* host.install(Plugin.fromLayer({ id: "a", requires: [], provides: [], config: Schema.String, build: Layer.empty }))
   yield* pass("10 seconds")
   expect(yield* entry(host, "a")).toMatchObject({ state: "failed", failure: { code: "ConfigInvalid", message: "the source did not answer in 10000 ms" } })
@@ -72,7 +72,7 @@ it.effect("BEH-BR-098, CCR-BR-046: a configuration source that cannot be interru
 const ENDS: ReadonlyArray<readonly [string, (host: Bridger.Host, kid: PluginHandle) => Effect.Effect<void, unknown>]> = [["handle.remove", (_, kid) => kid.remove()], ["handle.restart", (_, kid) => kid.restart()], ["host.remove", (host) => host.remove("app/kid")]]
 for (const [name, end] of ENDS)
   it.effect(`BEH-BR-124: a build that waits for ${name} of a child gives its place back, as a build below it may need it`, () => Effect.gen(function* () {
-    const { host } = yield* closable({ concurrency: 1, buildTimeout: "60 seconds" }), goOn = yield* Deferred.make<void>()
+    const { host } = yield* closable({ timeouts: { build: "60 seconds" }, limits: { concurrency: 1 } }), goOn = yield* Deferred.make<void>()
     const kid = plugin("kid", (x) => Effect.flatMap(Effect.andThen(Deferred.await(goOn), x.install(service("grand", B, []))), (grand) => grand.requireActive()))
     yield* host.install(plugin("app", (x) => Effect.gen(function* () {
       const child = yield* x.install(kid)
@@ -91,7 +91,7 @@ for (const [name, end] of ENDS)
   }))
 
 it.effect("BEH-BR-088: whoever holds a scoped lease is refused at once, also when the lease was taken inside a span", () => Effect.gen(function* () {
-  const { host } = yield* installed([service("a", A, [])], { drainTimeout: "forever" })
+  const { host } = yield* installed([service("a", A, [])], { timeouts: { drain: "forever" } })
   yield* Effect.scoped(Effect.gen(function* () {
     yield* host.lease({ A }).pipe(Effect.withSpan("mine"))
     expect(yield* Effect.flip(host.remove("a"))).toMatchObject({ _tag: "WouldDeadlock", id: "a" })
@@ -103,7 +103,7 @@ it.effect("BEH-BR-088: whoever holds a scoped lease is refused at once, also whe
 }))
 
 it.effect("BEH-BR-088: every fiber that a holder forks holds the lease too, also when the lease was taken inside a span", () => Effect.gen(function* () {
-  const { host } = yield* installed([service("a", A, []), service("b", B, [])], { drainTimeout: "forever" })
+  const { host } = yield* installed([service("a", A, []), service("b", B, [])], { timeouts: { drain: "forever" } })
   yield* Effect.scoped(Effect.gen(function* () {
     yield* host.lease({ A }).pipe(Effect.withSpan("mine"))
     const refused = Effect.flip(host.remove("a"))
@@ -152,7 +152,7 @@ it.effect("BEH-BR-218: an approval given while nothing was installed holds for n
 
 // ---- what a build or a cleanup came to
 it.effect("BEH-BR-125, 038: a parent that ran out of time has not leaked because a child of it takes long to go", () => Effect.gen(function* () {
-  const { host } = yield* closable({ buildTimeout: "10 seconds", closeTimeout: "2 seconds" })
+  const { host } = yield* closable({ timeouts: { build: "10 seconds", close: "2 seconds" } })
   yield* host.install(plugin("app", (x) => Effect.gen(function* () {
     yield* Effect.sleep("5 seconds")
     yield* x.install(plugin("kid", () => Effect.never))
@@ -176,7 +176,7 @@ it.effect("BEH-BR-037, 046: a second failure of a build is no leak, and what a f
 it.effect("BEH-BR-046, 074: a close that runs out of time still tells what had failed before, and that can be tried again", () => Effect.gen(function* () {
   yield* plants("fibers")
   let stuck: Effect.Effect<void> = Effect.die("busy"), tries = 0
-  const { host } = yield* installed([plugin("a", () => Effect.andThen(Effect.addFinalizer(() => Effect.never), Effect.addFinalizer(() => Effect.suspend(() => { tries++; return stuck }))))], { closeTimeout: "2 seconds" })
+  const { host } = yield* installed([plugin("a", () => Effect.andThen(Effect.addFinalizer(() => Effect.never), Effect.addFinalizer(() => Effect.suspend(() => { tries++; return stuck }))))], { timeouts: { close: "2 seconds" } })
   const disabling = yield* fork(host.disable("a"))
   yield* pass("2 seconds")
   expect(failureOf(yield* Fiber.join(disabling))).toMatchObject({ _tag: "CleanupError", causes: [{ message: "a finalizer is still running after 2000 ms" }, { message: "busy" }] })
@@ -203,7 +203,7 @@ it.effect("BEH-BR-090, 119: work that ends with a scope inside the plugin is ove
 })
 
 it.effect("BEH-BR-034: a build that has failed holds no other back while it is cleaned up", () => Effect.gen(function* () {
-  const until = yield* Deferred.make<void>(), { host } = yield* closable({ concurrency: 1, closeTimeout: "forever" })
+  const until = yield* Deferred.make<void>(), { host } = yield* closable({ timeouts: { close: "forever" }, limits: { concurrency: 1 } })
   yield* host.install(plugin("bad", ({ reportFailure }) => Effect.andThen(Effect.addFinalizer(() => Deferred.await(until)), reportFailure(Cause.fail("broken")))))
   yield* host.install(service("next", A, []))
   yield* settle

@@ -134,7 +134,7 @@ export const PluginSnapshot = Schema.Union([
   /** Its code is not loaded. It holds the services that it would provide, and any of `triggers` starts it. */
   Schema.Struct({ ...Common, state: Schema.Literal("dormant"), triggers: Schema.Array(LazyTrigger) }),
   Schema.Struct({ ...Common, state: Schema.Literal("waiting"), missingServiceIds: Strings,
-    /** Its builds keep failing while its providers come and go; see `staleFailureLimit`. */
+    /** Its builds keep failing while its providers come and go; see `limits.staleFailureLimit`. */
     flapping: Schema.optionalKey(Schema.Struct({ discardedFailures: Schema.Natural }))
   }),
   Schema.Struct({ ...Common, state: Schema.Literal("starting"), ...Running,
@@ -151,8 +151,6 @@ export const PluginSnapshot = Schema.Union([
   Schema.Struct({ ...Common, state: Schema.Literal("disabled"), reason: Schema.optionalKey(Schema.Literal("refused-digest")) })
 ])
 export type PluginSnapshot = typeof PluginSnapshot.Type
-/** What `awaitSettled` tells of a plugin: how the snapshot shows it, or that none of that name is installed. */
-export type SettledPlugin = PluginSnapshot | PluginId & { readonly state: "uninstalled" }
 /** It is on its way to another state. A parked stop waits for a call, and a cleanup that runs again shows as `failed`. */
 export const isMoving = (x: PluginSnapshot) => x.state === "starting" || (x.state === "stopping" && !x.parked)
 
@@ -191,7 +189,7 @@ export const CloseReport = Schema.Struct({
   stopped: Schema.Array(PluginId),
   failed: Schema.Array(Schema.Struct({
     ...Id,
-    /** "cleanup": closing it failed or took too long, now or before, and something may have leaked. "drain": it was still in use after the host's `drainTimeout`. */
+    /** "cleanup": closing it failed or took too long, now or before, and something may have leaked. "drain": it was still in use after the host's `timeouts.drain`. */
     cause: Schema.Literals(["cleanup", "drain"]),
     message: Schema.String
   })),
@@ -227,7 +225,9 @@ export const ContractDescriptor = Schema.Struct({
   /** Of `Contract.proposal` alone: its `participants`. */
   proposal: Schema.optionalKey(Schema.Literals(["closed", "open"])),
   /** Of an extension point alone: the versions that a plugin which adds to it may have been built with. */
-  accepts: Schema.optionalKey(Schema.String)
+  accepts: Schema.optionalKey(Schema.String),
+  /** Of the extension point of a service: who extends a method answers for it, so its schemas have to be the same on both sides. */
+  exact: Schema.optionalKey(Schema.Literal(true))
 })
 export type ContractDescriptor = typeof ContractDescriptor.Type
 

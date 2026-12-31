@@ -27,11 +27,3 @@ export interface OptionalService<out S> {
    */
   readonly attempt: <A, E, R>(run: (service: S) => Effect.Effect<A, E, R>, options?: { readonly timeout?: Duration.Input }) => Effect.Effect<Option.Option<A>, E, R>
 }
-export type NamedOptionals = Readonly<Record<string, OptionalService<unknown>>>
-/** `Read`, by way of `Plugin.Optional`; the same caution applies. */
-interface ReadOptional extends Struct.Lambda {
-  <S>(service: OptionalService<S>): S
-  readonly "~lambda.out": this["~lambda.in"] extends OptionalService<infer S> ? S : never
-}
-export type OptionalServicesOf<K extends NamedOptionals> = { [N in keyof K]: Struct.Apply<ReadOptional, K[N]> }
-export const optionalServicesOf = <K extends NamedOptionals>(services: K, get: Get): OptionalServicesOf<K> => Struct.map(services, Struct.lambda<ReadOptional>(({ key }) => get(key)))

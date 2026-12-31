@@ -145,7 +145,7 @@ that is its own, such as a nightly clean-up, wrap that in `asSelf` of
 | a method takes something else | the same, with `read takes other parameters` |
 | a method returns something else, or a member has another type | the comparison of the compiler itself, which ends at the field that differs |
 | `yield* Pay` where `sometimes` says that members may be missing | `"example/shop: make uses example/Pay@2, of which members may be missing: get it with the key that range gives"` |
-| `start` with work that can fail, and no `onFailure` | `"it can fail: say in the options, with onFailure, what happens to the plugin then"` |
+| `background`, `start` or `whenAvailable` with work that can fail, and no `onFailure` | `"it can fail: say in the options, with onFailure, what happens to the plugin then"` |
 | a member of the type `any` | `"example/store: make returns reader with a type that is not known: say its type, or correct the other errors first"` |
 | something in `make` has a type that is wrong or unknown | `"example/store: make has a type that is not known: correct the other errors first"` |
 | two of `requires`, `optional` and `provides` name one service | no message: `install` refuses it, with `InvalidDefinition` |
@@ -205,9 +205,8 @@ export const notifier = Plugin.define({
   id: "example/notifier",
   optional: [Mailer]
 }, () => Effect.gen(function* () {
-  const mailer = yield* Plugin.Optional(Mailer)
   const { whenAvailable } = yield* Plugin.Runtime
-  yield* whenAvailable({ mailer }, ({ mailer }) => Effect.andThen(
+  yield* whenAvailable({ mailer: Mailer }, ({ mailer }) => Effect.andThen(
     Effect.addFinalizer(() => Console.log("mail is off")),
     Effect.flatMap(mailer.send("ada"), (text) => Console.log(`mail is on: ${text}`))
   ))
@@ -217,7 +216,7 @@ export const notifier = Plugin.define({
 `whenAvailable` runs its function each time the service comes, and releases
 what it acquired when the service begins to leave.
 
-For a single call there is `mailer.attempt(...)`. It gives `Option.none()` when the
+For a single call, `yield* Plugin.Optional(Mailer)` gives the way to it, here `mailer`, and `mailer.attempt(...)` makes the call. It gives `Option.none()` when the
 service is not there, still starts, leaves during the call, or takes longer than the `timeout`
 that you give. It fails only as the call itself does. `mailer.use(...)` is the same
 with those cases kept apart, as the errors `LeaseRevoked` and `LeaseTimeout`.
@@ -283,10 +282,10 @@ export const digest = Plugin.define({
 }))
 ```
 
-When the work of `background` fails, the plugin fails. With `onFailure: "restart"` it begins
-again after 1, 2, 4, 8 and 16 seconds, and the next failure is the plugin's; a run that has lasted a minute begins the count anew.
-`schedule` and `resetAfter` say otherwise. With `"ignore"` the failure is only logged. `whenAvailable` takes the same. For `start` you have to say which of the
-three when the work can fail (`"fail-plugin"` is the first): one failed job among many is seldom the end of the plugin. `host.inspect` lists all
+When the work can fail, `onFailure` says what happens to the plugin, and the compiler asks for it: with `"fail-plugin"` it
+fails too, and with `"ignore"` the failure is only logged. With `"restart"` the work begins again after 1, 2, 4, 8 and 16 seconds, and the
+next failure is the plugin's; a run that has lasted a minute begins the count anew. `schedule` and `resetAfter` say otherwise.
+`start` and `whenAvailable` ask for the same. One failed job among many is seldom the end of the plugin. `host.inspect` lists all
 of it. A bare fork has none of this. Do not wrap `background` in
 `Effect.scoped` inside a method: that scope ends with the call, and the work
 with it. The log then says that it was cut short.
@@ -713,7 +712,17 @@ If the plugins come from packages of their own, give `Extensible.make` the
 extension point then has the version of the contract. An extension then says what it was
 written for, with `add(id, extension, { extends: PricesContract })`, and is
 refused with `IncompatibleContract` if a method that it changes has other
-schemas now.
+schemas now. Name these methods in the key too, `Extensible.pointOf(PricesContract, { members: ["priceOf"] })`: the host then
+compares them before anything stops, when the owner is replaced by a newer version.
+
+An extension that must not be missing, such as a tax, is named by the owner: `Extensible.make(Prices, own, { required: ["tax"] })`.
+While it is not there, every call is a defect that says so.
+
+## For which tenant
+
+A service that serves several [tenants](./hosting-guide.md#tenants) asks for whom it is called: `yield* CurrentRealm.get`
+inside the method. That is the realm of the plugin that calls, or the one that the application has called on: "acme" for
+`acme.use(Orders, …)`. Without tenants it is "default". `CurrentPlugin.get` says which plugin calls, and nothing for the application.
 
 ## Adding to a list
 
@@ -727,8 +736,8 @@ How an application installs, configures, replaces and watches plugins is in
 
 ## Testing
 
-Test a plugin in a host of its own, beside small plugins that provide what it
-requires. [Bridger in 5 minutes](./bridger-in-5-minutes.md#4-test-one-plugin)
+Test a plugin in a host of its own, with a `base` that provides what it
+requires; write a small plugin for that only when it has to come and go in the test. [Bridger in 5 minutes](./bridger-in-5-minutes.md#4-test-one-plugin)
 has an example that runs. Under `it.effect` time stands still: move it with
 `TestClock.adjust` when the plugin sleeps, retries or has a timeout.
 

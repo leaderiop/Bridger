@@ -89,8 +89,8 @@ it.effect("7. optional: an older provider counts as absent, and fails no call; a
   yield* host.install(Plugin.fromLayer({
     id: "checkout", requires: [], provides: [], optional: [contract],
     build: Layer.effectDiscard(Effect.gen(function* () {
-      const pay = yield* Plugin.Optional(contract), { whenAvailable } = yield* Plugin.Runtime
-      yield* whenAvailable({ pay }, ({ pay }) => Effect.map(pay.refund(1), (x) => { log.push(x) }))
+      const { whenAvailable } = yield* Plugin.Runtime
+      yield* whenAvailable({ pay: contract }, ({ pay }) => Effect.map(pay.refund(1), (x) => { log.push(x) }))
     }))
   }))
   yield* host.awaitIdle()

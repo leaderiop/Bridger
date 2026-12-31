@@ -28,7 +28,7 @@ describe("BEH-BR-244: dormant", () => {
   it.effect("an installed lazy plugin runs nothing, and holds what it would provide", () => Effect.gen(function* () {
     const a = lazily(service("a", A, []), { manifest: { description: "It does a", contributions: [{ registry: "menu", id: "x" }], activation: [PING, forA] } }), { host } = yield* installed([])
     yield* host.install(a.plugin)
-    yield* host.awaitIdle()
+    yield* host.awaitIdle({ everyRealm: true })
     expect(yield* entry(host, "a")).toEqual({
       id: "a", realm: "default", provides: ["test/A"], requires: [], optional: [], allowChildren: true, mandatoryServiceIds: [], state: "dormant", lazy: { loaded: false }, meta: { version: "1.0.0", description: "It does a" },
       triggers: [forA, { _tag: "OnContribution", registry: "menu", id: "x" }, PING]
@@ -115,7 +115,7 @@ describe("BEH-BR-245: what wakes one", () => {
     expect(yield* host.wake(forA)).toEqual({ triggered: [] })
     expect(yield* host.link.wake(PING, { realm: "shop" })).toEqual({ triggered: [{ id: "a", realm: "shop" }] })
     expect(yield* errorOf(host.link.wake(PING, { realm: "none" }))).toMatchObject({ _tag: "UnknownRealm", id: "none" })
-    yield* host.awaitIdle()
+    yield* host.awaitIdle({ everyRealm: true })
     expect([here.loads, there.loads]).toEqual([1, 1])
     // A service that is not isolated is the same one for every realm.
     yield* host.install(lazily(service("d", D, [])).plugin)
@@ -129,12 +129,12 @@ describe("BEH-BR-245: what wakes one", () => {
     // Both ways that a plugin has: the host that it requires, and the link that a helper reads.
     const waker = (name: string, wake: (host: Host) => Effect.Effect<unknown, unknown>) => Plugin.fromLayer({ id: name, requires: [Bridger.Host], provides: [], build: Layer.effectDiscard(Effect.flatMap(Bridger.Host, wake)) })
     yield* acme.install(waker("by-host", (host) => host.wake(forA)))
-    yield* host.awaitIdle()
+    yield* host.awaitIdle({ everyRealm: true })
     expect([here.loads, there.loads]).toEqual([0, 1])
     yield* acme.remove("a")
     yield* acme.install(there.plugin)
     yield* acme.install(waker("by-link", (host) => host.link.wake(forA)))
-    yield* host.awaitIdle()
+    yield* host.awaitIdle({ everyRealm: true })
     expect([here.loads, there.loads]).toEqual([0, 2])
     yield* acme.remove("a")
     yield* acme.remove("by-host")
@@ -183,9 +183,9 @@ describe("BEH-BR-246: the load", () => {
   }))
   const other = service("a", B, [])
   const cases: ReadonlyArray<readonly [string, NonNullable<Parameters<typeof lazily>[1]>, string]> = [
-    ["fails", { load: () => Effect.fail("secret") }, "load LoadFailed: the load failed"],
-    ["dies", { load: () => Effect.die("secret") }, "load LoadFailed: the load died"],
-    ["throws", { load: () => { throw new Error("secret") } }, "load LoadFailed: the load died"],
+    ["fails", { load: () => Effect.fail("secret") }, "load LoadFailed: the load failed: the log has the reason"],
+    ["dies", { load: () => Effect.die("secret") }, "load LoadFailed: the load died: the log has the reason"],
+    ["throws", { load: () => { throw new Error("secret") } }, "load LoadFailed: the load died: the log has the reason"],
     ["is interrupted", { load: () => Effect.interrupt }, "load LoadFailed: the load was interrupted"],
     ["gives nothing, as a module without such an export does", { load: () => Effect.promise(async () => untyped<{ readonly plugin: Plugin.Any }>({}).plugin) }, "load InvalidDefinition: load gave undefined, not a plugin: is the name of the export right?"],
     ["gives another plugin", { load: (code) => Effect.succeed({ ...code, id: "b" }) }, "load ManifestMismatch: the loaded definition is not what its manifest says: id"],
@@ -204,7 +204,7 @@ describe("BEH-BR-246: the load", () => {
     expect([yield* failed(host), a.loads]).toEqual([expected, 2])
   }))
   it.effect("shares the time of the build", () => Effect.gen(function* () {
-    const { host } = yield* woken({ load: () => Effect.never }, { buildTimeout: "5 seconds" })
+    const { host } = yield* woken({ load: () => Effect.never }, { timeouts: { build: "5 seconds" } })
     yield* pass("5 seconds")
     expect(yield* failed(host)).toBe("load LoadFailed: the load took longer than 5000 ms")
   }))
@@ -338,7 +338,7 @@ describe("BEH-BR-250: what is declared", () => {
     yield* shop.install(a.plugin)
     yield* host.wake({ _tag: "OnService", serviceId: "test/C" })
     yield* host.wake({ _tag: "OnService", serviceId: "test/B" })
-    yield* host.awaitIdle()
+    yield* host.awaitIdle({ everyRealm: true })
     const listed = Effect.map(host.link.declaredContributions("hooks"), (all) => all.map((x) => `${x.owner.realm} ${x.owner.id} ${x.id} ${x.status}`))
     expect(yield* listed).toEqual(["aisle a 1 dormant", "aisle a 2 dormant", "default a 1 dormant", "default a 2 dormant", "default b x load-failed", "default c x waking"])
     expect((yield* host.link.declaredContributions("hooks"))[0]).toEqual({ registry: "hooks", id: "1", role: "veto", target, owner: { id: "a", realm: "aisle" }, status: "dormant" })
@@ -348,7 +348,7 @@ describe("BEH-BR-250: what is declared", () => {
     expect((yield* listed).slice(0, 2)).toEqual(["default a 1 inactive", "default a 2 inactive"])
     yield* host.enable("a")
     yield* host.wake(forA)
-    yield* host.awaitIdle()
+    yield* host.awaitIdle({ everyRealm: true })
     expect(yield* listed).toEqual(["default a 1 active", "default a 2 active", "default b x load-failed", "default c x waking"])
   }))
   it.effect("code that the host runs has its link; other code has none, and `none` declares nothing", () => Effect.gen(function* () {
@@ -452,7 +452,7 @@ describe("BEH-BR-251: the event that wakes a plugin", () => {
     // The rule waits for the service whose build asks.
     yield* host.install(Plugin.fromLayer({ id: "a", requires: [Bridger.Events], provides: [A], build: Layer.effect(A, Effect.flatMap(Bridger.Events, (events) => Effect.as(Effect.provide(Effect.orDie(events.check(May, 1)), layer), "a"))) }))
     yield* host.requireActive(["a", "rule"])
-    expect(lines.join()).toContain("plugin rule sleeps, and does not hear this dispatch of test/may")
+    expect(lines.join()).toContain("plugin rule does not hear this dispatch of test/may")
     expect(yield* Effect.flip(bus.check(May, 1))).toBe("no")
   }))
   const drops: ReadonlyArray<readonly [string, Parameters<typeof lazily>[1], (host: Bridger.Host) => Effect.Effect<unknown, unknown>]> = [

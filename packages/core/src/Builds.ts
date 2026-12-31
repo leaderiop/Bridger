@@ -113,6 +113,19 @@ export const makeBuilds = ({ activationScopes, buildTimeout, cleanup, concurrenc
   /** What its manifest says that it adds, and it has not: such as one for a registry whose name is misspelt, which nobody would hear of. */
   const contributionsMissing = (r: Registration, { contributions }: Activation) =>
     (r.def.manifest?.contributions ?? []).filter((declared) => !Array.from(contributions).some(({ id, registry }) => id === declared.id && registry === declared.registry)).map(({ id, registry }) => ({ registry, id }))
+  /** What the code of a lazy plugin takes part in and its manifest does not say: while the plugin sleeps nobody would know, and a rule of it be passed over. */
+  const undeclaredBy = ({ def }: Registration, { contributions, listeners }: Activation): ReadonlyArray<string> => {
+    if (!Plugin.isLazy(def)) return []
+    const { activation = [], contributions: declared = [] } = def.manifest
+    return [
+      ...[...listeners].filter(({ key }) => key.mode !== "emit" && !activation.some((x) => x._tag === "OnEvent" && x.eventId === key.id)).map(({ key }) => `an OnEvent for ${key.id} in activation`),
+      ...[...contributions].filter(({ id, registry }) => !declared.some((x) => x.id === id && x.registry === registry)).map(({ id, registry }) => `${id} of registry ${registry} in contributions`)
+    ]
+  }
+  const tellUndeclared = (r: Registration, status: Active) => Effect.suspend(() => {
+    const undeclared = [...new Set(undeclaredBy(r, status.running))]
+    return undeclared.length === 0 ? Effect.void : identified(nameOf(r))(Effect.logWarning(`Bridger: the manifest of plugin ${r.def.id} lacks ${undeclared.join(", ")}: while the plugin sleeps it is passed over there`))
+  })
   const watchContributions = (r: Registration, status: Active) => stallWarning === "never" || contributionsMissing(r, status.running).length === 0 ? Effect.void : revisions.report((w) => {
     const missing = r.status === status ? contributionsMissing(r, status.running) : []
     if (missing.length > 0) w.event({ type: "contributions-missing", ...about(r), contributions: missing })
@@ -143,6 +156,7 @@ export const makeBuilds = ({ activationScopes, buildTimeout, cleanup, concurrenc
       // Either came during its build, or while a stop ran that was then aborted.
       if (signal) return w.after(revisions.locked((under) => breakDown(under, r, running, () => signal)))
       w.after(watchContributions(r, status))
+      w.after(tellUndeclared(r, status))
       w.after(watchInterceptions(r, status))
       w.after(refused === undefined ? checkingHealth(r, status) : revisions.locked((under) => endRefused(under, r, running, refused)))
     }

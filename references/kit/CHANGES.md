@@ -23,6 +23,8 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `kit/README.md`
 
+- 0.18 (2026-12-29): CCR-KT-016 registered (CCR-KT-016)
+- 0.17 (2026-12-28): CCR-KT-015 registered (Effect UI only, browser and native) (CCR-KT-015)
 - 0.16 (2026-12-28): CCR-KT-014 registered (coupling answer to core CCR-BR-047) (CCR-KT-014)
 - 0.15 (2026-12-01): Register row CCR-KT-013 (the UI adapter targets Effect UI; ADR-KT-006; appendix C 0.3) (CCR-KT-013)
 - 0.14 (2026-11-11): Register row CCR-KT-012 (round 9 findings of the specification audit of 2026-11-11: L5, PL7, PL9; `UnknownKillSwitchRun` catalog row for L2) (SPEC-AUDIT-09) (CCR-KT-012)
@@ -66,6 +68,7 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `kit/behaviors/07-error-catalog.md`
 
+- 0.44 (2026-12-29): `WouldDeadlock`: also from `awaitActive` (CCR-KT-023)
 - 0.43 (2026-12-29): `OperationRejected`: also for another configuration (CCR-KT-022)
 - 0.42 (2026-12-29): `ConfigFingerprintFailed`: who raises it (CCR-KT-021)
 - 0.41 (2026-12-29): `UnknownRealm`: who raises it (CCR-KT-020)

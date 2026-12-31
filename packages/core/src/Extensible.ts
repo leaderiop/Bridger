@@ -1,6 +1,6 @@
 // One service that other plugins extend, because its owner lets them (references/core BEH-BR-168; ADR-BR-056).
 import { Cause, Context, Duration, Effect, Exit, Option, type Scope, Stream } from "effect"
-import { extensionMismatch, pointed, providedBy, referenceProblem, type Contract, type ContractClaim, type Members } from "./Contract.js"
+import { extended, extensionMismatch, providedBy, referenceProblem, type Contract, type ContractClaim, type Members } from "./Contract.js"
 import * as ContributionRegistry from "./ContributionRegistry.js"
 import { IncompatibleContract, type DuplicateContribution } from "./Errors.js"
 import { extendableOf, isService, runningAs, viewOf, type AnyStream, type Method, type Work } from "./internal/members.js"
@@ -11,7 +11,7 @@ import { messagesOf } from "./Lifecycle.js"
 import { ActivePlugin, nameOf } from "./Registration.js"
 import { identified } from "./Telemetry.js"
 import { isPositiveFinite } from "./internal/duration.js"
-import { nested } from "./internal/nested.js"
+import { isEndless, nested } from "./internal/nested.js"
 import { ownTime } from "./internal/ownTime.js"
 import type { Runs } from "./internal/work.js"
 
@@ -58,6 +58,8 @@ export interface ExtensibleOptions extends ContributionRegistry.RegistryOptions 
    * After that it is interrupted, and the call ends with a defect that names it. Default: no limit, so that one that hangs holds up its callers.
    */
   readonly stepTimeout?: Duration.Input
+  /** The ids of the extensions that the service must not go without, such as a tax or a limit. While one of them is not there, every call is a defect that names it. */
+  readonly required?: ReadonlyArray<string>
 }
 
 type Extending = Pick<ContributionRegistry.RegistryEntry<unknown>, "id" | "owner">
@@ -68,17 +70,22 @@ const nameOfPoint = (key: Context.Key<unknown, unknown>): string => {
   const contract = providedBy(key)
   return contract ? `${contract.name}/extensions@${contract.version.split(".", 1)[0]}` : `${key.key}/extensions`
 }
+interface ExtendedMembers<S> {
+  /** Those that the plugin extends. Their schemas have to be the same as the owner's. Default: all. */
+  readonly members?: ReadonlyArray<keyof Extension<S> & string>
+}
 /** The identifier of the extension point of the service `Self`. */
 type ExtensionsOf<Self> = ContributionRegistry.PointId<readonly ["extensions", Self]>
 /**
  * The key for the extension point of a service: its owner, or the application with `opening`, provides the `registry` under it, and whoever extends the service requires it. It follows
- * from the key of the service, so an extension works in every application that has opened that. With a contract it has the version of that, and both sides are compared when either is installed or replaced.
+ * from the key of the service, so an extension works in every application that has opened that. With a contract it has the version of that, and both sides are compared when either is installed or replaced:
+ * a plugin that extends says in `members` what, so that a change of another member is no reason to refuse it.
  */
-export function pointOf<Self, S, M extends Members>(contract: Contract<Self, S, M>): Contract<ExtensionsOf<Self>, ContractExtensions<S>> & Addressed<Extension<S>, Declaring>
+export function pointOf<Self, S, M extends Members>(contract: Contract<Self, S, M>, options?: ExtendedMembers<S>): Contract<ExtensionsOf<Self>, ContractExtensions<S>> & Addressed<Extension<S>, Declaring>
 export function pointOf<I, S>(key: Context.Key<I, S>): Context.Key<ExtensionsOf<I>, Extensions<S>> & Addressed<Extension<S>, Declaring>
-export function pointOf<I, S>(key: Context.Key<I, S>): Context.Key<ExtensionsOf<I>, Extensions<S> | ContractExtensions<S>> & Addressed<Extension<S>, Declaring> {
-  const id = nameOfPoint(key), contract = providedBy(key)
-  const own = contract ? pointed<ExtensionsOf<I>, ContractExtensions<S>, Members>(id, contract.version, Object.fromEntries(contract.methods.map((name) => [name, { local: true } as const])))
+export function pointOf<I, S>(key: Context.Key<I, S> | Contract<I, S>, { members }: ExtendedMembers<S> = {}): Context.Key<ExtensionsOf<I>, Extensions<S> | ContractExtensions<S>> & Addressed<Extension<S>, Declaring> {
+  const id = nameOfPoint(key)
+  const own = "methods" in key ? extended<ExtensionsOf<I>, ContractExtensions<S>>(id, key, members ?? key.descriptor.methods)
     : Context.Service<ExtensionsOf<I>, Extensions<S>>(id)
   // A key is an effect that needs itself, and the check does not see that `Self` is the same while it is generic.
   // @effect-diagnostics-next-line missingEffectContext:off
@@ -90,7 +97,7 @@ interface Opened<S> {
   /** The service with all that extends it. */
   readonly extend: (inner: S) => S
 }
-const opened = <I, S>(key: Context.Key<I, S>, { stepTimeout, ...options }: ExtensibleOptions): Effect.Effect<Opened<S>, never, Scope.Scope> => Effect.gen(function* () {
+const opened = <I, S>(key: Context.Key<I, S>, { required = [], stepTimeout, ...options }: ExtensibleOptions): Effect.Effect<Opened<S>, never, Scope.Scope> => Effect.gen(function* () {
   const { name = key.key } = options, contract = providedBy(key), wrong = referenceProblem(key, "provides")
   /** What can be extended, once that is known: a service without a contract has to be there for that. */
   let members: ReadonlySet<string> | undefined = contract && new Set(contract.methods)
@@ -116,16 +123,21 @@ const opened = <I, S>(key: Context.Key<I, S>, { stepTimeout, ...options }: Exten
       told.add(entry)
       yield* Effect.logWarning(`Bridger: ${notAMember(entry.id, unknown)}`)
     }
+    const missing = required.filter((id) => !entries.some((entry) => entry.id === id))
+    if (missing.length > 0) throw new Error(`extensible ${name}: ${member} needs the extension ${missing.join(", ")}, which is not there`)
     return entries.filter(({ value }) => stepOf(value, member) !== undefined)
   })
   /** The caller gets a defect of an extension as if it were one of the service: the log says whose it is. */
+  /** A call without an end is told of once, and not at each level of it. */
+  const toldOf = new WeakSet<object>()
   const watched = ({ id, owner }: Extending, member: string) => {
     const passedOn = new Set<unknown>(), defectsOf = (cause: Cause.Cause<unknown>) => cause.reasons.filter(Cause.isDieReason)
     return {
       /** For what comes out of `next`: that is not its own. */
       ofNext: (cause: Cause.Cause<unknown>) => Effect.sync(() => { for (const { defect } of defectsOf(cause)) passedOn.add(defect) }),
       ofStep: (cause: Cause.Cause<unknown>) => Effect.suspend(() => {
-        const own = defectsOf(cause).filter(({ defect }) => !passedOn.has(defect))
+        const own = defectsOf(cause).filter(({ defect }) => !passedOn.has(defect) && !(isEndless(defect) && toldOf.has(defect)))
+        for (const { defect } of own) if (isEndless(defect)) toldOf.add(defect)
         if (own.length === 0) return Effect.void
         const log = Effect.logWarning(`Bridger: extension ${id} of ${name}${owner ? `, from plugin ${owner.id},` : ""} failed in ${member}: ${messagesOf(Exit.failCause(Cause.fromReasons(own))).join("; ")}`, cause)
         return owner ? identified(owner)(log) : log

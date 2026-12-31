@@ -25,7 +25,7 @@ describe("BEH-BR-264: what the policy is asked", () => {
       contributions: [{ registry: "menu", id: "x" }], activation: [{ _tag: "OnEvent", eventId: "t/ping" }, { _tag: "OnService", serviceId: "test/B" }], listens: ["t/ask", "t/ping"], emits: ["t/try"], mounts: ["kid"]
     })
     yield* host.install(open(runtimes, "app", said))
-    yield* host.awaitIdle()
+    yield* host.awaitIdle({ everyRealm: true })
     const events = yield* busOf(host), { asSelf, install, principal } = the(runtimes[0]), scope = yield* Effect.scope
     yield* events.on(PING, () => Effect.void)
     yield* events.on(PING, () => Effect.void)
@@ -137,7 +137,7 @@ describe("BEH-BR-265: what can be seen of it", () => {
     expect(controls).toMatchObject({ wired: { accessPolicy: true }, mandatory: [{ serviceIds: ["test/A", "test/B"], unprovided: ["test/A", "test/B"] }, { realm: "r", serviceIds: ["test/B"], unprovided: ["test/B"] }] })
     expect(yield* Schema.encodeEffect(HostControlsData)(controls)).toMatchObject({ mandatory: [{ serviceIds: ["test/A", "test/B"], unprovided: ["test/A", "test/B"] }, { realm: "r", serviceIds: ["test/B"], unprovided: ["test/B"] }] })
     yield* host.install({ ...open(runtimes), build: Layer.effectDiscard(Effect.andThen(registry.add("x", "v"), bare.add("y", "v"))) })
-    yield* host.awaitIdle()
+    yield* host.awaitIdle({ everyRealm: true })
     expect((yield* host.inspect("app")).contributions).toEqual([{ registry: "menu", id: "x", policed: true }, { registry: "bare", id: "y", policed: false }])
   }))
 })
@@ -166,7 +166,7 @@ describe("BEH-BR-269: `ask`, for the bus of a companion", () => {
   it.effect("asks the same policy, and gives the answer back", () => Effect.gen(function* () {
     const { made: { host }, requests, wired } = yield* policed(({ kind }) => kind === "emit" ? { deny: "no" } : "allow", installed([])), runtimes: Array<Plugin.RuntimeShape> = [], { layer, lines } = logged()
     yield* host.install(open(runtimes, "app", manifest("app", { emits: ["far"] })))
-    yield* host.awaitIdle()
+    yield* host.awaitIdle({ everyRealm: true })
     const { asSelf, principal } = the(runtimes[0]), kept = yield* asSelf(CurrentPlugin.require), origin = "node#1"
     const ask = (...given: Parameters<typeof AccessPolicy.ask>) => AccessPolicy.ask(...given).pipe(Effect.provideContext(wired), Effect.provide(layer))
     expect([yield* ask(publish), yield* asSelf(ask(publish)), yield* ask({ kind: "listen", event: "far", style: "delivery", origin }, { principal: kept })]).toEqual([{ deny: "no" }, { deny: "no" }, "allow"])
@@ -186,7 +186,7 @@ describe("BEH-BR-269: `ask`, for the bus of a companion", () => {
 it.effect("BEH-BR-265: a mandatory interception of a service that nobody provides is told once, and shown until somebody does", () => Effect.gen(function* () {
   const { layer, lines } = logged(), around = (key: Context.Key<unknown, string>) => Interception.mandatory({ key, wrap: (x) => x })
   yield* Effect.gen(function* () {
-    const { host } = yield* closable({ mandatoryInterceptions: [around(A), around(B)], stallWarning: "30 seconds" })
+    const { host } = yield* closable({ mandatoryInterceptions: [around(A), around(B)], limits: { stallWarning: "30 seconds" } })
     const acme = yield* host.defineRealm("acme", { isolate: [A], mandatoryInterceptions: [around(A)] })
     // It need not run: what counts is that it is installed.
     yield* host.install(service("b", B, []), { disabled: true })
