@@ -2,7 +2,6 @@
 import { Cause, Deferred, type Duration, Effect, Equal, Exit, Option, Result, SubscriptionRef } from "effect"
 import { makeAftermaths, type Aftermath } from "./Aftermath.js"
 import type { Origin } from "./Attribution.js"
-import { heldHere } from "./CodeContext.js"
 import { ownOf } from "./Configuration.js"
 import { ENTRY, idOf, type DesiredPlugin } from "./Desired.js"
 import { ActivationFailed, ApplyRolledBack, ChangedSinceApply, Conflict, InvalidDefinition, ListNotApplied, NotActive, NotOwned, OperationRejected, PartialApply, PolicyMismatch, RemovalHeldBack, UnknownRealm, HostClosed, type AuditUnavailable, type ConfigInvalid, type DefinitionError, type OperationError, type RealmRetiring, type ReasonRequired, type ReplaceRolledBack, type Superseded, type Unattributed, WouldDeadlock } from "./Errors.js"
@@ -23,8 +22,9 @@ import { done, type Ask, type ListCall, type Oversight } from "./Oversight.js"
 import * as Plugin from "./Plugin.js"
 import { policyWithin, UNBOUND, type Policy } from "./Policy.js"
 import { admitting, isOpen, keyOf, type Realm } from "./Realm.js"
+import { callerIn } from "./Reentrancy.js"
 import { configOf, isSameConfig, nameOf, OFF, pendingOf, turnedOffBy, type Own, type Registration } from "./Registration.js"
-import { checkAgain, checkInstall, childrenOf, closesAfter, find, inactiveOf, isClosing, isRequiredBy, type Defined, type Registry } from "./Resolver.js"
+import { checkAgain, checkInstall, childrenOf, find, inactiveOf, isClosing, isRequiredBy, type Defined, type Registry } from "./Resolver.js"
 import type { Revisions } from "./Revisions.js"
 import type { Settling } from "./Settling.js"
 import type { PluginId } from "./Snapshot.js"
@@ -473,13 +473,10 @@ export const makeReconcile = ({ between, byList, fits, install, operate, refusal
     return refused
   })
   /** The first plugin that the list would stop, and that cannot close before the caller lets go of what it holds: nothing is begun then. */
-  const heldAgainst = ({ steps }: Diff) => Effect.flatMap(heldHere, (held) => between(() => Effect.sync(() => {
-    const isHeld = closesAfter(registry, held)
-    return steps.find(({ actions, target }) => {
-      const r = find(registry, target)
-      return r !== undefined && actions.some(isStop) && isHeld(r)
-    })?.target
-  })))
+  const heldAgainst = ({ steps }: Diff) => Effect.flatMap(callerIn(registry), (caller) => between(() => Effect.sync(() => steps.find(({ actions, target }) => {
+    const r = find(registry, target)
+    return r !== undefined && actions.some(isStop) && caller.holdsUp("stop")(r)
+  })?.target)))
   /** All of it, or as it was before (BEH-BR-322 to 326). */
   const applyWhole = Effect.fnUntraced(function* (list: ListCall, found: Diff, domain: Domain, limits: StopOptions, watched: ReadonlyArray<PluginId>, timeout: Duration.Input | undefined) {
     const wrong = [...found.rejected, ...refusedStarts(found, domain.realm)]

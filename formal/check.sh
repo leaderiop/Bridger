@@ -80,6 +80,11 @@ if has smaller; then
     mutant no-limit retire-closing.cfg; tlc no-limit "$out/no-limit.cfg" 1
   ) &
   (
+    module=OwnWait; tlc own-wait own-wait.cfg 1 -coverage 1; tlc own-wait-four own-wait-four.cfg 1
+    for m in stop-asks-closes stop-asks-removal stop-asks-rest removal-asks-closes removal-asks-stop removal-asks-rest rest-asks-closes rest-asks-stop rest-asks-removal steps-only no-cleanup no-clearing stale drain-as-close; do mutant "$m" own-wait.cfg; tlc "$m" "$out/$m.cfg" 1; done
+    mutant no-end own-wait-four.cfg; tlc no-end "$out/no-end.cfg" 1
+  ) &
+  (
     module=PortCall; tlc port-call port-call.cfg 1 -coverage 1
     for m in late-counts defect-passes hasty stale-yes; do mutant "$m" port-call.cfg; tlc "$m" "$out/$m.cfg" 1; done
     # Each asked alone, as TLC does not name the one that fails.
@@ -126,10 +131,10 @@ if has stop-protocol; then
   breaks patient-revoke "Temporal properties were violated"
 fi
 if has smaller; then
-  for case in turns turns-two turns-limited build-work retire retire-closing port-call member-call member-again late-plugins late-realms aftermath aftermath-held; do passes "$case"; done
+  for case in turns turns-two turns-limited build-work retire retire-closing port-call member-call member-again late-plugins late-realms aftermath aftermath-held own-wait own-wait-four; do passes "$case"; done
   never="$(comm -12 <(idle turns-two) <(idle turns-limited))"
   [ -z "$never" ] || bad turns-two "actions that never happen: $never"
-  for case in build-work retire port-call member-call late-plugins late-realms aftermath; do [ -z "$(idle "$case")" ] || bad "$case" "actions that never happen: $(idle "$case")"; done
+  for case in build-work retire port-call member-call late-plugins late-realms aftermath own-wait; do [ -z "$(idle "$case")" ] || bad "$case" "actions that never happen: $(idle "$case")"; done
   breaks blind-queue "Temporal properties were violated"
   breaks no-refusal "Temporal properties were violated"
   breaks no-look-ahead "Invariant WholeSeesItself is violated"
@@ -182,6 +187,8 @@ if has smaller; then
   breaks no-revival "Action property UndoneRunsAgain is violated"
   breaks stops-at-stuck "Action property ToldAtRest is violated"
   breaks waits-for-caller "Temporal properties were violated"
+  for m in stop-asks-closes stop-asks-removal stop-asks-rest removal-asks-closes removal-asks-stop removal-asks-rest rest-asks-closes rest-asks-stop rest-asks-removal steps-only no-cleanup no-clearing no-end; do breaks "$m" "Invariant Sound is violated"; done
+  for m in stale drain-as-close; do breaks "$m" "Invariant Precise is violated"; done
 fi
 echo "formal: $fail failure(s)"
 exit $((fail > 0))

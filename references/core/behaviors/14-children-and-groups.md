@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-BEH-14                                               |
-> | Revision       | 0.37                                                         |
+> | Revision       | 0.38                                                         |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.37 (2026-12-31): `mount` of `Plugin.Runtime` (CCR-BR-172)<br>0.36 (2026-12-31): BEH-BR-121: a mount does not wait for the child (CCR-BR-171)<br>0.35 (2026-12-30): BEH-BR-121: `ChildInstallError` (CCR-BR-154)<br>0.34 (2026-12-30): BEH-BR-127: a wait for a group names every member that does not run (CCR-BR-146)<br>0.33 (2026-12-30): BEH-BR-127: a group has `meta` (CCR-BR-145)<br>0.32 (2026-12-30): BEH-BR-127, 128: a member whose configuration does not fit is not mounted (CCR-BR-144)<br>0.31 (2026-12-29): `interceptions`, `mandatoryInterceptions`, `interceptionCatalog`, `mandatoryInterceptionIds` (CCR-BR-136)<br>0.30 (2026-12-29): BEH-BR-127: a group takes an entry for each member, with what a mount takes, and does not wait for one that is disabled (CCR-BR-123)<br>0.29 (2026-12-29): BEH-BR-121, 125: children are removed only once their parent's stop is final, and come back with a parent whose stop is undone; a stop that only drains for another plugin is taken along at once; a failed build waits for its children to close; `onDrainTimeout` in place of `force` (CCR-BR-109)<br>0.28 (2026-12-29): BEH-BR-121: `pending` when the parent stops for a refused digest; `ChildNotAllowed`, mandatory interceptions and the `RefusalList` exist (CCR-BR-107)<br>0.27 (2026-12-29): A lazy child is refused (CCR-BR-106)<br>0.26 (2026-12-29): BEH-BR-124: a build that waits for a plugin that waits for it is refused; any `awaitActive` gives the place back (CCR-BR-101)<br>0.25 (2026-12-29): Source: `Children.ts` (CCR-BR-096)<br>0.24 (2026-12-29): BEH-BR-121: `realm` is an option of a mount alone (CCR-BR-086)<br>0.23 (2026-12-29): BEH-BR-121 and 126: `unmount` belongs to the handle of the child (CCR-BR-078)<br>0.22 (2026-12-29): the `config` of a child has the type of its schema (CCR-BR-076)<br>0.21 (2026-12-28): Source: `Places.ts` and `Registration.ts` (CCR-BR-070)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-14) |
+> | Change History | 0.38 (2026-12-31): BEH-BR-121, 126: the parent's drain counts; Source: `Reentrancy.ts` (CCR-BR-183)<br>0.37 (2026-12-31): `mount` of `Plugin.Runtime` (CCR-BR-172)<br>0.36 (2026-12-31): BEH-BR-121: a mount does not wait for the child (CCR-BR-171)<br>0.35 (2026-12-30): BEH-BR-121: `ChildInstallError` (CCR-BR-154)<br>0.34 (2026-12-30): BEH-BR-127: a wait for a group names every member that does not run (CCR-BR-146)<br>0.33 (2026-12-30): BEH-BR-127: a group has `meta` (CCR-BR-145)<br>0.32 (2026-12-30): BEH-BR-127, 128: a member whose configuration does not fit is not mounted (CCR-BR-144)<br>0.31 (2026-12-29): `interceptions`, `mandatoryInterceptions`, `interceptionCatalog`, `mandatoryInterceptionIds` (CCR-BR-136)<br>0.30 (2026-12-29): BEH-BR-127: a group takes an entry for each member, with what a mount takes, and does not wait for one that is disabled (CCR-BR-123)<br>0.29 (2026-12-29): BEH-BR-121, 125: children are removed only once their parent's stop is final, and come back with a parent whose stop is undone; a stop that only drains for another plugin is taken along at once; a failed build waits for its children to close; `onDrainTimeout` in place of `force` (CCR-BR-109)<br>0.28 (2026-12-29): BEH-BR-121: `pending` when the parent stops for a refused digest; `ChildNotAllowed`, mandatory interceptions and the `RefusalList` exist (CCR-BR-107)<br>0.27 (2026-12-29): A lazy child is refused (CCR-BR-106)<br>0.26 (2026-12-29): BEH-BR-124: a build that waits for a plugin that waits for it is refused; any `awaitActive` gives the place back (CCR-BR-101)<br>0.25 (2026-12-29): Source: `Children.ts` (CCR-BR-096)<br>0.24 (2026-12-29): BEH-BR-121: `realm` is an option of a mount alone (CCR-BR-086)<br>0.23 (2026-12-29): BEH-BR-121 and 126: `unmount` belongs to the handle of the child (CCR-BR-078)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-14) |
 
 ---
 
@@ -28,7 +28,8 @@ uses all eight.
 
 Source: `packages/core/src/Children.ts` for mounting and removal,
 `packages/core/src/Places.ts` for the places of builds, `packages/core/src/Resolver.ts`
-for the cycle check, `packages/core/src/Registration.ts` for when an activation is
+for the cycle check, `packages/core/src/Reentrancy.ts` for whether a removal would wait for whoever
+asks for it, `packages/core/src/Registration.ts` for when an activation is
 over, `packages/core/src/Plugin.ts` for `Plugin.group`,
 and `packages/core/src/Handle.ts` for the handle. Not implemented, as what
 they concern does not exist: handoffs (34).
@@ -529,6 +530,12 @@ drained, so parent and children always come back together.
 REQUIREMENT: `Plugin.Runtime.mount` MUST end once the child is registered, and MUST NOT wait for its build: a child
              may need what its parent provides, which is there only after the parent's own build. Whether it runs is told by
              `requireActive` of its handle (CCR-BR-171).
+```
+
+```
+REQUIREMENT: While the parent's stop drains, a held lease that this stop waits for MUST count as one in
+             the child's removal set, here and for BEH-BR-126: the child goes only once the parent's
+             stop is final (09 — Leases, BEH-BR-088; CCR-BR-183).
 ```
 
 ## BEH-BR-122: A child is an ordinary plugin with a prefixed identity

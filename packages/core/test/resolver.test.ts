@@ -4,10 +4,14 @@ import { Effect, HashSet, Option } from "effect"
 import { snapshotOf } from "../src/Observation.js"
 import { realmOf } from "../src/Realm.js"
 import { become, pendingOf, runOf, type Lease, type Registration } from "../src/Registration.js"
-import { available, dependentsOf, fateOf, goingWith, heldUpBy, isRequiredBy, lossOf, missing, returnsWith, closesAfter, stopEndsAfter } from "../src/Resolver.js"
+import type { PluginId } from "../src/Snapshot.js"
+import { available, dependentsOf, fateOf, goingWith, heldUpBy, isRequiredBy, lossOf, missing, returnsWith, type Registry } from "../src/Resolver.js"
+import { callerHolding } from "../src/Reentrancy.js"
 import { A, B, C, D, id, the } from "./support.js"
 import { ask, drive, elsewhere, everywhere, flight, origin, stop, stopForGood, unlimited, unlocked, world } from "./world.js"
 
+const asking = (wait: "removal" | "stop") => (registry: Registry, held: HashSet.HashSet<PluginId>) => callerHolding(registry, Array.from(held, (plugin) => ({ plugin, isOver: () => false }))).holdsUp(wait)
+const closesAfter = asking("removal"), stopEndsAfter = asking("stop")
 const names = (rs: Iterable<Registration>) => Array.from(rs, ({ def }) => def.id)
 const diamond = () => {
   const { add, registry } = world()

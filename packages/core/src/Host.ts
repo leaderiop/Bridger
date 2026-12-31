@@ -42,9 +42,9 @@ import { makeOperations, type Operations } from "./Operations.js"
 import { DONE, done, makeOversight, NOOP, type Ask } from "./Oversight.js"
 import type { Given } from "./Legality.js"
 import { awaitWithin } from "./Lifecycle.js"
-import { CurrentTransition, heldHere } from "./CodeContext.js"
+import { CurrentTransition } from "./CodeContext.js"
 import type { DesiredPlugin } from "./Desired.js"
-import { inactiveAmong, inspectionOf, isAsListed, isComingBack, isIn, isHeldUp, isUnsettled, listensTo, owesRule, snapshotOf, standingOf, withMembers, withThoseAfter, type Named } from "./Observation.js"
+import { inactiveAmong, inspectionOf, isAsListed, isComingBack, isIn, isUnsettled, listensTo, owesRule, snapshotOf, standingOf, withMembers, withThoseAfter, type Named } from "./Observation.js"
 import * as Plugin from "./Plugin.js"
 import { makeRuntime } from "./PluginRuntime.js"
 import { defaultRealm, hears, isDefined, REALM, realmNamed, standing, whenOpen, type Realm, type RealmOptions } from "./Realm.js"
@@ -53,6 +53,7 @@ import { failingFor, makeReconcile, RECONCILE, type OnListFailure, type Reconcil
 import { policyWithin, UNBOUND } from "./Policy.js"
 import type { Wired } from "./Port.js"
 import { callingRealm, callingOwner } from "./Principal.js"
+import { callerIn, type Caller } from "./Reentrancy.js"
 import { ActivePlugin, nameOf, type Outcome, type Own, type Owner, type Registration } from "./Registration.js"
 import { refusalOf, type RefusalListShape } from "./RefusalList.js"
 import { absentProvider, available, checkInstall, find, inactiveOf, isClosing, isInstalled, type BaseServices, type Life, type Registry, resolve, unprovidedIn, untilLimit, withService } from "./Resolver.js"
@@ -399,16 +400,16 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
     const isBack = isComingBack(registry), sleeping = listenersToCome(registry, eventId, realm)
     const toCome = [...sleeping, ...Array.from(plugins.values()).filter((r) => (r.asked?.has(eventId) || listensTo(r, eventId)) && !sleeping.includes(r) && hears(r.realm.id, realm) && isBack(r))]
     if (toCome.length === 0) return Effect.void
-    const passedOver = Effect.flatMap(heldHere, (held) => Effect.forEach(toCome.filter((r) => isInstalled(registry, r) && isHeldUp(registry, held)(r)), (r) =>
+    const passedOver = Effect.flatMap(callerIn(registry), (caller) => Effect.forEach(toCome.filter((r) => isInstalled(registry, r) && caller.holdsUp("rest")(r)), (r) =>
       Effect.logWarning(`Bridger: plugin ${r.def.id} does not hear this dispatch of ${eventId}: it can start only once the caller has ended`).pipe(identified(nameOf(r))), { discard: true }))
     return Effect.catchTag(Effect.andThen(broughtUp(toCome, () => [{ _tag: "OnEvent", eventId }]), passedOver), "HostClosed", () => Effect.void)
   })
 
-  const activeOnceSettled = (named: ReadonlyArray<Named>, { dependents = false, timeout }: ActiveOptions) => Effect.flatMap(heldHere, (held) => {
+  const activeOnceSettled = (named: ReadonlyArray<Named>, { dependents = false, timeout }: ActiveOptions) => Effect.flatMap(callerIn(registry), (caller) => {
     /** One that nobody asked for and that waits for the caller is not waited for: only what was asked for can be refused for that. */
     const awaited = () => {
       const own = new Set(named.flatMap(({ find }) => { const r = find(); return r ? withMembers(registry, r) : [] }))
-      return withThoseAfter(registry, named).filter((r) => dependents || own.has(r) || !isHeldUp(registry, held)(r))
+      return withThoseAfter(registry, named).filter((r) => dependents || own.has(r) || !caller.holdsUp("rest")(r))
     }
     return Effect.flatMap(settling.rest(awaited, Effect.sync(() => inactiveAmong(registry, named, dependents)), { timeout }), (rest): Effect.Effect<void, NotActive | WouldDeadlock> => {
       switch (rest.waited) {
@@ -469,22 +470,22 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
   const lendingHere = <A, E>(wait: Effect.Effect<A, E>): Effect.Effect<A, E> => Effect.flatMap(Effect.zipWith(CurrentTransition, ActivePlugin, (step, owner) => Option.isSome(step) ? owner : Option.none()), Option.match({
     onNone: () => wait, onSome: (owner) => builds.lend(owner)(wait)
   }))
-  /** For a call that found no provider: what is to come of waiting. `held`: what the caller keeps from ending. */
-  const prospectOf = (realm: Realm, serviceId: string, held: HashSet.HashSet<PluginId>): "there" | "coming" | "nobody brings it" => {
+  /** For a call that found no provider: what is to come of waiting. */
+  const prospectOf = (realm: Realm, serviceId: string, caller: Caller): "there" | "coming" | "nobody brings it" => {
     // The next try says that the host closes, or that the realm has gone.
     if (isClosing(registry) || !isDefined(registry, realm) || resolve(registry, realm, serviceId)) return "there"
     const provider = absentProvider(registry, realm, serviceId)
     // One of another id may be on its way in, as in the middle of a list.
     if (!provider) return "coming"
-    return isUnsettled(registry)(provider) && !isHeldUp(registry, held)(provider) ? "coming" : "nobody brings it"
+    return isUnsettled(registry)(provider) && !caller.holdsUp("rest")(provider) ? "coming" : "nobody brings it"
   }
   /** Makes `call` again when the service that it lacks has come, for as long as `waitFor` says. `call` tells when it has its services: what its work fails with later is its answer. */
   const patiently = <A, F, R, G, S>(realm: Effect.Effect<Realm, G, S>, waitFor: Duration.Input | undefined, call: (granted: () => void) => Effect.Effect<A, F, R>): Effect.Effect<A, F | G, R | S> => {
     if (waitFor === undefined) return call(() => {})
     return Effect.gen(function* () {
-      const here = yield* realm, held = yield* heldHere, limit = yield* withinDeadline(yield* Annotation.current, waitFor), start = yield* Clock.currentTimeMillis
+      const here = yield* realm, caller = yield* callerIn(registry), limit = yield* withinDeadline(yield* Annotation.current, waitFor), start = yield* Clock.currentTimeMillis
       const hasCome = (serviceId: string) => Effect.flatMap(Clock.currentTimeMillis, (now) => {
-        const left = limit === "past" ? 0 : start + limit - now, prospect = () => prospectOf(here, serviceId, held)
+        const left = limit === "past" ? 0 : start + limit - now, prospect = () => prospectOf(here, serviceId, caller)
         const decided = lendingHere(changes.pipe(Stream.map(prospect), Stream.filter((x) => x !== "coming"), Stream.runHead))
         return left <= 0 ? Effect.succeed(false) : Effect.map(Effect.timeoutOption(decided, left), (end) => Option.getOrUndefined(Option.flatten(end)) === "there")
       })
@@ -566,8 +567,8 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
     return { ...(realm && { realm: realm.id }), serviceIds, unprovided: unprovidedIn(registry, serviceIds, realm) }
   }
 
-  /** It is not refused, as nothing may keep a host from closing (ADR-BR-016). */
-  const warnOfOwnHold = Effect.flatMap(heldHere, (held) => HashSet.isEmpty(held) ? Effect.void
+  /** It is not refused, as nothing may keep a host from closing (ADR-BR-016), but for a build or a finalizer: that does not wait. */
+  const warnOfOwnHold = Effect.flatMap(Effect.zipWith(CurrentTransition, HeldPlugins, (step, holds) => stillHeld(Option.isSome(step) ? [] : holds)), (held) => HashSet.isEmpty(held) ? Effect.void
     : Effect.logWarning(`Bridger: shutdown is called by code that itself uses ${Array.from(held, ({ id }) => `plugin ${id}`).join(", ")}: it waits for that until its limit, and then interrupts it`))
   /** What does not depend on a realm. */
   const everywhere: Omit<Host, keyof RealmOperations<never> | "awaitIdle"> = {

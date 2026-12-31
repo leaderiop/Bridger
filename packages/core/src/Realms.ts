@@ -1,7 +1,6 @@
 // The life of a realm: how it is defined, and how it is taken apart with its plugins (references/core BEH-BR-145 and 335). `Realm` says how one stands, and nobody else changes that.
 import { Effect } from "effect"
 import type { OperationOptions } from "./Attribution.js"
-import { heldHere } from "./CodeContext.js"
 import { HostClosed, InvalidRealm, RealmInUse, RealmMismatch, WouldDeadlock, type RealmRetiring, type Refusal, type UnknownRealm } from "./Errors.js"
 import { Events } from "./EventBus.js"
 import type { PluginHandle } from "./PluginHandle.js"
@@ -11,8 +10,9 @@ import { only } from "./internal/only.js"
 import { done, type Oversight } from "./Oversight.js"
 import { differingIn, HOST_SERVICE, realmOf, standing, whenOpen, type Realm, type RealmOptions } from "./Realm.js"
 import { dependentsFirst, isOfList, wrongWith } from "./Reconcile.js"
+import { callerIn } from "./Reentrancy.js"
 import { nameOf, type Outcome, type Registration } from "./Registration.js"
-import { closesAfter, isClosing, type Registry } from "./Resolver.js"
+import { isClosing, type Registry } from "./Resolver.js"
 import type { Revisions } from "./Revisions.js"
 import { DEFAULT } from "./Snapshot.js"
 
@@ -67,10 +67,10 @@ export const makeRealms = ({ byCaller, onDefined, registry, remove, revisions }:
       // Also of one that somebody else has removed by now. That is not left in the end, so nobody hears of it.
       const removes = (r: Registration) => Effect.map(wrongWith(remove(r, options)), (reason) => reason ? [{ r, reason }] : [])
       return byCaller(asked)("retireRealm", { target, check }, () => Effect.gen(function* () {
-        const waitsForCaller = closesAfter(registry, yield* heldHere)
+        const caller = yield* callerIn(registry)
         // In one step with the last look at whether it can be: whatever was not in by now stays out, so what is found below is all there will ever be.
         yield* change(() => {
-          const stuck = inIt().filter(waitsForCaller)
+          const stuck = inIt().filter(caller.holdsUp("stop"))
           if (stuck.length > 0) return Effect.fail(new RealmInUse({ id: realm.id, plugins: stuck.map((r) => ({ id: r.def.id, reason: new WouldDeadlock(nameOf(r)) })) }))
           realm.state = "retiring"
           return Effect.void

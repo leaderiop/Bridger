@@ -69,7 +69,7 @@ Ask(c) ==
   /\ UNCHANGED <<host, realm, in, used, todo, failed, installs>>
 
 Found(n) == in[n] \cap Tops                                       \* children go with their parents
-InTheWay(c) == \E p \in in[of[c]] : Kin(p) \cap holds[c] # {}     \* waitsForCaller, closesAfter
+InTheWay(c) == \E p \in in[of[c]] : Kin(p) \cap holds[c] # {}     \* `holdsUp("stop")` of Reentrancy.ts
 (* The commit that closes the realm to anything new. The approval and the record of the request come before it, so the host may have closed. *)
 Begin(c) ==
   /\ retire[c] = "asked"
