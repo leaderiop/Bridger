@@ -15,6 +15,7 @@
     "circular": "madge --circular --extensions ts packages/*/src",
     "test": "vitest run",
     "coverage": "vitest run --coverage",
+    "formal:check": "bash formal/check.sh",
     "spec:verify": "bash references/core/scripts/verify-traceability.sh --strict"
   },
   "devDependencies": {
