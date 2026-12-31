@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-APP-01                                               |
-> | Revision       | 0.11                                                         |
+> | Revision       | 0.12                                                         |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Appendix — Informative                                       |
-> | Change History | 0.11 (2026-12-30): `requireActive` of a handle (CCR-BR-146)<br>0.10 (2026-12-29): Items 25, 27, 31, 72, 82, 88, 93 and 101 and two rows of §1 follow CCR-BR-109 to CCR-BR-112 and CCR-BR-116<br>0.9 (2026-12-29): Items 22, 43, 47, 48, 63 follow CCR-BR-081 (CCR-BR-081)<br>0.8 (2026-12-29): Item 87 follows CCR-BR-080 (CCR-BR-080)<br>0.7 (2026-11-11): Item 72: `DrainTimeout` carries `realm` (C2) (SPEC-AUDIT-05) (CCR-BR-037)<br>0.6 (2026-11-10): Item 83: `shutdown` fails with `WouldDeadlock` from a build, `load` or finalizer fiber, before its `requested` record; item 97: every re-entrancy refusal is recorded except `shutdown`'s (CL10) (CCR-BR-036)<br>0.5 (2026-11-10): Item 22: `shutdown`'s union includes `WouldDeadlock` (H2, independent review of the round-3 fixes) (CCR-BR-035)<br>0.4 (2026-10-03): The review recorded as CCR-BR-002 was not the independent review of PROC-03 §5 (consistency pass) (CCR-BR-013)<br>0.3 (2026-10-02): Items 31 and 72 and the Concurrency and scheduling row widened; items 12 and 24 narrowed (callers already answered; child causation); ended intents and `resumes` in item 72 (CCR-BR-008)<br>0.2 (2026-10-02): Consistency fixes from independent review (CCR-BR-002)<br>0.1 (2026-10-02): Initial draft (CCR-BR-001) |
+> | Change History | 0.12 (2026-12-31): `mount` of `Plugin.Runtime` (CCR-BR-172)<br>0.11 (2026-12-30): `requireActive` of a handle (CCR-BR-146)<br>0.10 (2026-12-29): Items 25, 27, 31, 72, 82, 88, 93 and 101 and two rows of §1 follow CCR-BR-109 to CCR-BR-112 and CCR-BR-116<br>0.9 (2026-12-29): Items 22, 43, 47, 48, 63 follow CCR-BR-081 (CCR-BR-081)<br>0.8 (2026-12-29): Item 87 follows CCR-BR-080 (CCR-BR-080)<br>0.7 (2026-11-11): Item 72: `DrainTimeout` carries `realm` (C2) (SPEC-AUDIT-05) (CCR-BR-037)<br>0.6 (2026-11-10): Item 83: `shutdown` fails with `WouldDeadlock` from a build, `load` or finalizer fiber, before its `requested` record; item 97: every re-entrancy refusal is recorded except `shutdown`'s (CL10) (CCR-BR-036)<br>0.5 (2026-11-10): Item 22: `shutdown`'s union includes `WouldDeadlock` (H2, independent review of the round-3 fixes) (CCR-BR-035)<br>0.4 (2026-10-03): The review recorded as CCR-BR-002 was not the independent review of PROC-03 §5 (consistency pass) (CCR-BR-013)<br>0.3 (2026-10-02): Items 31 and 72 and the Concurrency and scheduling row widened; items 12 and 24 narrowed (callers already answered; child causation); ended intents and `resumes` in item 72 (CCR-BR-008)<br>0.2 (2026-10-02): Consistency fixes from independent review (CCR-BR-002)<br>0.1 (2026-10-02): Initial draft (CCR-BR-001) |
 
 ---
 
@@ -207,7 +207,7 @@ CCR-BR-002 (an agent review, not the independent review of PROC-03 §5).
     same shutdown → it does, attributed to `Actor.system` with no reason and
     audited with operation `shutdown` — *BEH-BR-108*.
 24. **S5 — children.** SPEC.md was silent on attribution → mounting a child
-    through `Plugin.Runtime.install` and removing it with its parent are
+    through `Plugin.Runtime.mount` and removing it with its parent are
     system transitions (`system-start` / `system-stop`) whose `target` is the
     child and whose `causationId` is the parent's triggering record for a
     mount and the cascade root's record (BEH-BR-190) for a removal; they are

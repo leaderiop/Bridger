@@ -13,7 +13,7 @@ import { idProblem } from "./internal/idProblem.js"
 import { withNames, checkNames, type Names } from "./internal/options.js"
 import { makeLatest, makeNotices, type Numbered } from "./internal/feeds.js"
 import { placed, reachable } from "./internal/ordered.js"
-import { implementationsOf } from "./internal/pointName.js"
+import { implementationsOf, MADE_BY } from "./internal/pointName.js"
 import { present } from "./internal/present.js"
 import type { Runs } from "./internal/work.js"
 import { toldIfKept } from "./internal/work.js"
@@ -438,23 +438,26 @@ export function make<A>(options: AnyOptions<A>): Effect.Effect<Registry<A> | Con
 declare const PointTypeId: unique symbol
 /** The identifier of the extension point `Of`. */
 export interface PointId<out Of> { readonly [PointTypeId]: Of }
+/** What an extension point has made: any other registry may take what the point does not allow. */
+export interface MadeByPoint { readonly [MADE_BY]: string }
+const madeBy = (id: string) => <R extends object>(registry: R): R & MadeByPoint => Object.assign(registry, { [MADE_BY]: id })
 type Targeted<Target> = unknown extends Target ? { readonly target?: unknown } : { readonly target: Target }
 /**
  * An extension point to which plugins add values: the key under which its owner provides the registry, and what a plugin requires to add to it. The version of both is
  * compared when either is installed or replaced, before anything stops.
  */
-export interface Point<out Of, A, Target> extends Contract<PointId<Of>, Registry<A>>, Addressed<A, Declaring & Targeted<Target>> {
+export interface Point<out Of, A, Target> extends Contract<PointId<Of>, Registry<A> & MadeByPoint>, Addressed<A, Declaring & Targeted<Target>> {
   readonly entry: Schema.Codec<A, unknown>
   /** For `listing`. */
   readonly target: Schema.Codec<Target, unknown>
   /** The registry to provide. It takes only what fits `entry`. Lives as long as the scope. */
-  readonly make: (options?: RegistryLimits & ArrangeOptions<A>) => Effect.Effect<Registry<A>, never, Scope.Scope>
+  readonly make: (options?: RegistryLimits & ArrangeOptions<A>) => Effect.Effect<Registry<A> & MadeByPoint, never, Scope.Scope>
 }
 /** The same for implementations of a contract. */
-export interface ImplementationPoint<out Of, Shape> extends Contract<PointId<Of>, ContractRegistry<Shape>>, Addressed<Shape, Declaring> {
+export interface ImplementationPoint<out Of, Shape> extends Contract<PointId<Of>, ContractRegistry<Shape> & MadeByPoint>, Addressed<Shape, Declaring> {
   /** What is implemented. */
   readonly contract: Contract<unknown, Shape>
-  readonly make: (options?: Omit<ContractOptions<unknown, Shape>, "name" | "contract" | "range">) => Effect.Effect<ContractRegistry<Shape>, never, Scope.Scope>
+  readonly make: (options?: Omit<ContractOptions<unknown, Shape>, "name" | "contract" | "range">) => Effect.Effect<ContractRegistry<Shape> & MadeByPoint, never, Scope.Scope>
 }
 /** The versions that a plugin which adds to it may have been built with. Default: all of the major, or below 1.0.0 of the minor. */
 interface Accepting { readonly accepts?: ContractRange }
@@ -480,8 +483,8 @@ export function point<const Id extends PointName, A>(id: Id, { accepts, entry, t
   const { arrangement, contribution } = addressed<A>(id)
   // A key is an effect that needs itself, and the check does not see that `Self` is the same while it is generic.
   // @effect-diagnostics-next-line missingEffectContext:off
-  return Object.assign(pointed<PointId<Id>, Registry<A>, Members>(id, version, { add: { payload: entry, success: Schema.Void } }, accepts), {
-    entry, target, arrangement, make: (options: RegistryLimits & ArrangeOptions<A> = {}) => make<A>({ ...options, name: id, schema: entry }),
+  return Object.assign(pointed<PointId<Id>, Registry<A> & MadeByPoint, Members>(id, version, { add: { payload: entry, success: Schema.Void } }, accepts), {
+    entry, target, arrangement, make: (options: RegistryLimits & ArrangeOptions<A> = {}) => Effect.map(make<A>({ ...options, name: id, schema: entry }), madeBy(id)),
     contribution: ({ target: given, ...declared }: Declaring & Targeted<unknown>): ManifestEntry => ({ ...contribution(declared), ...(given !== undefined && { target: Schema.encodeUnknownSync(target)(given) }) })
   })
 }
@@ -491,8 +494,8 @@ export function point<const Id extends PointName, A>(id: Id, { accepts, entry, t
  */
 export const pointOf = <Self, Shape>(contract: Contract<Self, Shape>, { accepts }: Accepting = {}): ImplementationPoint<readonly ["implementations", Self], Shape> => {
   const id = implementationsOf(contract.name, contract.version)
-  return Object.assign(pointed<PointId<readonly ["implementations", Self]>, ContractRegistry<Shape>, Members>(id, contract.version, contract.methods, accepts), {
-    ...addressed<Shape>(id), contract, make: (options: Omit<ContractOptions<Self, Shape>, "name" | "contract" | "range"> = {}) => make({ ...options, name: id, contract, range: accepts ?? compatibleWith(contract.version) })
+  return Object.assign(pointed<PointId<readonly ["implementations", Self]>, ContractRegistry<Shape> & MadeByPoint, Members>(id, contract.version, contract.methods, accepts), {
+    ...addressed<Shape>(id), contract, make: (options: Omit<ContractOptions<Self, Shape>, "name" | "contract" | "range"> = {}) => Effect.map(make({ ...options, name: id, contract, range: accepts ?? compatibleWith(contract.version) }), madeBy(id))
   })
 }
 

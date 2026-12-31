@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-BEH-26                                               |
-> | Revision       | 0.36                                                         |
+> | Revision       | 0.37                                                         |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.36 (2026-12-31): Example: `fromLayer` with a function (CCR-BR-170)<br>0.35 (2026-12-30): BEH-BR-236, 237: a veto is missed by its plugin and id; `requiredFrom` (CCR-BR-169)<br>0.34 (2026-12-30): BEH-BR-227: a package can export a plugin that requires a range with `sometimes` (CCR-BR-168)<br>0.33 (2026-12-30): BEH-BR-225: a local contract says which methods return a `Stream` (CCR-BR-162)<br>0.32 (2026-12-30): BEH-BR-239: the members that an extension changes are compared before anything stops (CCR-BR-160)<br>0.31 (2026-12-30): BEH-BR-227, 228: a method that a provider lacks counts unless `sometimes` lists it; BEH-BR-235: `participants` (CCR-BR-159)<br>0.30 (2026-12-30): BEH-BR-238, 239 added: an extension point is a key with a version (CCR-BR-158)<br>0.29 (2026-12-30): BEH-BR-227: `sometimes` has a key of its own; BEH-BR-233: an earlier version is accepted (CCR-BR-157)<br>0.28 (2026-12-30): BEH-BR-227: `sometimes`; BEH-BR-236, 237: sleeping participants are started first (CCR-BR-156)<br>0.27 (2026-12-30): BEH-BR-237: a refusal has details (CCR-BR-155)<br>0.26 (2026-12-30): `DefinitionError` in place of `InstallError` (CCR-BR-154)<br>0.25 (2026-12-30): BEH-BR-236: a veto that a running plugin has not added (CCR-BR-149)<br>0.24 (2026-12-30): BEH-BR-237, `Proposals.decide`; BEH-BR-236: `deadline` (CCR-BR-148)<br>0.23 (2026-12-30): BEH-BR-236: a declared veto that does not run is absent (CCR-BR-142)<br>0.22 (2026-12-29): BEH-BR-225, 228 and 230: a later version may add fields; `shapes`, `schemaVersion` (CCR-BR-135)<br>0.21 (2026-12-29): BEH-BR-236: the view of one realm (CCR-BR-134)<br>0.20 (2026-12-29): Examples: `Plugin.fromLayer` (CCR-BR-124)<br>0.19 (2026-12-29): BEH-BR-227 and 228: a base service declares its contract in `Bridger.base` (CCR-BR-113); BEH-BR-233: `implements` is a `ContractClaim` (CCR-BR-116)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-26) |
+> | Change History | 0.37 (2026-12-31): BEH-BR-228: `IncompatibleEvent` in `DefinitionError`; BEH-BR-238: a point takes only its own registry (CCR-BR-172)<br>0.36 (2026-12-31): Example: `fromLayer` with a function (CCR-BR-170)<br>0.35 (2026-12-30): BEH-BR-236, 237: a veto is missed by its plugin and id; `requiredFrom` (CCR-BR-169)<br>0.34 (2026-12-30): BEH-BR-227: a package can export a plugin that requires a range with `sometimes` (CCR-BR-168)<br>0.33 (2026-12-30): BEH-BR-225: a local contract says which methods return a `Stream` (CCR-BR-162)<br>0.32 (2026-12-30): BEH-BR-239: the members that an extension changes are compared before anything stops (CCR-BR-160)<br>0.31 (2026-12-30): BEH-BR-227, 228: a method that a provider lacks counts unless `sometimes` lists it; BEH-BR-235: `participants` (CCR-BR-159)<br>0.30 (2026-12-30): BEH-BR-238, 239 added: an extension point is a key with a version (CCR-BR-158)<br>0.29 (2026-12-30): BEH-BR-227: `sometimes` has a key of its own; BEH-BR-233: an earlier version is accepted (CCR-BR-157)<br>0.28 (2026-12-30): BEH-BR-227: `sometimes`; BEH-BR-236, 237: sleeping participants are started first (CCR-BR-156)<br>0.27 (2026-12-30): BEH-BR-237: a refusal has details (CCR-BR-155)<br>0.26 (2026-12-30): `DefinitionError` in place of `InstallError` (CCR-BR-154)<br>0.25 (2026-12-30): BEH-BR-236: a veto that a running plugin has not added (CCR-BR-149)<br>0.24 (2026-12-30): BEH-BR-237, `Proposals.decide`; BEH-BR-236: `deadline` (CCR-BR-148)<br>0.23 (2026-12-30): BEH-BR-236: a declared veto that does not run is absent (CCR-BR-142)<br>0.22 (2026-12-29): BEH-BR-225, 228 and 230: a later version may add fields; `shapes`, `schemaVersion` (CCR-BR-135)<br>0.21 (2026-12-29): BEH-BR-236: the view of one realm (CCR-BR-134)<br>0.20 (2026-12-29): Examples: `Plugin.fromLayer` (CCR-BR-124)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-26) |
 
 ---
 
@@ -496,7 +496,8 @@ class IncompatibleContract extends Schema.TaggedError<IncompatibleContract>()("I
 }) {}
 
 type DefinitionError = DuplicatePlugin | DuplicateProvider | DependencyCycle | InvalidDefinition
-                  | IncompatibleContract | IncompatibleEngine          // IncompatibleEngine: 27, BEH-BR-242
+                  | IncompatibleContract | IncompatibleEvent            // IncompatibleEvent: 16, BEH-BR-138
+                  | IncompatibleEngine                                 // 27, BEH-BR-242
 ```
 
 A *registered pair* is a registered, non-`disabled` plugin D whose `requires`
@@ -631,6 +632,11 @@ BEH-BR-156), and an atomic apply undoes the whole list when a check still
 refuses an entry ([32 — Generic Gate and Plan](./32-generic-gate-and-plan.md),
 BEH-BR-322). A provider *narrowed* under a listed dependent's current
 definition still needs two runs, as BEH-BR-156 states.
+
+```
+REQUIREMENT: When code that a lazy plugin has loaded does not fit a dependent, as its manifest had no schemas, the build
+             of the dependent MUST fail with the code "IncompatibleContract" and the message of that error (CCR-BR-172).
+```
 
 ## BEH-BR-229: Between two contract references, version checks replace the object check
 
@@ -1385,6 +1391,12 @@ REQUIREMENT: `update(id, value)` of a registry MUST replace the value of an entr
              `add` does, MUST be a defect for whoever did not add the entry, and MUST
              fail with `ContributionUnavailable` when there is none. A `use` that has
              begun MUST keep the value that it was given.
+```
+
+```
+REQUIREMENT: A build that provides a point MUST give the registry that `make` of that point has made, or a copy of it.
+             Any other MUST NOT compile, and MUST fail the activation with the code "NotProvided": it would
+             take values that `entry` refuses (CCR-BR-172).
 ```
 
 ## BEH-BR-239: Both sides of an extension point are compared before anything stops

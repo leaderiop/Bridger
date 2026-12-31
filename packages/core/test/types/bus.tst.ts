@@ -1,7 +1,7 @@
 // What the compiler must allow and refuse of the event bus.
 import { Context, Effect, Exit, Option, Schema, Scope } from "effect"
 import { expect, test } from "tstyche"
-import { Event, type EventBus, type EventKey, type ListenerOptions, type RuleMissing } from "../../src/index.js"
+import { Event, Plugin, type EventBus, type EventKey, type ListenerOptions, type RuleMissing } from "../../src/index.js"
 
 const Told = Event.emit<{ readonly id: string; readonly n: number }>("a/told")
 const Asked = Event.parallel<string, number, "no">("a/asked", { concurrency: 2, failure: "settle" })
@@ -68,7 +68,7 @@ test("a question is answered with an Option; what a rule returns is nobody's bus
   expect(events.on(Rule, (x) => Effect.sync(() => { seen.push(x) }))).type.toBe<Effect.Effect<void, never, Scope.Scope>>()
   expect(events.on).type.toBeCallableWith(Rule, (x: string) => x === "" ? Effect.fail("no" as const) : Effect.void)
   expect(events.on).type.not.toBeCallableWith(Rule, () => Effect.fail("other" as const))
-  expect(events.check(Rule, "x")).type.toBe<Effect.Effect<void, "no">>()
+  expect(events.check(Rule, "x")).type.toBe<Effect.Effect<void, "no" | RuleMissing>>()
   const Guarded = Event.check<string, "no">("a/guarded", { requiredFrom: ["limits"], realm: (tenant) => tenant })
   expect(events.check(Guarded, "x")).type.toBe<Effect.Effect<void, "no" | RuleMissing>>()
   expect(events.on(Guarded, () => Effect.fail("no"))).type.toBe<Effect.Effect<void, never, Scope.Scope>>()
@@ -127,4 +127,10 @@ test("an event that says its version has the types of its schemas", () => {
   expect(Event.ask).type.not.toBeCallableWith("a/rate", { version: "1.0.0", payload: Schema.String })
   // A listener that gives another answer than the schema says.
   expect(events.on).type.not.toBeCallableWith(rate, () => Effect.succeed("x"))
+})
+
+test("a definition lists the keys of its events, of any mode", () => {
+  const Told = Event.emit<number>("a/told"), Rule = Event.check<string, "no">("a/listed")
+  expect(Plugin.define).type.toBeCallableWith({ id: "a", listens: [Told, Rule], emits: [Told] }, () => Effect.void)
+  expect(Plugin.define).type.not.toBeCallableWith({ id: "a", listens: ["a/told"] }, () => Effect.void)
 })

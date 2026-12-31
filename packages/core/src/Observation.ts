@@ -6,7 +6,7 @@ import { triggersOf } from "./internal/manifest.js"
 import { originOf } from "./Configuration.js"
 import * as Plugin from "./Plugin.js"
 import { codeOf, holdersOf, incoming, isOver, isParked, isBuilding, nameOf, pendingIn, pendingOf, runOf, turnedOffBy, type Provider, type Registration, type Stopping } from "./Registration.js"
-import { childrenOf, fateOf, holderOf, inactiveOf, isRequiredBy, missing, resolve, stopEndsAfter, type Registry } from "./Resolver.js"
+import { childrenOf, fateOf, holderOf, inactiveOf, isRequiredBy, missing, relyingOn, resolve, successorOf, stopEndsAfter, type Registry } from "./Resolver.js"
 import { keyOf } from "./Realm.js"
 import type { InactivePlugin, PluginId, PluginInspection, PluginSnapshot, ProviderId, StopNext, StopReason } from "./Snapshot.js"
 import { interceptionsOf, serviceIdsOf } from "./Wrapping.js"
@@ -162,6 +162,13 @@ const isToStay = (registry: Registry, r: Registration): boolean => {
   const asked = pendingOf(r)?.request.operation
   return asked !== "remove" && asked !== "disable" && fateOf(registry, r).kind === "stays"
 }
+/** Whether its definition says that it listens to the event. Of code that is not loaded, its manifest does. */
+export const listensTo = (r: Registration, eventId: string): boolean => {
+  const { listens = [], manifest } = codeOf(r) ?? r.def
+  return listens.some(({ id }) => id === eventId) || (manifest?.listens ?? []).includes(eventId)
+}
+/** Whether nothing may pass a `check` of the event without the rule of this plugin: it has said that it has one, and nobody has asked for the plugin to go, or to be off. */
+export const owesRule = (registry: Registry, r: Registration, eventId: string): boolean => listensTo(r, eventId) && turnedOffBy(r.status) !== "operator" && isToStay(registry, r)
 /** Whether it has stopped, or does, only to run again. */
 export const isComingBack = (registry: Registry) => (r: Registration): boolean => {
   switch (r.status.state) {
@@ -192,3 +199,13 @@ export const isHeldUp = (registry: Registry, held: HashSet.HashSet<PluginId>): (
   }
   return isUpHeld
 }
+/** What needs one of `changed` and runs, or is about to again: what a change of these can break. One that can do without looks the service up at each use, so it goes on. */
+export const runningWith = (registry: Registry, changed: ReadonlyArray<Registration>): ReadonlyArray<Registration> =>
+  [...new Set(changed.flatMap((r) => relyingOn(registry, r)))].filter((x) => !changed.includes(x) && (x.status.state === "active" || isComingBack(registry)(x)))
+/** Which of those that ran `before` a change have not come up again, once they are settled. One that is gone is none of them. Nor is one that was turned off, by an operator or the refusal list: no change of another plugin brings that back. */
+export const brokenAmong = (registry: Registry, before: ReadonlyArray<Registration>): ReadonlyArray<Registration> => before.flatMap((x) => successorOf(registry, x) ?? []).filter(({ status }) => {
+  switch (status.state) {
+    case "waiting": case "starting": case "stopping": case "failed": return true
+    case "active": case "dormant": case "disabled": return false
+  }
+})

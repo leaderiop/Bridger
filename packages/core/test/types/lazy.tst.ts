@@ -23,7 +23,7 @@ test("load gives a definition", () => {
 test("the host installs and replaces it, and a plugin does not mount it", () => {
   expect(host.install).type.toBeCallableWith(lazy, { config: { any: "thing" } })
   expect(host.plugin("a").replace).type.toBeCallableWith(lazy, { configFrom: "source", rollback: lazy })
-  expect(runtime.install).type.not.toBeCallableWith(lazy)
+  expect(runtime.mount).type.not.toBeCallableWith(lazy)
 })
 
 test("a manifest that is written in code has the fields of the schema and no others", () => {

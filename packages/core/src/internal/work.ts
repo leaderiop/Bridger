@@ -1,4 +1,4 @@
-import { Context, Effect, Exit, Stream } from "effect"
+import { Context, Effect, Exit, Option, Result, Stream } from "effect"
 
 /** Whether `A` is, may be, or lists work of its own, other than a value that can be run as well; `any` and `never` tell nothing. A Promise does run, but its failure ends the process. */
 export type IsWork<A> = true extends HasWork<A> ? true : false
@@ -35,7 +35,9 @@ export type NoOther<A, S> = [Exclude<keyof A, keyof S>] extends [never] ? unknow
 /** The same of a value. A key, an error and an `Exit` can be run as well, but whoever answers with one means the value. */
 const isWork = (value: unknown): boolean => Effect.isEffect(value) && !Exit.isExit(value) && !(value instanceof Error) && !Context.isKey(value)
 /** What kind of work a value is, or lists; nothing for any other value. */
-const workIn = (value: unknown): "an Effect" | "a Stream" | "a list with an Effect" | undefined => {
+const workIn = (value: unknown): "an Effect" | "a Stream" | "a list with an Effect" | "an Option with an Effect" | "a Result with an Effect" | undefined => {
+  if (Option.isOption(value)) return Option.isSome(value) && isWork(value.value) ? "an Option with an Effect" : undefined
+  if (Result.isResult(value)) return Result.isSuccess(value) && isWork(value.success) ? "a Result with an Effect" : undefined
   if (isWork(value)) return "an Effect"
   if (Stream.isStream(value)) return "a Stream"
   return Array.isArray(value) && value.some(isWork) ? "a list with an Effect" : undefined

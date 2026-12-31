@@ -142,7 +142,10 @@ export const makeBuilds = ({ activationScopes, buildTimeout, cleanup, concurrenc
   const wrapsNothing = (r: Registration): ReadonlyArray<string> => {
     const family = (of: Registration): ReadonlyArray<Registration> => [of, ...childrenOf(registry, of).flatMap(family)]
     const used = new Set(family(r).flatMap(({ def }) => [...def.requires, ...def.optional ?? []]).map(({ key }) => key))
-    return r.interceptions.source === "install" ? r.interceptions.list.map(({ key }) => key.key).filter((key) => !used.has(key)) : []
+    // Those that its parent passes on may be for another child.
+    const passedOn = r.parent?.registration.policy.mandatoryInterceptions ?? []
+    const given = [...(r.interceptions.source === "install" ? r.interceptions.list : []), ...r.policy.mandatoryInterceptions.filter((x) => !passedOn.includes(x))]
+    return [...new Set(given.map(({ key }) => key.key))].filter((key) => !used.has(key))
   }
   const watchInterceptions = (r: Registration, status: Active) => stallWarning === "never" || wrapsNothing(r).length === 0 ? Effect.void : Effect.suspend(() => {
     const unused = r.status === status ? wrapsNothing(r) : []

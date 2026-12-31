@@ -1,8 +1,8 @@
 // Who provides what, who goes with whom, and who may be installed (references/core behaviours 03, 05, 06, 14 and 17). Reads the registry; changes nothing.
 import { Context, Deferred, Effect, HashSet, Option } from "effect"
 import type { Origin } from "./Attribution.js"
-import { mismatchOf, providedBy, requiredBy, type Required } from "./Contract.js"
-import { DependencyCycle, DuplicatePlugin, DuplicateProvider, IncompatibleContract, InvalidDefinition, type IncompatibleEngine, type DefinitionError, type OtherVersion, RealmRetiring, UnknownRealm } from "./Errors.js"
+import { isSameEvent, mismatchOf, providedBy, requiredBy } from "./Contract.js"
+import { DependencyCycle, DuplicatePlugin, DuplicateProvider, IncompatibleContract, IncompatibleEvent, InvalidDefinition, type IncompatibleEngine, type DefinitionError, type OtherVersion, RealmRetiring, UnknownRealm } from "./Errors.js"
 import type { Installed } from "./Installed.js"
 import { byCodeUnit } from "./internal/byCodeUnit.js"
 import { checkDefinition } from "./internal/definition.js"
@@ -214,28 +214,29 @@ const cycleThrough = (registry: Registry, site: Site, def: Declared): ReadonlyAr
   return visit([def], site, [own])
 }
 
+/** Why who requires `key` cannot use what `provider` offers, if the versions of both do not fit. */
+export const misfit = (dependent: PluginId, key: Context.Key<unknown, unknown>, provider: PluginId | "base", offered: Context.Key<unknown, unknown>): IncompatibleContract | undefined => {
+  const required = requiredBy(key), mismatch = required && mismatchOf(required, providedBy(offered))
+  return mismatch && new IncompatibleContract({ serviceId: required.contract.serviceId, dependent, provider, required: required.range, ...mismatch })
+}
 /**
  * The first pair of `def` with another plugin, or with the base, whose versions do not fit: as the one that requires, in its order,
  * then as the one that provides, by who requires it. All that a plugin may still put in place counts, so no `replace` in flight can end in a bad pair.
  */
 const badPair = (registry: Registry, { realm }: Site, def: Declared): IncompatibleContract | undefined => {
-  const own = nameOf({ def, realm }), pair = (dependent: PluginId, required: Required, provider: PluginId | "base", offered: Context.Key<unknown, unknown>) => {
-    const mismatch = mismatchOf(required, providedBy(offered))
-    return mismatch && new IncompatibleContract({ serviceId: required.contract.serviceId, dependent, provider, required: required.range, ...mismatch })
-  }
+  const own = nameOf({ def, realm })
   for (const key of def.requires) {
-    const required = requiredBy(key)
-    if (!required) continue
+    if (!requiredBy(key)) continue
     const base = baseKeyFor(registry, realm, key.key), holder = base ? undefined : holderOf(registry, realm, key.key, keyOf(own))
-    const bad = holder ? held(holder).flatMap(({ provides }) => provides.filter((k) => k.key === key.key)).map((k) => pair(own, required, nameOf(holder), k)).find((x) => x !== undefined)
-      : base && pair(own, required, "base", base)
+    const bad = holder ? held(holder).flatMap(({ provides }) => provides.filter((k) => k.key === key.key)).map((k) => misfit(own, key, nameOf(holder), k)).find((x) => x !== undefined)
+      : base && misfit(own, key, "base", base)
     if (bad) return bad
   }
   // Few services have a version, and few plugins ask for one.
   const others = Array.from(registry.plugins.values()).filter((r) => held(r).some(({ requires }) => requires.some((key) => requiredBy(key) !== undefined)) && keyOf(nameOf(r)) !== keyOf(own)).sort((a, b) => byCodeUnit(a.def.id, b.def.id) || byCodeUnit(a.realm.id, b.realm.id))
   for (const r of others) for (const { requires } of held(r)) for (const key of requires) {
-    const required = requiredBy(key), offered = def.provides.find((k) => k.key === key.key && sharesSlot(realm, r.realm, k.key))
-    const bad = required && offered && pair(nameOf(r), required, own, offered)
+    const offered = def.provides.find((k) => k.key === key.key && sharesSlot(realm, r.realm, k.key))
+    const bad = offered && misfit(nameOf(r), key, own, offered)
     if (bad) return bad
   }
   return undefined
@@ -262,7 +263,8 @@ export const checkInstall = (registry: Registry, site: Site, def: Installable, d
   const invalid = checkIn(registry, site, def)
   if (invalid) return invalid
   const name = nameOf({ def, realm: site.realm })
-  if (registry.plugins.has(keyOf(name))) return new DuplicatePlugin(name)
+  const there = find(registry, name)
+  if (there) return new DuplicatePlugin({ ...name, ...(there.status.state === "failed" && { failure: there.status.failure }) })
   return checkAgain(registry, site, def, disabled)
 }
 /** For a plugin that is installed: the checks that do not concern its name, against all other plugins (BEH-BR-050, 062). */
@@ -275,7 +277,18 @@ export const checkAgain = (registry: Registry, site: Site, def: Installable, dis
     if (holder) return new DuplicateProvider({ serviceId, provider: nameOf(holder) })
   }
   const path = cycleThrough(registry, site, def)
-  return path ? new DependencyCycle({ path }) : badPair(registry, site, def)
+  return path ? new DependencyCycle({ path }) : badPair(registry, site, def) ?? unlikeEvent(registry, site, def)
+}
+/** The first event of `def` that another plugin knows in a version which does not fit. Of keys without schemas nobody can tell: the bus refuses two of those where they meet. */
+const unlikeEvent = (registry: Registry, { realm }: Site, def: Declared): IncompatibleEvent | undefined => {
+  const own = nameOf({ def, realm }), eventsOf = ({ emits = [], listens = [] }: Declared) => [...listens, ...emits]
+  if (eventsOf(def).length === 0) return undefined
+  const others = Array.from(registry.plugins.values()).filter((r) => keyOf(nameOf(r)) !== keyOf(own)).flatMap((r) => held(r).flatMap(eventsOf).map((event) => ({ event, by: nameOf(r) })))
+  for (const mine of eventsOf(def)) for (const { by, event } of others) {
+    if (event.id !== mine.id || !mine.described || !event.described || isSameEvent(mine.described, event.described)) continue
+    return new IncompatibleEvent({ ...own, event: mine.id, version: mine.described.version, other: by, otherVersion: event.described.version })
+  }
+  return undefined
 }
 
 // ---- who goes with whom
@@ -336,6 +349,13 @@ export const relyingOn = (registry: Registry, r: Registration): ReadonlyArray<Re
   // The loop also reaches what it adds.
   for (const x of found) for (const left of leftWithout(registry, x)) for (const y of upAfter(registry, left)) found.add(y)
   return [...found]
+}
+/** What stands where `r` did: itself, or for a child the one that its parent has mounted again under that name. */
+export const successorOf = (registry: Registry, r: Registration): Registration | undefined => {
+  const now = find(registry, nameOf(r))
+  if (now === r) return r
+  const parent = r.parent && successorOf(registry, r.parent.registration)
+  return parent && now?.parent?.registration === parent ? now : undefined
 }
 /** Whether `r` cannot close before one of `held` does: it is one of them, or one of them depends on it. A call that has any of these drain does not count: what closes takes its dependents along (BEH-BR-079). */
 export const closesAfter = (registry: Registry, held: HashSet.HashSet<PluginId>) => (r: Registration): boolean => {

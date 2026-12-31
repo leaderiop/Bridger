@@ -48,7 +48,7 @@ it.effect("BEH-BR-040: a dependent that a replacement has left without its servi
   yield* host.install(service("next", Context.Service<string, string>("test/Next"), [C]))
   yield* host.awaitIdle()
   yield* n.requireActive({ dependents: true })
-  yield* n.replace(provider(A), { configFrom: "source" })
+  expect(yield* Effect.flip(n.replace(provider(A), { configFrom: "source" }))).toMatchObject({ _tag: "NotActive", plugins: [{ id: "user", state: "waiting" }, { id: "next", state: "waiting" }] })
   expect(yield* Effect.flip(n.requireActive({ dependents: true }))).toMatchObject({ _tag: "NotActive", plugins: [{ id: "user", state: "waiting" }, { id: "next", state: "waiting" }] })
   yield* n.requireActive()
   // Another plugin takes over what it had: then it depends on that one.

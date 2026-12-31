@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-BEH-03                                               |
-> | Revision       | 0.34                                                         |
+> | Revision       | 0.35                                                         |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.34 (2026-12-31): BEH-BR-017, 021 and 068: `install` waits until the plugin runs, or waits for a service itself, and fails with `NotActive` when it does not start; BEH-BR-022: `onFailure`; `config` and `configFrom` (CCR-BR-171)<br>0.33 (2026-12-31): BEH-BR-024: a handle belongs to its host; the calls that start a plugin fail with `NotActive` (CCR-BR-170)<br>0.32 (2026-12-31): BEH-BR-024: `host.plugin(ref)`; every operation on one plugin is a member of the handle (CCR-BR-167)<br>0.31 (2026-12-30): BEH-BR-024: a handle has `id` and `realm`, and means its installation wherever it is given (CCR-BR-161)<br>0.30 (2026-12-30): BEH-BR-024: `requireActive` of a handle takes `dependents` (CCR-BR-158)<br>0.29 (2026-12-30): BEH-BR-024: a handle disables, enables, retries and inspects (CCR-BR-156)<br>0.28 (2026-12-30): BEH-BR-017: a handle reconfigures its installation (CCR-BR-155)<br>0.27 (2026-12-30): BEH-BR-018: `DefinitionError`, and `InstallError` for all that `install` fails with (CCR-BR-154)<br>0.26 (2026-12-30): BEH-BR-024: `requireActive` of a handle (CCR-BR-146)<br>0.25 (2026-12-30): BEH-BR-022: `install` checks `config` (CCR-BR-144)<br>0.24 (2026-12-29): `interceptions`, `mandatoryInterceptions`, `interceptionCatalog`, `mandatoryInterceptionIds` (CCR-BR-136)<br>0.23 (2026-12-29): BEH-BR-020: names `requireActive` (CCR-BR-128)<br>0.22 (2026-12-29): BEH-BR-024: `WaitTimeout.inactive` (CCR-BR-127)<br>0.21 (2026-12-29): Names of the functions that make a definition (CCR-BR-124)<br>0.20 (2026-12-29): BEH-BR-022 and 024: `NextConfig.value`, `StopOptions`; BEH-BR-021: `awaitSettled` for several plugins (CCR-BR-110)<br>0.19 (2026-12-29): BEH-BR-024: `awaitActive` fails with `WouldDeadlock` (CCR-BR-101)<br>0.18 (2026-12-29): Source: `Transitions.ts` (CCR-BR-100)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-03) |
+> | Change History | 0.35 (2026-12-31): BEH-BR-018: `DuplicatePlugin` carries the failure; `IncompatibleEvent` (CCR-BR-172)<br>0.34 (2026-12-31): BEH-BR-017, 021 and 068: `install` waits until the plugin runs, or waits for a service itself, and fails with `NotActive` when it does not start; BEH-BR-022: `onFailure`; `config` and `configFrom` (CCR-BR-171)<br>0.33 (2026-12-31): BEH-BR-024: a handle belongs to its host; the calls that start a plugin fail with `NotActive` (CCR-BR-170)<br>0.32 (2026-12-31): BEH-BR-024: `host.plugin(ref)`; every operation on one plugin is a member of the handle (CCR-BR-167)<br>0.31 (2026-12-30): BEH-BR-024: a handle has `id` and `realm`, and means its installation wherever it is given (CCR-BR-161)<br>0.30 (2026-12-30): BEH-BR-024: `requireActive` of a handle takes `dependents` (CCR-BR-158)<br>0.29 (2026-12-30): BEH-BR-024: a handle disables, enables, retries and inspects (CCR-BR-156)<br>0.28 (2026-12-30): BEH-BR-017: a handle reconfigures its installation (CCR-BR-155)<br>0.27 (2026-12-30): BEH-BR-018: `DefinitionError`, and `InstallError` for all that `install` fails with (CCR-BR-154)<br>0.26 (2026-12-30): BEH-BR-024: `requireActive` of a handle (CCR-BR-146)<br>0.25 (2026-12-30): BEH-BR-022: `install` checks `config` (CCR-BR-144)<br>0.24 (2026-12-29): `interceptions`, `mandatoryInterceptions`, `interceptionCatalog`, `mandatoryInterceptionIds` (CCR-BR-136)<br>0.23 (2026-12-29): BEH-BR-020: names `requireActive` (CCR-BR-128)<br>0.22 (2026-12-29): BEH-BR-024: `WaitTimeout.inactive` (CCR-BR-127)<br>0.21 (2026-12-29): Names of the functions that make a definition (CCR-BR-124)<br>0.20 (2026-12-29): BEH-BR-022 and 024: `NextConfig.value`, `StopOptions`; BEH-BR-021: `awaitSettled` for several plugins (CCR-BR-110)<br>0.19 (2026-12-29): BEH-BR-024: `awaitActive` fails with `WouldDeadlock` (CCR-BR-101)<br>0.18 (2026-12-29): Source: `Transitions.ts` (CCR-BR-100)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-03) |
 
 ---
 
@@ -114,14 +114,14 @@ missing.
 ```ts
 // illustrative — not type-checked
 type DefinitionError = DuplicatePlugin | DuplicateProvider | DependencyCycle | InvalidDefinition
-  | IncompatibleContract | IncompatibleEngine                         // 26, 27
+  | IncompatibleContract | IncompatibleEvent | IncompatibleEngine     // 26, 16, 27
 // All that `install` of the host can fail with (CCR-BR-154).
 type InstallError = DefinitionError | ConfigInvalid | ConfigFingerprintUnavailable | HostClosed
   | Unattributed | ReasonRequired | AuditUnavailable | OperationRejected
 // On a RealmHandle it can fail with UnknownRealm too. That is also raised at the linearization point when the realm was retired after
 // validation (08 — Operation Legality, BEH-BR-065; 33 — Realm Families, BEH-BR-335).
 
-class DuplicatePlugin   extends Schema.TaggedError<DuplicatePlugin>()("DuplicatePlugin", PluginId.fields) {}
+class DuplicatePlugin   extends Schema.TaggedError<DuplicatePlugin>()("DuplicatePlugin", { ...PluginId.fields, failure: Schema.optionalKey(Failure) }) {}
 class DuplicateProvider extends Schema.TaggedError<DuplicateProvider>()("DuplicateProvider",
   { serviceId: Schema.String, provider: Schema.Union([PluginId, Schema.Literal("base")]) }) {}
 class DependencyCycle   extends Schema.TaggedError<DependencyCycle>()("DependencyCycle",
@@ -134,7 +134,7 @@ class UnknownRealm      extends Schema.TaggedError<UnknownRealm>()("UnknownRealm
 ```
 REQUIREMENT: `install` MUST fail with:
              - `UnknownRealm`, on a `RealmHandle`, when its realm is no
-               longer defined, and as `Plugin.Runtime.install` when its
+               longer defined, and as `Plugin.Runtime.mount` when its
                `realm` never was;
              - `InvalidDefinition` when the definition breaks a rule of
                BEH-BR-003 (01 — Plugin Definition), or its manifest fails
@@ -144,12 +144,17 @@ REQUIREMENT: `install` MUST fail with:
              - `IncompatibleEngine` when the manifest's
                `engines["@bridger/core"]` is not satisfied (BEH-BR-241);
              - `DuplicatePlugin` when the ID is already known in the realm,
-               in any state (BEH-BR-005);
+               in any state (BEH-BR-005); `failure` MUST be that of the
+               plugin when it is `failed`, and its message MUST then say to call
+               `retry` of the handle (CCR-BR-172);
              - `DuplicateProvider` per BEH-BR-019;
              - `DependencyCycle` per BEH-BR-020;
              - `IncompatibleContract` when a registered contract pair it
                takes part in is incompatible (26 — Versioned Contracts,
                BEH-BR-228);
+             - `IncompatibleEvent` when an event that it lists does not fit
+               that of another plugin (16 — Event Bus, BEH-BR-138); this
+               is the last of the checks (CCR-BR-172);
              - `HostClosed` once shutdown has started.
 ```
 

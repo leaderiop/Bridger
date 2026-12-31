@@ -922,7 +922,7 @@ it.effect("BEH-BR-049: with a rollback, replace ends once the plugins that need 
       expect([replacing.pollUnsafe(), states(yield* host.snapshot)]).toEqual([undefined, { a: "active", b: "starting", c: "waiting", d: "active" }])
       yield* end === "starts" ? Deferred.succeed(open, undefined) : Deferred.fail(open, "no luck")
       const ended = failureOf(yield* Fiber.join(replacing))
-      expect([ended && Reflect.get(Object(ended), "_tag"), states(yield* host.snapshot)]).toEqual([tag, { a: "active", b: end === "starts" ? "active" : "failed", c: end === "starts" ? "active" : "waiting", d: "active" }])
+      expect([ended && Reflect.get(Object(ended), "_tag"), states(yield* host.snapshot)]).toEqual([end === "fails" ? "ReplaceRolledBack" : tag, { a: "active", b: end === "starts" ? "active" : "failed", c: end === "starts" ? "active" : "waiting", d: "active" }])
     }
   }
 }))

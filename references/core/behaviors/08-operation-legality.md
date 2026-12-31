@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-BEH-08                                               |
-> | Revision       | 0.39                                                         |
+> | Revision       | 0.40                                                         |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.39 (2026-12-31): BEH-BR-068: `install` waits too; it and `enable` succeed for a plugin that waits for a service (CCR-BR-171)<br>0.38 (2026-12-31): BEH-BR-068: a call after which the plugin is to run ends when it does, or fails; BEH-BR-074: "revoke" ends also with a holder that does not (CCR-BR-170)<br>0.37 (2026-12-30): BEH-BR-071, 077, 080: `ReplaceError` is gone (CCR-BR-158)<br>0.36 (2026-12-30): `DefinitionError` in place of `InstallError` (CCR-BR-154)<br>0.35 (2026-12-30): `requireActive` of a handle (CCR-BR-146)<br>0.34 (2026-12-30): `install` checks `config` (CCR-BR-144)<br>0.33 (2026-12-29): a stop goes in two phases, and a call that runs out of time undoes it unless it says otherwise: the terms, BEH-BR-072 to 075, 079 and 080; BEH-BR-074: "child-removed" is gone; BEH-BR-071, 073: what a child refuses whose parent stops (CCR-BR-109)<br>0.32 (2026-12-29): Source: `Operations.ts` (CCR-BR-094)<br>0.31 (2026-12-29): Source: `Stops.ts` (CCR-BR-092)<br>0.30 (2026-12-29): BEH-BR-065: the plugin that `install` and `replace` are about, with `RealmHandle` (CCR-BR-086)<br>0.29 (2026-12-29): `unmount` belongs to the handle of a child (CCR-BR-078)<br>0.28 (2026-12-29): `replace` with `config` is decoded where `reconfigure` is (CCR-BR-076)<br>0.27 (2026-12-28): Source: `Legality.ts`; the ledger says that a call waits for a stop of the host, as this file does (CCR-BR-070)<br>0.26 (2026-12-28): Source: children and audit records exist; BEH-BR-074 `abort` and the children of a dependent (CCR-BR-063)<br>0.25 (2026-12-28): Source: `reconfigure`; BEH-BR-065 a call waits while an earlier `reconfigure` reads its configuration; BEH-BR-072 an override goes with its operation (CCR-BR-052)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-08) |
+> | Change History | 0.40 (2026-12-31): BEH-BR-068: a call also tells of what it has broken (CCR-BR-172)<br>0.39 (2026-12-31): BEH-BR-068: `install` waits too; it and `enable` succeed for a plugin that waits for a service (CCR-BR-171)<br>0.38 (2026-12-31): BEH-BR-068: a call after which the plugin is to run ends when it does, or fails; BEH-BR-074: "revoke" ends also with a holder that does not (CCR-BR-170)<br>0.37 (2026-12-30): BEH-BR-071, 077, 080: `ReplaceError` is gone (CCR-BR-158)<br>0.36 (2026-12-30): `DefinitionError` in place of `InstallError` (CCR-BR-154)<br>0.35 (2026-12-30): `requireActive` of a handle (CCR-BR-146)<br>0.34 (2026-12-30): `install` checks `config` (CCR-BR-144)<br>0.33 (2026-12-29): a stop goes in two phases, and a call that runs out of time undoes it unless it says otherwise: the terms, BEH-BR-072 to 075, 079 and 080; BEH-BR-074: "child-removed" is gone; BEH-BR-071, 073: what a child refuses whose parent stops (CCR-BR-109)<br>0.32 (2026-12-29): Source: `Operations.ts` (CCR-BR-094)<br>0.31 (2026-12-29): Source: `Stops.ts` (CCR-BR-092)<br>0.30 (2026-12-29): BEH-BR-065: the plugin that `install` and `replace` are about, with `RealmHandle` (CCR-BR-086)<br>0.29 (2026-12-29): `unmount` belongs to the handle of a child (CCR-BR-078)<br>0.28 (2026-12-29): `replace` with `config` is decoded where `reconfigure` is (CCR-BR-076)<br>0.27 (2026-12-28): Source: `Legality.ts`; the ledger says that a call waits for a stop of the host, as this file does (CCR-BR-070)<br>0.26 (2026-12-28): Source: children and audit records exist; BEH-BR-074 `abort` and the children of a dependent (CCR-BR-063)<br>0.25 (2026-12-28): Source: `reconfigure`; BEH-BR-065 a call waits while an earlier `reconfigure` reads its configuration; BEH-BR-072 an override goes with its operation (CCR-BR-052)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-08) |
 
 ---
 
@@ -359,9 +359,13 @@ REQUIREMENT: `install`, `replace` without `rollback`, `restart`, `reconfigure`, 
              `dormant` nor turned off, the call MUST fail with `NotActive`, which
              says why, and what was changed MUST stay. It MUST fail so at once,
              with `waited` "deadlock", when the plugin waits for what the caller
-             holds, and with `HostClosed` when the host closes. A plugin that only
-             needs the named one MUST NOT fail the call. With "report" the call
-             MUST NOT wait and MUST NOT fail for the build (CCR-BR-170).
+             holds, and with `HostClosed` when the host closes. With "report" the call
+             MUST NOT wait and MUST NOT fail for the build (CCR-BR-170). When the
+             named one runs, the call MUST also fail with `NotActive` for each
+             plugin that needs it, was `active` or on its way back when
+             the call began, and is then `failed` or `waiting`. One that was
+             removed or turned off meanwhile, or did not run before,
+             MUST NOT count (CCR-BR-172).
 ```
 
 ```
@@ -402,7 +406,7 @@ class Superseded extends Schema.TaggedError<Superseded>()("Superseded", { id: Sc
 //          or "dependency-loss" (a parked system stop; BEH-BR-073),
 //          or, of `abort` alone, "not-parked" or "provider-stopping" (BEH-BR-074),
 //          or, of `retryCleanup` alone, "not-cleanup-failed" (BEH-BR-074),
-//          or, of `Plugin.Runtime.install`, why the parent stops, or "activation-over" (14, BEH-BR-121)
+//          or, of `Plugin.Runtime.mount`, why the parent stops, or "activation-over" (14, BEH-BR-121)
 // reason: "cold-mismatch" only when the call would join with a different `cold` (BEH-BR-072); absent otherwise
 ```
 
@@ -1431,7 +1435,7 @@ provider's stop never queues behind builds. And a lease callback is not the
 only code that can call the host from inside a plugin's transition: a build
 and a finalizer can too, so the carried reference covers them
 ([ADR-BR-016](../decisions/016-reentrancy-detection.md)). The child-cycle rule
-moved to 14, where `Plugin.Runtime.install` is specified, because the install
+moved to 14, where `Plugin.Runtime.mount` is specified, because the install
 fails, not the parent's activation. Mount edges point from child to parent,
 the same way as dependency edges: a child depends on the parent that mounted
 it, so a child may use its parent's services and a parent may not use its

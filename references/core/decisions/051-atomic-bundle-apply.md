@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-ADR-051                                              |
-> | Revision       | 0.6                                                          |
+> | Revision       | 0.7                                                          |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Proposed — amends ADR-BR-023 and ADR-BR-030                  |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Architecture Decision Record                                 |
-> | Change History | 0.6 (2026-12-30): a listed plugin that does not run counts, whenever it failed (CCR-BR-139)<br>0.5 (2026-12-29): `atomic` waits for the listed plugins and undoes when one does not start; no `settle` (CCR-BR-122)<br>0.4 (2026-11-22): the plan names what an apply cannot undo and an atomic apply runs it last (BEH-BR-327, BEH-BR-328) (improvement report 06, R4)<br>0.3 (2026-11-10): Outcomes and limits: a latch or shutdown before any forward action completed, with nothing parked, ends as `ApplyRolledBack`, as BEH-BR-324 and BEH-BR-326 state (C15) (CCR-BR-035)<br>0.2 (2026-11-10): Status names the ADRs this one amends (ADR-BR-023 and ADR-BR-030), pairing their "amended by" (C22) (CCR-BR-034)<br>0.1 (2026-11-08): Initial draft (CCR-BR-025)                 |
+> | Change History | 0.7 (2026-12-31): What a list has broken runs again after the undo (CCR-BR-172)<br>0.6 (2026-12-30): a listed plugin that does not run counts, whenever it failed (CCR-BR-139)<br>0.5 (2026-12-29): `atomic` waits for the listed plugins and undoes when one does not start; no `settle` (CCR-BR-122)<br>0.4 (2026-11-22): the plan names what an apply cannot undo and an atomic apply runs it last (BEH-BR-327, BEH-BR-328) (improvement report 06, R4)<br>0.3 (2026-11-10): Outcomes and limits: a latch or shutdown before any forward action completed, with nothing parked, ends as `ApplyRolledBack`, as BEH-BR-324 and BEH-BR-326 state (C15) (CCR-BR-035)<br>0.2 (2026-11-10): Status names the ADRs this one amends (ADR-BR-023 and ADR-BR-030), pairing their "amended by" (C22) (CCR-BR-034)<br>0.1 (2026-11-08): Initial draft (CCR-BR-025)                 |
 
 ---
 
@@ -59,6 +59,10 @@ Two constraints frame the answer. `replace` is stop-then-start with no rollback 
 - The order change alters the sequence of a non-atomic `reconcile` for lists that were not already in dependency order.
 
 **Trade-off accepted**: an undo that can itself fail, and says so, in exchange for keeping stop-then-start, one provider per key and per-action gating unchanged.
+
+**Amendments (2026-12-31, CCR-BR-172)**:
+
+- The undo also starts again what ran before and has failed under the change (ADR-BR-005 as amended), and a plugin outside of the list that the list has broken is a reason to undo.
 
 ## References
 

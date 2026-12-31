@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-KT-ADR-002                                           |
-> | Revision       | 0.3                                                          |
+> | Revision       | 0.4                                                          |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Proposed                                                     |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Architecture Decision Record                                 |
-> | Change History | 0.3 (2026-12-29): The two functions of core set the brand (CCR-KT-028)<br>0.2 (2026-12-29): the brand is Effect's `Brand` (CCR-KT-027) (CCR-BR-115)<br>0.1 (2026-11-08): Initial draft (CCR-KT-001)                 |
+> | Change History | 0.4 (2026-12-31): `mount` of `Plugin.Runtime` (CCR-KT-049)<br>0.3 (2026-12-29): The two functions of core set the brand (CCR-KT-028)<br>0.2 (2026-12-29): the brand is Effect's `Brand` (CCR-KT-027) (CCR-BR-115)<br>0.1 (2026-11-08): Initial draft (CCR-KT-001)                 |
 
 ---
 
@@ -45,7 +45,7 @@ A wider type alone is unsound for object literals: a literal declaring
 - `Plugin.define` and `Plugin.fromLayer` return types that include the brand. The
   brand exists only in types: nothing is added at run time, so definitions
   stay inert data (BEH-BR-001).
-- `install`, `replace`, `Plugin.group` members, `Plugin.Runtime.install` and
+- `install`, `replace`, `Plugin.group` members, `Plugin.Runtime.mount` and
   `DesiredPlugin.plugin` accept `Plugin.Any` (alongside the existing generic
   signatures).
 - A definition whose key lists depend on a run-time value is written as one

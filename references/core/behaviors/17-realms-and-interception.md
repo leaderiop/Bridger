@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-BEH-17                                               |
-> | Revision       | 0.44                                                         |
+> | Revision       | 0.45                                                         |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.44 (2026-12-31): BEH-BR-145: `realms.open` of a realm that is retiring (CCR-BR-170)<br>0.43 (2026-12-30): BEH-BR-145: `RealmMismatch` says what counts as the same (CCR-BR-168)<br>0.42 (2026-12-31): BEH-BR-145: `realms.open` gives the realm that is there, `RealmMismatch`; BEH-BR-147: `realms.get`, `plugin` (CCR-BR-167)<br>0.41 (2026-12-30): BEH-BR-147: `awaitSettled` is gone (CCR-BR-161)<br>0.40 (2026-12-30): BEH-BR-145: `CurrentRealm`; BEH-BR-151: a wrapper adds no member (CCR-BR-160)<br>0.39 (2026-12-30): BEH-BR-145: `arrange` of a realm (CCR-BR-159)<br>0.38 (2026-12-30): BEH-BR-147: `PluginRef` takes a definition (CCR-BR-158)<br>0.37 (2026-12-30): BEH-BR-146: refusals say what to do; BEH-BR-147: a handle ends with its realm; BEH-BR-151: a service cannot be changed (CCR-BR-157)<br>0.36 (2026-12-30): BEH-BR-149: the snapshot of one realm; BEH-BR-151: an interception that wraps nothing (CCR-BR-156)<br>0.35 (2026-12-30): BEH-BR-145: the id of a realm is a name, and each of the two options of `defineRealm` is checked by itself (CCR-BR-153)<br>0.34 (2026-12-30): BEH-BR-151: a copy of what `wrap` is given is complete (CCR-BR-151)<br>0.33 (2026-12-30): BEH-BR-147: `requireApplied` and `wake` act in the realm they are called on (CCR-BR-149)<br>0.32 (2026-12-30): BEH-BR-145: the host acts in the realm of whoever has it (CCR-BR-140)<br>0.31 (2026-12-29): BEH-BR-151: a plugin extends through `Extensible` (CCR-BR-137)<br>0.30 (2026-12-29): `interceptions`, `mandatoryInterceptions`, `interceptionCatalog`, `mandatoryInterceptionIds` (CCR-BR-136)<br>0.29 (2026-12-29): BEH-BR-147: a `RealmHandle` takes a `PluginRef` (CCR-BR-133)<br>0.28 (2026-12-29): BEH-BR-147: `requireActive` acts in the realm it is called on (CCR-BR-128)<br>0.27 (2026-12-29): BEH-BR-151: `BridgerOptions.interceptors`, the innermost (CCR-BR-126)<br>0.26 (2026-12-29): BEH-BR-145: `RealmOptions.config` (CCR-BR-117)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-17) |
+> | Change History | 0.45 (2026-12-31): BEH-BR-151: the warning also for mandatory interceptions of an installation (CCR-BR-172)<br>0.44 (2026-12-31): BEH-BR-145: `realms.open` of a realm that is retiring (CCR-BR-170)<br>0.43 (2026-12-30): BEH-BR-145: `RealmMismatch` says what counts as the same (CCR-BR-168)<br>0.42 (2026-12-31): BEH-BR-145: `realms.open` gives the realm that is there, `RealmMismatch`; BEH-BR-147: `realms.get`, `plugin` (CCR-BR-167)<br>0.41 (2026-12-30): BEH-BR-147: `awaitSettled` is gone (CCR-BR-161)<br>0.40 (2026-12-30): BEH-BR-145: `CurrentRealm`; BEH-BR-151: a wrapper adds no member (CCR-BR-160)<br>0.39 (2026-12-30): BEH-BR-145: `arrange` of a realm (CCR-BR-159)<br>0.38 (2026-12-30): BEH-BR-147: `PluginRef` takes a definition (CCR-BR-158)<br>0.37 (2026-12-30): BEH-BR-146: refusals say what to do; BEH-BR-147: a handle ends with its realm; BEH-BR-151: a service cannot be changed (CCR-BR-157)<br>0.36 (2026-12-30): BEH-BR-149: the snapshot of one realm; BEH-BR-151: an interception that wraps nothing (CCR-BR-156)<br>0.35 (2026-12-30): BEH-BR-145: the id of a realm is a name, and each of the two options of `defineRealm` is checked by itself (CCR-BR-153)<br>0.34 (2026-12-30): BEH-BR-151: a copy of what `wrap` is given is complete (CCR-BR-151)<br>0.33 (2026-12-30): BEH-BR-147: `requireApplied` and `wake` act in the realm they are called on (CCR-BR-149)<br>0.32 (2026-12-30): BEH-BR-145: the host acts in the realm of whoever has it (CCR-BR-140)<br>0.31 (2026-12-29): BEH-BR-151: a plugin extends through `Extensible` (CCR-BR-137)<br>0.30 (2026-12-29): `interceptions`, `mandatoryInterceptions`, `interceptionCatalog`, `mandatoryInterceptionIds` (CCR-BR-136)<br>0.29 (2026-12-29): BEH-BR-147: a `RealmHandle` takes a `PluginRef` (CCR-BR-133)<br>0.28 (2026-12-29): BEH-BR-147: `requireActive` acts in the realm it is called on (CCR-BR-128)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-17) |
 
 ---
 
@@ -348,7 +348,7 @@ REQUIREMENT: `realms.open(R)`, once it has succeeded, and `Host.realms.get(R)`
 ```
 
 ```
-REQUIREMENT: `Plugin.Runtime.install` with a `realm` that has not been
+REQUIREMENT: `Plugin.Runtime.mount` with a `realm` that has not been
              defined MUST fail with `UnknownRealm { id }` and MUST register
              nothing. Its `realm` defaults to that of the
              parent (14, BEH-BR-122).
@@ -400,7 +400,7 @@ forget: code that serves one tenant is given that tenant's handle, not the host.
 A desired list follows the same rule (CCR-BR-112): it is the list of one realm,
 that of the handle it is given to, so a tenant's list cannot reach another
 tenant. Data still names realms by id: a snapshot's plugins, and the `PluginId`
-that `Host` takes, which is what a snapshot or an event says. The helper that is about one realm only, `Plugin.Runtime.install`, keeps its
+that `Host` takes, which is what a snapshot or an event says. The helper that is about one realm only, `Plugin.Runtime.mount`, keeps its
 option: its default is the parent's realm, not "default".
 
 ```
@@ -673,9 +673,9 @@ member of a service with a value that changes writes a getter for it.
 
 ```
 REQUIREMENT: When a plugin has been active for `stallWarning` and was given an
-             interception of `InstallOptions.interceptions` for a key that neither it nor a child of it
+             interception of `InstallOptions.interceptions` or `mandatoryInterceptions` for a key that neither it nor a child of it
              uses, the host MUST log one warning that names the plugin and the key
-             (CCR-BR-156).
+             (CCR-BR-156, CCR-BR-172). One that its parent passes on to it MUST NOT count.
 ```
 
 ```

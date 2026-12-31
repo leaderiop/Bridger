@@ -125,8 +125,8 @@ it.effect("BEH-BR-146: a host that says what tenants share refuses whatever else
   // An optional service may be missing. A child is refused like any other plugin, and its parent hears of it.
   yield* host.install(Plugin.fromLayer({ id: "asks", requires: [], provides: [], optional: [A] }, () => Layer.empty))
   yield* inTenant.install(Plugin.fromLayer({ id: "p", requires: [], provides: [] }, () => Layer.effectDiscard(Effect.gen(function* () {
-    const { install } = yield* Plugin.Runtime
-    expect(failureOf(yield* Effect.exit(install(service("kid", A, []), { realm: "default" })))).toMatchObject({ _tag: "InvalidDefinition", reason })
+    const { mount } = yield* Plugin.Runtime
+    expect(failureOf(yield* Effect.exit(mount(service("kid", A, []), { realm: "default" })))).toMatchObject({ _tag: "InvalidDefinition", reason })
   }))))
   yield* host.awaitIdle({ everyRealm: true })
   expect(where(yield* host.snapshot)).toMatchObject({ "asks@default": "active", "p@tenant": "active" })
@@ -235,14 +235,14 @@ it.effect("BEH-BR-121, 147: a child goes into the realm of its parent, or into t
   const { close, host } = yield* closable(), seen: Array<unknown> = []
   const inTenant = yield* host.realms.open("tenant", { isolate: [A, B] })
   yield* inTenant.install(Plugin.fromLayer({ id: "p", requires: [], provides: [], optional: [A] }, () => Layer.effectDiscard(Effect.gen(function* () {
-    const { install } = yield* Plugin.Runtime, a = yield* Plugin.Optional(A)
+    const { mount } = yield* Plugin.Runtime, a = yield* Plugin.Optional(A)
     // What the plugin asks for itself is looked up in its own realm too.
-    const kid = yield* install(named("kid", "own"))
-    const other = yield* install(named("kid", "shared"), { realm: "default" })
+    const kid = yield* mount(named("kid", "own"))
+    const other = yield* mount(named("kid", "shared"), { realm: "default" })
     seen.push({ id: kid.id, realm: kid.realm }, { id: other.id, realm: other.realm })
     yield* kid.requireActive()
     seen.push(yield* a.isThere, yield* a.use(value))
-    seen.push(failureOf(yield* Effect.exit(install(named("lost", ""), { realm: "nowhere" }))))
+    seen.push(failureOf(yield* Effect.exit(mount(named("lost", ""), { realm: "nowhere" }))))
   }))))
   const { plugins } = yield* host.awaitIdle({ everyRealm: true })
   expect(seen).toMatchObject([tenant("p/kid"), { id: "p/kid", realm: "default" }, true, { value: "own" }, { _tag: "UnknownRealm", id: "nowhere" }])
@@ -308,7 +308,7 @@ it.effect("BEH-BR-335, INV-BR-044: `retire` removes the plugins and then the rea
   yield* host.install(named("db", "all"))
   yield* inTenant.install(service("db", A, [], log))
   yield* inTenant.reconcile("shop", [{ plugin: service("repo", B, [A], log) }])
-  yield* inTenant.install(Plugin.fromLayer({ id: "parent", requires: [], provides: [] }, () => Layer.effectDiscard(Effect.flatMap(Plugin.Runtime, ({ install }) => install(service("child", C, [], log))))), { onFailure: "report" })
+  yield* inTenant.install(Plugin.fromLayer({ id: "parent", requires: [], provides: [] }, () => Layer.effectDiscard(Effect.flatMap(Plugin.Runtime, ({ mount }) => mount(service("child", C, [], log))))), { onFailure: "report" })
   yield* inTenant.install(reader("off", A), { disabled: true })
   yield* host.awaitIdle({ everyRealm: true })
   expect(yield* refused(Effect.flatMap(host.realms.get("default"), (it) => it.retire()))).toEqual(new RealmInUse({ id: "default", plugins: [] }))
@@ -346,7 +346,7 @@ it.effect("BEH-BR-335: once `retire` has begun nothing new comes in, also when i
   expect(where(yield* host.snapshot)).toEqual({ "db@tenant": "active" })
   const closed = new RealmRetiring({ id: "tenant" }), late = service("late", B, [])
   expect((yield* host.snapshot).realms).toMatchObject([{ id: "default", state: "open" }, { id: "tenant", state: "retiring" }])
-  const others = yield* host.install(Plugin.fromLayer({ id: "outside", requires: [], provides: [] }, () => Layer.effectDiscard(Effect.flatMap(Plugin.Runtime, ({ install }) => Effect.flip(install(late, { realm: "tenant" })).pipe(Effect.flatMap((error) => Effect.sync(() => { expect(error).toEqual(closed) })))))))
+  const others = yield* host.install(Plugin.fromLayer({ id: "outside", requires: [], provides: [] }, () => Layer.effectDiscard(Effect.flatMap(Plugin.Runtime, ({ mount }) => Effect.flip(mount(late, { realm: "tenant" })).pipe(Effect.flatMap((error) => Effect.sync(() => { expect(error).toEqual(closed) })))))))
   yield* others.requireActive()
   const news: ReadonlyArray<Effect.Effect<unknown, unknown>> = [inTenant.install(late), inTenant.reconcile("shop", [{ plugin: late }], { onFailure: "report" }), host.realms.open("tenant", { isolate: [A, B] })]
   for (const call of news) expect(yield* Effect.flip(call)).toEqual(closed)

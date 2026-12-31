@@ -133,7 +133,7 @@ it.effect("BEH-BR-091, 125, 178: a broken plugin, and a child that is unmounted,
   let kid!: core.ChildHandle, runtime!: Plugin.RuntimeShape
   const host = yield* running([Plugin.fromLayer({ id: "app", requires: [], provides: [] }, () => Layer.effectDiscard(Effect.gen(function* () {
     runtime = yield* Plugin.Runtime
-    kid = yield* runtime.install(service("kid", A, []))
+    kid = yield* runtime.mount(service("kid", A, []))
   })))])
   yield* fork(kid.unmount(because("away", "done with it")))
   expect((yield* host.pending).map((x) => [named(x), x.owner, x.correlationId])).toEqual([["app waits for app/kid", "remove", undefined], ["stop app/kid", "remove", undefined]])
@@ -214,7 +214,7 @@ it.effect("BEH-BR-049, 178: the fallback of a replace waits as an item for what 
 it.effect("BEH-BR-125, 178: a parent that stops waits, as an item, for a child whose cleanup runs again", () => Effect.gen(function* () {
   let closing: Effect.Effect<void> = Effect.die("busy")
   const until = yield* Deferred.make<void>()
-  const host = yield* running([Plugin.fromLayer({ id: "app", requires: [], provides: [] }, () => Layer.effectDiscard(Effect.flatMap(Plugin.Runtime, (x) => x.install(service("kid", A, [], [], Effect.suspend(() => closing))))))])
+  const host = yield* running([Plugin.fromLayer({ id: "app", requires: [], provides: [] }, () => Layer.effectDiscard(Effect.flatMap(Plugin.Runtime, (x) => x.mount(service("kid", A, [], [], Effect.suspend(() => closing))))))])
   yield* fork(host.plugin("app/kid").disable())
   yield* host.runUntilIdle
   closing = Deferred.await(until)
@@ -273,7 +273,7 @@ it.effect("BEH-BR-108, 178: a host whose scope ends goes on without steps, and h
 const leaving = (log: Array<string>) => Effect.gen(function* () {
   let runtime!: Plugin.RuntimeShape
   const scope = yield* Scope.make(), host = yield* running([Plugin.fromLayer({ id: "app", requires: [], provides: [] }, () => Layer.effectDiscard(Effect.map(Plugin.Runtime, (x) => { runtime = x })))], { timeouts: { drain: "5 seconds" } })
-  yield* Scope.provide(runtime.install(service("kid", A, [], log)), scope)
+  yield* Scope.provide(runtime.mount(service("kid", A, [], log)), scope)
   yield* host.runUntilIdle
   yield* holding(host, A, yield* Deferred.make<void>(), log)
   yield* settle
@@ -433,9 +433,9 @@ it.effect("BEH-BR-180: it reaches what is installed through a realm, and only th
 
 it.effect("BEH-BR-180: it reaches what a plugin installs, as its child or through the host, and each fault is its own", () => Effect.gen(function* () {
   const host = yield* stepped({ timeouts: { drain: "1 second" } }), mounting = Layer.effectDiscard(Effect.gen(function* () {
-    const { install } = yield* Plugin.Runtime
-    yield* install(service("a", A, []))
-    yield* install(service("a", A, []), { realm: "tenant" })
+    const { mount } = yield* Plugin.Runtime
+    yield* mount(service("a", A, []))
+    yield* mount(service("a", A, []), { realm: "tenant" })
     yield* Effect.asVoid((yield* Bridger.Host).install(service("beside", B, []), { onFailure: "report" }))
   }))
   yield* host.realms.open("tenant", { isolate: [A] })

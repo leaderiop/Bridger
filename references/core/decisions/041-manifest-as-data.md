@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-ADR-041                                              |
-> | Revision       | 0.3                                                          |
+> | Revision       | 0.4                                                          |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Proposed — amends ADR-BR-027                                 |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Architecture Decision Record                                 |
-> | Change History | 0.3 (2026-12-30): `Manifest.of` is in core (CCR-BR-155)<br>0.2 (2026-11-10): Status names the ADRs this one amends (ADR-BR-027), pairing their "amended by" (C22) (CCR-BR-034)<br>0.1 (2026-11-08): Initial draft (CCR-BR-017) |
+> | Change History | 0.4 (2026-12-31): A manifest carries the schemas of its contracts (CCR-BR-172)<br>0.3 (2026-12-30): `Manifest.of` is in core (CCR-BR-155)<br>0.2 (2026-11-10): Status names the ADRs this one amends (ADR-BR-027), pairing their "amended by" (C22) (CCR-BR-034)<br>0.1 (2026-11-08): Initial draft (CCR-BR-017) |
 ---
 
 ## Context
@@ -51,6 +51,10 @@ Core needs only a few of those fields, and only for resolution. The others are l
 - A manifest can be honest about everything core checks and still misdescribe what the code does ([RSK-BR-027](../gxp/03-risk-assessment.md#rsk-br-027), [RSK-BR-026](../gxp/03-risk-assessment.md#rsk-br-026)).
 
 **Trade-off accepted**: a core-owned schema that core mostly does not read, at the cost of a wider core surface, so that every party decides from the same record.
+
+**Amendments (2026-12-31, CCR-BR-172)**:
+
+- `Manifest.of` writes the digests and the shapes of the schemas of each contract, so that a lazy plugin is compared as any other is before it is loaded. The file grows with the contracts of the plugin. **Rejected:** digests alone, which cannot tell a field that a minor version may add from a change that does not fit.
 
 ## References
 

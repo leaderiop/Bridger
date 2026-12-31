@@ -9,6 +9,7 @@ import { byCodeUnit } from "./internal/byCodeUnit.js"
 import { only } from "./internal/only.js"
 import { onItsOwn } from "./internal/rescued.js"
 import { isSameTrigger, type LazyTrigger } from "./internal/manifest.js"
+import { listensTo } from "./Observation.js"
 import * as Plugin from "./Plugin.js"
 import { actingOwner, callingRealm, refOf } from "./Principal.js"
 import { hears, sharesSlot, type Realm } from "./Realm.js"
@@ -25,7 +26,7 @@ const isNamedBy = (trigger: LazyTrigger, realm: Realm) => ({ def: { manifest }, 
   switch (trigger._tag) {
     case "OnService": return manifest.provides.some(({ serviceId }) => serviceId === trigger.serviceId) && sharesSlot(own, realm, trigger.serviceId)
     case "OnContribution": return own === realm && (manifest.contributions ?? []).some(({ id, registry }) => id === trigger.id && registry === trigger.registry)
-    case "OnEvent": return own === realm && isWokenByEvent(trigger.eventId)({ def: { manifest } })
+    case "OnEvent": return own === realm && (isWokenByEvent(trigger.eventId)({ def: { manifest } }) || (manifest.listens ?? []).includes(trigger.eventId))
   }
 }
 const isWokenByEvent = (eventId: string) => ({ def: { manifest } }: { readonly def: Pick<Plugin.Declared, "manifest"> }) => (manifest?.activation ?? []).some((x) => isSameTrigger(x, { _tag: "OnEvent", eventId }))
@@ -57,9 +58,9 @@ const isComingUp = (r: Registration): boolean => {
 export const contributorsToCome = ({ plugins }: Registry, registry: string, realm: string, id?: string): ReadonlyArray<Registration> => Array.from(plugins.values()).filter((r) =>
   isComingUp(r) && hears(r.realm.id, realm) && (r.def.manifest?.contributions ?? []).some((x) => x.registry === registry && (id === undefined || x.id === id)))
 
-/** The lazy plugins that do not run yet and say that they listen to that event, for a dispatch that concerns `realm`. */
+/** The lazy plugins that do not run yet and say that they listen to that event, for a dispatch that concerns `realm` and waits for whoever hears it. */
 export const listenersToCome = ({ plugins }: Registry, eventId: string, realm: string | undefined): ReadonlyArray<Registration> =>
-  Array.from(plugins.values()).filter((r) => isComingUp(r) && hears(r.realm.id, realm) && isWokenByEvent(eventId)(r))
+  Array.from(plugins.values()).filter((r) => isComingUp(r) && hears(r.realm.id, realm) && (isWokenByEvent(eventId)(r) || listensTo(r, eventId)))
 
 const statusOf = (r: Registration): DeclaredContribution["status"] => {
   switch (r.status.state) {

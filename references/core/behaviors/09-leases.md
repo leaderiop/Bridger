@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-BEH-09                                               |
-> | Revision       | 0.44                                                         |
+> | Revision       | 0.45                                                         |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.44 (2026-12-31): BEH-BR-084: a callback that succeeds with work nobody has run; BEH-BR-086: a holder that does not end (CCR-BR-170)<br>0.43 (2026-12-30): BEH-BR-088: `awaitSettled` is gone (CCR-BR-161)<br>0.42 (2026-12-30): BEH-BR-081: a wait ends with what is so by then; the realm of the call (CCR-BR-160)<br>0.41 (2026-12-30): BEH-BR-081: `waitFor`; what is lent and kept is told (CCR-BR-159)<br>0.40 (2026-12-30): BEH-BR-081: streams and members in a group end with their plugin (CCR-BR-158)<br>0.39 (2026-12-30): BEH-BR-081: a closing host gives `HostClosed`; a service that is kept, and work that nobody runs (CCR-BR-157)<br>0.38 (2026-12-30): BEH-BR-087: a timeout below zero is none left (CCR-BR-153)<br>0.37 (2026-12-30): BEH-BR-083, 088: a fiber that outlives a lease holds the plugin no longer (CCR-BR-152)<br>0.36 (2026-12-30): BEH-BR-088: `requireActive` of a handle (CCR-BR-146)<br>0.35 (2026-12-29): BEH-BR-088: `requireActive` waits like `awaitSettled` (CCR-BR-128)<br>0.34 (2026-12-29): BEH-BR-081: `provider` is an `InactivePlugin` (CCR-BR-127)<br>0.33 (2026-12-29): BEH-BR-085, 086: `onDrainTimeout` in place of `force`, one limit for the whole call, and a call that runs out of time is undone; BEH-BR-088: a plugin that drains for a call the caller holds up; BEH-BR-081, 082, 087: `KeyMismatch`, what an error says of the provider and of the lease (CCR-BR-110, CCR-BR-113); who uses a contribution holds its plugin (CCR-BR-116) (CCR-BR-109)<br>0.32 (2026-12-29): BEH-BR-088: `awaitActive` (CCR-BR-101)<br>0.31 (2026-12-29): BEH-BR-088: what the read of a configuration source carries (CCR-BR-099)<br>0.30 (2026-12-29): Source: `Stops.ts` for the drain (CCR-BR-092)<br>0.29 (2026-12-29): BEH-BR-081, 082, 083: the realm is that of the `RealmHandle` the call is made on, not an option (CCR-BR-086)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-09) |
+> | Change History | 0.45 (2026-12-31): BEH-BR-084: also inside an `Option` or a `Result` (CCR-BR-172)<br>0.44 (2026-12-31): BEH-BR-084: a callback that succeeds with work nobody has run; BEH-BR-086: a holder that does not end (CCR-BR-170)<br>0.43 (2026-12-30): BEH-BR-088: `awaitSettled` is gone (CCR-BR-161)<br>0.42 (2026-12-30): BEH-BR-081: a wait ends with what is so by then; the realm of the call (CCR-BR-160)<br>0.41 (2026-12-30): BEH-BR-081: `waitFor`; what is lent and kept is told (CCR-BR-159)<br>0.40 (2026-12-30): BEH-BR-081: streams and members in a group end with their plugin (CCR-BR-158)<br>0.39 (2026-12-30): BEH-BR-081: a closing host gives `HostClosed`; a service that is kept, and work that nobody runs (CCR-BR-157)<br>0.38 (2026-12-30): BEH-BR-087: a timeout below zero is none left (CCR-BR-153)<br>0.37 (2026-12-30): BEH-BR-083, 088: a fiber that outlives a lease holds the plugin no longer (CCR-BR-152)<br>0.36 (2026-12-30): BEH-BR-088: `requireActive` of a handle (CCR-BR-146)<br>0.35 (2026-12-29): BEH-BR-088: `requireActive` waits like `awaitSettled` (CCR-BR-128)<br>0.34 (2026-12-29): BEH-BR-081: `provider` is an `InactivePlugin` (CCR-BR-127)<br>0.33 (2026-12-29): BEH-BR-085, 086: `onDrainTimeout` in place of `force`, one limit for the whole call, and a call that runs out of time is undone; BEH-BR-088: a plugin that drains for a call the caller holds up; BEH-BR-081, 082, 087: `KeyMismatch`, what an error says of the provider and of the lease (CCR-BR-110, CCR-BR-113); who uses a contribution holds its plugin (CCR-BR-116) (CCR-BR-109)<br>0.32 (2026-12-29): BEH-BR-088: `awaitActive` (CCR-BR-101)<br>0.31 (2026-12-29): BEH-BR-088: what the read of a configuration source carries (CCR-BR-099)<br>0.30 (2026-12-29): Source: `Stops.ts` for the drain (CCR-BR-092)<br>0.29 (2026-12-29): BEH-BR-081, 082, 083: the realm is that of the `RealmHandle` the call is made on, not an option (CCR-BR-086)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-09) |
 
 ---
 
@@ -366,12 +366,13 @@ before the release step runs. Both behaviours were observed on effect 4.0.0
 
 ```
 REQUIREMENT: A callback of `use`, `useAll`, `use` of a registry, and `attempt`, that
-             succeeds with an `Effect` or a `Stream`, or with a list that has one, MUST end with a
+             succeeds with an `Effect` or a `Stream`, or with a list, an `Option` or a success of `Result` that has one, MUST end with a
              defect that says so: nobody would run it, and what it uses may be gone by the time
              somebody does. An `Exit`, which has ended, MUST pass (CCR-BR-170).
 ```
 
 `use(Db, (db) => Effect.map(db.find(id), db.save))` saved nothing and succeeded. For `attempt` this was a warning before.
+An `Effect` in a member of a plain object passes: a service or a handle is such an object, and nothing tells the two apart (CCR-BR-172).
 
 ## BEH-BR-085: Draining is bounded unless declared forever
 

@@ -113,7 +113,8 @@ export const lazyReceipts = Plugin.lazy({
   `Reports.key`, or `Bridger.Events.key` for the events of the host. A wrong one
   in `requires` is no error: the plugin waits for a service that never comes.
 - **`optional` and contracts belong in it, too.** A service with a contract
-  also needs its `version` and `methods`, and its `range` where it is required:
+  also needs its `version` and `methods`, and its `range` where it is required. With `schemas`, which
+  `Manifest.of` writes, one that does not fit is refused before it is loaded:
   [core 27](../../references/core/behaviors/27-manifest-and-lazy-activation.md).
 - **A manifest is public.** Never put a configuration value into it.
 
@@ -170,7 +171,7 @@ The last line comes from the end of the program, when the host closes.
 | What happens | Wakes it? |
 | ------------ | --------- |
 | A plugin that is not dormant or disabled lists its service in `requires` | Yes, at once |
-| An event of its `activation` is sent | Yes. With `emit` the sender goes on; with `check`, `ask`, `parallel` and `waterfall` it waits, and the plugin is asked too |
+| An event of its `activation` is sent | Yes. With `emit` the sender goes on; with `check`, `ask`, `parallel` and `waterfall` it waits, and the plugin is asked too, also when the manifest has the event only in `listens` |
 | `host.wake` names its service, its event or one of its `contributions` | Yes |
 | `host.use`, `host.useAll` or `host.lease` asks for its service | No: `ServiceUnavailable` |
 | A plugin lists its service in `optional` | No |
@@ -262,8 +263,8 @@ longer dormant.
 what `load` gives. The host cannot, because the schema is in the code: a value that is wrong all the same, as one
 from a file, makes the plugin `failed` when it wakes.
 
-**Say in the manifest what the code takes part in.** A rule or an entry that it leaves out is passed over while the
-plugin sleeps. The log names each such event and entry when the plugin has started.
+**Say in the manifest what the code takes part in.** `listens` has to name the same events as the definition. A listener or an entry
+that `activation` and `contributions` leave out is passed over while the plugin sleeps. The log names each such event and entry when the plugin has started.
 
 **The host does not check where code comes from.** Loaded code runs with all the
 rights of the process. If it is not your own, check it in `load` before you

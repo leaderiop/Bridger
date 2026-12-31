@@ -24,9 +24,9 @@ describe("BEH-BR-264: what the policy is asked", () => {
     const { made: { host }, registry, requests } = yield* policed(allow, installed([])), runtimes: Array<Plugin.RuntimeShape> = [], said = manifest("app", {
       contributions: [{ registry: "menu", id: "x" }], activation: [{ _tag: "OnEvent", eventId: "t/ping" }, { _tag: "OnService", serviceId: "test/B" }], listens: ["t/ask", "t/ping"], emits: ["t/try"], mounts: ["kid"]
     })
-    yield* host.install(open(runtimes, "app", said))
+    yield* host.install(open(runtimes, "app", { ...said, listens: [PING, ASK], emits: [TRY] }))
     yield* host.awaitIdle({ everyRealm: true })
-    const events = yield* busOf(host), { asSelf, install, principal } = the(runtimes[0]), scope = yield* Effect.scope
+    const events = yield* busOf(host), { asSelf, mount, principal } = the(runtimes[0]), scope = yield* Effect.scope
     yield* events.on(PING, () => Effect.void)
     yield* events.on(PING, () => Effect.void)
     yield* asSelf(events.around(WRAP, (_, next) => next))
@@ -35,7 +35,7 @@ describe("BEH-BR-264: what the policy is asked", () => {
     yield* registry.add("own", "v")
     yield* asSelf(registry.add("x", "v"))
     // The parent, though the application calls.
-    yield* Effect.provideService(install({ ...service("kid", A, []), meta: { version: "3", digest: "sha-3" } }), Scope.Scope, scope)
+    yield* Effect.provideService(mount({ ...service("kid", A, []), meta: { version: "3", digest: "sha-3" } }), Scope.Scope, scope)
     const by = { principal: { id: "app", realm: "default", version: "1.0.0", digest: "sha-1", revision: principal.revision }, declared: { contributions: [{ registry: "menu", id: "x" }], events: ["t/ping", "t/ask"], emits: ["t/try"], mounts: ["app/kid"] } }
     expect(yield* requests).toEqual([
       { kind: "listen", event: "t/ping", style: "on" }, { kind: "listen", event: "t/ping", style: "on" }, { ...by, kind: "listen", event: "t/wrap", style: "around" },
@@ -51,13 +51,13 @@ describe("BEH-BR-264: what the policy is asked", () => {
     const { made: { host }, registry } = yield* policed(() => answer, installed([])), runtimes: Array<Plugin.RuntimeShape> = [], heard: Array<string> = [], { layer, lines } = logged()
     yield* host.install(open(runtimes))
     yield* host.awaitIdle()
-    const events = yield* busOf(host), { asSelf, install } = the(runtimes[0]), told = yield* recorder(host)
+    const events = yield* busOf(host), { asSelf, mount } = the(runtimes[0]), told = yield* recorder(host)
     yield* next(told)
     const hear = events.on(PING, (x) => Effect.sync(() => { heard.push(x) }))
     const denied = (what: Effect.Effect<unknown, unknown, Scope.Scope>) => Effect.map(Effect.exit(Effect.provide(what, layer)), failureOf)
     expect(yield* denied(hear)).toEqual(new AccessDenied({ kind: "listen", subject: "t/ping", reason: "not here" }))
     expect(yield* denied(asSelf(registry.add("x", "v")))).toEqual(new AccessDenied({ kind: "contribute", subject: "menu/x", principal: "app", reason: "not here" }))
-    expect(yield* errorOf(Effect.scoped(Effect.provide(install(service("kid", A, [])), layer)))).toMatchObject({ _tag: "ChildNotAllowed", childId: id("app/kid"), reason: "not here" })
+    expect(yield* errorOf(Effect.scoped(Effect.provide(mount(service("kid", A, [])), layer)))).toMatchObject({ _tag: "ChildNotAllowed", childId: id("app/kid"), reason: "not here" })
     answer = "allow"
     yield* hear
     answer = { deny: "not here" }
@@ -101,9 +101,9 @@ describe("BEH-BR-264: what the policy is asked", () => {
     yield* host.install(open(runtimes, "said", manifest("said", { mounts: [] })))
     yield* host.awaitIdle()
     const events = yield* busOf(host), [app, said] = runtimes
-    yield* Effect.exit(the(app).install(service("a", A, [])))
-    yield* Effect.exit(the(said).install(service("a", A, [])))
-    yield* Effect.exit(the(said).install(service(" ", A, [])))
+    yield* Effect.exit(the(app).mount(service("a", A, [])))
+    yield* Effect.exit(the(said).mount(service("a", A, [])))
+    yield* Effect.exit(the(said).mount(service(" ", A, [])))
     yield* Effect.exit(events.on(PING, () => Effect.void, { maxInFlight: 0 }))
     expect(yield* requests).toEqual([])
   }))
@@ -165,7 +165,7 @@ describe("BEH-BR-269: `ask`, for the bus of a companion", () => {
   const publish: CompanionAccessRequest = { kind: "emit", event: "far", mode: "publish" }
   it.effect("asks the same policy, and gives the answer back", () => Effect.gen(function* () {
     const { made: { host }, requests, wired } = yield* policed(({ kind }) => kind === "emit" ? { deny: "no" } : "allow", installed([])), runtimes: Array<Plugin.RuntimeShape> = [], { layer, lines } = logged()
-    yield* host.install(open(runtimes, "app", manifest("app", { emits: ["far"] })))
+    yield* host.install(open(runtimes, "app", { ...manifest("app", { emits: ["far"] }), emits: [Event.emit("far")] }))
     yield* host.awaitIdle({ everyRealm: true })
     const { asSelf, principal } = the(runtimes[0]), kept = yield* asSelf(CurrentPlugin.require), origin = "node#1"
     const ask = (...given: Parameters<typeof AccessPolicy.ask>) => AccessPolicy.ask(...given).pipe(Effect.provideContext(wired), Effect.provide(layer))

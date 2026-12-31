@@ -59,6 +59,7 @@ export interface StartOptions {
   /**
    * Of a call after which the plugin is to run. "fail": it waits until the plugin runs, and fails with `NotActive` when that does not come about: the build has failed, or it waits for a
    * service that nobody is about to bring. The change stays made, and the error says how the plugin is now. One that stays off, or sleeps until it is needed, is as it should be.
+   * It also fails for each plugin that ran before the call and needs this one, and that cannot run with it as it is now.
    * `install` and `enable` bring a plugin in, and what it needs may come after it: they also succeed when it waits for a service that nobody is about to bring. So the order does not matter, and once
    * they have all ended, each plugin that can run does.
    * "report": it ends with the change, and whether the plugin runs is for `requireActive` or the snapshot to say. For code that the plugin itself waits for, such as a build that it needs. Default: "fail".
@@ -116,7 +117,7 @@ export interface PluginControl<Raw = unknown> extends PluginId {
   readonly retryCleanup: (options?: OperationOptions) => Effect.Effect<void, Refusal | UnknownPlugin | Conflict | CleanupError | WouldDeadlock | HostClosed>
 }
 
-/** What a plugin gets for a child that it has mounted. For another definition it unmounts the child and installs that: whether it may mount one is asked at each `install`. */
+/** What a plugin gets for a child that it has mounted. For another definition it unmounts the child and mounts that: whether it may mount one is asked at each `mount`. */
 export interface ChildHandle<Raw = unknown> extends PluginControl<Raw> {
   /** Removes the child as the end of its scope would, and waits for that; `UnknownPlugin` once it has ended. `context` says on whose behalf, for the audit trail. */
   readonly unmount: (options: { readonly context: OperationContext }) => Effect.Effect<void, UnknownPlugin | HostClosed | WouldDeadlock | CleanupError>

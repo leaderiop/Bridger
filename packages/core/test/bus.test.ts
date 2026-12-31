@@ -12,8 +12,8 @@ const Found = Event.ask<number, string | null, string>("test/found")
 const Wrapped = Event.waterfall<number, string, string>("test/wrapped")
 
 /** A plugin that does `listen` while it builds. */
-const listening = (name: string, listen: (events: EventBus) => Effect.Effect<unknown, unknown, Scope.Scope | Plugin.Runtime>, requires: Plugin.Keys = []) => Plugin.fromLayer({
-  id: name, requires: [Bridger.Events, ...requires], provides: []
+const listening = (name: string, listen: (events: EventBus) => Effect.Effect<unknown, unknown, Scope.Scope | Plugin.Runtime>, requires: Plugin.Keys = [], listens: NonNullable<Plugin.Any["listens"]> = []) => Plugin.fromLayer({
+  id: name, requires: [Bridger.Events, ...requires], provides: [], listens
 }, () => Layer.effectDiscard(Effect.flatMap(Bridger.Events, listen)))
 /** What a plugin gets, for tests that dispatch and listen as the application. */
 const bus = (options?: Bridger.BridgerOptions, plugins: ReadonlyArray<Plugin.Any> = []) => Effect.gen(function* () {
@@ -96,7 +96,7 @@ it.effect("BEH-BR-138: a listener with another key is in nobody's way in a realm
   const { events, host } = yield* bus()
   const globex = yield* host.realms.open("globex", { isolate: [] })
   yield* host.realms.open("acme", { isolate: [] })
-  yield* globex.install(listening("rules", (events) => events.on(Copy, () => Effect.fail("no"))))
+  yield* globex.install(listening("rules", (events) => events.on(Copy, () => Effect.fail("no")), [], [Copy]))
   yield* host.awaitIdle({ everyRealm: true })
   yield* events.check(Rule, { tenant: "acme" })
   // It is never left out of a decision that it is part of.
@@ -168,9 +168,9 @@ it.effect("BEH-BR-140: among equals the application goes first, then plugins by 
     yield* add(events, `${name}4`, { prepend: true })
   }))
   const parent = Plugin.fromLayer({ id: "b", requires: [], provides: [] }, () => Layer.effectDiscard(Effect.gen(function* () {
-    const { install } = yield* Plugin.Runtime
-    yield* install(plugin("y"))
-    yield* install(plugin("x"))
+    const { mount } = yield* Plugin.Runtime
+    yield* mount(plugin("y"))
+    yield* mount(plugin("x"))
   })))
   const { events, host } = yield* bus({}, [plugin("c"), parent, plugin("a")])
   yield* (yield* host.realms.open("acme", { isolate: [] })).install(listening("a", (events) => add(events, "a of acme")))
@@ -303,7 +303,7 @@ it.effect("BEH-BR-140, 123: a listener is not called any more once its build has
   // It promises A and builds nothing: that fails after the build itself, whose scope is still open while the child closes.
   yield* host.install(loaded({ id: "app", requires: [Bridger.Events], provides: [A], build: Layer.effectDiscard(Effect.gen(function* () {
     yield* (yield* Bridger.Events).on(Told, (n) => Effect.sync(() => { heard.push(n) }))
-    yield* (yield* (yield* Plugin.Runtime).install(service("kid", B, [], [], Deferred.await(until)))).requireActive()
+    yield* (yield* (yield* Plugin.Runtime).mount(service("kid", B, [], [], Deferred.await(until)))).requireActive()
   })) }), { onFailure: "report" })
   yield* settle
   expect(states(yield* host.snapshot)).toEqual({ app: "starting", "app/kid": "stopping" })
@@ -547,7 +547,7 @@ it.effect("BEH-BR-142: a rule runs every listener up to the first that fails", (
 it.effect("BEH-BR-142: a rule that returns a value is a defect, and lets nothing pass", () => Effect.gen(function* () {
   // `false` where a refusal was meant. The type hides it, as code that is not typed would.
   const no = (): Effect.Effect<void> => Effect.succeed(false), Rule = Event.check<number, string>("test/rule")
-  const { events } = yield* bus({}, [listening("limit", (events) => events.on(Rule, no))])
+  const { events } = yield* bus({}, [listening("limit", (events) => events.on(Rule, no), [], [Rule])])
   const exit = yield* Effect.exit(events.check(Rule, 1))
   expect(Exit.isFailure(exit) && String(Cause.squash(exit.cause))).toBe("Error: event test/rule: the rule of limit returned a value: a rule refuses by failing, and returns nothing")
 }))
@@ -826,15 +826,15 @@ it.effect("BEH-BR-008: the bounds of the bus must be positive integers", () => E
 
 describe("BEH-BR-142: a rule with requiredFrom", () => {
   const Rule = Event.check<{ readonly realm: string }, string>("test/guarded", { requiredFrom: ["limits", "period"], realm: ({ realm }) => realm })
-  const ruling = (name: string, seen: Array<string> = []) => listening(name, (events) => events.on(Rule, ({ realm }) => realm === "no" ? Effect.fail("closed") : Effect.sync(() => { seen.push(name) })))
+  const ruling = (name: string, seen: Array<string> = []) => listening(name, (events) => events.on(Rule, ({ realm }) => realm === "no" ? Effect.fail("closed") : Effect.sync(() => { seen.push(name) })), [], [Rule])
   const main = { realm: "default" }
 
   it.effect("asks nobody while one of them is not there, and says why", () => Effect.gen(function* () {
     const seen: Array<string> = [], { events, host } = yield* bus({}, [ruling("period", seen)])
     const missing = yield* Effect.flip(events.check(Rule, main))
     expect(missing).toMatchObject({ _tag: "RuleMissing", event: "test/guarded", plugins: [{ ...id("limits"), state: "uninstalled" }] })
-    expect(String(missing)).toContain("event test/guarded lacks a rule that it requires: plugin limits is not installed")
-    const why = Effect.map(Effect.flip(events.check(Rule, main)), (error) => typeof error === "string" ? error : error.message.split("requires: ")[1])
+    expect(String(missing)).toContain("event test/guarded lacks a rule that has to be heard: plugin limits is not installed")
+    const why = Effect.map(Effect.flip(events.check(Rule, main)), (error) => typeof error === "string" ? error : error.message.split("heard: ")[1])
     yield* host.install(ruling("limits", seen))
     yield* host.awaitIdle()
     yield* events.check(Rule, main)
@@ -862,7 +862,7 @@ describe("BEH-BR-142: a rule with requiredFrom", () => {
   }))
   it.effect("starts one of them that is dormant, and asks it", () => Effect.gen(function* () {
     const { build, ...rest } = ruling("limits"), limits = Plugin.lazy({
-      manifest: { manifestVersion: 1, id: "limits", version: "1.0.0", provides: [], requires: [{ serviceId: Bridger.Events.key }], activation: [{ _tag: "OnEvent", eventId: Rule.id }] },
+      manifest: { manifestVersion: 1, id: "limits", version: "1.0.0", provides: [], requires: [{ serviceId: Bridger.Events.key }], listens: [Rule.id], activation: [{ _tag: "OnEvent", eventId: Rule.id }] },
       load: Effect.succeed({ ...rest, build, meta: { version: "1.0.0" } })
     })
     const { events, host } = yield* bus({}, [ruling("period")])

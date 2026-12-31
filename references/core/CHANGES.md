@@ -238,6 +238,8 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/overview.md`
 
+- 0.26 (2026-12-29): `DesiredChange` and `DesiredPatch` listed (CCR-BR-079)
+- 0.25 (2026-12-29): `ChildHandle` listed (CCR-BR-078)
 - 0.24 (2026-12-29): One constructor of `Event` for each dispatch mode (CCR-BR-077)
 - 0.23 (2026-12-29): `Interception.make` (CCR-BR-076)
 - 0.22 (2026-12-28): `NamedKeys` (CCR-BR-072)
@@ -267,6 +269,9 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/roadmap.md`
 
+- 0.119 (2026-12-29): CCR-BR-136 row (CCR-BR-136)
+- 0.118 (2026-12-29): CCR-BR-135 row (CCR-BR-135)
+- 0.117 (2026-12-29): CCR-BR-134 row (CCR-BR-134)
 - 0.116 (2026-12-29): CCR-BR-133 row (CCR-BR-133)
 - 0.115 (2026-12-29): CCR-BR-132 row (CCR-BR-132)
 - 0.114 (2026-12-29): CCR-BR-131 row (CCR-BR-131)
@@ -468,6 +473,8 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/decisions/008-error-taxonomy.md`
 
+- 0.32 (2026-12-29): `ServiceUnavailable.provider` and `WaitTimeout.inactive` say why a plugin is not active (CCR-BR-127)
+- 0.31 (2026-12-29): `ChangedSinceApply` is a class; `reconcile` with `atomic` can fail with `WouldDeadlock` (CCR-BR-122)
 - 0.30 (2026-12-29): Every error has a message; `KeyMismatch` of a call (CCR-BR-113); `DrainTimeout.stop` (CCR-BR-109); `replace` with `rollback` (CCR-BR-110); `of` in `LeaseRevoked` and `LeaseTimeout`, `GenerationDrainTimeout` (CCR-BR-116); `ServiceUnavailable.provider`, `CleanupError.causes`
 - 0.29 (2026-12-29): `IncompatibleContract`: `dependent`, `provider`; `ContributionUnavailable`: who raises it (CCR-BR-105)
 - 0.28 (2026-12-29): `LeaseRevoked` and `LeaseTimeout`: `id` of a contribution (CCR-BR-103)
@@ -514,6 +521,7 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/behaviors/01-plugin-definition.md`
 
+- 0.17 (2026-12-29): BEH-BR-001 and 002: the build may ask for `Plugin.Optional` of what `optional` lists (CCR-BR-080)
 - 0.16 (2026-12-29): BEH-BR-001: a definition carries the encoded form of its configuration in its type (CCR-BR-076)
 - 0.15 (2026-12-28): BEH-BR-001 (h) a `failureThreshold` is a positive integer (CCR-BR-064)
 - 0.14 (2026-12-28): Source: `Plugin.group` exists (CCR-BR-063)
@@ -655,6 +663,8 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/behaviors/07-replacement-and-reactivation.md`
 
+- 0.20 (2026-12-29): BEH-BR-049: `ReplaceRolledBack` carries the `failure`, and `rollback` is one union (CCR-BR-081)
+- 0.19 (2026-12-29): `unmount` belongs to the handle of a child (CCR-BR-078)
 - 0.18 (2026-12-29): BEH-BR-049, BEH-BR-050 and BEH-BR-054: `replace` takes the `config` of the new definition, and decodes it before anything stops (CCR-BR-076)
 - 0.17 (2026-12-29): BEH-BR-049: a later `replace` by the same definition takes over (CCR-BR-075)
 - 0.16 (2026-12-28): Source: `Legality.ts` decides (CCR-BR-070)
@@ -891,6 +901,8 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/behaviors/16-event-bus.md`
 
+- 0.25 (2026-12-28): BEH-BR-141 whose failure a removed listener is (CCR-BR-064)
+- 0.24 (2026-12-28): BEH-BR-140: whether a listener may be called is decided in the step that takes its lease (CCR-BR-062)
 - 0.23 (2026-12-28): Source: exists without access policies, `OnEvent` triggers and `CurrentPlugin`; the bus keeps its own lists and a running listener is a lease on its plugin, not a use of a `ContributionRegistry`; a plugin hears events exactly while it is starting or active; a listener that ends itself; the interface shows modes, roles and options; `final` runs as the dispatcher (CCR-BR-061)
 - 0.22 (2026-12-28): `listener-failed` and `listener-overflow` name the owner by `plugin` (CCR-BR-047)
 - 0.21 (2026-11-22): BEH-BR-141 `inspect` lists the cumulative drops of each listener (improvement report 04, R4)
@@ -919,6 +931,8 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/behaviors/17-realms-and-interception.md`
 
+- 0.27 (2026-12-29): BEH-BR-151: `BridgerOptions.interceptors`, the innermost (CCR-BR-126)
+- 0.26 (2026-12-29): BEH-BR-145: `RealmOptions.config` (CCR-BR-117)
 - 0.25 (2026-12-29): BEH-BR-147: `reconcile` and `awaitSettled` act in the realm they are called on, and a list names no realm (CCR-BR-112); BEH-BR-150: an event may say which realm it concerns (CCR-BR-111); BEH-BR-151 and 152: the key of an interception is compared with that of the provider (CCR-BR-113)
 - 0.24 (2026-12-29): BEH-BR-151: `isThere` asks a `CapabilityPolicy` (CCR-BR-108)
 - 0.23 (2026-12-29): The `consumer` of a `wrap` is a `PluginId`; `mandatory` exists; Source: `Wrapping.ts` (CCR-BR-107)
@@ -1147,6 +1161,7 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/behaviors/26-versioned-contracts.md`
 
+- 0.19 (2026-12-29): BEH-BR-227 and 228: a base service declares its contract in `Bridger.base` (CCR-BR-113); BEH-BR-233: `implements` is a `ContractClaim` (CCR-BR-116)
 - 0.18 (2026-12-29): Contracts, contract registries and proposals exist; `IncompatibleContract` names both sides by `PluginId`; a `replace` in flight counts; what a digest is; `Host.use` with a range; what a participant keeps of its caller (CCR-BR-105)
 - 0.17 (2026-12-29): an optional service is reached through `Plugin.Optional` (CCR-BR-080)
 - 0.16 (2026-12-27): `Resolver.ts` exists, without contracts (CCR-BR-046)
@@ -1170,6 +1185,7 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/behaviors/27-manifest-and-lazy-activation.md`
 
+- 0.21 (2026-12-29): The principal of a wake and the status "refused" exist (CCR-BR-107)
 - 0.20 (2026-12-29): Implemented but for BEH-BR-253; `DeclaredContribution.owner` is a `PluginId`; a held event and a `restart` (CCR-BR-106)
 - 0.19 (2026-12-29): an optional service is reached through `Plugin.Optional` (CCR-BR-080)
 - 0.18 (2026-12-27): BEH-BR-250 reports every registration that is not active, eager or lazy; status "inactive" (URS gap G64) (CCR-BR-043)
@@ -1392,3 +1408,10 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 - 0.2 (2026-11-08): a deadline shortens the per-call timeout of `use`/`useAll` only (not `lease`, not an absent timeout); flow "wire" and `Annotations.decode` for host boundaries (BEH-BR-296, `Deadline` never crosses); `CallerContext` for code served on behalf of a caller; `reconcile` entry records carry the parent call's annotations (CCR-BR-022)
 - 0.1 (2026-11-08): Initial draft (CCR-BR-018); hook dispatch among the waits a deadline shortens (CCR-BR-019)
+
+## BRIDGER-ADR-020
+
+`core/decisions/020-typed-event-bus.md`
+
+- 0.2 (2026-10-03): Listeners run with `CurrentActor` reset (BEH-BR-144) (consistency pass) (CCR-BR-013)
+- 0.1 (2026-10-02): Initial draft (CCR-BR-001)

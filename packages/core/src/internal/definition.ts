@@ -44,10 +44,21 @@ const listsProblem = (def: Plugin.Declared): string | undefined => {
   const idsOf = (keys: Plugin.Keys) => new Set(keys.map(({ key }) => key)), ids = { requires: idsOf(lists.requires), provides: idsOf(lists.provides), optional: idsOf(lists.optional) }
   for (const [a, b] of [["requires", "provides"], ["requires", "optional"], ["provides", "optional"]] as const)
     for (const id of ids[a]) if (ids[b].has(id)) return `${id} is in both ${a} and ${b}`
+  return eventsProblem("listens", def.listens) ?? eventsProblem("emits", def.emits)
+}
+const eventsProblem = (list: "listens" | "emits", events: unknown): string | undefined => {
+  if (events === undefined) return undefined
+  if (!Array.isArray(events)) return `${list} is not a list`
+  const ids = new Set<string>()
+  for (const event of events) {
+    if (!Predicate.hasProperty(event, "id") || typeof event.id !== "string" || !Predicate.hasProperty(event, "mode")) return `${list} holds something that is not the key of an event`
+    if (ids.has(event.id)) return `${list} lists ${event.id} twice`
+    ids.add(event.id)
+  }
   return undefined
 }
 const META: Names<Plugin.Meta> = { version: true, digest: true, description: true }
-const DECLARED: Names<Plugin.Declared> = { id: true, requires: true, provides: true, optional: true, meta: true, manifest: true }
+const DECLARED: Names<Plugin.Declared> = { id: true, requires: true, provides: true, optional: true, listens: true, emits: true, meta: true, manifest: true }
 // The brand is there in the types only.
 const CODE: { readonly [K in Exclude<keyof Plugin.Any, `~${string}`>]-?: true } = { ...DECLARED, config: true, volatile: true, closeTimeout: true, group: true, build: true }
 const LAZY: Names<Plugin.Lazy> = { ...DECLARED, _tag: true, load: true, idle: true, holdTimeout: true }
@@ -69,19 +80,21 @@ const codeProblem = (def: Plugin.Any): string | undefined => {
   return undefined
 }
 
-/** What a manifest says of the key where it stands, in one text. */
-const told = (key: Context.Key<unknown, unknown>, list: (typeof LISTS)[number]) => {
+/** What a manifest says of the key where it stands, in one text. The digests of its schemas tell of these, but for a manifest that has none. */
+const told = (key: Context.Key<unknown, unknown>, list: (typeof LISTS)[number], hasSchemas: boolean) => {
   const required = list === "provides" ? undefined : requiredBy(key), contract = required?.contract ?? providedBy(key)
-  return JSON.stringify([key.key, required?.range, contract?.version, contract?.methods])
+  return JSON.stringify([key.key, required?.range, contract?.version, contract?.methods, ...(hasSchemas ? [contract?.schemas.map(({ digest, method }) => [method, digest])] : [])])
 }
 /** The first field in which a definition is not what the manifest says. `id` is what the manifest calls it. */
 const disagreementOf = (def: Plugin.Declared, id: string, manifest: PluginManifest, digest: "of the manifest" | { readonly is: string | undefined }): string | undefined => {
   if (id !== manifest.id) return "id"
   if (def.meta?.version !== manifest.version) return "version"
   if (digest === "of the manifest" ? manifest.digest !== undefined && def.meta.digest !== manifest.digest : def.meta.digest !== digest.is) return "digest"
-  const declared = declaredIn(manifest)
+  const declared = declaredIn(manifest), idsOf = (events: Plugin.Declared["listens"] = []) => events.map((x) => x.id).sort(byCodeUnit)
+  for (const list of ["listens", "emits"] as const) if (JSON.stringify(idsOf(def[list])) !== JSON.stringify([...manifest[list] ?? []].sort(byCodeUnit))) return list
   return LISTS.find((list) => {
-    const [theirs, ours] = [def[list] ?? [], declared[list]].map((keys) => keys.map((key) => told(key, list)).sort(byCodeUnit))
+    const withSchemas = new Set((manifest[list] ?? []).filter(({ schemas }) => schemas !== undefined).map(({ serviceId }) => serviceId))
+    const [theirs, ours] = [def[list] ?? [], declared[list]].map((keys) => keys.map((key) => told(key, list, withSchemas.has(key.key))).sort(byCodeUnit))
     return JSON.stringify(theirs) !== JSON.stringify(ours)
   })
 }

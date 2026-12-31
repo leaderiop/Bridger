@@ -791,7 +791,7 @@ for (let first = FROM; first < FROM + RUNS; first += PART) it.effect(`INV-BR-005
       })))
     }
     const plugin = (n: number): Plugin.Any => Plugin.fromLayer({
-      id: `p${n}`, requires: [Bridger.Events, ...the(needs[n]).map((k) => the(keys[k]))], provides: [the(keys[n])] as const, optional: [the(keys[the(likes[n])])], config: Schema.Struct({ a: Schema.Number, b: Schema.Number }), volatile: ["b"]
+      id: `p${n}`, requires: [Bridger.Events, ...the(needs[n]).map((k) => the(keys[k]))], provides: [the(keys[n])] as const, optional: [the(keys[the(likes[n])])], listens: [Found], config: Schema.Struct({ a: Schema.Number, b: Schema.Number }), volatile: ["b"]
     }, () => Layer.effect(the(keys[n]), Effect.gen(function* () {
         yield* (yield* Plugin.Runtime).checkHealth(Effect.suspend(() => {
           if (open[n] !== 1) wrong.push(`p${n} checked while closed`)
@@ -828,10 +828,10 @@ for (let first = FROM; first < FROM + RUNS; first += PART) it.effect(`INV-BR-005
           () => work, () => Effect.andThen(pause, Effect.sync(() => { if (open[n] !== 1 || open[liked] !== 1) wrong.push(`p${n} used p${liked} for too long`); count(users, liked, -1) })))
         yield* runtime.whenAvailable({ liked: the(keys[liked]) }, () => liking(Effect.andThen(pause, Effect.suspend(() => pick(6) === 0 ? Effect.fail("dim") : pick(2) === 0 ? Effect.never : Effect.void))), { onFailure: the((["fail-plugin", "restart", "ignore"] as const)[pick(3)]) })
         yield* runtime.background("now and then", Effect.forever(Effect.andThen(Effect.suspend(() => Effect.sleep(100 + pick(900))), Effect.exit(way.use(() => liking(Effect.suspend(() => Effect.sleep(pick(300)))))))), { onFailure: "restart" })
-        const kid = yield* Effect.exit(runtime.install(child(n, 4 + n), { disabled: pick(8) === 0 }))
+        const kid = yield* Effect.exit(runtime.mount(child(n, 4 + n), { disabled: pick(8) === 0 }))
         if (Exit.isSuccess(kid)) kids.set(`p${n}/k`, kid.value)
         if (Exit.isSuccess(kid) && pick(3) === 0) yield* Effect.exit(kid.value.requireActive({ timeout: pick(200) }))
-        yield* runtime.background("comes and goes", Effect.forever(Effect.andThen(Effect.suspend(() => Effect.sleep(pick(600))), Effect.exit(Effect.scoped(Effect.andThen(Effect.map(runtime.install(child(n, 8 + n)), (kid) => { kids.set(`p${n}/s`, kid) }), Effect.suspend(() => pick(4) === 0 ? host.use(the(keys[8 + n]), () => pause) : Effect.sleep(pick(400)))))))))
+        yield* runtime.background("comes and goes", Effect.forever(Effect.andThen(Effect.suspend(() => Effect.sleep(pick(600))), Effect.exit(Effect.scoped(Effect.andThen(Effect.map(runtime.mount(child(n, 8 + n)), (kid) => { kids.set(`p${n}/s`, kid) }), Effect.suspend(() => pick(4) === 0 ? host.use(the(keys[8 + n]), () => pause) : Effect.sleep(pick(400)))))))))
         if (pick(20) === 0) yield* runtime.reportFailure(Cause.fail("stillborn"))
         yield* pause
         if (pick(8) === 0) return yield* Effect.fail("unlucky")
@@ -870,7 +870,7 @@ for (let first = FROM; first < FROM + RUNS; first += PART) it.effect(`INV-BR-005
         () => unmount(n, pick(2) === 0 ? "k" : "s"),
         // And one that finds a parked stop, for the same reason.
         () => Effect.andThen(Effect.forkChild(Effect.exit(use(4 + n))), Effect.andThen(Effect.yieldNow, Effect.andThen(Effect.exit(host.plugin(`p${n}/k`).restart({ drain: pick(20), onDrainTimeout: "park" })), unmount(n, "k"))))
-        , () => dispatch(bus.emit(Told)), () => dispatch(bus.emit(Told)), () => dispatch(bus.parallel(Asked)), () => dispatch(bus.check(Found)), () => dispatch(pause.pipe(bus.waterfall(Wrapped)))][pick(24)])()
+        , () => dispatch(bus.emit(Told)), () => dispatch(bus.emit(Told)), () => dispatch(bus.parallel(Asked)), () => dispatch(Effect.catchTag(bus.check(Found), "RuleMissing", () => Effect.void)), () => dispatch(pause.pipe(bus.waterfall(Wrapped)))][pick(24)])()
     })))
     const all = yield* Effect.forkChild(Effect.forEach(steps, (step) => Effect.andThen(pause, Effect.onExit(Effect.exit(step), (exit) => Effect.sync(() => { if (Exit.isSuccess(exit) && Exit.isFailure(exit.value) && Cause.hasDies(exit.value.cause)) wrong.push(Cause.pretty(exit.value.cause)) }))), { concurrency: 6 }))
     const early = pick(4) === 0

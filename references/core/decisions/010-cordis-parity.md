@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-ADR-010                                              |
-> | Revision       | 0.4                                                          |
+> | Revision       | 0.5                                                          |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Proposed — amended by ADR-BR-032                             |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Architecture Decision Record                                 |
-> | Change History | 0.4 (2026-12-30): `requireActive` of a handle (CCR-BR-146)<br>0.3 (2026-12-29): `check` and `ask` for the `serial` of Cordis; what the drain limit does (CCR-BR-109, CCR-BR-111)<br>0.2 (2026-11-10): Status names ADR-BR-032, which amends this ADR, pairing its "amends" (Low) (CCR-BR-035)<br>0.1 (2026-10-02): Initial draft (CCR-BR-001)                 |
+> | Change History | 0.5 (2026-12-31): `mount` of `Plugin.Runtime` (CCR-BR-172)<br>0.4 (2026-12-30): `requireActive` of a handle (CCR-BR-146)<br>0.3 (2026-12-29): `check` and `ask` for the `serial` of Cordis; what the drain limit does (CCR-BR-109, CCR-BR-111)<br>0.2 (2026-11-10): Status names ADR-BR-032, which amends this ADR, pairing its "amends" (Low) (CCR-BR-035)<br>0.1 (2026-10-02): Initial draft (CCR-BR-001)                 |
 
 ---
 
@@ -31,7 +31,7 @@ Bridger covers each Cordis capability with an Effect-native form (SPEC.md "API d
 | Cordis | Bridger |
 | --- | --- |
 | fiber handle (`dispose`, `restart`, `await`) | `PluginHandle` with `requireActive`, which fails with the reason |
-| child plugins, groups | `Plugin.Runtime.install`, `Plugin.group` ([ADR-BR-021](../decisions/021-children-and-groups.md)) |
+| child plugins, groups | `Plugin.Runtime.mount`, `Plugin.group` ([ADR-BR-021](../decisions/021-children-and-groups.md)) |
 | `ctx.get`, `ctx.inject` | `optional`, `Plugin.Optional`, `whenAvailable` ([ADR-BR-022](../decisions/022-optional-and-reactive-dependencies.md)) |
 | events (`on`, `emit`, `parallel`, `serial`, `waterfall`) | `Bridger.Events` with `emit`, `parallel`, `check`, `ask`, `waterfall` and typed `EventKey`s ([ADR-BR-020](../decisions/020-typed-event-bus.md)) |
 | `ctx.isolate`, `ctx.intercept` | realms and `Interception` ([ADR-BR-019](../decisions/019-realms-are-resolution-namespaces.md)) |

@@ -64,11 +64,11 @@ it.effect("BEH-BR-151: those of the realm come first, then its own or, without a
   yield* host.realms.open("s", { isolate: [], interceptions: [tag("S")] })
   yield* host.install(service("a", A, []))
   const parent = (id: string) => reader(id, log, (runtime) => Effect.gen(function* () {
-    yield* runtime.install(reader("grand", log, (inner) => inner.install(reader("kid", log))))
-    yield* runtime.install(reader("own", log), { interceptions: [tag("O")] })
-    yield* runtime.install(reader("none", log), { interceptions: [] })
+    yield* runtime.mount(reader("grand", log, (inner) => inner.mount(reader("kid", log))))
+    yield* runtime.mount(reader("own", log), { interceptions: [tag("O")] })
+    yield* runtime.mount(reader("none", log), { interceptions: [] })
     // The realm of the parent does not follow a child into another.
-    yield* runtime.install(reader("moved", log), { realm: "s" })
+    yield* runtime.mount(reader("moved", log), { realm: "s" })
   }))
   yield* inR.install(parent("p"), { interceptions: [tag("P1"), tag("other", B), tag("P2")] })
   yield* host.install(reader("plain", log))
@@ -96,7 +96,7 @@ it.effect("BEH-BR-151: those of the host reach every plugin, closest to the serv
   list.length = 0
   const inR = yield* host.realms.open("r", { isolate: [], interceptions: [tag("R")] })
   yield* host.install(service("a", A, []))
-  yield* host.install(reader("p", log, (runtime) => runtime.install(reader("none", log), { interceptions: [] })), { interceptions: [tag("P")] })
+  yield* host.install(reader("p", log, (runtime) => runtime.mount(reader("none", log), { interceptions: [] })), { interceptions: [tag("P")] })
   yield* inR.install(reader("q", log))
   yield* host.install(optional(given))
   yield* host.awaitIdle({ everyRealm: true })

@@ -58,7 +58,7 @@ describe("an option that does not exist", () => {
       yield* host.plugin("parent").remove()
       return seen[0]
     })
-    expect(yield* inBuild(({ install }) => install(service("kid", B, []), misspelt))).toContain("plugin parent installs kid: the option")
+    expect(yield* inBuild(({ mount }) => mount(service("kid", B, []), misspelt))).toContain("plugin parent mounts kid: the option")
     expect(yield* inBuild(({ background }) => background("work", Effect.void, misspelt))).toContain("plugin parent, background work: the option")
   }))
 })

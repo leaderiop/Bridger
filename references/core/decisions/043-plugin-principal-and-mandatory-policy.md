@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-ADR-043                                              |
-> | Revision       | 0.5                                                          |
+> | Revision       | 0.6                                                          |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Proposed — amends ADR-BR-019, ADR-BR-021 and ADR-BR-030; amended by ADR-BR-050 and ADR-BR-053 |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Architecture Decision Record                                 |
-> | Change History | 0.5 (2026-12-29): `interceptions`, `mandatoryInterceptions`, `interceptionCatalog`, `mandatoryInterceptionIds` (CCR-BR-136)<br>0.4 (2026-11-10): Amendments marked: `onBehalfOf` on root `lazy-triggered` records, child mounts refused by the `RefusalList`, `ChildNotAllowed` for a denied child request (C22); Status also names ADR-BR-030, which this ADR amends (C22 follow-up) (CCR-BR-034)<br>0.3 (2026-11-08): Extended by AccessPolicy.declaredOnly, AccessPolicy.ask and the RefusalList port (CCR-BR-026)<br>0.2 (2026-11-08): `onBehalfOf` is the principal of the calling fiber (the provider case stated); retirement after finalizers; mandatory interceptions are application-wired and cover host captures only (CCR-BR-022)<br>0.1 (2026-11-08): Initial draft (CCR-BR-018) |
+> | Change History | 0.6 (2026-12-31): `mount` of `Plugin.Runtime` (CCR-BR-172)<br>0.5 (2026-12-29): `interceptions`, `mandatoryInterceptions`, `interceptionCatalog`, `mandatoryInterceptionIds` (CCR-BR-136)<br>0.4 (2026-11-10): Amendments marked: `onBehalfOf` on root `lazy-triggered` records, child mounts refused by the `RefusalList`, `ChildNotAllowed` for a denied child request (C22); Status also names ADR-BR-030, which this ADR amends (C22 follow-up) (CCR-BR-034)<br>0.3 (2026-11-08): Extended by AccessPolicy.declaredOnly, AccessPolicy.ask and the RefusalList port (CCR-BR-026)<br>0.2 (2026-11-08): `onBehalfOf` is the principal of the calling fiber (the provider case stated); retirement after finalizers; mandatory interceptions are application-wired and cover host captures only (CCR-BR-022)<br>0.1 (2026-11-08): Initial draft (CCR-BR-018) |
 
 ---
 
@@ -28,7 +28,7 @@ All of this sits inside one process of trusted code. Realms are resolution names
 - **Set where core runs code for a plugin.** Builds, finalizers, background fibers, health checks, `whenAvailable` runs and the plugin's own listeners run under its principal; a provider's method runs under its caller's. `Plugin.Runtime.asSelf` is the explicit switch to the plugin's own principal.
 - **`onBehalfOf`, not an actor.** A mutating call made under a principal carries `onBehalfOf` on its `OperationRequest` and its records. It names the principal of the calling fiber — on whose behalf the code ran — so a provider's method serving consumer A records A unless it uses `asSelf`; a provider acting on its own account must use `asSelf`. A principal is retired only after its activation's finalizers and fibers have finished. It is not settable through `OperationContext`, does not satisfy `attribution.require`, and never appears in system records or diagnostic channels.
 - **Mandatory interceptions.** From `BridgerOptions`, `RealmOptions` and `InstallOptions` only, given by the code that builds the host, defines the realm or makes the install (a plugin cannot install one over other plugins); applied to host captures only, never to base-service or layer-to-layer reads; fixed when given; inherited by every descendant; never replaced by a child's `interceptions`; outside every ordinary interception; and, unless restricted to plugins, applied to `Host.use`, `useAll` and `lease` from any caller.
-- **`allowChildren`.** An install option, default `true`, that a child may narrow and never widen; a refused mount fails `Plugin.Runtime.install` with `ChildNotAllowed`.
+- **`allowChildren`.** An install option, default `true`, that a child may narrow and never widen; a refused mount fails `Plugin.Runtime.mount` with `ChildNotAllowed`.
 - **An `AccessPolicy` port.** Optional, synchronous and total, consulted for listener registration, dispatch, contribution and child mounts; denials are defects; no implementation is shipped.
 - **Attribution and policy, not isolation.** Every document says so, and third-party code runs out of process behind a proxy plugin.
 
@@ -59,7 +59,7 @@ This amends ADR-BR-019 (interception now also covers `Host.use` for mandatory in
 **Amendments (2026-11-10)**:
 
 - `onBehalfOf` does appear on one kind of system record: the root `lazy-triggered` record of a wake or an event dispatch carries the caller's principal ([ADR-BR-050](./050-dormant-veto-and-hook-phases.md); [28](../behaviors/28-plugin-principal-and-mandatory-policy.md), BEH-BR-259).
-- A child mount is also refused by a wired `RefusalList`, and that refusal writes a `start-refused` record ([ADR-BR-053](./053-refusal-list.md)). An `AccessPolicy` denial of a `child` request fails `Plugin.Runtime.install` with `ChildNotAllowed`, as a mount refused by `allowChildren` does; denials of `listen`, `emit` and `contribute` stay defects (BEH-BR-263, BEH-BR-264) (CCR-BR-034).
+- A child mount is also refused by a wired `RefusalList`, and that refusal writes a `start-refused` record ([ADR-BR-053](./053-refusal-list.md)). An `AccessPolicy` denial of a `child` request fails `Plugin.Runtime.mount` with `ChildNotAllowed`, as a mount refused by `allowChildren` does; denials of `listen`, `emit` and `contribute` stay defects (BEH-BR-263, BEH-BR-264) (CCR-BR-034).
 
 ## References
 

@@ -3,6 +3,7 @@ import { Context, Duration, Option, Predicate, Schema, type Effect, type Stream 
 import { byCodeUnit } from "./internal/byCodeUnit.js"
 import { isPositiveFinite } from "./internal/duration.js"
 import { onlyAdds, type Shape } from "./internal/onlyAdds.js"
+import type { EventMode } from "./internal/eventMode.js"
 import type { ContractDescriptor } from "./Snapshot.js"
 
 /** "MAJOR.MINOR.PATCH", without a suffix. */
@@ -194,15 +195,15 @@ const problemOf = (serviceId: string, version: string, methods: Members, kind: K
   }
   return undefined
 }
-const build = <Self, Shape, const M extends Members>(serviceKey: Context.Key<Self, Shape>, version: string, methods: M, kind: Kind, { accepts, listed = [], participants }: { readonly listed?: ReadonlyArray<string>; readonly accepts?: ContractRange; readonly participants?: Participants } = {}): Contract<Self, Shape, M> => {
+const build = <Self, Shape, const M extends Members>(serviceKey: Context.Key<Self, Shape>, version: string, methods: M, kind: Kind, { accepts, listed = [], participants, schemas: given }: { readonly schemas?: { readonly version: ContractVersion; readonly methods: ReadonlyArray<MethodSchemas> }; readonly listed?: ReadonlyArray<string>; readonly accepts?: ContractRange; readonly participants?: Participants } = {}): Contract<Self, Shape, M> => {
   const serviceId = serviceKey.key, name = serviceId.replace(/@[^@]*$/, "")
   const specs = Object.entries(methods).sort(([a], [b]) => byCodeUnit(a, b)), remote = specs.flatMap(([method, spec]) => isMethod(spec) ? [{ method, spec }] : [])
   const twice = listed.find((member, i) => listed.indexOf(member) < i)
   const invalid = problemOf(serviceId, version, methods, kind) ?? (twice === undefined ? undefined : `it lists ${twice} twice`) ?? (accepts === undefined ? undefined : rangeProblem({ key: serviceId, version }, accepts))
   const descriptor: ContractDescriptor = {
-    serviceId, name, version, schemaVersion: version, methods: specs.map(([method]) => method), local: kind === "local" || kind === "point" || kind === "extension", ...(kind === "extension" && { exact: true as const }), ...(participants && { proposal: participants }), ...(accepts !== undefined && { accepts }),
+    serviceId, name, version, schemaVersion: given?.version ?? version, methods: specs.map(([method]) => method), local: kind === "local" || kind === "point" || kind === "extension", ...(kind === "extension" && { exact: true as const }), ...(participants && { proposal: participants }), ...(accepts !== undefined && { accepts }),
     timeouts: remote.flatMap(({ method, spec: { timeout } }) => timeout !== undefined && isPositiveFinite(timeout) ? [{ method, millis: Duration.toMillis(Duration.fromInputUnsafe(timeout)) }] : []),
-    schemas: remote.flatMap(({ method, spec }) => {
+    schemas: given?.methods ?? remote.flatMap(({ method, spec }) => {
       const schemas = schemasOf(method, spec)
       return schemas ? [schemas] : []
     })
@@ -266,9 +267,9 @@ const descriptorAt = (contract: ContractDescriptor, version: ContractVersion, me
 /** For `provides` and `implements`: what one has who speaks an earlier version than its copy of the contract. It may claim less, never more, and its service has to have what it claims. */
 export const at = <Self, Shape, const N extends keyof Shape & string>(contract: Contract<Self, Shape>, version: ContractVersion, { methods }: { readonly methods: ReadonlyArray<N> }): ContractProvision<Self, Pick<Shape, N>> =>
   keyed(contract.serviceKey, { [REFERENCE]: "provision" as const, contract, descriptor: descriptorAt(contract.descriptor, version, methods) })
-/** What is known of a contract by its name, version and methods alone, as a manifest gives them: of its schemas nothing. */
-export const described = (serviceId: string, version: ContractVersion, methods: ReadonlyArray<string>): Contract<unknown, Readonly<Record<string, unknown>>> =>
-  build(Context.Service<unknown, Readonly<Record<string, unknown>>>(serviceId), version, Object.fromEntries(methods.map((name) => [name, { local: true } as const])), "remote", { listed: methods })
+/** What is known of a contract by what a manifest says of it. Without `schemas` its version and methods alone are compared. */
+export const described = (serviceId: string, version: ContractVersion, methods: ReadonlyArray<string>, schemas?: { readonly version: ContractVersion; readonly methods: ReadonlyArray<MethodSchemas> }): Contract<unknown, Readonly<Record<string, unknown>>> =>
+  build(Context.Service<unknown, Readonly<Record<string, unknown>>>(serviceId), version, Object.fromEntries(methods.map((name) => [name, { local: true } as const])), "remote", { listed: methods, ...(schemas && { schemas }) })
 /** All versions that may only have added to each other: those of the major, or for "0.3.1" of the minor. */
 export const compatibleWith = (version: ContractVersion): ContractRange => {
   const [major, minor] = version.split(".")
@@ -287,6 +288,8 @@ export const extended = <Self, Shape>(id: string, contract: Contract<unknown, un
 }
 /** Whether a key is that of an extension point. */
 export const isPoint = (key: Context.Key<unknown, unknown>): boolean => isReference(key) && contractOf(key).descriptor.accepts !== undefined
+/** Whether it is one whose own `make` gives the registry: the point for those who extend a service is served by `Extensible`. */
+export const isMadeByPoint = (key: Context.Key<unknown, unknown>): boolean => isPoint(key) && isReference(key) && contractOf(key).descriptor.exact !== true
 /** How everybody who decodes what a contract describes must do it: what they do not know is dropped, and never an error. The host itself decodes nothing. */
 export const parseOptions: { readonly onExcessProperty: "ignore" } = Object.freeze({ onExcessProperty: "ignore" })
 
@@ -402,6 +405,8 @@ export const extensionMismatch = (mine: ContractDescriptor | undefined, theirs: 
 export interface EventDescriptor { readonly version: ContractVersion; readonly schemas: MethodSchemas }
 /** What tells an event: its id, and what it carries if it says so. */
 export interface EventIdentity { readonly id: string; readonly described?: EventDescriptor }
+/** An event as a definition lists it: the key itself will do. */
+export interface EventRef extends EventIdentity { readonly mode: EventMode }
 /** What is wrong with it, in place of a descriptor. */
 export const eventDescriptor = (version: ContractVersion, spec: Omit<MethodSpec, "stream" | "timeout">): EventDescriptor | string => {
   if (!partsOf(version)) return `${JSON.stringify(version)} is not a version`

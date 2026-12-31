@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-ADR-021                                              |
-> | Revision       | 0.12                                                         |
+> | Revision       | 0.13                                                         |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Proposed — amended by ADR-BR-043                             |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Architecture Decision Record                                 |
-> | Change History | 0.12 (2026-12-30): a wait for a group names every member that does not run (CCR-BR-146)<br>0.11 (2026-12-30): a group has `meta`, and is compared by its members (CCR-BR-145)<br>0.10 (2026-12-29): Wording: any plugin with a `config` can install children (CCR-BR-124)<br>0.9 (2026-12-29): A group takes an entry for each member (CCR-BR-123)<br>0.8 (2026-12-29): A stop that is undone brings the children back (CCR-BR-109)<br>0.7 (2026-12-29): The handle of a child unmounts it (CCR-BR-078)<br>0.6 (2026-11-11): Amendments: a child whose cleanup fails outside shutdown is unregistered at once, the leak acknowledged by the system, so no child outlives the activation; a failed activation removes its children as the parent's stop (C5, C6); second pass (cleanest design): the child's unregistration is the system acknowledgement of BEH-BR-047, with its `leak-acknowledged` record (SPEC-AUDIT-09) (CCR-BR-041)<br>0.5 (2026-11-11): `parentId` is the parent's `{ id, realm }` (C5) (SPEC-AUDIT-06) (CCR-BR-038)<br>0.4 (2026-11-10): Status names ADR-BR-043, which amends this ADR (C22) (CCR-BR-034)<br>0.3 (2026-11-08): A child inherits every mandatory interception and may be refused by `allowChildren` or the `AccessPolicy` (CCR-BR-018)<br>0.2 (2026-10-03): Children removed as dependents before the parent's scope closes; unmount causation from the cascade root (consistency pass) (CCR-BR-013)<br>0.1 (2026-10-02): Initial draft (CCR-BR-001) |
+> | Change History | 0.13 (2026-12-31): `mount` of `Plugin.Runtime` (CCR-BR-172)<br>0.12 (2026-12-30): a wait for a group names every member that does not run (CCR-BR-146)<br>0.11 (2026-12-30): a group has `meta`, and is compared by its members (CCR-BR-145)<br>0.10 (2026-12-29): Wording: any plugin with a `config` can install children (CCR-BR-124)<br>0.9 (2026-12-29): A group takes an entry for each member (CCR-BR-123)<br>0.8 (2026-12-29): A stop that is undone brings the children back (CCR-BR-109)<br>0.7 (2026-12-29): The handle of a child unmounts it (CCR-BR-078)<br>0.6 (2026-11-11): Amendments: a child whose cleanup fails outside shutdown is unregistered at once, the leak acknowledged by the system, so no child outlives the activation; a failed activation removes its children as the parent's stop (C5, C6); second pass (cleanest design): the child's unregistration is the system acknowledgement of BEH-BR-047, with its `leak-acknowledged` record (SPEC-AUDIT-09) (CCR-BR-041)<br>0.5 (2026-11-11): `parentId` is the parent's `{ id, realm }` (C5) (SPEC-AUDIT-06) (CCR-BR-038)<br>0.4 (2026-11-10): Status names ADR-BR-043, which amends this ADR (C22) (CCR-BR-034)<br>0.3 (2026-11-08): A child inherits every mandatory interception and may be refused by `allowChildren` or the `AccessPolicy` (CCR-BR-018)<br>0.2 (2026-10-03): Children removed as dependents before the parent's scope closes; unmount causation from the cascade root (consistency pass) (CCR-BR-013)<br>0.1 (2026-10-02): Initial draft (CCR-BR-001) |
 ---
 
 ## Context
@@ -23,7 +23,7 @@ Cordis disposes child plugins with their parent. Applications also want to treat
 
 ## Decision
 
-**Children** are installed with `Plugin.Runtime.install(child, options)`, which requires the parent's activation `Scope`. The child is an ordinary plugin with its own state, requirements, leases and failures, plus four rules:
+**Children** are installed with `Plugin.Runtime.mount(child, options)`, which requires the parent's activation `Scope`. The child is an ordinary plugin with its own state, requirements, leases and failures, plus four rules:
 
 - Its ID is prefixed with the parent's (`parent/child`) and its snapshot records `parentId`, the parent's `{ id, realm }`. It installs into the parent's realm and inherits the parent's interceptions unless `options` say otherwise.
 - It is removed as a dependent of the parent when the parent stops, in reverse dependency order and before the parent's activation scope begins to close (BEH-BR-121). Removing, replacing, disabling or restarting the parent therefore removes its children, and the next activation mounts them again. A stop of the parent that is undone, because its drain ran out of time or by `abort`, brings its children back with it, in the same activation (BEH-BR-074; CCR-BR-109).
@@ -41,7 +41,7 @@ Cordis disposes child plugins with their parent. Applications also want to treat
 - **Children managed by application code through `Host.install` and finalizers.** Rejected for the three failures above: orphans on a failed build, re-entrant drains, and no ownership in the snapshot.
 - **A failing child fails its parent.** Rejected: it couples an optional sub-feature to the parent's availability and turns one bad worker into a cascade. The parent opts into that coupling explicitly with `requireActive`.
 - **Unprefixed child IDs.** Rejected: two parents mounting a child with the same local ID would collide (`DuplicatePlugin`), and the ID would not say who owns it.
-- **A group with a schema of its own that maps to its members.** Rejected: a plugin with a `config` that calls `Plugin.Runtime.install` does that already, and the group would no longer be sugar.
+- **A group with a schema of its own that maps to its members.** Rejected: a plugin with a `config` that calls `Plugin.Runtime.mount` does that already, and the group would no longer be sugar.
 - **A group is the same as another by `meta.version` and `meta.digest` alone, like any plugin** (CCR-BR-145). Rejected: whoever changes the `config` of a member and forgets the digest would be told that nothing had changed. A group is compared by its members and by its `meta`.
 - **Members given as plugins or as entries.** Rejected: one list with two forms, to save `{ plugin: … }`.
 - **Groups as a separate transactional unit.** Rejected: a group with its own lifecycle machine would duplicate the plugin state machine and its operation table. Mounting members as children of a provider-less plugin reuses both.
@@ -70,6 +70,10 @@ Cordis disposes child plugins with their parent. Applications also want to treat
 
 - A child whose cleanup fails during a removal not under shutdown — its parent's stop, its sub-scope close, `unmount`, a take-over — is recorded `failed` (cleanup) and then unregistered at once by the system acknowledgement (BEH-BR-047) — no cleanup re-run, a warning log and a `leak-acknowledged` record by `Actor.system` — and still reported (`unmount` returns `CleanupError`, a sub-scope close logs it). No child therefore outlives its parent's activation, and the next activation's mount of the same id succeeds; under shutdown such a child stays registered in the final snapshot, and no activation follows (BEH-BR-105, BEH-BR-121). The cost is that the leak is acknowledged by the system rather than by an operator `remove`; the `leak-acknowledged` record keeps the two apart in the trail, and the regulated user reviews such records (RSK-BR-009).
 - A failed activation of the parent (build failure, `buildTimeout`, a runtime failure while `starting`) removes the children it mounted as the parent's stop, on a path with no caller (`drainTimeout`, revoking), so a parent that fails mid-build leaves no child installed (BEH-BR-121, BEH-BR-125).
+
+**Amendments (2026-12-31, CCR-BR-172)**:
+
+- What a plugin does with its children is `mount` and `unmount`. Until now the first was `install`, the name of a method of the host that does something else: it is not bound to a scope, waits, and takes a context.
 
 ## References
 

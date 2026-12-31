@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-ADR-058                                              |
-> | Revision       | 0.1                                                          |
+> | Revision       | 0.2                                                          |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Proposed — amends ADR-BR-024, ADR-BR-052 and ADR-BR-056      |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Architecture Decision Record                                 |
-> | Change History | 0.1 (2026-12-30): Initial draft (CCR-BR-158)                 |
+> | Change History | 0.2 (2026-12-31): A point takes only its own registry (CCR-BR-172)<br>0.1 (2026-12-30): Initial draft (CCR-BR-158)                 |
 
 ---
 
@@ -52,6 +52,10 @@ Its versions were checked late. A registry with a contract compared an implement
 - A lazy owner's `accepts` is known only once it is loaded.
 
 **Trade-off accepted**: a little more to write where a list is made, in exchange for nothing to write, and nothing to get wrong, where it is used.
+
+**Amendments (2026-12-31, CCR-BR-172)**:
+
+- The build of an owner has to provide the registry that `make` of the point gave. `ContributionRegistry.make` gives one that looks the same and checks nothing.
 
 ## References
 

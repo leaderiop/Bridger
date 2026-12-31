@@ -43,7 +43,7 @@ plugin that can run does. Whether one does is told by `requireActive`, of the ho
 Each of these but `install`, `enable` and `retry` stops a plugin that ran, and what that had in memory is gone.
 
 **When the plugin does not run afterwards, the call fails**: a list with `ListNotApplied`, the others with `NotActive`, which
-names the plugin and says why. The change stays made. With `onFailure: "report"` the call ends as soon as the change is made
+names the plugin and says why. So it does when the plugin runs and another one, which ran before, cannot run with it. The change stays made. With `onFailure: "report"` the call ends as soon as the change is made
 and says nothing of the builds: for code that the plugin itself waits for, or that looks later.
 
 ```ts product
@@ -335,6 +335,8 @@ the mailer is active
 - **It covers a version that fails to start, and one that cannot.** If the new
   version requires a service that nobody provides, or whose provider has failed, the old one comes
   back too. The call waits for a provider that is still starting.
+- **It covers what the new version breaks.** If it starts, but a plugin that ran before cannot run
+  with it, the old version comes back and that plugin is started again. A plugin that had failed before stays as it was.
 - **The old version starts afresh.** What it held in memory is gone ([keep it in
   a plugin of its own](./cookbook/06-keep-state.md)), and what the new one did
   outside the program, such as a migration, stays done.
@@ -450,7 +452,7 @@ import { Database, database, Reader, store, Writer } from "./plugins.js"
 
 const visit = (host: Bridger.Host, tenant: string) => Effect.gen(function* () {
   const realm = yield* host.realms.open(tenant, { isolate: [Database, Reader, Writer] })
-  yield* realm.reconcile("app", [{ plugin: database }, { plugin: store }], { timeout: "10 seconds" })
+  yield* realm.reconcile("app", [{ plugin: database }, { plugin: store }], { timeout: "10 seconds", onUnchanged: "skip" })
   return yield* realm.use(Reader, ({ read }) => read("a-1"))
 })
 
@@ -465,6 +467,9 @@ await Effect.runPromise(Effect.scoped(Effect.gen(function* () {
 nothing,nothing
 database closed
 ```
+
+`onUnchanged: "skip"` is for a list that is applied again and again: when all of it is in place and runs, the call ends with its
+report, asks no gate and writes nothing to the audit trail. Without it each request would leave its records there.
 
 With other options `open` fails with `RealmMismatch`, which names them. A function, such as `config`, is the same only if it is the
 same object: keep it outside of the code that opens the realm. `host.realms.get(id)` gives a realm to code that does not know its options.

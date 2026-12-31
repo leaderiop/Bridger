@@ -3,8 +3,21 @@ import { Exit, Option, Schema, SchemaIssue } from "effect"
 import { isTakingPart } from "./pointName.js"
 
 const Text = Schema.optionalKey(Schema.String), Texts = Schema.optionalKey(Schema.Array(Schema.String))
-/** `version` and `methods` stand together, for a service with a contract. `internal`: a plain key that never leaves its package, which the host only passes on. */
-const Reference = { serviceId: Schema.String, internal: Schema.optionalKey(Schema.Boolean), version: Text, methods: Texts }
+/** A JSON Schema of what goes over the wire, without titles, descriptions and examples. */
+const Shape = Schema.Struct({ schema: Schema.Json, definitions: Schema.JsonObject })
+/**
+ * What a method takes and gives, once encoded, and a stable hash of that. Where two hashes differ, the shapes tell whether the
+ * later version only added to the earlier. One without shapes gave its own hash.
+ */
+export const MethodSchemas = Schema.Struct({ method: Schema.String, digest: Schema.String, shapes: Schema.optionalKey(Schema.Struct({ payload: Shape, success: Shape, error: Schema.optionalKey(Shape), stream: Schema.Boolean })) })
+/**
+ * `version` and `methods` stand together, for a service with a contract. `internal`: a plain key that never leaves its package, which the host only passes on.
+ * `schemas`: those of the methods in the copy of the contract that the plugin was built with, whose version is there too. Without them the versions alone are compared until the code is there.
+ */
+const Reference = {
+  serviceId: Schema.String, internal: Schema.optionalKey(Schema.Boolean), version: Text, methods: Texts,
+  schemas: Schema.optionalKey(Schema.Struct({ version: Schema.String, methods: Schema.Array(MethodSchemas) }))
+}
 const ProvidedRef = Schema.Struct(Reference)
 /** `range` stands with `version`, which is that of the plugin's own copy of the contract. `sometimes`: those of `methods` that a provider may lack. */
 const RequiredRef = Schema.Struct({ ...Reference, range: Text, sometimes: Texts })
@@ -50,7 +63,7 @@ export const PluginManifest = Schema.Struct({
   emits: Texts,
   /** The ids of the children that it mounts: it may mount no other. Without the list nothing is said of them, and it may mount any. */
   mounts: Texts,
-  /** What it asks of the host through `Plugin.Runtime`: "install" and "unmount". */
+  /** What it asks of the host through `Plugin.Runtime`: "mount" and "unmount". */
   hostOps: Texts,
   description: Text,
   publisher: Text,
@@ -84,7 +97,8 @@ const issuesOf = SchemaIssue.makeFormatterStandardSchemaV1()
 /** As "provides[1].serviceId". */
 const pathOf = (path: ReadonlyArray<unknown>) => path.reduce<string>((at, name) => typeof name === "number" ? `${at}[${name}]` : at === "" ? String(name) : `${at}.${String(name)}`, "")
 /** The rules between the fields of one reference. */
-const refProblem = ({ internal, methods, range, sometimes, version }: Ref, isRequired: boolean): string | undefined => {
+const refProblem = ({ internal, methods, range, schemas, sometimes, version }: Ref, isRequired: boolean): string | undefined => {
+  if (version === undefined && schemas) return "schemas: without a version"
   if (version === undefined) return methods ? "methods: without a version" : range === undefined ? undefined : "range: without a version"
   if (internal !== undefined) return "internal: with a version"
   if (sometimes?.some((name) => !methods?.includes(name))) return "sometimes: not all of it in methods"

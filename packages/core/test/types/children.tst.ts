@@ -13,15 +13,15 @@ const tuned = Plugin.fromLayer({ id: "tuned", requires: [], provides: [], config
 
 describe("children", () => {
   it("are mounted in a scope, and refused like any plugin", () => {
-    expect(runtime.install(kid)).type.toBe<Effect.Effect<ChildHandle<never>, ChildInstallError, Scope.Scope>>()
-    expect(runtime.install).type.toBeCallableWith(tuned, { config: { port: "1" }, disabled: true })
-    expect(runtime.install).type.not.toBeCallableWith(tuned, { config: { port: 1 } })
-    expect(runtime.install).type.not.toBeCallableWith(kid, { config: { port: "1" } })
+    expect(runtime.mount(kid)).type.toBe<Effect.Effect<ChildHandle<never>, ChildInstallError, Scope.Scope>>()
+    expect(runtime.mount).type.toBeCallableWith(tuned, { config: { port: "1" }, disabled: true })
+    expect(runtime.mount).type.not.toBeCallableWith(tuned, { config: { port: 1 } })
+    expect(runtime.mount).type.not.toBeCallableWith(kid, { config: { port: "1" } })
   })
   it("are mounted in nobody's name, and unmounted in somebody's", () => {
-    expect(runtime.install).type.not.toBeCallableWith(kid, { context: { actor: { id: "ada", kind: "user" } } })
+    expect(runtime.mount).type.not.toBeCallableWith(kid, { context: { actor: { id: "ada", kind: "user" } } })
     // A mount does not wait for the child, so there is nothing to choose.
-    expect(runtime.install).type.not.toBeCallableWith(kid, { onFailure: "report" })
+    expect(runtime.mount).type.not.toBeCallableWith(kid, { onFailure: "report" })
     expect(child.unmount({ context: { actor: { id: "ada", kind: "user" } } })).type.toBe<Effect.Effect<void, UnknownPlugin | HostClosed | WouldDeadlock | CleanupError>>()
     expect(child.unmount).type.not.toBeCallableWith()
     expect(host.install(kid)).type.not.toBeAssignableTo<Effect.Effect<ChildHandle, unknown>>()

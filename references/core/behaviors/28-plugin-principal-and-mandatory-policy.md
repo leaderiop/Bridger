@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-BEH-28                                               |
-> | Revision       | 0.34                                                        |
+> | Revision       | 0.35                                                        |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.34 (2026-12-30): BEH-BR-266: a port that only the caller has (CCR-BR-169)<br>0.33 (2026-12-31): the operations have their places (ADR-BR-059) (CCR-BR-167)<br>0.32 (2026-12-30): BEH-BR-268: a parent is held to `mounts` only when its manifest has that list (CCR-BR-159)<br>0.31 (2026-12-30): `DefinitionError` in place of `InstallError` (CCR-BR-154)<br>0.30 (2026-12-30): decisions with `Proposals.decide` in place of hook points (CCR-BR-148)<br>0.29 (2026-12-30): BEH-BR-265: a mandatory interception of a service that nobody provides is shown and told (CCR-BR-142)<br>0.28 (2026-12-29): `interceptions`, `mandatoryInterceptions`, `interceptionCatalog`, `mandatoryInterceptionIds` (CCR-BR-136)<br>0.27 (2026-12-29): `requires` can name `AccessPolicy` and `RefusalList` (CCR-BR-130)<br>0.26 (2026-12-29): BEH-BR-261: the interceptors of the host are in step 1 (CCR-BR-126)<br>0.25 (2026-12-29): BEH-BR-260: a mandatory interception under another key object fails with `KeyMismatch` (CCR-BR-113)<br>0.24 (2026-12-29): BEH-BR-264: the modes `check` and `ask`, and the style `observe` (CCR-BR-111)<br>0.23 (2026-12-29): The layers 6 and 7 exist (CCR-BR-108)<br>0.22 (2026-12-29): Implemented but for what 29 and 32 add; `Consumer`, `Host.controls`, the order of the checks of a mount, a principal while a cleanup runs again (CCR-BR-107)<br>0.21 (2026-12-29): the realm of a call is that of the `RealmHandle` it is made on (CCR-BR-086)<br>0.20 (2026-12-29): BEH-BR-267: the refusal says that the list refused (CCR-BR-081)<br>0.19 (2026-12-29): an optional service is reached through `Plugin.Optional` (CCR-BR-080)<br>0.18 (2026-12-27): `Resolver.ts` exists, without principals (CCR-BR-046)<br>0.17 (2026-11-22): S70: child mounts follow the parent's manifest; digests can be required (improvement report 06)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-28) |
+> | Change History | 0.35 (2026-12-31): `mount` of `Plugin.Runtime` (CCR-BR-172)<br>0.34 (2026-12-30): BEH-BR-266: a port that only the caller has (CCR-BR-169)<br>0.33 (2026-12-31): the operations have their places (ADR-BR-059) (CCR-BR-167)<br>0.32 (2026-12-30): BEH-BR-268: a parent is held to `mounts` only when its manifest has that list (CCR-BR-159)<br>0.31 (2026-12-30): `DefinitionError` in place of `InstallError` (CCR-BR-154)<br>0.30 (2026-12-30): decisions with `Proposals.decide` in place of hook points (CCR-BR-148)<br>0.29 (2026-12-30): BEH-BR-265: a mandatory interception of a service that nobody provides is shown and told (CCR-BR-142)<br>0.28 (2026-12-29): `interceptions`, `mandatoryInterceptions`, `interceptionCatalog`, `mandatoryInterceptionIds` (CCR-BR-136)<br>0.27 (2026-12-29): `requires` can name `AccessPolicy` and `RefusalList` (CCR-BR-130)<br>0.26 (2026-12-29): BEH-BR-261: the interceptors of the host are in step 1 (CCR-BR-126)<br>0.25 (2026-12-29): BEH-BR-260: a mandatory interception under another key object fails with `KeyMismatch` (CCR-BR-113)<br>0.24 (2026-12-29): BEH-BR-264: the modes `check` and `ask`, and the style `observe` (CCR-BR-111)<br>0.23 (2026-12-29): The layers 6 and 7 exist (CCR-BR-108)<br>0.22 (2026-12-29): Implemented but for what 29 and 32 add; `Consumer`, `Host.controls`, the order of the checks of a mount, a principal while a cleanup runs again (CCR-BR-107)<br>0.21 (2026-12-29): the realm of a call is that of the `RealmHandle` it is made on (CCR-BR-086)<br>0.20 (2026-12-29): BEH-BR-267: the refusal says that the list refused (CCR-BR-081)<br>0.19 (2026-12-29): an optional service is reached through `Plugin.Optional` (CCR-BR-080)<br>0.18 (2026-12-27): `Resolver.ts` exists, without principals (CCR-BR-046)<br>0.17 (2026-11-22): S70: child mounts follow the parent's manifest; digests can be required (improvement report 06)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-28) |
 
 ---
 
@@ -640,12 +640,12 @@ class ChildNotAllowed extends Schema.TaggedError<ChildNotAllowed>()("ChildNotAll
   reason: Schema.String        // "allowChildren: false", "undeclared child", the AccessPolicy's reason or "refused-digest: <reason>"
 }) {}
 
-// Plugin.Runtime.install(child, options) — error union gains ChildNotAllowed
+// Plugin.Runtime.mount(child, options) — error union gains ChildNotAllowed
 ```
 
 ```
 REQUIREMENT: When a plugin's registration has `allowChildren: false`,
-             `Plugin.Runtime.install` MUST fail with `ChildNotAllowed`,
+             `Plugin.Runtime.mount` MUST fail with `ChildNotAllowed`,
              MUST register nothing and MUST write no record. The plugin
              whose `allowChildren` is read, and whose principal a `child`
              access request carries (BEH-BR-264), MUST be the activation
@@ -666,7 +666,7 @@ REQUIREMENT: A child's effective `allowChildren` MUST be its parent's
 REQUIREMENT: When `allowChildren` permits the mount and an `AccessPolicy`
              is wired, the host MUST consult it with a `child` request
              (BEH-BR-264) before registering the child. A denial MUST fail
-             `Plugin.Runtime.install` with `ChildNotAllowed` carrying the
+             `Plugin.Runtime.mount` with `ChildNotAllowed` carrying the
              policy's reason.
 ```
 
@@ -988,7 +988,7 @@ REQUIREMENT: When wired, the host MUST call `refused` for a definition that
                (10 — Runtime Failure and Health, BEH-BR-090), and before
                each re-run of a `whenAvailable` run under "restart"
                (15 — Optional and Reactive, BEH-BR-134);
-             - at each child mount through `Plugin.Runtime.install`
+             - at each child mount through `Plugin.Runtime.mount`
                (14 — Children and Groups, BEH-BR-121), for the child's
                definition;
              - at step 4b of BEH-BR-188 (22 — Attributable Operations),
@@ -1096,7 +1096,7 @@ REQUIREMENT: Before restarting a `background` fiber, a refusal MUST leave
 ```
 
 ```
-REQUIREMENT: A refused child mount MUST fail `Plugin.Runtime.install` with
+REQUIREMENT: A refused child mount MUST fail `Plugin.Runtime.mount` with
              `ChildNotAllowed` whose `reason` is "refused-digest: <reason>",
              MUST register nothing, and MUST publish `child-refused` as
              BEH-BR-263 states.
@@ -1395,7 +1395,7 @@ REQUIREMENT: The following checks MUST pass before this file's behaviours
                  ones; a throwing mandatory wrap fails the activation or
                  kills the call with the lease released (BEH-BR-260 to
                  BEH-BR-262).
-             70. `allowChildren: false` refuses `Plugin.Runtime.install`
+             70. `allowChildren: false` refuses `Plugin.Runtime.mount`
                  with `ChildNotAllowed`, registers nothing, writes no record
                  and publishes `child-refused`; a child cannot widen it; an
                  `AccessPolicy` denies listen, emit, contribute and child
