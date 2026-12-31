@@ -224,8 +224,8 @@ export const ContractDescriptor = Schema.Struct({
   schemaVersion: Schema.String,
   /** It must not be served to another host, nor provided from one. */
   local: Schema.Boolean,
-  /** Of `Contract.proposal` alone. */
-  proposal: Schema.optionalKey(Schema.Literal(true)),
+  /** Of `Contract.proposal` alone: its `participants`. */
+  proposal: Schema.optionalKey(Schema.Literals(["closed", "open"])),
   /** Of an extension point alone: the versions that a plugin which adds to it may have been built with. */
   accepts: Schema.optionalKey(Schema.String)
 })

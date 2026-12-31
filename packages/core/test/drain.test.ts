@@ -25,7 +25,7 @@ const parent = Effect.gen(function* () {
 })
 
 it.effect("BEH-BR-074: a call that runs out of time leaves the plugin at work, whoever asked and however slow its callers are", () => Effect.gen(function* () {
-  const brings = Plugin.fromLayer({ id: "a", requires: [], provides: [A], config: Schema.Number, build: Layer.effect(A, Effect.map(Plugin.Config<number>(), ({ value }) => `a${value}`)) })
+  const brings = Plugin.fromLayer({ id: "a", requires: [], provides: [A], config: Schema.Number, build: Layer.effect(A, Effect.map(Plugin.Config<number>(), ({ config: value }) => `a${value}`)) })
   for (const call of [
     (host: Bridger.Host) => host.restart("a", abort), (host: Bridger.Host) => host.remove("a", abort), (host: Bridger.Host) => host.disable("a", abort),
     (host: Bridger.Host) => host.replace(service("a", B, []), { config: NextConfig.source, ...abort }), (host: Bridger.Host) => host.reconfigure("a", NextConfig.value(2), abort)

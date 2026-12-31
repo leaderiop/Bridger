@@ -28,7 +28,7 @@ export { RefusalList, type RefusalListShape, type RefusalSubject } from "./Refus
 export { AccessPolicy, type AccessDecision, type AccessPolicyShape, type AccessRequest, type CompanionAccessRequest, type DeclaredAccess } from "./AccessPolicy.js"
 export { Interception, type Consumer, type MandatoryInterception, type NamedInterception } from "./Interception.js"
 export type { InstallPolicy } from "./Policy.js"
-export { HeldPlugins, type Hold, type UseOptions } from "./Lease.js"
+export { HeldPlugins, type Hold, type LeaseOptions, type ServiceOptions, type UseOptions } from "./Lease.js"
 export { GateRefused, OperationGate, type OperationRequest } from "./OperationGate.js"
 export type { OfferOptions } from "./OfferCallEntry.js"
 export * as Manifest from "./Manifest.js"

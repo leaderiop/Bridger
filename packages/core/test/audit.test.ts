@@ -193,7 +193,7 @@ it.effect("BEH-BR-190, 199: a failure while it runs is a root that its consequen
 
 it.effect("BEH-BR-197, 103: a record names fields, never values, and the application can redact what a plugin says", () => Effect.gen(function* () {
   const secret = "hunter2", store = audit()
-  const plugin: Plugin.Any = Plugin.fromLayer({ id: "a", requires: [], provides: [A], config: Schema.Struct({ password: Schema.RedactedFromValue(Schema.String), n: Schema.Number }), build: Layer.effect(A, Effect.flatMap(Plugin.Config<{ readonly password: Redacted.Redacted<string>; readonly n: number }>(), ({ value }) =>
+  const plugin: Plugin.Any = Plugin.fromLayer({ id: "a", requires: [], provides: [A], config: Schema.Struct({ password: Schema.RedactedFromValue(Schema.String), n: Schema.Number }), build: Layer.effect(A, Effect.flatMap(Plugin.Config<{ readonly password: Redacted.Redacted<string>; readonly n: number }>(), ({ config: value }) =>
     Effect.gen(function* () {
       yield* Effect.addFinalizer(() => Effect.die(`cannot forget ${secret}`))
       return yield* Redacted.value(value.password) === "bad" ? Effect.fail(`${secret} is wrong`) : Effect.succeed("a")

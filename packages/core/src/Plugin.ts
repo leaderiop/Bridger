@@ -22,17 +22,16 @@ export type IdentifiersOf<K extends Keys> = K[number] extends infer X ? (X exten
 /**
  * What becomes of the plugin after a failure, a defect, or an interruption because the host took back a lease the work held.
  * "fail-plugin", the default: it stops and is `failed`. "ignore": it goes on, and the failure is logged. "restart": the work runs again
- * as `schedule` says, by default up to five times, after 1, 2, 4, 8 and 16 seconds. One schedule counts for the whole activation, and
- * once it gives up the plugin fails.
+ * as `schedule` says, by default up to five times, after 1, 2, 4, 8 and 16 seconds; once that gives up the plugin fails. A run that has
+ * lasted `resetAfter`, by default a minute, was a good one: the schedule begins anew with the failure that ends it.
  */
 export type BackgroundOptions =
-  | { readonly onFailure?: "fail-plugin" | "ignore"; readonly schedule?: never }
-  | { readonly onFailure: "restart"; readonly schedule?: Schedule.Schedule<unknown, unknown> }
-export interface WhenAvailableOptions {
+  | { readonly onFailure?: "fail-plugin" | "ignore"; readonly schedule?: never; readonly resetAfter?: never }
+  | { readonly onFailure: "restart"; readonly schedule?: Schedule.Schedule<unknown, unknown>; readonly resetAfter?: Duration.Input | "forever" }
+/** What becomes of the plugin when `run` fails is said as for `background`; with "ignore" it waits until the services come back. */
+export type WhenAvailableOptions = BackgroundOptions & {
   /** What `inspect` calls it. Default: "whenAvailable#1", and so on. */
   readonly name?: string
-  /** What becomes of the plugin when `run` fails, as for `background`; "restart" keeps to the default schedule, and "ignore" waits until the services come back. */
-  readonly onFailure?: "fail-plugin" | "restart" | "ignore"
 }
 export interface HealthOptions {
   /** From the end of one check, or the start of the plugin, to the next. Default: 30 seconds. */
@@ -67,6 +66,12 @@ export interface RuntimeShape {
   /**
    * `background` for a method of a service, which has no scope to end with: the work goes on until it ends or the plugin does, whoever
    * asked for it. Work that can fail needs an `onFailure`: with "fail-plugin" one bad call stops the service for everybody. In a build use `background`, whose work ends before what the build acquired is released, also when the build fails.
+   *
+   * @example
+   * ```ts
+   * const { start } = yield* Plugin.Runtime
+   * return { mailer: { send: (to) => start(`mail to ${to}`, deliver(to), { onFailure: "ignore" }) } }
+   * ```
    */
   readonly start: Start
   /**
@@ -75,6 +80,12 @@ export interface RuntimeShape {
    * work; when they are back it runs again. The plugin itself stays as it is. A `run` that can fail needs an `onFailure`: with "fail-plugin" a service that
    * the plugin can do without takes it down with it. A service that is there under
    * another key object of the same id (`KeyMismatch`) counts as a failure of `run`.
+   *
+   * @example
+   * ```ts
+   * const menu = yield* Plugin.Optional(Menu), { whenAvailable } = yield* Plugin.Runtime
+   * yield* whenAvailable({ menu }, ({ menu }) => menu.add("orders", { title: "Orders" }), { onFailure: "ignore" })
+   * ```
    */
   readonly whenAvailable: <const K extends NamedOptionals, A, E, R, const O extends WhenAvailableOptions = {}>(services: K, run: (services: OptionalServicesOf<K>) => Effect.Effect<A, E, R> & Alone<R> & Whole<A> & Decided<E, NoInfer<O>>, options?: O & { readonly [N in Exclude<keyof O, keyof WhenAvailableOptions>]: never }) => Effect.Effect<void, never, Scope.Scope>
   /**
@@ -108,7 +119,7 @@ export interface Config<in out C, in out Volatile extends string = never> { read
 type IsIndex<K extends PropertyKey> = Record<never, never> extends Record<K, 1> ? true : false
 /** The fields that `volatile` may list. None that an index signature covers: `value.name` would have the type of that signature, though the field is not there. */
 export type FieldOf<C> = Exclude<keyof { readonly [K in keyof C as IsIndex<K> extends true ? never : K]: 1 }, keyof { readonly [K in keyof C as IsIndex<K> extends true ? K : never]: 1 }> extends infer Name extends string ? Name : never
-/** Stands in `value` for a volatile field that is optional, and is never there. Without it `value` would pass for the whole configuration, with that field not set. */
+/** Stands in `config` for a volatile field that is optional, and is never there. Without it `config` would pass for the whole configuration, with that field not set. */
 export interface ReadFromCurrent { readonly [ConfigTypeId]: "it may change without a restart: read it from `current`" }
 type OptionalAmong<C, Names extends string> = { readonly [K in keyof C & Names & FieldOf<C>]: Record<never, never> extends Pick<C, K> ? K : never }[keyof C & Names & FieldOf<C>]
 /** `Omit`, under a name that the compiler shows to whoever reads such a field. */
@@ -118,13 +129,13 @@ type Without<C, Names extends string> = [OptionalAmong<C, Names>] extends [never
 type Fixed<C, Volatile extends string> = [Volatile] extends [never] ? C : C extends unknown ? Without<C, Volatile> : never
 export interface ConfigShape<C, Volatile extends string = never> {
   /** Decoded at the start of the activation; never changes during it. It lacks the volatile fields, so that nothing shows one that is out of date: read those from `current` whenever they are used. */
-  readonly value: Fixed<C, Volatile>
+  readonly config: Fixed<C, Volatile>
   /** The latest decoded value, with its volatile fields. */
   readonly current: Effect.Effect<C>
   /** The current value first, then every change, latest-wins. */
   readonly changes: Stream.Stream<C>
 }
-/** `yield* Plugin.Config<C>()` in a build, or `Plugin.Config<C, "rate" | "level">()` with every field that `volatile` lists. `define` refuses any other `C` than the decoded type of `config`, and any other list. */
+/** For the layer of `fromLayer`; with `define`, `make` is given the same. `yield* Plugin.Config<C>()` in a build, or `Plugin.Config<C, "rate" | "level">()` with every field that `volatile` lists. `define` refuses any other `C` than the decoded type of `config`, and any other list. */
 export const Config = <C, Volatile extends FieldOf<C> = never>(): Context.Key<Config<C, Volatile>, ConfigShape<C, Volatile>> =>
   Context.Service<Config<C, Volatile>, ConfigShape<C, Volatile>>("@bridger/core/Plugin.Config")
 
@@ -136,11 +147,14 @@ export const Optional = <I, S>(key: Context.Key<I, S>): Context.Key<Optional<I>,
 /** Distributive, as `IdentifiersOf`. */
 type OptionalsOf<K extends Keys> = K[number] extends infer X ? (X extends Context.Key<infer I, unknown> ? Optional<I> : never) : never
 
+/** What tells one build of a plugin from another. The host shows it, and reads nothing out of it but whether two are the same. */
 export interface Meta {
+  /** That of the package, such as "1.4.0". A manifest needs it. */
   readonly version?: string
+  /** Of the code. With this and `version` a list knows that a definition which was loaded anew is the one that runs. */
   readonly digest?: string
+  /** For people: `inspect` and the manifest show it. */
   readonly description?: string
-  readonly tags?: ReadonlyArray<string>
 }
 
 /** `C` is the decoded configuration, `Raw` its encoded form: what `install`, `replace` and a source give. */
@@ -208,7 +222,7 @@ type ListOf<P> = [keyof P] extends [never] ? readonly [] : ReadonlyArray<P[keyof
 /** What `make` is given: `Config`, without a way to read a volatile field that is out of date. */
 export interface MakeContext<C, V extends string = never> {
   /** Decoded at the start of the activation. It lacks the volatile fields: they are read from `current` or `changes`. */
-  readonly config: ConfigShape<C, V>["value"]
+  readonly config: ConfigShape<C, V>["config"]
   /** The latest configuration, all of it. */
   readonly current: Effect.Effect<C>
   /** The current value first, then every change, latest-wins. */
@@ -255,9 +269,15 @@ type Faults<A, S, Id extends string> = S extends object
  * the compiler looks at the flags: without it, it takes what holds between the services for what holds between these.
  */
 type WorkIn<A> = { [N in keyof A]-?: { [K in keyof A[N]]: Gives<A[N][K]> } }
+/** The members of a service that a provider may leave out. */
+type MayLack<S> = { [N in keyof S]-?: Record<never, never> extends Pick<S, N> ? N : never }[keyof S]
+/** What `A` has and `S` does not, while `A` lacks an optional member of `S`: that is most likely the name of it, misspelt. Else a class may have more than its service. */
+type Misspelt<A, S> = A extends (...args: never) => unknown ? never : [Exclude<MayLack<S>, keyof A>] extends [never] ? never : Exclude<keyof A, keyof S>
+type MisspeltIn<A, P> = { [N in keyof P & keyof A]: Misspelt<A[N], ShapeOf<P[N]>> }[keyof P & keyof A]
 type Mismatch<A, P> = [keyof P] extends [never] ? "make returns a value, but the definition has no provides"
   : { [N in keyof P & string]: N extends keyof A ? IsUnknown<A[N]> extends true ? `make returns ${N} with a type that is not known: say its type, or correct the other errors first`
-    : [A[N], Unrun<A[N], ShapeOf<P[N]>>] extends [ShapeOf<P[N]>, never] ? never : `make does not return ${Named<P[N]>} as ${N}: ${Faults<A[N], ShapeOf<P[N]>, Named<P[N]>>}` : `make does not return ${Named<P[N]>} as ${N}` }[keyof P & string]
+    : [A[N], Unrun<A[N], ShapeOf<P[N]>>] extends [ShapeOf<P[N]>, never] ? [Misspelt<A[N], ShapeOf<P[N]>>] extends [never] ? never
+      : `make returns ${N} with ${Text<Misspelt<A[N], ShapeOf<P[N]>>>}, which ${Named<P[N]>} does not have, and without ${Text<Exclude<MayLack<ShapeOf<P[N]>>, keyof A[N]>>}: correct the name, or give the value the type of the service` : `make does not return ${Named<P[N]>} as ${N}: ${Faults<A[N], ShapeOf<P[N]>, Named<P[N]>>}` : `make does not return ${Named<P[N]>} as ${N}` }[keyof P & string]
 /** What `make` returns that `provides` does not name. Nothing when it always fails, as `keyof never` is every name. */
 type Unnamed<A, P> = [A] extends [never] ? never : [keyof P] extends [never] ? never : Exclude<keyof A, keyof P>
 type Problem<Id extends string, M, P, Uses> = M extends Effect.Effect<infer A, unknown, infer R>
@@ -272,7 +292,7 @@ type SuccessOf<M> = M extends Effect.Effect<infer A, unknown, unknown> ? A : nev
  * inside `make`. The check has this form, one conditional and no `infer`, so that it also holds for a `provides` or `requires` that is generic.
  */
 type Checked<Id extends string, M, P, Uses, Fits> = [unknown] extends [M] ? Fits
-  : [Made<M>, SuccessOf<Made<M>>, Unnamed<SuccessOf<Made<M>>, P>, WorkIn<SuccessOf<Made<M>>>] extends [Effect.Effect<unknown, unknown, Uses>, Implementation<P>, never, WorkIn<Implementation<P>>] ? Fits & M : Explained<Problem<Id, Made<M>, P, Uses>, M, Fits>
+  : [Made<M>, SuccessOf<Made<M>>, Unnamed<SuccessOf<Made<M>>, P>, MisspeltIn<SuccessOf<Made<M>>, P>, WorkIn<SuccessOf<Made<M>>>] extends [Effect.Effect<unknown, unknown, Uses>, Implementation<P>, never, never, WorkIn<Implementation<P>>] ? Fits & M : Explained<Problem<Id, Made<M>, P, Uses>, M, Fits>
 /** Where only the types differ, the compiler shows best where: it compares `M` with `Fits`. */
 type Explained<Why, M, Fits> = [Why] extends [`${string} ${"returns another type" | "succeeds with another type" | "has another type"}`] ? M extends Fits ? Why : Fits : Why
 
@@ -293,6 +313,7 @@ interface Declares {
 }
 export interface PluginSpec<Id extends string, Requires extends Keys, P extends ServicesByName, C, Raw, Optionals extends Keys, V extends string>
   extends Omit<PluginDefinition<Requires, ListOf<P>, unknown, C, Raw, Optionals>, "id" | "requires" | "provides" | "volatile" | "manifest" | "build">, Declares {
+  /** Names the plugin in its realm, where no other may have it: such as "acme/orders". No blank before or after it. A plugin that another mounts is "<parent>/<id>" there. */
   readonly id: Id
   /** The plugin starts once all of these are there, and stops before one of them leaves. Default: none. */
   readonly requires?: Requires
@@ -308,6 +329,14 @@ export interface PluginSpec<Id extends string, Requires extends Keys, P extends 
  * do nothing else when it is imported. For a `Layer` that you have already, there is `fromLayer`.
  * `make` stands beside the definition and not in it, as only then the compiler knows the types of the parameters of the methods that it returns.
  * Get services in `make`. A method that it returns runs in the context of whoever calls it, where they are not, whatever `requires` lists.
+ *
+ * @example
+ * ```ts
+ * export const orders = Plugin.define(
+ *   { id: "acme/orders", requires: [Database], provides: { orders: Orders }, config: Schema.Struct({ limit: Schema.Number }) },
+ *   ({ config }) => Effect.map(Database, (db) => ({ orders: { latest: () => db.query("orders", config.limit) } }))
+ * )
+ * ```
  */
 export function define<const Id extends string, E, M, const P extends ServicesByName = {}, const Requires extends Keys = readonly [], const Optionals extends Keys = readonly [], C = void, Raw = never, const V extends FieldOf<C> = never>(
   definition: PluginSpec<Id, Requires, P, C, Raw, Optionals, V> & Versioned,
@@ -315,7 +344,7 @@ export function define<const Id extends string, E, M, const P extends ServicesBy
 ): Plugin<Given<Requires>, ListOf<P>, E, Given<C>, Raw, Given<Optionals>, Given<V>>
 // The types of the fields are lost from here on, which takes no assertion: this overload is not visible to callers.
 export function define({ provides = {}, requires = [], volatile, ...rest }: PluginSpec<string, Keys, ServicesByName, Fields, unknown, Keys, string>, make: Make<unknown, unknown, unknown, Fields, never>): Any {
-  const made = Effect.flatMap(Config<Fields>(), ({ value, current, changes }) => make({ config: value, current, changes }))
+  const made = Effect.flatMap(Config<Fields>(), ({ config, current, changes }) => make({ config, current, changes }))
   // A service that is missing all the same is left out, and the host reports it.
   const build = Layer.effectContext(Effect.map(made, (services) => Context.makeUnsafe<unknown>(new Map(
     Object.entries(provides).flatMap(([name, { key }]) => Predicate.hasProperty(services, name) ? [[key, services[name]]] : [])
@@ -412,7 +441,7 @@ export interface Member<Raw = unknown> extends MountOptions<NoInfer<Raw>> { read
  * The `config` of a member goes for every installation of the group. For one that differs from host to host or from realm to realm, leave
  * it out: the configuration source is then asked for the member by its own name, "<group>/<member>".
  */
-export const group = <const Raws extends ReadonlyArray<unknown>>(definition: { readonly id: string; readonly meta?: Meta }, members: { readonly [I in keyof Raws]: Member<Raws[I]> }): Plugin<readonly [], readonly [], ChildInstallError, void> => {
+export const group = <const Raws extends ReadonlyArray<unknown>>(definition: { readonly id: string; readonly meta?: Meta; /** A group has no code: these are for its members to say. */ readonly requires?: never; readonly provides?: never; readonly optional?: never; readonly config?: never }, members: { readonly [I in keyof Raws]: Member<Raws[I]> }): Plugin<readonly [], readonly [], ChildInstallError, void> => {
   const { id, meta, ...unknown } = definition, listed: ReadonlyArray<Member> = [...members]
   const grouped: Plugin<readonly [], readonly [], ChildInstallError, void> & { readonly group: ReadonlyArray<Member> } = {
     ...unknown, ...fromLayer({ id, ...(meta && { meta }), requires: [], provides: [], build: Layer.effectDiscard(Effect.flatMap(Runtime, ({ install }) => Effect.forEach(listed, ({ plugin, ...options }) => install(plugin, options), { discard: true }))) }),

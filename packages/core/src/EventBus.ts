@@ -183,7 +183,7 @@ interface OnOptions { readonly emit: ListenerOptions; readonly parallel: Awaited
 
 type SuccessOf<X> = X extends Effect.Effect<infer A, unknown, unknown> ? A : never
 /** Compared by the success alone: an `Effect` of anything is assignable to an `Effect<void>`. */
-type Ruling<Mode, Returned> = [Mode] extends ["check"] ? [SuccessOf<Returned>] extends [void] ? unknown : "a rule returns nothing: it refuses by failing" : unknown
+type Ruling<Mode, Returned> = [Mode] extends ["check"] ? [SuccessOf<Returned>] extends [void] ? unknown : [unknown] extends [SuccessOf<Returned>] ? unknown /* it is the error that does not fit */ : "a rule returns nothing: it refuses by failing" : unknown
 /** An event whose result is an `Effect` may have one. */
 type Running<Result, Returned> = IsWork<Result> extends true ? unknown : Whole<SuccessOf<Returned>>
 

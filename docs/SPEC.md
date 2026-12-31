@@ -131,7 +131,7 @@ type PluginDefinition<Requires extends Keys, Provides extends Keys, E, C = void>
   readonly config?: Schema.Codec<C, unknown>           // decoded before build (see Configuration)
   readonly volatile?: readonly (keyof C & string)[]    // config fields that can change without a restart (see Volatile configuration)
   readonly optional?: Keys                             // services used if present; never gate activation (see Optional and reactive dependencies)
-  readonly meta?: { readonly version?: string; readonly digest?: string; readonly description?: string; readonly tags?: readonly string[] }
+  readonly meta?: { readonly version?: string; readonly digest?: string; readonly description?: string }
   readonly health?: {                                  // optional liveness probe (see Runtime failure and health)
     readonly check: Effect.Effect<void, unknown, IdentifiersOf<Requires>>
     readonly every: Duration.Input
@@ -549,7 +549,7 @@ interface PluginRuntime {
 - Configuration values are never placed in snapshots, events or logs.
 - **Where the raw value comes from.** `BridgerOptions.config` is read at **every activation** of the plugin (first start, automatic restart after a dependency returns, `retry`, `replace`, `reconfigure`), so the source is the single default.
 - `reconfigure(id, raw?)` restarts the plugin and its dependents through the same stop/start path as `replace`; it is a restart, not live mutation, **unless the change is confined to `volatile` fields** (see Volatile configuration). With `raw`, the value is validated first (`ConfigInvalid` leaves the running plugin untouched) and becomes an **override** held by the host for that ID, taking precedence over the source on later activations. Without `raw`, it clears any override and re-reads the source. An override is dropped by `remove` and `replace` (the new definition may have a different schema). Plugins that want live-changing values declare `volatile` fields or read them from a service they require.
-- `meta` (version, digest, description, tags) is opaque to the core except that `reconcile` compares `version` and `digest`; `version` and `description` appear in snapshots so adapters and admin screens can display them.
+- `meta` (version, digest, description) is opaque to the core except that `reconcile` compares `version` and `digest`; `version` and `description` appear in snapshots so adapters and admin screens can display them.
 
 ## Shutdown
 
@@ -835,7 +835,7 @@ When the host captures a provider's service for a consumer plugin in scope of an
 
 ## Volatile configuration
 
-`volatile` lists configuration fields that can change **without restarting** the plugin. `Plugin.Config<C>` is `{ value: C; current: Effect<C>; changes: Stream<C> }`: `value` is the decoded configuration at activation, `current` reads the latest, and `changes` is a `SubscriptionRef.changes` feed. Non-volatile fields in `current` never differ from `value`.
+`volatile` lists configuration fields that can change **without restarting** the plugin. `Plugin.Config<C>` is `{ config: C; current: Effect<C>; changes: Stream<C> }`: `config` is the decoded configuration at activation, `current` reads the latest, and `changes` is a `SubscriptionRef.changes` feed. Non-volatile fields in `current` never differ from `config`.
 
 `reconfigure` compares the decoded old and new values. If the difference is confined to volatile fields it updates the stored value, publishes to `changes`, emits `config-updated { id, paths }` and changes no state. Any other difference restarts the plugin and its dependents as described under Configuration. Validation failure (`ConfigInvalid`) rejects the change in both cases and leaves the plugin untouched.
 

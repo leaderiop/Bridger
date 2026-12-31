@@ -727,7 +727,7 @@ it.effect("BEH-BR-168, 250: an extension and an implementation whose plugin slee
   class Prices extends Context.Service<Prices, { readonly of: (n: number) => Effect.Effect<number> }>()("test/Prices") {}
   class Pay extends Context.Service<Pay, { readonly pay: (n: number) => Effect.Effect<string>; readonly fast: (n: number) => Effect.Effect<string> }>()("test/Pay@1") {}
   const method = Contract.method({ payload: Schema.Number, success: Schema.String }), PayC = Contract.make(Pay, { version: "1.1.0", methods: { pay: method, fast: method } })
-  const prices = yield* Extensible.make(Prices, { of: Effect.succeed }, { name: "prices" }), pays = yield* Broker.make(ContributionRegistry.pointOf(PayC, { accepts: "^1.0" }), { unavailable: Effect.die })
+  const prices = yield* Extensible.make(Prices, () => ({ of: Effect.succeed }), { name: "prices" }), pays = yield* Broker.make(ContributionRegistry.pointOf(PayC, { accepts: "^1.0" }), { unavailable: Effect.die })
   const sleeper = (id: string, registry: string, add: Effect.Effect<void, unknown, Scope.Scope>) => Plugin.lazy({
     manifest: { manifestVersion: 1, id, version: "1.0.0", provides: [], requires: [], contributions: [{ registry, id }] }, idle: "1 minute",
     load: Effect.succeed(Plugin.define({ id, meta: { version: "1.0.0" } }, () => add))
@@ -746,7 +746,7 @@ it.effect("BEH-BR-168, 250: an extension and an implementation whose plugin slee
 
 it.effect("BEH-BR-250: whoever asks from the build of a sleeping contributor does not wait for itself", () => Effect.gen(function* () {
   class Prices extends Context.Service<Prices, { readonly of: (n: number) => Effect.Effect<number> }>()("test/Prices") {}
-  const prices = yield* Extensible.make(Prices, { of: Effect.succeed }, { name: "prices" }), { host } = yield* closable()
+  const prices = yield* Extensible.make(Prices, () => ({ of: Effect.succeed }), { name: "prices" }), { host } = yield* closable()
   const seen: Array<number> = []
   yield* host.install(Plugin.lazy({
     manifest: { manifestVersion: 1, id: "tax", version: "1.0.0", provides: [], requires: [], contributions: [{ registry: "prices", id: "tax" }] },

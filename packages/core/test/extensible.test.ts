@@ -18,7 +18,7 @@ const inner = (): PricesShape => ({
   list: (from) => Stream.make(from, from + 1), total: Effect.succeed(7), currency: () => "EUR"
 })
 const raise = (error: Error): never => { throw error }
-const owner = Plugin.define({ id: "prices", provides: { prices: Prices, extended: PricesExtended } }, () => Effect.map(Extensible.make(Prices, inner()), ({ registry, service }) => ({ prices: service, extended: registry })))
+const owner = Plugin.define({ id: "prices", provides: { prices: Prices, extended: PricesExtended } }, () => Effect.map(Extensible.make(Prices, () => inner()), ({ registry, service }) => ({ prices: service, extended: registry })))
 const extender = (id: string, extension: Extensible.Extension<PricesShape>, priority = 0) => Plugin.define({ id, requires: [PricesExtended] }, () => Effect.flatMap(PricesExtended, (prices) => prices.add(id, extension, { priority })))
 const priceOf = (host: Pick<Bridger.Host, "use">, item = "x") => host.use(Prices, (prices) => prices.of(item))
 
@@ -42,7 +42,7 @@ it.effect("BEH-BR-168: a plugin extends a service of another, with other argumen
 }))
 
 it.effect("BEH-BR-168: the lowest priority sees a call first", () => Effect.gen(function* () {
-  const { registry, service } = yield* Extensible.make(Prices, inner()), log: Array<string> = []
+  const { registry, service } = yield* Extensible.make(Prices, () => inner()), log: Array<string> = []
   const logs = (name: string): Extensible.Extension<PricesShape> => ({ of: (next, ...args) => { log.push(name); return Effect.tap(next(...args), () => Effect.sync(() => { log.push(`${name} after`) })) } })
   yield* registry.add("b", logs("b"))
   yield* registry.add("a", logs("a"))
@@ -52,7 +52,7 @@ it.effect("BEH-BR-168: the lowest priority sees a call first", () => Effect.gen(
 }))
 
 it.effect("BEH-BR-168: streams and members that are effects are extended too, and what gives neither is left alone", () => Effect.gen(function* () {
-  const { registry, service } = yield* Extensible.make(Prices, inner()), { total } = service
+  const { registry, service } = yield* Extensible.make(Prices, () => inner()), { total } = service
   const list = Effect.map(Stream.runCollect(service.list(1)), (x) => [...x])
   expect([yield* list, yield* total, service.currency()]).toEqual([[1, 2], 7, "EUR"])
   const scope = yield* Scope.make()
@@ -66,7 +66,7 @@ it.effect("BEH-BR-168: streams and members that are effects are extended too, an
 it.effect("BEH-BR-168: two members that are the same function, or the same effect, are extended apart", () => Effect.gen(function* () {
   const one = () => Effect.succeed(1), two = Effect.succeed(2)
   class Twins extends Context.Service<Twins, { readonly a: () => Effect.Effect<number>; readonly b: () => Effect.Effect<number>; readonly c: Effect.Effect<number>; readonly d: Effect.Effect<number> }>()("test/Twins") {}
-  const { registry, service } = yield* Extensible.make(Twins, { a: one, b: one, c: two, d: two })
+  const { registry, service } = yield* Extensible.make(Twins, () => ({ a: one, b: one, c: two, d: two }))
   yield* registry.add("x", { b: () => Effect.succeed(10), d: () => Effect.succeed(20) })
   expect([yield* service.a(), yield* service.b(), yield* service.c, yield* service.d]).toEqual([1, 10, 2, 20])
   expect(service.b).toBe(service.b)
@@ -99,14 +99,14 @@ it.effect("BEH-BR-168: a call keeps the plugin of an extension while that works,
 }))
 
 it.effect("BEH-BR-168: an extension of nothing, of a member that is not there or by no function is a defect that says so, as is a wrong answer", () => Effect.gen(function* () {
-  const { registry, service } = yield* Extensible.make(Prices, inner(), { name: "prices" })
+  const { registry, service } = yield* Extensible.make(Prices, () => inner(), { name: "prices" })
   for (const [extension, message] of [[{}, "x extends nothing"], [{ off: () => Effect.succeed(1) }, "x extends off, which is none of currency, list, of, total"], [{ of: 1 }, "x extends of"]] as const)
     expect(failureOf(yield* Effect.exit(registry.add("x", untyped<{}>(extension))))).toMatchObject({ message: containing(`extensible prices: ${message}`) })
   yield* registry.add("bad", untyped<{}>({ of: () => 1, list: () => 1 }))
   expect(failureOf(yield* Effect.exit(service.of("x")))).toMatchObject({ message: containing("of of bad returned no Effect") })
   expect(failureOf(yield* Effect.exit(Stream.runDrain(service.list(1))))).toMatchObject({ message: containing("list of bad returned no Stream") })
   class Plain extends Context.Service<Plain, number>()("test/Plain") {}
-  expect(failureOf(yield* Effect.exit(Extensible.make(Plain, 1)))).toMatchObject({ message: containing("a plain value has nothing to extend") })
+  expect(failureOf(yield* Effect.exit(Extensible.make(Plain, () => 1)))).toMatchObject({ message: containing("a plain value has nothing to extend") })
   const { host } = yield* closable()
   yield* host.install(extender("alone", { total: (next) => next }))
   yield* host.awaitIdle()
@@ -115,7 +115,7 @@ it.effect("BEH-BR-168: an extension of nothing, of a member that is not there or
 
 it.effect("BEH-BR-168: an extension that fails with ContributionUnavailable has answered, and is not passed over", () => Effect.gen(function* () {
   class Stock extends Context.Service<Stock, { readonly take: () => Effect.Effect<string, ContributionUnavailable> }>()("test/Stock") {}
-  const { registry, service } = yield* Extensible.make(Stock, { take: () => Effect.succeed("taken") })
+  const { registry, service } = yield* Extensible.make(Stock, () => ({ take: () => Effect.succeed("taken") }))
   yield* registry.add("x", { take: () => Effect.fail(new ContributionUnavailable({ id: "elsewhere" })) })
   expect(yield* Effect.flip(service.take())).toMatchObject({ id: "elsewhere" })
 }))
@@ -134,7 +134,7 @@ const tax: TaxShape = { of: ({ cents }) => Effect.succeed(cents / 5), rate: () =
 const free: Extensible.Extension<TaxShape> = { of: () => Effect.succeed(0) }
 
 it.effect("BEH-BR-168: with a contract, an extension has to know the members that it changes as the owner does", () => Effect.gen(function* () {
-  const { registry, service } = yield* Extensible.make(taxAt("1.2.0"), tax)
+  const { registry, service } = yield* Extensible.make(taxAt("1.2.0"), () => tax)
   const refused = (provided?: string, mismatchedMethods: ReadonlyArray<string> = []) => ({ _tag: "IncompatibleContract", serviceId: "test/Tax@1", dependent: { registry: "test/Tax@1" }, provider: "application", required: "1.2.0", ...(provided && { provided }), missingMethods: [], mismatchedMethods })
   // Older or newer: what a minor version may add for a caller is wrong for one who stands between.
   for (const version of ["1.1.0", "1.3.0"]) expect(yield* errorOf(Effect.scoped(registry.add("x", free, { extends: taxWithCountry(version) })))).toMatchObject(refused(version, ["of"]))
@@ -148,7 +148,7 @@ it.effect("BEH-BR-168: with a contract, an extension has to know the members tha
 }))
 
 it.effect("BEH-BR-168: members without schemas have to be of the same minor version", () => Effect.gen(function* () {
-  const at = (version: string) => Contract.local(Tax, { version, members: ["of", "rate"] }), { registry } = yield* Extensible.make(at("1.2.0"), tax)
+  const at = (version: string) => Contract.local(Tax, { version, members: ["of", "rate"] }), { registry } = yield* Extensible.make(at("1.2.0"), () => tax)
   for (const version of ["1.1.9", "1.3.0"]) expect(yield* errorOf(Effect.scoped(registry.add("x", free, { extends: at(version) })))).toMatchObject({ provided: version, mismatchedMethods: ["of"] })
   yield* registry.add("x", free, { extends: at("1.2.7") })
 }))
@@ -156,13 +156,13 @@ it.effect("BEH-BR-168: members without schemas have to be of the same minor vers
 it.effect("BEH-BR-168: the plugin is named, and its build fails; a contract that is none is a defect", () => Effect.gen(function* () {
   class TaxExtended extends Context.Service<TaxExtended, Extensible.ContractExtensions<TaxShape>>()("test/TaxExtended") {}
   const { host } = yield* closable()
-  yield* host.install(Plugin.define({ id: "tax", provides: { extended: TaxExtended } }, () => Effect.map(Extensible.make(taxAt("1.2.0"), tax), ({ registry }) => ({ extended: registry }))))
+  yield* host.install(Plugin.define({ id: "tax", provides: { extended: TaxExtended } }, () => Effect.map(Extensible.make(taxAt("1.2.0"), () => tax), ({ registry }) => ({ extended: registry }))))
   yield* host.install(Plugin.define({ id: "late", requires: [TaxExtended] }, () => Effect.flatMap(TaxExtended, (extended) => extended.add("late", free, { extends: taxWithCountry("1.1.0") }))))
   yield* host.awaitIdle()
   expect(yield* entry(host, "late")).toMatchObject({ state: "failed", failure: { message: containing("registry test/Tax@1 requires test/Tax@1 1.2.0, but plugin late provides 1.1.0, with another of") } })
-  expect(failureOf(yield* Effect.exit(Extensible.make(taxAt("2.0.0"), tax)))).toMatchObject({ message: containing("version 2.0.0 is not of the major in the service id") })
-  expect(failureOf(yield* Effect.exit(Extensible.make(taxAt("1.2.0").range("^1"), tax)))).toMatchObject({ message: containing("a range stands in provides") })
-  const { registry } = yield* Extensible.make(taxAt("1.2.0"), tax)
+  expect(failureOf(yield* Effect.exit(Extensible.make(taxAt("2.0.0"), () => tax)))).toMatchObject({ message: containing("version 2.0.0 is not of the major in the service id") })
+  expect(failureOf(yield* Effect.exit(Extensible.make(taxAt("1.2.0").range("^1"), () => tax)))).toMatchObject({ message: containing("a range stands in provides") })
+  const { registry } = yield* Extensible.make(taxAt("1.2.0"), () => tax)
   expect(failureOf(yield* Effect.exit(registry.add("x", free, { extends: taxAt("2.0.0") })))).toMatchObject({ message: containing("what x extends") })
 }))
 
@@ -191,7 +191,7 @@ it.effect("BEH-BR-168: a defect of an extension reaches the caller as it is, and
 it.effect("BEH-BR-168: a defect of the service itself is not laid at the door of its extensions, and one of the application has no plugin", () => {
   const { layer, lines } = logged(), bug = new Error("a bug")
   return Effect.gen(function* () {
-    const { registry, service } = yield* Extensible.make(Prices, { ...inner(), total: Effect.die(bug), list: () => Stream.die(bug) })
+    const { registry, service } = yield* Extensible.make(Prices, () => ({ ...inner(), total: Effect.die(bug), list: () => Stream.die(bug) }))
     yield* registry.add("own", { of: () => Effect.die(bug), total: (next) => next, list: (next, from) => next(from) })
     expect(failureOf(yield* Effect.exit(service.total))).toBe(bug)
     expect(failureOf(yield* Effect.exit(Stream.runDrain(service.list(1))))).toBe(bug)
@@ -203,7 +203,7 @@ it.effect("BEH-BR-168: a defect of the service itself is not laid at the door of
 
 it.effect("BEH-BR-168: an extension that has to go in the middle of a call is a defect of that call, as no method declares it", () => Effect.gen(function* () {
   class Stock extends Context.Service<Stock, { readonly take: () => Effect.Effect<string> }>()("test/Stock") {}
-  const { registry, service } = yield* Extensible.make(Stock, { take: () => Effect.succeed("taken") }, { drainTimeout: 1 }), scope = yield* Scope.make()
+  const { registry, service } = yield* Extensible.make(Stock, () => ({ take: () => Effect.succeed("taken") }), { drainTimeout: 1 }), scope = yield* Scope.make()
   yield* Scope.provide(registry.add("slow", { take: () => Effect.never }), scope)
   const taking = yield* fork(service.take())
   yield* settle

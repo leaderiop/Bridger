@@ -40,6 +40,8 @@ export interface HostLink {
   readonly declaredChanges: (registry: string) => Stream.Stream<ReadonlyArray<DeclaredContribution>>
   /** What the application of the host makes of what its plugins add to registries. */
   readonly arrangements: ReadonlyArray<Arrangement>
+  /** What that realm makes of them besides, for whoever asks from it. */
+  readonly arrangementsOf: (realm: string) => ReadonlyArray<Arrangement>
   readonly wake: Wake
   /**
    * For a helper that is about to ask everybody who contributes to a registry: starts the lazy plugins that sleep and declare something for it, and waits until each
@@ -57,5 +59,5 @@ export const HostLink: {
   readonly none: HostLink
 } = {
   reference: Context.Reference<Option.Option<HostLink>>("@bridger/core/HostLink", { defaultValue: Option.none }),
-  none: { arrangements: [], declaredContributions: () => Effect.succeed([]), declaredChanges: () => Stream.make([]), wake: () => Effect.succeed({ triggered: [] }), awaitContributors: () => Effect.void }
+  none: { arrangements: [], arrangementsOf: () => [], declaredContributions: () => Effect.succeed([]), declaredChanges: () => Stream.make([]), wake: () => Effect.succeed({ triggered: [] }), awaitContributors: () => Effect.void }
 }

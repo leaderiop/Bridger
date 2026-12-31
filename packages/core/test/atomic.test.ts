@@ -88,7 +88,7 @@ it.effect("BEH-BR-322: a list that cannot be applied changes nothing, and says a
   yield* host.awaitIdle()
   const { revision } = yield* host.snapshot
   records.length = 0
-  expect(yield* outcome(host.reconcile([listing(service("theirs", C, [])), listing(digested("2")), listing(b)], whole))).toEqual(["ApplyRolledBack", ["theirs DuplicatePlugin", "a OperationRejected"], [], []])
+  expect(yield* outcome(host.reconcile([listing(service("theirs", C, [])), listing(digested("2")), listing(b)], whole))).toEqual(["ApplyRolledBack", ["theirs NotOwned", "a OperationRejected"], [], []])
   expect((yield* host.snapshot).revision).toBe(revision)
   yield* settle
   expect(records.filter((r) => r.phase !== "system").map((r) => [r.operation, r.phase, r.children, r.error?._tag])).toEqual([["reconcile", "requested", undefined, undefined], ["reconcile", "failed", 0, "ApplyRolledBack"]])
@@ -242,4 +242,14 @@ it.effect("BEH-BR-326: who holds a plugin, or builds one, cannot wait for all of
   yield* host.install(Plugin.fromLayer({ id: "p", requires: [], provides: [], build: Layer.effectDiscard(Effect.flatMap(Effect.exit(host.reconcile([], whole)), (exit) => Effect.sync(() => { built.push(failureOf(exit)) }))) }))
   yield* host.awaitIdle()
   expect(built).toMatchObject([{ _tag: "WouldDeadlock", id: "p" }])
+}))
+
+it.effect("BEH-BR-322: once the failure is told, what the list had stopped runs again", () => Effect.gen(function* () {
+  const { host } = yield* closable(), slow = Plugin.fromLayer({ id: "a", requires: [], provides: [A], build: Layer.effect(A, Effect.delay(Effect.succeed("a"), "1 second")) })
+  const first = yield* fork(host.reconcile([listing(slow), listing(b)], whole))
+  yield* pass("1 second")
+  yield* Fiber.join(first)
+  const call = yield* fork(Effect.andThen(Effect.flip(host.reconcile([listing(failing), listing(b)], whole)), host.use(B, Effect.succeed)))
+  yield* pass("1 second")
+  expect(yield* Effect.flatten(Fiber.join(call))).toBe("b")
 }))

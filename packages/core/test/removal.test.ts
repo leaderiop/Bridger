@@ -663,17 +663,14 @@ it.effect("BEH-BR-075: a scope that already closes when the host does is closed 
   expect(seen.map(brief)).toEqual(["active>stopping a operator", "plugin-removed a", "closed"])
 }))
 
-it.effect("BEH-BR-039: a build that fails while the host closes says nothing about the plugin", () => Effect.gen(function* () {
+it.effect("BEH-BR-039: a build that the close interrupts says nothing about the plugin", () => Effect.gen(function* () {
   const gate = yield* Deferred.make<void, string>()
   const { close, host } = yield* closable({ staleFailureLimit: 1 })
   yield* host.install(Plugin.fromLayer({ id: "slow", requires: [], provides: [], build: Layer.effectDiscard(Deferred.await(gate)) }))
   const seen = yield* recorder(host)
-  const closing = yield* Effect.forkChild(close)
+  yield* close
   yield* settle
-  yield* Deferred.fail(gate, "late")
-  yield* Fiber.join(closing)
-  yield* settle
-  expect(seen.map(brief)).toEqual(["build-finished slow failure stale 1", "plugin-removed slow", "closed"])
+  expect(seen.map(brief)).toEqual(["build-finished slow interrupted stale 1", "plugin-removed slow", "closed"])
 }))
 
 it.effect("BEH-BR-086: a lease on two plugins is taken back once, and a callback that fails by itself keeps its own error", () => Effect.gen(function* () {

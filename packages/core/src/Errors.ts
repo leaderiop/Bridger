@@ -89,7 +89,7 @@ export class DuplicatePlugin extends Schema.TaggedError<DuplicatePlugin>()("Dupl
 export class DuplicateProvider extends Schema.TaggedError<DuplicateProvider>()("DuplicateProvider", {
   serviceId: Schema.String, provider: Schema.Union([PluginId, Schema.Literal("base")])
 }) {
-  override get message() { return `${this.serviceId} is already provided by ${this.provider === "base" ? "the base of the host" : named(this.provider)}` }
+  override get message() { return `${this.serviceId} is already provided by ${this.provider === "base" ? "the base of the host" : `${named(this.provider)}: remove that first, or name the one that you want in a list for \`reconcile\`, which exchanges them`}` }
 }
 /** The plugins along the cycle, beginning with the one being installed. */
 export class DependencyCycle extends Schema.TaggedError<DependencyCycle>()("DependencyCycle", { path: Schema.Array(PluginId) }) {
@@ -111,7 +111,9 @@ export class IncompatibleContract extends Schema.TaggedError<IncompatibleContrac
   override get message() {
     const wrong = [...this.missingMethods.map((name) => `without ${name}`), ...this.mismatchedMethods.map((name) => `with another ${name}`), ...(this.accepts === undefined ? [] : [`which takes only what was built for ${this.accepts}`])]
     const provided = [this.provided ?? "it without a version", ...wrong].join(", ")
-    return `${dependentName(this.dependent)} requires ${this.serviceId} ${this.required}, but ${providerName(this.provider)} provides ${provided}`
+    // A registry says what it takes, and has no such list.
+    const hint = this.missingMethods.length > 0 && !("registry" in this.dependent) ? ": list in `sometimes` of its range what it can do without" : ""
+    return `${dependentName(this.dependent)} requires ${this.serviceId} ${this.required}, but ${providerName(this.provider)} provides ${provided}${hint}`
   }
 }
 /** The plugin `parentId` may not mount the plugin that would have been `childId`; `reason` says who says so. Nothing was registered. */
@@ -199,7 +201,7 @@ export class ServiceUnavailable extends Schema.TaggedError<ServiceUnavailable>()
     const { provider, serviceId } = this
     if (!provider) return `${serviceId} is not available`
     if (provider.state === "other-version") return `${serviceId} ${provider.required} is not available: ${providerName(provider.of)} provides ${provider.provided ?? "it without a version"}`
-    return `${serviceId} is not available: ${named(provider)}, which provides it, ${whyInactive(provider)}`
+    return `${serviceId} is not available: ${named(provider)}, which provides it, ${whyInactive(provider)}${provider.state === "starting" ? ": give the call `waitFor`, or call `requireActive` first" : ""}`
   }
 }
 /**
@@ -261,9 +263,11 @@ const Uninstalled = Schema.Struct({ ...Plugin, state: Schema.Literal("uninstalle
 const whyAbsent = (x: InactivePlugin | typeof Uninstalled.Type) => x.state === "uninstalled" ? "is not installed" : whyInactive(x)
 /** Not all of the named plugins are active. `plugins`: those that are not, and why; for a group its members. "uninstalled": there is none of that name. */
 export class NotActive extends Schema.TaggedError<NotActive>()("NotActive", {
-  plugins: Schema.Array(Schema.Union([InactivePlugin, Uninstalled])).check(Schema.isMinLength(1))
+  plugins: Schema.Array(Schema.Union([InactivePlugin, Uninstalled])).check(Schema.isMinLength(1)),
+  /** The `timeout` has passed, and one of them was still on its way. Otherwise they stay as they are until somebody does something. */
+  timedOut: Schema.Boolean
 }) {
-  override get message() { return this.plugins.map((x) => `${named(x)} ${whyAbsent(x)}`).join("; ") }
+  override get message() { return `${this.plugins.map((x) => `${named(x)} ${whyAbsent(x)}`).join("; ")}${this.timedOut ? ", and the time to wait is up" : ""}` }
 }
 /**
  * Nobody was asked, and nothing is allowed: the event has `requiredFrom`, and these plugins have no rule that hears the dispatch.
@@ -296,10 +300,24 @@ export type OperationError = StopError | ReplaceRolledBack | ConfigInvalid | Con
 export class ChangedSinceApply extends Schema.TaggedError<ChangedSinceApply>()("ChangedSinceApply", Plugin) {
   override get message() { return `another call has changed ${named(this)} meanwhile` }
 }
+/** The plugin that the list names was not installed by a list of this scope, so it is not for this one to change. `list`: the scope of the list. */
+export class NotOwned extends Schema.TaggedError<NotOwned>()("NotOwned", {
+  ...Plugin, list: Schema.String,
+  owner: Schema.Union([Schema.Struct({ by: Schema.Literal("install") }), Schema.Struct({ by: Schema.Literal("list"), scope: Schema.String }), Schema.Struct({ by: Schema.Literal("plugin"), id: Schema.String })])
+}) {
+  override get message() { return `${named(this)} is not for a list of scope ${this.list} to change: ${installedBy(this.owner)}` }
+}
+const installedBy = (owner: NotOwned["owner"]) => {
+  switch (owner.by) {
+    case "install": return "a call of `install` brought it, so remove it first, or leave it out of the list"
+    case "list": return `a list of scope ${owner.scope} brought it, so name that scope, or leave it out`
+    case "plugin": return `plugin ${owner.id} mounts it`
+  }
+}
 /** Why one plugin of a list is not as the list wants it, or not as it was before. */
 const EntryReason = Schema.Union([
   Unattributed, ReasonRequired, AuditUnavailable, OperationRejected, HostClosed, UnknownRealm, UnknownPlugin, Conflict, Superseded, CleanupError, DrainTimeout, WouldDeadlock, PolicyMismatch, ConfigInvalid, ConfigFingerprintUnavailable,
-  InvalidDefinition, IncompatibleEngine, DuplicatePlugin, DuplicateProvider, DependencyCycle, IncompatibleContract, ActivationFailed, NotActive, ChangedSinceApply
+  InvalidDefinition, IncompatibleEngine, DuplicatePlugin, DuplicateProvider, DependencyCycle, IncompatibleContract, ActivationFailed, NotActive, NotOwned, ChangedSinceApply
 ])
 const Applied = Schema.Struct({ ...Plugin, action: ListOperation })
 const OfApply = {
@@ -319,7 +337,7 @@ export class EntriesRejected extends Schema.TaggedError<EntriesRejected>()("Entr
 export class RemoveAllFailed extends Schema.TaggedError<RemoveAllFailed>()("RemoveAllFailed", { failed: Schema.Array(Schema.Struct({ ...Plugin, reason: EntryReason })).check(Schema.isMinLength(1)) }) {
   override get message() { return `not all plugins were removed: ${whatFailed(this.failed, [])}` }
 }
-/** A `reconcile` with `atomic` did not get all that the list wants, and every plugin is again what it was before. Those that had stopped have started afresh, or will. */
+/** A `reconcile` with `atomic` did not get all that the list wants, and every plugin is again what it was before. Those that had stopped have started afresh by now, or cannot. */
 export class ApplyRolledBack extends Schema.TaggedError<ApplyRolledBack>()("ApplyRolledBack", OfApply) {
   override get message() { return `the list was not applied: ${whatFailed(this.failed, this.undone)}` }
 }

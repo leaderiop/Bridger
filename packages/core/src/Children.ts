@@ -54,7 +54,8 @@ export const makeChildren = ({ access, builds, configurations, handleOf, link, n
   const forbids = (owner: Owner, id: string, child: Plugin.Any, childRealm: string): Effect.Effect<string | undefined> => {
     const { def: { manifest }, policy } = owner.registration
     if (!policy.allowChildren) return Effect.succeed("allowChildren: false")
-    if (manifest && !manifest.mounts?.includes(id)) return Effect.succeed("undeclared child")
+    // One that says nothing of its children is held to nothing.
+    if (manifest?.mounts && !manifest.mounts.includes(id)) return Effect.succeed("undeclared child")
     if (!access) return Effect.undefined
     const definition = { ...only("version", child.meta?.version), ...only("digest", child.meta?.digest) }
     return Effect.map(decidedChild(access, owner, { childId: child.id, childRealm, definition }), (decision) => decision === "allow" ? undefined : decision.deny)

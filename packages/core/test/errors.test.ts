@@ -33,6 +33,6 @@ it("ADR-BR-008: a message counts, puts in order and leaves out what goes without
   ].map(({ message }) => message)).toEqual([
     "plugin a still had 1 lease when the time was up: plugin a goes on as before", "plugin b of realm acme still had 2 leases when the time was up: plugin a is parked (asked)", "plugin a was still starting or stopping when the time was up: plugin a goes on as before",
     "these need each other: plugin a -> plugin b of realm acme -> plugin a", "test/A is already provided by the base of the host",
-    "the callback was interrupted after 5 ms", "test/B is already provided by plugin b of realm acme"
+    "the callback was interrupted after 5 ms", "test/B is already provided by plugin b of realm acme: remove that first, or name the one that you want in a list for `reconcile`, which exchanges them"
   ])
 })

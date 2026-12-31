@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-BEH-16                                               |
-> | Revision       | 0.40                                                         |
+> | Revision       | 0.41                                                         |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.40 (2026-12-30): BEH-BR-142: a crash of a listener is told as one of its plugin (CCR-BR-158)<br>0.39 (2026-12-30): BEH-BR-138: an event may say its version and its schemas (CCR-BR-156)<br>0.38 (2026-12-30): BEH-BR-142: a rule returns nothing (CCR-BR-149)<br>0.37 (2026-12-30): decisions with `Proposals.decide` in place of hook points (CCR-BR-148)<br>0.36 (2026-12-30): BEH-BR-138, 141: a listener with another key fails alone under `emit` (CCR-BR-141)<br>0.35 (2026-12-29): BEH-BR-138: an unknown option is refused (CCR-BR-131)<br>0.34 (2026-12-29): BEH-BR-138, BEH-BR-142: `requiredFrom` of a `check` event (CCR-BR-129)<br>0.33 (2026-12-29): BEH-BR-140: among equals the application goes first, then plugins by id, whenever they started (CCR-BR-121)<br>0.32 (2026-12-29): BEH-BR-138: another key object of the same identifier is refused while somebody listens (CCR-BR-118)<br>0.31 (2026-12-29): BEH-BR-137 to 144: `check` and `ask` in place of `serial`; `observe` beside `around`, without roles; `realm` of an event (CCR-BR-111)<br>0.30 (2026-12-29): The `AccessPolicy` and `CurrentPlugin` exist (CCR-BR-107)<br>0.29 (2026-12-29): `OnEvent` triggers and held events exist (CCR-BR-106)<br>0.28 (2026-12-29): BEH-BR-137, 138, 141 and 143: one named payload, and one constructor for each dispatch mode (CCR-BR-077)<br>0.27 (2026-12-28): Source: `CodeContext.ts` (CCR-BR-070)<br>0.26 (2026-12-28): Source: `defineRealm` exists (CCR-BR-067)<br>0.25 (2026-12-28): BEH-BR-141 whose failure a removed listener is (CCR-BR-064)<br>0.24 (2026-12-28): BEH-BR-140: whether a listener may be called is decided in the step that takes its lease (CCR-BR-062)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-16) |
+> | Change History | 0.41 (2026-12-30): BEH-BR-141: a dispatch that waits for its listeners starts those that sleep (CCR-BR-159)<br>0.40 (2026-12-30): BEH-BR-142: a crash of a listener is told as one of its plugin (CCR-BR-158)<br>0.39 (2026-12-30): BEH-BR-138: an event may say its version and its schemas (CCR-BR-156)<br>0.38 (2026-12-30): BEH-BR-142: a rule returns nothing (CCR-BR-149)<br>0.37 (2026-12-30): decisions with `Proposals.decide` in place of hook points (CCR-BR-148)<br>0.36 (2026-12-30): BEH-BR-138, 141: a listener with another key fails alone under `emit` (CCR-BR-141)<br>0.35 (2026-12-29): BEH-BR-138: an unknown option is refused (CCR-BR-131)<br>0.34 (2026-12-29): BEH-BR-138, BEH-BR-142: `requiredFrom` of a `check` event (CCR-BR-129)<br>0.33 (2026-12-29): BEH-BR-140: among equals the application goes first, then plugins by id, whenever they started (CCR-BR-121)<br>0.32 (2026-12-29): BEH-BR-138: another key object of the same identifier is refused while somebody listens (CCR-BR-118)<br>0.31 (2026-12-29): BEH-BR-137 to 144: `check` and `ask` in place of `serial`; `observe` beside `around`, without roles; `realm` of an event (CCR-BR-111)<br>0.30 (2026-12-29): The `AccessPolicy` and `CurrentPlugin` exist (CCR-BR-107)<br>0.29 (2026-12-29): `OnEvent` triggers and held events exist (CCR-BR-106)<br>0.28 (2026-12-29): BEH-BR-137, 138, 141 and 143: one named payload, and one constructor for each dispatch mode (CCR-BR-077)<br>0.27 (2026-12-28): Source: `CodeContext.ts` (CCR-BR-070)<br>0.26 (2026-12-28): Source: `defineRealm` exists (CCR-BR-067)<br>0.25 (2026-12-28): BEH-BR-141 whose failure a removed listener is (CCR-BR-064)<br>0.24 (2026-12-28): BEH-BR-140: whether a listener may be called is decided in the step that takes its lease (CCR-BR-062)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-16) |
 
 ---
 
@@ -458,7 +458,7 @@ REQUIREMENT: A `listener-failed` or `listener-overflow` host event MUST carry
 An emitter that must know whether a listener failed uses `parallel`, `check`
 or `ask`; `emit` is for notifications whose sender should not care. When an
 `AccessPolicy` is wired, every dispatch consults it for the emitter before
-any listener runs (28, BEH-BR-264). A dispatch applies the `OnEvent`
+any listener runs (28, BEH-BR-264). An `emit` applies the `OnEvent`
 triggers of `dormant` plugins declaring the event at once, without delay;
 only those of plugins that would hear it, when its key states a `realm`
 (BEH-BR-140); the event is held for each plugin it wakes and delivered to that plugin once
@@ -474,7 +474,7 @@ REQUIREMENT: A dispatch MUST apply `OnEvent` triggers only after the emit
 ```
 
 ```
-REQUIREMENT: A dispatch that applies an `OnEvent` trigger MUST hand the
+REQUIREMENT: An `emit` that applies an `OnEvent` trigger MUST hand the
              event to the host to hold for the plugin it wakes (27 —
              Manifest and Lazy Activation, BEH-BR-251), and MUST read the
              emitter's principal for that plugin's `lazy-triggered` record
@@ -547,6 +547,17 @@ belong to the emitter, so interrupting the emitter does not interrupt the
 listeners it started. (3) A listener interrupted because its plugin was
 removed (BEH-BR-140) has not failed: it is not reported as `listener-failed`
 (URS gap G23, CCR-BR-010).
+
+```
+REQUIREMENT: A `check`, `ask`, `parallel` or `waterfall` MUST apply the `OnEvent` triggers and
+             then wait until each plugin that these name, and that would hear the event, is
+             `active` or cannot be, before it takes the list of its listeners. It MUST
+             hold no event. One that can start only after the caller has ended MUST be passed
+             over with a warning (CCR-BR-159).
+```
+
+Before CCR-BR-159 no dispatch waited, so a rule in a plugin that slept let the first action
+pass and refused the next. The sender of an `emit` still does not wait: nobody asks for an answer there.
 
 ## BEH-BR-142: parallel, check and ask
 

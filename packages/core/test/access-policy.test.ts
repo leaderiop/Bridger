@@ -98,7 +98,7 @@ describe("BEH-BR-264: what the policy is asked", () => {
   it.effect("a mount is checked for all else first, and nothing is asked for what is no call", () => Effect.gen(function* () {
     const { made: { host }, requests } = yield* policed(allow, installed([])), runtimes: Array<Plugin.RuntimeShape> = []
     yield* host.install(open(runtimes), { allowChildren: false })
-    yield* host.install(open(runtimes, "said", manifest("said")))
+    yield* host.install(open(runtimes, "said", manifest("said", { mounts: [] })))
     yield* host.awaitIdle()
     const events = yield* busOf(host), [app, said] = runtimes
     yield* Effect.exit(the(app).install(service("a", A, [])))

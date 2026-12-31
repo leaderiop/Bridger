@@ -45,27 +45,27 @@ test("what may change while the plugin runs is not in `value`, and the build say
   // @ts-expect-error p: build uses a Plugin.Config of another type than config decodes to
   loose(Plugin.fromLayer({ ...tuned, build: Layer.effectDiscard(Plugin.Config<Tuned>()) }))
   type Shape = Plugin.ConfigShape<Tuned, "rate">
-  expect<Shape["value"]>().type.toBe<Omit<Tuned, "rate">>()
+  expect<Shape["config"]>().type.toBe<Omit<Tuned, "rate">>()
   expect<Effect.Success<Shape["current"]>>().type.toBe<Tuned>()
-  expect<Plugin.ConfigShape<Tuned>["value"]>().type.toBe<Tuned>()
+  expect<Plugin.ConfigShape<Tuned>["config"]>().type.toBe<Tuned>()
   // A configuration that is no object, or one of several, stays what it is.
-  expect<Plugin.ConfigShape<string>["value"]>().type.toBe<string>()
-  expect<Plugin.ConfigShape<{ readonly a: 1; readonly n: 1 } | { readonly b: 1; readonly n: 1 }, "n">["value"]>().type.toBe<{ readonly a: 1 } | { readonly b: 1 }>()
+  expect<Plugin.ConfigShape<string>["config"]>().type.toBe<string>()
+  expect<Plugin.ConfigShape<{ readonly a: 1; readonly n: 1 } | { readonly b: 1; readonly n: 1 }, "n">["config"]>().type.toBe<{ readonly a: 1 } | { readonly b: 1 }>()
   expect(Plugin.fromLayer({ ...tuned, build: Layer.effectDiscard(Plugin.Config<Tuned, "rate">()) })).type.toBeAssignableTo<Plugin.Any>()
 })
 
 test("an optional volatile field does not slip through: `value` is not the whole configuration with the field not set", () => {
   const Tuned = Schema.Struct({ port: Schema.Number, rate: Schema.optionalKey(Schema.Number), level: Schema.optional(Schema.String), key: Schema.String })
   type Tuned = typeof Tuned.Type
-  type Value = Plugin.ConfigShape<Tuned, "rate" | "level" | "key">["value"]
+  type Value = Plugin.ConfigShape<Tuned, "rate" | "level" | "key">["config"]
   expect<Value>().type.toBeAssignableTo<{ readonly port: number }>()
   expect<Value>().type.not.toBeAssignableTo<{ readonly port: number; readonly rate?: number }>()
   expect<Value>().type.not.toBeAssignableTo<{ readonly port: number; readonly level?: string | undefined }>()
   expect<Value>().type.not.toHaveProperty("key")
   expect<Value["rate"]>().type.not.toBeAssignableTo<number | undefined>()
-  expect<Plugin.ConfigShape<Tuned, "key">["value"]>().type.toBe<Omit<Tuned, "key">>()
+  expect<Plugin.ConfigShape<Tuned, "key">["config"]>().type.toBe<Omit<Tuned, "key">>()
   // One of several forms has it as optional.
-  expect<Plugin.ConfigShape<{ readonly a: 1; readonly n?: 1 } | { readonly b: 1; readonly n: 1 }, "n">["value"]>().type.not.toBeAssignableTo<{ readonly n?: 1 }>()
+  expect<Plugin.ConfigShape<{ readonly a: 1; readonly n?: 1 } | { readonly b: 1; readonly n: 1 }, "n">["config"]>().type.not.toBeAssignableTo<{ readonly n?: 1 }>()
 })
 
 test("a field that an index signature covers cannot be volatile: `value` would still show it", () => {
@@ -75,7 +75,7 @@ test("a field that an index signature covers cannot be volatile: `value` would s
   const Labelled = Schema.StructWithRest(Schema.Struct({ rate: Schema.Number }), [Schema.Record(Schema.TemplateLiteral(["x-", Schema.String]), Schema.Number)])
   expect(Plugin.fromLayer).type.not.toBeCallableWith({ ...settings(Labelled), volatile: ["x-rate"] })
   expect(Plugin.fromLayer).type.toBeCallableWith({ ...settings(Labelled), volatile: ["rate"] })
-  expect<Plugin.ConfigShape<typeof Labelled.Type, "rate">["value"]>().type.not.toHaveProperty("rate")
+  expect<Plugin.ConfigShape<typeof Labelled.Type, "rate">["config"]>().type.not.toHaveProperty("rate")
   expect(Plugin.Config<{ readonly [x: string]: number }, never>).type.toBeCallableWith()
 })
 

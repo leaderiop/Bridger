@@ -7,7 +7,7 @@ import { it, plants } from "./watched.js"
 
 const Config = Schema.Struct({ n: Schema.Number, db: Schema.optionalKey(Schema.Struct({ host: Schema.String, pool: Schema.Number })), secret: Schema.optionalKey(Schema.RedactedFromValue(Schema.String)) })
 const seen: Array<typeof Config.Type> = []
-const tunable = (version = "1"): Plugin.Any => Plugin.fromLayer({ id: "a", requires: [], provides: [A], meta: { version }, config: Config, build: Layer.effect(A, Effect.map(Plugin.Config<typeof Config.Type>(), ({ value }) => { seen.push(value); return `n=${value.n}` })) })
+const tunable = (version = "1"): Plugin.Any => Plugin.fromLayer({ id: "a", requires: [], provides: [A], meta: { version }, config: Config, build: Layer.effect(A, Effect.map(Plugin.Config<typeof Config.Type>(), ({ config: value }) => { seen.push(value); return `n=${value.n}` })) })
 const source = () => Effect.succeed({ n: 1, db: { host: "x", pool: 1 } })
 /** A host with a sink, a gate and a fingerprinter; what they saw of the installation is dropped. */
 const stampedHost = (answer?: Parameters<typeof fingerprints>[0], options?: Bridger.BridgerOptions) => Effect.gen(function* () {

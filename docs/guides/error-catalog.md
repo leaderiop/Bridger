@@ -10,7 +10,7 @@ Kinds: **error** — a typed error a caller can catch with `Effect.catchTag`; **
 Origin `event-delivery` is the companion package `@bridger/durable-bus` (its name is intent, not a claim).
 
 **If you use `@bridger/core`, these are all the errors that you can meet:**
-[`AccessDenied`](#accessdenied), [`AccessRefused`](#accessrefused), [`ActivationFailed`](#activationfailed), [`AdmissionClosed`](#admissionclosed), [`ApplyRolledBack`](#applyrolledback), [`AuditUnavailable`](#auditunavailable), [`AuditWriteFailed`](#auditwritefailed), [`CallLogUnavailable`](#calllogunavailable), [`CapabilityDenied`](#capabilitydenied), [`ChildNotAllowed`](#childnotallowed), [`CleanupError`](#cleanuperror), [`ConfigFingerprintFailed`](#configfingerprintfailed), [`ConfigFingerprintUnavailable`](#configfingerprintunavailable), [`ConfigInvalid`](#configinvalid), [`Conflict`](#conflict), [`ContributionUnavailable`](#contributionunavailable), [`DependencyCycle`](#dependencycycle), [`DigestRefused`](#digestrefused), [`DrainTimeout`](#draintimeout), [`DuplicateAnnotationKey`](#duplicateannotationkey), [`DuplicateContribution`](#duplicatecontribution), [`DuplicatePlugin`](#duplicateplugin), [`DuplicateProvider`](#duplicateprovider), [`DuplicateRealm`](#duplicaterealm), [`EntriesRejected`](#entriesrejected), [`GateRefused`](#gaterefused), [`GenerationDrainTimeout`](#generationdraintimeout), [`HostClosed`](#hostclosed), [`IncompatibleContract`](#incompatiblecontract), [`IncompatibleEngine`](#incompatibleengine), [`Interrupted`](#interrupted), [`InvalidCallEntry`](#invalidcallentry), [`InvalidDefinition`](#invaliddefinition), [`InvalidRealm`](#invalidrealm), [`KeyMismatch`](#keymismatch), [`LeaseRevoked`](#leaserevoked), [`LeaseTimeout`](#leasetimeout), [`LoadFailed`](#loadfailed), [`ManifestMismatch`](#manifestmismatch), [`MonotonicAnnotation`](#monotonicannotation), [`NoPluginPrincipal`](#nopluginprincipal), [`NotActive`](#notactive), [`OperationRejected`](#operationrejected), [`PartialApply`](#partialapply), [`PolicyMismatch`](#policymismatch), [`PrincipalForged, PrincipalRetired`](#principalforged-principalretired), [`ProposalsFailed`](#proposalsfailed), [`RealmInUse`](#realminuse), [`RemoveAllFailed`](#removeallfailed), [`ReasonRequired`](#reasonrequired), [`ReplaceRolledBack`](#replacerolledback), [`ResolutionRefused`](#resolutionrefused), [`RuleMissing`](#rulemissing), [`ServiceEnded`](#serviceended), [`ServiceUnavailable`](#serviceunavailable), [`SettleTimeout`](#settletimeout), [`Superseded`](#superseded), [`Unattributed`](#unattributed), [`UnknownPlugin`](#unknownplugin), [`UnknownRealm`](#unknownrealm), [`WouldDeadlock`](#woulddeadlock).
+[`AccessDenied`](#accessdenied), [`AccessRefused`](#accessrefused), [`ActivationFailed`](#activationfailed), [`AdmissionClosed`](#admissionclosed), [`ApplyRolledBack`](#applyrolledback), [`AuditUnavailable`](#auditunavailable), [`AuditWriteFailed`](#auditwritefailed), [`CallLogUnavailable`](#calllogunavailable), [`CapabilityDenied`](#capabilitydenied), [`ChildNotAllowed`](#childnotallowed), [`CleanupError`](#cleanuperror), [`ConfigFingerprintFailed`](#configfingerprintfailed), [`ConfigFingerprintUnavailable`](#configfingerprintunavailable), [`ConfigInvalid`](#configinvalid), [`Conflict`](#conflict), [`ContributionUnavailable`](#contributionunavailable), [`DependencyCycle`](#dependencycycle), [`DigestRefused`](#digestrefused), [`DrainTimeout`](#draintimeout), [`DuplicateAnnotationKey`](#duplicateannotationkey), [`DuplicateContribution`](#duplicatecontribution), [`DuplicatePlugin`](#duplicateplugin), [`DuplicateProvider`](#duplicateprovider), [`DuplicateRealm`](#duplicaterealm), [`EntriesRejected`](#entriesrejected), [`GateRefused`](#gaterefused), [`GenerationDrainTimeout`](#generationdraintimeout), [`HostClosed`](#hostclosed), [`IncompatibleContract`](#incompatiblecontract), [`IncompatibleEngine`](#incompatibleengine), [`Interrupted`](#interrupted), [`InvalidCallEntry`](#invalidcallentry), [`InvalidDefinition`](#invaliddefinition), [`InvalidRealm`](#invalidrealm), [`KeyMismatch`](#keymismatch), [`LeaseRevoked`](#leaserevoked), [`LeaseTimeout`](#leasetimeout), [`LoadFailed`](#loadfailed), [`ManifestMismatch`](#manifestmismatch), [`MonotonicAnnotation`](#monotonicannotation), [`NoPluginPrincipal`](#nopluginprincipal), [`NotActive`](#notactive), [`NotOwned`](#notowned), [`OperationRejected`](#operationrejected), [`PartialApply`](#partialapply), [`PolicyMismatch`](#policymismatch), [`PrincipalForged, PrincipalRetired`](#principalforged-principalretired), [`ProposalsFailed`](#proposalsfailed), [`RealmInUse`](#realminuse), [`RemoveAllFailed`](#removeallfailed), [`ReasonRequired`](#reasonrequired), [`ReplaceRolledBack`](#replacerolledback), [`ResolutionRefused`](#resolutionrefused), [`RuleMissing`](#rulemissing), [`ServiceEnded`](#serviceended), [`ServiceUnavailable`](#serviceunavailable), [`SettleTimeout`](#settletimeout), [`Superseded`](#superseded), [`Unattributed`](#unattributed), [`UnknownPlugin`](#unknownplugin), [`UnknownRealm`](#unknownrealm), [`WouldDeadlock`](#woulddeadlock).
 
 An entry that is not in this list, and everything from [Companions](#companions) on, is specified and not released.
 
@@ -26,6 +26,14 @@ definition that was not taken.
 - **Cause.** A plugin with this id is already registered in the realm.
 - **Example.** `host.install(logger)` twice in the default realm.
 - **Fix.** `replace` it, `remove` it first, or install into another realm.
+
+### NotOwned
+
+*error* · origin: core/18 · raised by: in `rejected` of the report of `reconcile`, and in `failed` of `ApplyRolledBack`
+
+- **Cause.** The list names a plugin that no list of its `scope` has installed: `owner` says whether `install`, a list of another scope or a parent brought it.
+- **Example.** `host.install(db)`, then `host.reconcile([{ plugin: db }])`: "plugin db is not for a list of scope default to change: a call of `install` brought it, so remove it first, or leave it out of the list".
+- **Fix.** Let one of them own the plugin: remove it and give it to the list, or leave it out of the list.
 
 ### DuplicateProvider
 
@@ -89,7 +97,7 @@ definition that was not taken.
 
 - **Cause.** Not all of the named plugins run. `plugins` holds each one that does not, with why.
 - **Example.** `host.requireActive(["tasks", "mail"])`: "plugin tasks waits for app/Store, whose provider plugin store failed: no disk; plugin mail is not installed".
-- **Fix.** Do what the message asks for. A `dormant` plugin has to be woken first.
+- **Fix.** Do what the message asks for. A `dormant` plugin has to be woken first. With `timedOut` one was still on its way when the `timeout` of the call had passed: wait longer.
 
 ### EntriesRejected
 
@@ -177,7 +185,7 @@ definition that was not taken.
 
 - **Cause.** No active provider for the key. `provider` is the plugin that would provide it, when one is installed, and why it is not active: its `state`, its `failure`, or what it `waitsFor` in the end. With `state: "other-version"` one is active, in a version (`provided`) that the key does not accept (`required`).
 - **Example.** `host.use(Greeter, …)`: "example/Greeter is not available: plugin example/greeter, which provides it, waits for example/Logger, which nobody provides".
-- **Fix.** Do what the message asks for: install, enable or repair the plugin that it names last.
+- **Fix.** Do what the message asks for: install, enable or repair the plugin that it names last. One that "is starting" is on its way: give the call `waitFor`, or call `requireActive` first.
 
 ### ServiceEnded
 
@@ -384,9 +392,9 @@ definition that was not taken.
 
 *error* · origin: core/28 · raised by: `Plugin.Runtime.install`
 
-- **Cause.** `allowChildren: false`, the parent's manifest does not name the child in `mounts` ("undeclared child"), the `AccessPolicy` refused, or a wired `RefusalList` refused the child's digest (`reason` "refused-digest: …"); the error names the parent as `parentId` and the child as `childId`, each a `{ id, realm }` record (the child's prefixed id and realm), with a `reason`.
+- **Cause.** `allowChildren: false`, the parent's manifest has a list `mounts` without the child ("undeclared child"), the `AccessPolicy` refused, or a wired `RefusalList` refused the child's digest (`reason` "refused-digest: …"); the error names the parent as `parentId` and the child as `childId`, each a `{ id, realm }` record (the child's prefixed id and realm), with a `reason`.
 - **Example.** A plugin calls `Plugin.Runtime.install(child)` though the integrator set `allowChildren: false`.
-- **Fix.** Ask the integrator to allow children for this plugin; for "refused-digest", mount a child whose digest is not revoked.
+- **Fix.** Add the child to `mounts`, or ask the integrator to allow children for this plugin; for "refused-digest", mount a child whose digest is not revoked.
 
 ### PrincipalForged, PrincipalRetired
 
@@ -563,7 +571,7 @@ definition that was not taken.
 
 - **Cause.** An entry failed, or its plugin waits for a service that nobody provides (`failed`), and every applied entry was undone (`undone`); also when the apply stopped — for any cause, the latch, an unwritten `requested` record or shutdown included — before any action completed, with `undone` empty (BEH-BR-324).
 - **Example.** The third of four entries fails to activate; the first two are undone in reverse.
-- **Fix.** Fix the failed entry's cause and run again; nothing stayed applied.
+- **Fix.** Fix the failed entry's cause and run again; nothing stayed applied, and what ran before runs again when the call fails.
 
 ### PartialApply
 

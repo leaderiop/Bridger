@@ -62,6 +62,11 @@ to ada by new.example, 1 tries
 
 Without the second `requireActive()`, `use` fails with `ServiceUnavailable`.
 
+**A request that must not see a replacement waits for the service itself:**
+`host.use(Mailer, ({ send }) => send("ada"), { waitFor: "5 seconds" })`. It waits while the plugin is on its way, for so long at
+most, and fails at once when nobody brings the service by itself, as when its plugin has failed. `useAll` and
+`lease` take the same. The `timeout` of `use` is another limit: that of the callback, once it has the service.
+
 **Do not keep a service beyond the callback of `use`.** The plugin may be replaced at any time, and a
 call of what it had provided is then a defect, `ServiceEnded`. Call `use` each time, or hold the
 service with `lease`.
@@ -407,6 +412,37 @@ it. When some cannot be removed the call goes on with the others, and fails with
 why; call it again to go on. The handle ends with its realm: after `retireRealm` every call on it fails with
 `UnknownRealm`, also when another realm has the name since.
 
+**A tenant that comes with its first request** may come twice at the same time. Define its realm, or take the one that is there;
+give it its list, which changes nothing when it fits already; and wait for the service:
+
+```ts product
+// on-demand.ts
+import { Bridger } from "@bridger/core"
+import { Console, Effect, References } from "effect"
+import { Database, database, Reader, store, Writer } from "./plugins.js"
+
+const visit = (host: Bridger.Host, tenant: string) => Effect.gen(function* () {
+  const realm = yield* host.defineRealm(tenant, { isolate: [Database, Reader, Writer] }).pipe(
+    Effect.catchTag("DuplicateRealm", () => host.realm(tenant)))
+  yield* realm.reconcile([{ plugin: database }, { plugin: store }])
+  return yield* realm.use(Reader, ({ read }) => read("a-1"), { waitFor: "10 seconds" })
+})
+
+await Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+  const host = yield* Bridger.make()
+  const found = yield* Effect.all([visit(host, "acme"), visit(host, "acme")], { concurrency: 2 })
+  yield* Console.log(found.map((text) => text ?? "nothing").join())
+})).pipe(Effect.provideService(References.MinimumLogLevel, "Warn")))
+```
+
+```text output of on-demand.ts
+nothing,nothing
+database closed
+```
+
+On `host` itself, `reconcile`, `removeAll` and `awaitSettled` are about the "default" realm alone. `awaitIdle`, `snapshot`,
+`changes` and `shutdown` are about all of them.
+
 A handle also has the `snapshot` of its realm and the `changes` of that, for a page that
 shows one tenant, and an `awaitIdle` that waits for no other tenant. A tenant whose plugins hang while they start does not keep those of
 another from starting: at most four build at once, and one realm never takes the
@@ -568,6 +604,8 @@ for (const signal of ["SIGINT", "SIGTERM"] as const) process.once(signal, () => 
 - **With layers,** provide `Bridger.layer(…)` and start the program with `Layer.launch`.
 - **`shutdownTimeout` limits the whole end.** Set it below the time after which your platform kills the
   process, often 30 seconds. `host.shutdown()` ends the host earlier, with a reason for the audit trail.
+- **A plugin that still starts is interrupted when the host closes,** and what it has acquired is released. `remove`, `disable` and
+  `replace` wait for such a build to end, for its `buildTimeout` at most.
 - **A plugin that fails later does not end the application.** Follow `host.events`, or look at
   `host.snapshot` where your platform asks whether the process is well.
 

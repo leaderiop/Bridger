@@ -76,7 +76,7 @@ it("BEH-BR-153, 155: an entry that cannot be is refused, and what others have in
   const { add, registry } = world(), theirs = add("theirs", A, [], { scope: "other" }), nobodys = add("nobodys", B)
   const twice = service("twice", C, []), second = service("second", A, [])
   expect(planned(registry, [listing(theirs.def), listing(nobodys.def), listing(twice), listing(twice), listing(second)])).toEqual({
-    calls: [], rejected: ["theirs DuplicatePlugin", "nobodys DuplicatePlugin", "twice InvalidDefinition", "twice InvalidDefinition", "second DuplicateProvider"]
+    calls: [], rejected: ["theirs NotOwned", "nobodys NotOwned", "twice InvalidDefinition", "twice InvalidDefinition", "second DuplicateProvider"]
   })
 })
 

@@ -170,7 +170,7 @@ The last line comes from the end of the program, when the host closes.
 | What happens | Wakes it? |
 | ------------ | --------- |
 | A plugin that is not dormant or disabled lists its service in `requires` | Yes, at once |
-| An event of its `activation` is sent | Yes |
+| An event of its `activation` is sent | Yes. With `emit` the sender goes on; with `check`, `ask`, `parallel` and `waterfall` it waits, and the plugin is asked too |
 | `host.wake` names its service, its event or one of its `contributions` | Yes |
 | `host.use`, `host.useAll` or `host.lease` asks for its service | No: `ServiceUnavailable` |
 | A plugin lists its service in `optional` | No |
@@ -191,7 +191,7 @@ The last line comes from the end of the program, when the host closes.
 
 ### The event that woke it
 
-The host keeps the one event that woke a plugin, and hands it to the plugin's
+For `emit`, the host keeps the one event that woke a plugin, and hands it to the plugin's
 `on` listeners once the plugin is `active`. The sender does not wait for that.
 From then on the plugin does not stop before those listeners have ended, which
 is why `remove` above comes after the receipt.

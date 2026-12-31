@@ -10,13 +10,14 @@ class Cache extends Context.Service<Cache, { readonly get: (key: string) => Effe
 class Mailer extends Context.Service<Mailer, { readonly send: (to: string) => Effect.Effect<void>; readonly sent: Effect.Effect<number> }>()("app/Mailer") {}
 class Gone extends Schema.TaggedError<Gone>()("Gone", {}) {}
 class Reader extends Context.Service<Reader, { readonly read: (id: string) => Effect.Effect<string, Gone>; readonly all: Stream.Stream<string>; readonly hint?: string }>()("app/Reader") {}
+class Shop extends Context.Service<Shop, { readonly users: { readonly drop: () => Effect.Effect<void> } }>()("app/Shop") {}
 const read = (id: string) => Effect.succeed(id), all = Stream.empty
 const Settings = Schema.Struct({ host: Schema.String, retries: Schema.Number })
 const sent = Effect.succeed(1), send = (to: string) => Effect.log(to)
 class PayKey extends Context.Service<PayKey, { readonly pay: (n: number) => Effect.Effect<void>; readonly fast: (n: number) => Effect.Effect<void> }>()("app/Pay@1") {}
 const one = Contract.method({ payload: Schema.Number, success: Schema.Void }), Pay = Contract.make(PayKey, { version: "1.1.0", methods: { pay: one, fast: one } })
 declare const untypedValue: any
-export { Bridger, Pay, PayKey, untypedValue, Plugin, Db, Cache, Mailer, Reader, Gone, Settings, sent, send, read, all }
+export { Bridger, Pay, PayKey, untypedValue, Plugin, Db, Cache, Mailer, Reader, Shop, Gone, Settings, sent, send, read, all }
 `
 const says = (type: string) => new RegExp(`^Argument of type '[^\n]*' is not assignable to parameter of type '${type.replace(/[()|.]/g, "\\$&")}'\\.$`)
 
@@ -39,6 +40,17 @@ const MISTAKES: Record<string, readonly [definition: string, ...messages: Readon
   ],
   "none: the same with that word, or for work that cannot fail": [
     `{ id: "mail" }, () => Effect.flatMap(Plugin.Runtime, ({ start }) => Effect.andThen(start("log", Effect.log("")), start("send", Effect.fail(new Gone()), { onFailure: "ignore" })))`
+  ],
+  "an optional member whose name is misspelt": [
+    `{ id: "mail", provides: { reader: Reader } }, () => Effect.succeed({ reader: { read, all, hnit: "x" } })`,
+    says(`"mail: make returns reader with hnit, which app/Reader does not have, and without hint: correct the name, or give the value the type of the service"`)
+  ],
+  "none: more than the service, when nothing of it is left out, or when that is said": [
+    `{ id: "mail", provides: { reader: Reader, db: Db } }, () => { const more: (typeof Reader)["Service"] = Object.assign({ read, all }, { other: 1 }); return Effect.succeed({ reader: more, db: { url: "x", pool: 3 } }) }`
+  ],
+  "an Effect that nobody runs, in a group of members": [
+    `{ id: "mail", provides: { shop: Shop } }, () => Effect.succeed({ shop: { users: { drop: () => Effect.sync(() => send("x")) } } })`,
+    says(`"mail: make does not return app/Shop as shop: users succeeds with an Effect that nobody runs"`)
   ],
   "a service of a type that nobody knows": [
     `{ id: "mail", provides: { db: Db } }, () => Effect.succeed({ db: untypedValue })`,
@@ -233,7 +245,7 @@ const ALL = [
 const found = compile({
   [`${DIR}/prelude.ts`]: PRELUDE,
   ...Object.fromEntries(ALL.map(({ code }, index) => [fileOf(index),
-    `import { Bridger, Pay, PayKey, untypedValue, Plugin, Db, Cache, Mailer, Reader, Gone, Settings, sent, send, read, all } from "./prelude.js"\nimport { Effect, Layer, Stream } from "effect"\nexport const used = { Bridger, Pay, PayKey, untypedValue, Plugin, Db, Cache, Mailer, Reader, Gone, Settings, sent, send, read, all, Effect, Layer, Stream }\n${code}\n`]))
+    `import { Bridger, Pay, PayKey, untypedValue, Plugin, Db, Cache, Mailer, Reader, Shop, Gone, Settings, sent, send, read, all } from "./prelude.js"\nimport { Effect, Layer, Stream } from "effect"\nexport const used = { Bridger, Pay, PayKey, untypedValue, Plugin, Db, Cache, Mailer, Reader, Shop, Gone, Settings, sent, send, read, all, Effect, Layer, Stream }\n${code}\n`]))
 })
 
 it("nothing else is wrong with the examples", () => {

@@ -2,7 +2,7 @@
 import { expect } from "@effect/vitest"
 import { type Context, Cause, Deferred, Effect, Exit, Fiber, Layer, ManagedRuntime, Schema, Stream } from "effect"
 import { Bridger, CloseReport, IdGenerator, Plugin } from "../src/index.js"
-import { A, B, C, chain, closable, D, entry, failureOf, holding, id, installed, logged, service, settle, states, pass, the, based } from "./support.js"
+import { A, B, C, chain, closable, D, entry, failureOf, holding, id, installed, logged, service, settle, pass, the, based } from "./support.js"
 import { it, plants } from "./watched.js"
 
 const leaky = <I>(name: string, key: Context.Key<I, string>, message = "busy") => service(name, key, [], [], Effect.die(message))
@@ -76,8 +76,8 @@ it.effect("BEH-BR-106: a host without a drain limit reports nobody as slow, and 
   }
 }))
 
-it.effect("BEH-BR-106: the report is about the close alone, and waiting for a build interrupts nobody", () => Effect.gen(function* () {
-  const { host } = yield* installed([service("a", A, []), service("c", C, [])], { drainTimeout: "5 seconds" }), gate = yield* Deferred.make<void>(), built = yield* Deferred.make<void>()
+it.effect("BEH-BR-106: the report is about the close alone", () => Effect.gen(function* () {
+  const { host } = yield* installed([service("a", A, []), service("c", C, [])], { drainTimeout: "5 seconds" }), gate = yield* Deferred.make<void>()
   yield* holding(host, A, yield* Deferred.make<void>())
   yield* holding(host, C, gate)
   yield* settle
@@ -86,13 +86,9 @@ it.effect("BEH-BR-106: the report is about the close alone, and waiting for a bu
   yield* pass("6 seconds")
   yield* Deferred.succeed(gate, undefined)
   for (const fiber of before) yield* Fiber.join(fiber)
-  yield* host.install(Plugin.fromLayer({ id: "b", requires: [A], provides: [], build: Layer.effectDiscard(Deferred.await(built)) }))
+  yield* host.install(Plugin.fromLayer({ id: "b", requires: [A], provides: [], build: Layer.effectDiscard(Effect.never) }))
   yield* settle
-  const closing = yield* Effect.forkChild(host.shutdown({ timeout: "6 seconds" }))
-  yield* settle
-  yield* pass("2 seconds")
-  yield* Deferred.succeed(built, undefined)
-  expect(yield* Fiber.join(closing)).toEqual({ stopped: [id("c"), id("b"), id("a")], failed: [], forced: [], durationMs: 2000, audit: { state: "unwired" } })
+  expect(yield* host.shutdown({ timeout: "6 seconds" })).toEqual({ stopped: [id("c"), id("a")], failed: [], forced: [], durationMs: 0, audit: { state: "unwired" } })
 }))
 
 it.effect("BEH-BR-105, 107: the close takes over the stop of a plugin that broke, and with it the limit", () => Effect.gen(function* () {
@@ -110,17 +106,18 @@ it.effect("BEH-BR-105, 107: the close takes over the stop of a plugin that broke
   expect(yield* Fiber.join(closing)).toMatchObject({ stopped: [id("a")], forced: [id("a")], failed: [{ id: "a", cause: "drain" }] })
 }))
 
-it.effect("BEH-BR-105, 106: a build that runs is left to end; only one that succeeded counts as stopped", () => Effect.gen(function* () {
-  const gate = yield* Deferred.make<void>(), { host } = yield* closable()
-  const slow = (name: string, end: Effect.Effect<void, string>) => Plugin.fromLayer({ id: name, requires: [], provides: [], build: Layer.effectDiscard(Effect.andThen(Deferred.await(gate), end)) })
-  yield* host.install(slow("good", Effect.void))
-  yield* host.install(slow("bad", Effect.fail("no")))
+it.effect("BEH-BR-105: a build that runs is interrupted at once, and releases what it has; one that will not be interrupted holds the close up for its limit alone", () => Effect.gen(function* () {
+  const { host } = yield* closable(), log: Array<string> = []
+  yield* host.install(Plugin.fromLayer({ id: "slow", requires: [], provides: [], build: Layer.effectDiscard(Effect.andThen(Effect.addFinalizer(() => Effect.sync(() => { log.push("released") })), Effect.sleep("20 seconds"))) }))
   yield* settle
-  const closing = yield* Effect.forkChild(host.shutdown())
+  expect(yield* host.shutdown()).toMatchObject({ stopped: [], failed: [], durationMs: 0 })
+  expect(log).toEqual(["released"])
+  const other = yield* closable()
+  yield* other.host.install(Plugin.fromLayer({ id: "deaf", requires: [], provides: [], build: Layer.effectDiscard(Effect.uninterruptible(Effect.sleep("20 seconds"))) }))
   yield* settle
-  expect(states(yield* host.snapshot)).toEqual({ good: "starting", bad: "starting" })
-  yield* Deferred.succeed(gate, undefined)
-  expect(yield* Fiber.join(closing)).toMatchObject({ stopped: [id("good")], failed: [] })
+  const closing = yield* Effect.forkChild(other.host.shutdown({ timeout: "10 seconds" }))
+  yield* pass("5 seconds")
+  expect(yield* Fiber.join(closing)).toMatchObject({ failed: [{ ...id("deaf"), cause: "cleanup" }], durationMs: 5000 })
 }))
 
 it.effect("BEH-BR-074, 106: a cleanup that is being tried again when the host closes counts by how that ends", () => Effect.gen(function* () {
@@ -265,7 +262,7 @@ it.effect("BEH-BR-107: a cleanup that hangs leaves time for that of its provider
   expect(log).toEqual(["a closed"])
 }))
 
-it.effect("BEH-BR-105: a build, a load and a source of configuration that hang are cut short halfway", () => Effect.gen(function* () {
+it.effect("BEH-BR-105: a build, a load and a source of configuration that hang are cut short at once", () => Effect.gen(function* () {
   const { layer, lines } = logged()
   yield* Effect.gen(function* () {
     const { host } = yield* installed([], { shutdownTimeout: "10 seconds", config: () => Effect.never })
@@ -274,9 +271,7 @@ it.effect("BEH-BR-105: a build, a load and a source of configuration that hang a
     yield* host.install(lazy)
     yield* host.install(service("user", B, [A]))
     yield* settle
-    const closing = yield* Effect.forkChild(host.shutdown())
-    yield* pass("5 seconds")
-    expect(yield* Fiber.join(closing)).toMatchObject({ stopped: [], failed: [], durationMs: 5000 })
+    expect(yield* host.shutdown()).toMatchObject({ stopped: [], failed: [], durationMs: 0 })
   }).pipe(Effect.provide(layer))
-  expect(lines.filter((line) => line.includes("did not start"))).toHaveLength(2)
+  expect(lines.filter((line) => line.includes("did not start"))).toEqual([])
 }))

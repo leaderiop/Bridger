@@ -83,6 +83,8 @@ or that takes too long, refuses: the verdict names it with the reason.
   `allow` for the others. If it hangs, it refuses those too.
 - **A rule that must never block** does not belong here. Ask it with `collect` and
   `onFailure: "report"`, as the discounts are.
+- **A rule that needs a database to judge** may require it when the contract is made with `Contract.proposal(Key, { …, participants: "open" })`.
+  Without that, a plugin that uses a [local contract](../../../references/core/behaviors/26-versioned-contracts.md) may not add a rule, so that it can propose and never write.
 - **A rule that a manifest declares with `role: "veto"` has to be there.** If its
   plugin runs and has not added it, as with a misspelt id, every decision is refused
   with `NoAnswer` and "absent".

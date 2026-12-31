@@ -113,19 +113,20 @@ const loadedOf = (def: Plugin.Lazy, load: Plugin.Lazy["load"], limit: Duration.D
   return yield* "breaks" in wrong ? fail("InvalidDefinition", wrong.breaks) : fail("ManifestMismatch", `the loaded definition is not what its manifest says: ${wrong.differsIn}`)
 })
 
+/** Of what was still coming up: nothing is wrong with it. */
+const CUT_SHORT = "the host closed before it was done"
 /** Never fails and never publishes: the host decides what the result means. The scope stays open either way. */
 export const build = (
-  registration: Registration, building: Building, runtime: Context.Context<Plugin.Runtime>, options: { readonly config: ConfigSource; readonly injection: Injection; readonly buildTimeout: Duration.Duration; readonly cleanup: CleanupLimits; /** Ends when a shutdown waits for no build any more. */ readonly cutShort: Effect.Effect<void>; /** Whether the host has a service of this id for the plugin. */ readonly isOffered: (serviceId: string) => boolean; /** Has the code that a lazy plugin has loaded kept, and shown. */ readonly keep: (code: Plugin.Any) => Effect.Effect<void>; readonly delivery: Delivery }
+  registration: Registration, building: Building, runtime: Context.Context<Plugin.Runtime>, options: { readonly config: ConfigSource; readonly injection: Injection; readonly buildTimeout: Duration.Duration; readonly cleanup: CleanupLimits; /** Ends when the host begins to close: nobody would use what the build makes. */ readonly cutShort: Effect.Effect<void>; /** Whether the host has a service of this id for the plugin. */ readonly isOffered: (serviceId: string) => boolean; /** Has the code that a lazy plugin has loaded kept, and shown. */ readonly keep: (code: Plugin.Any) => Effect.Effect<void>; readonly delivery: Delivery }
 ): Effect.Effect<Exit.Exit<Built, BuildFailure>> => Effect.gen(function* () {
   const { def: installed } = registration, { running } = building, { finalizers, providers, scope } = running
   // The full cause goes to the log alone: a snapshot, an event and an error carry its message (BEH-BR-116).
   const fail = (failure: PluginFailure, end: BuildFailure["end"], cause: Cause.Cause<unknown> = Cause.empty) =>
     // Whoever has named a rollback is told of the failure, and has an answer to it.
-    Effect.andThen((registration.fallback ? Effect.logWarning : Effect.logError)(`Bridger: plugin ${installed.id} did not start: ${failure.message}`, cause), Effect.fail<BuildFailure>({ message: failure.message, failure, end }))
+    Effect.andThen((failure.message === CUT_SHORT ? Effect.logInfo : registration.fallback ? Effect.logWarning : Effect.logError)(`Bridger: plugin ${installed.id} did not start: ${failure.message}`, cause), Effect.fail<BuildFailure>({ message: failure.message, failure, end }))
   /** Before anything of the plugin has run. */
   const unbegun = (phase: "load" | "activation") => (code: PluginFailure["code"], message: string, cause?: Cause.Cause<unknown>) => fail({ phase, code, message }, (clear) => Effect.as(clear, []), cause)
   const activation = unbegun("activation"), there = codeOf(registration)
-  const CUT_SHORT = "the host closed before it was done"
   const orCutShort = <A>(step: Effect.Effect<A, BuildFailure>, phase: "load" | "activation") => Effect.raceFirst(step, Effect.andThen(options.cutShort, unbegun(phase)("BuildTimeout", CUT_SHORT)))
   const def = there ?? (yield* Plugin.isLazy(installed) ? orCutShort(loadedOf(installed, options.injection.loadOf(nameOf(registration), installed), options.buildTimeout, unbegun("load")), "load") : Effect.die(new Error("Bridger: a definition without code")))
   if (!there) yield* options.keep(def)
@@ -146,7 +147,7 @@ export const build = (
   const config = yield* orCutShort(Effect.catch(readConfig({ def, override: registration.override, realm: registration.realm }, options.config, options.buildTimeout), (message) => activation("ConfigInvalid", message)), "activation")
   const current = building.config = yield* SubscriptionRef.make(config)
   const captured = required.pipe(Context.merge(runtime),
-    Context.add(Plugin.Config<unknown>(), { value: without(config, def.volatile ?? []), current: SubscriptionRef.get(current), changes: def.config === undefined ? Stream.empty : SubscriptionRef.changes(current) }))
+    Context.add(Plugin.Config<unknown>(), { config: without(config, def.volatile ?? []), current: SubscriptionRef.get(current), changes: def.config === undefined ? Stream.empty : SubscriptionRef.changes(current) }))
   // A memo map shared between activations would hand a restart the closed resources of the previous one (BEH-BR-036).
   const missed = new Set<string>(), optional = new Set(def.optional?.map(({ key }) => key))
   const miss = (id: string) => {

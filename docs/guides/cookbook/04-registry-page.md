@@ -36,7 +36,8 @@ no pages
 
 `Pages` is an **extension point**: one key for whoever makes the list, whoever adds to
 it and whoever reads it. Here the application makes it with `Pages.make()` and gives it to all plugins as a base
-service. A plugin can do that too, with `provides: { pages: Pages }`. An entry goes with the plugin that added it. The lowest `priority` comes
+service. A plugin can do that too, with `provides: { pages: Pages }`. But then to replace that plugin stops all
+that add to the list, as it stops whoever requires it, and they start again after it. So let the application make the list, or a small plugin that does nothing else. An entry goes with the plugin that added it. The lowest `priority` comes
 first, then the order of the ids. Two entries with one id are refused with
 `DuplicateContribution`. `host.inspect` lists the ids that a plugin has added,
 never the values.
@@ -48,6 +49,8 @@ never the values.
   an arrangement. The application decides, and the plugin stays as it is, also when
   another plugin has made the registry:
   `Bridger.make({ arrange: [Pages.arrangement((entry) => entry.id === "billing/settings" ? Option.none() : Option.some(entry))] })`.
+- **To give one tenant another list,** arrange it for its realm:
+  `host.defineRealm("acme", { isolate: [], arrange: [Pages.arrangement(…)] })`. That comes after the arrangement of the host, and is asked when somebody looks.
 - **To change an entry of your own,** such as a badge that counts, use
   `pages.update(id, value)`. Nobody sees the entry gone in between.
 - **An entry that does not fit** is refused where it is added, and
@@ -65,7 +68,7 @@ never the values.
   read `ContributionRegistry.listing(pages, Pages.target)` in place of `pages.changes`.
   Give the point a `target`, the schema of what stands there, and let each manifest say in `contributions`:
   `Pages.contribution({ id: "billing/settings", priority: 10, target: { title: "Billing" } })`. When somebody opens the page, `ContributionRegistry.open(pages, id, (page) => …)`
-  starts its plugin, waits for it, and runs with the entry. `before` and `after` can stand in the manifest too, and `declared` of an
+  starts its plugin, waits for it, and runs with the entry. `before` and `after` can stand in the manifest too, and `add` keeps the place that the manifest gives unless it says another. `declared` of an
   arrangement moves or hides what sleeps: `Pages.arrangement(arrange, { declared: … })`.
 - **For a list inside one program** `ContributionRegistry.make<Page>({ name: "pages" })` makes one
   without a key, a version or a schema.

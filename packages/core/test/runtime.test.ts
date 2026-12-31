@@ -2,7 +2,7 @@
 import { expect } from "@effect/vitest"
 import { Cause, Context, Deferred, Effect, Exit, Fiber, Layer, Schedule, Scope } from "effect"
 import { Bridger, CurrentTransition, NextConfig, Plugin, type PluginId } from "../src/index.js"
-import { heldIds, A, B, brief, C, chain, closable, entry, failureOf, holding, installed, logged, recorder, service, settle, states, pass, the, withHealth } from "./support.js"
+import { containing, heldIds, A, B, brief, C, chain, closable, entry, failureOf, holding, installed, logged, recorder, service, settle, states, pass, the, withHealth } from "./support.js"
 import { it, plants } from "./watched.js"
 
 type Run = (runtime: Plugin.RuntimeShape) => Effect.Effect<unknown, unknown, Scope.Scope>
@@ -280,6 +280,22 @@ it.effect("BEH-BR-046, 090: work that fails to clean up after itself is a failed
   expect(yield* Effect.flip(host.disable("a"))).toMatchObject({ _tag: "CleanupError", causes: [{ message: "background loop: still locked" }] })
 }))
 
+it.effect("BEH-BR-090, 134: a run that has lasted `resetAfter` was a good one, and the restarts begin anew", () => Effect.gen(function* () {
+  const hourly = Effect.andThen(Effect.sleep("1 hour"), Effect.fail("lost"))
+  const poller = (id: string, start: (runtime: Plugin.RuntimeShape, a: Plugin.OptionalService<Context.Service.Shape<typeof A>>) => Effect.Effect<void, never, Scope.Scope>) => Plugin.fromLayer({
+    id, requires: [], optional: [A], provides: [], build: Layer.effectDiscard(Effect.gen(function* () { yield* start(yield* Plugin.Runtime, yield* Plugin.Optional(A)) }))
+  })
+  const { host } = yield* installed([service("a", A, []),
+    poller("background", ({ background }) => background("poll", hourly, { onFailure: "restart" })),
+    poller("reactive", ({ whenAvailable }, a) => whenAvailable({ a }, () => hourly, { onFailure: "restart" })),
+    poller("strict", ({ background }) => background("poll", hourly, { onFailure: "restart", resetAfter: "forever" })),
+    poller("twice", ({ whenAvailable }, a) => whenAvailable({ a }, () => Effect.fail("lost"), { onFailure: "restart", schedule: Schedule.recurs(2) }))])
+  for (let i = 0; i < 8; i++) { yield* pass("1 hour"); yield* pass("16 seconds") }
+  expect(states(yield* host.snapshot)).toMatchObject({ background: "active", reactive: "active", strict: "failed", twice: "failed" })
+  expect(yield* entry(host, "twice")).toMatchObject({ failure: { message: containing("after 2 restarts: lost") } })
+  expect(yield* entry(host, "strict")).toMatchObject({ failure: { message: containing("after 5 restarts: lost") } })
+  expect((yield* host.inspect("background")).background).toMatchObject([{ restarts: 8 }])
+}))
 it.effect("BEH-BR-090: restarts follow the schedule and touch nothing but the work; when it gives up, the plugin fails", () => Effect.gen(function* () {
   for (const [given, delays] of [[{}, [1, 2, 4, 8, 16]], [{ schedule: Schedule.upTo(Schedule.spaced("3 seconds"), { times: 2 }) }, [3, 3]]] as const) {
     let runs = 0

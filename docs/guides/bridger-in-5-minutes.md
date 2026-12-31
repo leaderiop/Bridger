@@ -57,6 +57,9 @@ npm install --save-dev typescript@5.9 vitest@5.1.0 @effect/vitest@4.2.1
 }
 ```
 
+With the [Effect language service](https://github.com/Effect-TS/language-service) your editor also shows an
+effect that you forgot to run: install `@effect/language-service`, and add `"plugins": [{ "name": "@effect/language-service" }]` to `compilerOptions`.
+
 Each block below begins with the name of its file. All of them go in `src/`.
 
 ## 1. Declare two services
