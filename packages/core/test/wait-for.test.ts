@@ -62,6 +62,15 @@ describe("BEH-BR-081: waitFor", () => {
     yield* fork(Effect.andThen(Deferred.await(removal), host.plugin("a").restart({ onFailure: "report" })))
     expect(yield* host.use(A, () => Effect.andThen(Effect.andThen(Deferred.succeed(removal, undefined), settle), errorOf(ask(host))))).toMatchObject({ provider: { state: "stopping" } })
   }))
+  it.effect("fails at once when one of several is brought by nobody, whichever is missed first", () => Effect.gen(function* () {
+    const { host } = yield* installed([]), broken = Plugin.fromLayer({ id: "b", requires: [], provides: [B] }, () => Layer.effect(B, Effect.fail("no")))
+    yield* host.install(broken, { onFailure: "report" })
+    yield* host.install(slow("a", 3), { onFailure: "report" })
+    const calls = yield* fork(Effect.all([errorOf(host.useAll({ a: A, b: B }, Effect.succeed, { waitFor: "5 seconds" })), errorOf(Effect.scoped(host.lease({ a: A, b: B }, { waitFor: "5 seconds" })))], { concurrency: 2 }))
+    yield* settle
+    expect(calls.pollUnsafe()).toBeDefined()
+    expect(yield* joined(calls)).toMatchObject([{ _tag: "ServiceUnavailable" }, { _tag: "ServiceUnavailable" }])
+  }))
   it.effect("does not begin the work again when that lacks a service", () => Effect.gen(function* () {
     let runs = 0
     const { host } = yield* installed([service("a", A, [])])

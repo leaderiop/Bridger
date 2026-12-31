@@ -23,6 +23,8 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/README.md`
 
+- 0.141 (2026-12-30): CCR-BR-153 registered (CCR-BR-153)
+- 0.140 (2026-12-30): CCR-BR-152 registered (CCR-BR-152)
 - 0.139 (2026-12-30): CCR-BR-151 registered (CCR-BR-151)
 - 0.138 (2026-12-30): CCR-BR-150 registered (CCR-BR-150)
 - 0.137 (2026-12-30): CCR-BR-149 registered (CCR-BR-149)
@@ -763,6 +765,8 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/behaviors/09-leases.md`
 
+- 0.31 (2026-12-29): BEH-BR-088: what the read of a configuration source carries (CCR-BR-099)
+- 0.30 (2026-12-29): Source: `Stops.ts` for the drain (CCR-BR-092)
 - 0.29 (2026-12-29): BEH-BR-081, 082, 083: the realm is that of the `RealmHandle` the call is made on, not an option (CCR-BR-086)
 - 0.28 (2026-12-29): `unmount` belongs to the handle of a child (CCR-BR-078)
 - 0.27 (2026-12-28): BEH-BR-082 and BEH-BR-083 keys and services are records with the same names (CCR-BR-072)
@@ -1357,6 +1361,9 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/traceability.md`
 
+- 0.61 (2026-12-29): `Children.ts` (CCR-BR-096)
+- 0.60 (2026-12-29): `Builds.ts` (CCR-BR-095)
+- 0.59 (2026-12-29): `Operations.ts` (CCR-BR-094)
 - 0.58 (2026-12-29): `Configuration.ts` (CCR-BR-093)
 - 0.57 (2026-12-29): `Stops.ts` and `Transitions.ts` (CCR-BR-092)
 - 0.56 (2026-12-29): BEH-BR-097 to 104: `ConfigFingerprinter.ts` (CCR-BR-091)
