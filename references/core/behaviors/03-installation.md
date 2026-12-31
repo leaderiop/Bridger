@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-BEH-03                                               |
-> | Revision       | 0.26                                                         |
+> | Revision       | 0.27                                                         |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.26 (2026-12-30): BEH-BR-024: `requireActive` of a handle (CCR-BR-146)<br>0.25 (2026-12-30): BEH-BR-022: `install` checks `config` (CCR-BR-144)<br>0.24 (2026-12-29): `interceptions`, `mandatoryInterceptions`, `interceptionCatalog`, `mandatoryInterceptionIds` (CCR-BR-136)<br>0.23 (2026-12-29): BEH-BR-020: names `requireActive` (CCR-BR-128)<br>0.22 (2026-12-29): BEH-BR-024: `WaitTimeout.inactive` (CCR-BR-127)<br>0.21 (2026-12-29): Names of the functions that make a definition (CCR-BR-124)<br>0.20 (2026-12-29): BEH-BR-022 and 024: `NextConfig.value`, `StopOptions`; BEH-BR-021: `awaitSettled` for several plugins (CCR-BR-110)<br>0.19 (2026-12-29): BEH-BR-024: `awaitActive` fails with `WouldDeadlock` (CCR-BR-101)<br>0.18 (2026-12-29): Source: `Transitions.ts` (CCR-BR-100)<br>0.17 (2026-12-29): BEH-BR-017, 019, 022: the realm is that of the `RealmHandle`, not an option (CCR-BR-086)<br>0.16 (2026-12-29): BEH-BR-022: `ActivationFailed` carries the `failure` (CCR-BR-081)<br>0.15 (2026-12-29): BEH-BR-022: `config` has the type of the plugin's schema (CCR-BR-076)<br>0.14 (2026-12-28): Source: `install` takes `realm` (CCR-BR-067)<br>0.13 (2026-12-28): Source names `Handle.ts` (CCR-BR-063)<br>0.12 (2026-12-28): The handle has `restart` (CCR-BR-050)<br>0.11 (2026-12-28): The handle has `remove` (CCR-BR-049)<br>0.10 (2026-12-28): `DuplicateProvider.provider` and `PluginHandle.plugin` are a `PluginId`; errors carry the realm; `ActivationFailed.code` (CCR-BR-047)<br>0.9 (2026-12-27): Source exists in part (CCR-BR-046)<br>0.8 (2026-12-01): UI adapter references follow the Effect UI adapter (ADR-KT-006, CCR-KT-013)<br>0.7 (2026-11-11): BEH-BR-018, BEH-BR-019 `DuplicateProvider` carries `providerRealm`; BEH-BR-018, BEH-BR-020 `DependencyCycle.path` lists `{ id, realm }` records (C2) (SPEC-AUDIT-05) (CCR-BR-037)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-03) |
+> | Change History | 0.27 (2026-12-30): BEH-BR-018: `DefinitionError`, and `InstallError` for all that `install` fails with (CCR-BR-154)<br>0.26 (2026-12-30): BEH-BR-024: `requireActive` of a handle (CCR-BR-146)<br>0.25 (2026-12-30): BEH-BR-022: `install` checks `config` (CCR-BR-144)<br>0.24 (2026-12-29): `interceptions`, `mandatoryInterceptions`, `interceptionCatalog`, `mandatoryInterceptionIds` (CCR-BR-136)<br>0.23 (2026-12-29): BEH-BR-020: names `requireActive` (CCR-BR-128)<br>0.22 (2026-12-29): BEH-BR-024: `WaitTimeout.inactive` (CCR-BR-127)<br>0.21 (2026-12-29): Names of the functions that make a definition (CCR-BR-124)<br>0.20 (2026-12-29): BEH-BR-022 and 024: `NextConfig.value`, `StopOptions`; BEH-BR-021: `awaitSettled` for several plugins (CCR-BR-110)<br>0.19 (2026-12-29): BEH-BR-024: `awaitActive` fails with `WouldDeadlock` (CCR-BR-101)<br>0.18 (2026-12-29): Source: `Transitions.ts` (CCR-BR-100)<br>0.17 (2026-12-29): BEH-BR-017, 019, 022: the realm is that of the `RealmHandle`, not an option (CCR-BR-086)<br>0.16 (2026-12-29): BEH-BR-022: `ActivationFailed` carries the `failure` (CCR-BR-081)<br>0.15 (2026-12-29): BEH-BR-022: `config` has the type of the plugin's schema (CCR-BR-076)<br>0.14 (2026-12-28): Source: `install` takes `realm` (CCR-BR-067)<br>0.13 (2026-12-28): Source names `Handle.ts` (CCR-BR-063)<br>0.12 (2026-12-28): The handle has `restart` (CCR-BR-050)<br>0.11 (2026-12-28): The handle has `remove` (CCR-BR-049)<br>0.10 (2026-12-28): `DuplicateProvider.provider` and `PluginHandle.plugin` are a `PluginId`; errors carry the realm; `ActivationFailed.code` (CCR-BR-047)<br>0.9 (2026-12-27): Source exists in part (CCR-BR-046)<br>0.8 (2026-12-01): UI adapter references follow the Effect UI adapter (ADR-KT-006, CCR-KT-013)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-03) |
 
 ---
 
@@ -21,7 +21,7 @@ definition errors that make it register nothing, why activation outcomes are
 state rather than errors, `InstallOptions` (including installing a plugin
 `disabled`), and the `PluginHandle` it returns, with `requireActive`. It
 converts the `install` paragraphs of the SPEC.md section "Host interface",
-the `InstallError` part of "Errors", the install row of "Operation semantics
+the `DefinitionError` part of "Errors", the install row of "Operation semantics
 and races", and the handle paragraph of "Plugin handles, children and
 groups" (children and groups are converted in
 [14 — Children and Groups](./14-children-and-groups.md)). This file owns
@@ -50,16 +50,12 @@ install<Raw>(
   plugin: Plugin.Configured<Raw>,              // the branded value that define and fromLayer return (01)
   options?: InstallOptions<NoInfer<Raw>>
 ): Effect.Effect<PluginHandle,
-  | Exclude<InstallError, UnknownRealm>        // the whole InstallError on a RealmHandle (17)
-  | ConfigFingerprintUnavailable | HostClosed
-  | Unattributed | ReasonRequired | AuditUnavailable | OperationRejected>
+  InstallError>                                // and UnknownRealm on a RealmHandle (17)
 install(                                   // non-generic overload (01, BEH-BR-001; 27, BEH-BR-244)
   plugin: Plugin.Any | LazyPluginDefinition,
   options?: InstallOptions
 ): Effect.Effect<PluginHandle,
-  | Exclude<InstallError, UnknownRealm>        // the whole InstallError on a RealmHandle (17)
-  | ConfigFingerprintUnavailable | HostClosed
-  | Unattributed | ReasonRequired | AuditUnavailable | OperationRejected>
+  InstallError>                                // and UnknownRealm on a RealmHandle (17)
 ```
 
 The non-generic overload accepts every defined plugin (01) without a
@@ -116,9 +112,12 @@ missing.
 
 ```ts
 // illustrative — not type-checked
-type InstallError = DuplicatePlugin | DuplicateProvider | DependencyCycle | InvalidDefinition | UnknownRealm
+type DefinitionError = DuplicatePlugin | DuplicateProvider | DependencyCycle | InvalidDefinition
   | IncompatibleContract | IncompatibleEngine                         // 26, 27
-// UnknownRealm is also raised at the linearization point when the realm was retired after
+// All that `install` of the host can fail with (CCR-BR-154).
+type InstallError = DefinitionError | ConfigInvalid | ConfigFingerprintUnavailable | HostClosed
+  | Unattributed | ReasonRequired | AuditUnavailable | OperationRejected
+// On a RealmHandle it can fail with UnknownRealm too. That is also raised at the linearization point when the realm was retired after
 // validation (08 — Operation Legality, BEH-BR-065; 33 — Realm Families, BEH-BR-335).
 
 class DuplicatePlugin   extends Schema.TaggedError<DuplicatePlugin>()("DuplicatePlugin", PluginId.fields) {}

@@ -1,5 +1,5 @@
 // `@bridger/core/testing`: the host of production, whose steps go on when a test says so, with faults to inject and stand-ins for the ports (references/core behaviour 21). For tests only.
-import { Cause, Clock, Deferred, Effect, Equal, Exit, Fiber, Layer, Option, Stream, type Scope } from "effect"
+import { Cause, Clock, Context, Deferred, Effect, Equal, Exit, Fiber, Layer, Option, Stream, type Scope } from "effect"
 import { AccessPolicy, type AccessDecision, type AccessRequest } from "../AccessPolicy.js"
 import { callFor } from "../Attribution.js"
 import { AuditSink, AuditWriteFailed, type AuditRecord } from "../Audit.js"
@@ -233,11 +233,12 @@ const counter = (prefix: string): IdGenerator["Service"] => {
   return { next: Effect.sync(() => `${prefix}${++n}`) }
 }
 
-export const TestHost: {
+/** What makes a `TestHost`, and stand-ins for the ports. */
+export interface TestHostTools {
   /** Uses the `IdGenerator` that the test provides, else a counter of its own: "test-1", which is the host's id, "test-2" and so on. */
   readonly make: typeof make
-  /** The same as `Bridger.Host`, for code that asks for that. Who has to step it needs `make`. */
-  readonly layer: <EBase = never, const Requires extends ReadonlyArray<Bridger.Port> = readonly []>(options?: Bridger.BridgerOptions<EBase, Requires>) => Layer.Layer<Host, EBase, Exclude<Plugin.IdentifiersOf<Requires>, IdGenerator | Scope.Scope>>
+  /** The same as `Bridger.Host`, for code that asks for that, and as `TestHost`, for the test that steps it. */
+  readonly layer: <EBase = never, const Requires extends ReadonlyArray<Bridger.Port> = readonly []>(options?: Bridger.BridgerOptions<EBase, Requires>) => Layer.Layer<Host | TestHost, EBase, Exclude<Plugin.IdentifiersOf<Requires>, IdGenerator | Scope.Scope>>
   /**
    * `prefix` and 1, 2, 3, ... in the order of the calls. Two hosts with one prefix draw the same values: give each its own when
    * they write to one sink, or when their records are compared as one trail. Never for production. Dies on an empty prefix,
@@ -289,9 +290,11 @@ export const TestHost: {
     /** In the order in which they came. */
     readonly entries: Effect.Effect<ReadonlyArray<CallEntry>>
   }>
-} = {
+}
+/** Also a key: `yield* TestHost` gives the host of `TestHost.layer`. */
+export const TestHost: Context.Service<TestHost, TestHost> & TestHostTools = Object.assign<Context.Service<TestHost, TestHost>, TestHostTools>(Context.Service<TestHost>("@bridger/core/testing/TestHost"), {
   make,
-  layer: (options) => Layer.effect(Bridger.Host, make(options)),
+  layer: (options) => Layer.effectContext(Effect.map(make(options), (host) => Context.add(Context.make(Bridger.Host, host), TestHost, host))),
   counterIdGenerator: (prefix = "test-") => Layer.sync(IdGenerator, () => {
     if (prefix === "") throw new Error("TestHost.counterIdGenerator: the prefix is empty")
     return counter(prefix)
@@ -362,4 +365,4 @@ export const TestHost: {
     })
     return { layer: Layer.succeed(CallLog, { select: () => true, record, ...options }), entries: Effect.sync(() => [...entries]) }
   })
-}
+})

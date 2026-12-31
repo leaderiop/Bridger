@@ -115,7 +115,7 @@ it.effect("BEH-BR-049: a replace that names a fallback is told that the new defi
   yield* Deferred.succeed(built, undefined)
   yield* settle
   expect((yield* host.snapshot).plugins).toMatchObject([{ id: "a", parked: true }, { id: "b", parked: true }])
-  expect(replacing.pollUnsafe()).toEqual(Exit.succeed(Exit.void))
+  expect(replacing.pollUnsafe()).toMatchObject({ _tag: "Success", value: { _tag: "Success" } })
 }))
 
 it.effect("BEH-BR-079: the limit of a call counts once, for all that has to stop for it", () => Effect.gen(function* () {

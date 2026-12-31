@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-BEH-21                                               |
-> | Revision       | 0.51                                                         |
+> | Revision       | 0.52                                                         |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.51 (2026-12-30): checks 77 to 79 and 93 to 95 withdrawn, 80, 92 and 118 changed (CCR-BR-148)<br>0.50 (2026-12-30): BEH-BR-178: a test that steps nothing is told so (CCR-BR-146)<br>0.49 (2026-12-29): `interceptions`, `mandatoryInterceptions`, `interceptionCatalog`, `mandatoryInterceptionIds` (CCR-BR-136)<br>0.48 (2026-12-29): `TestHost.make` takes `requires` (CCR-BR-130)<br>0.47 (2026-12-29): Check 26: the interceptors of the host (CCR-BR-126)<br>0.46 (2026-12-29): Check 96: a stop right after the start (CCR-BR-125)<br>0.45 (2026-12-29): Check 119, `Plugin.define`; check 90 names both functions that make a definition (CCR-BR-124)<br>0.44 (2026-12-29): Checks 99 and 116: a plugin that does not start begins the undo (CCR-BR-122)<br>0.43 (2026-12-29): BEH-BR-180: a fault reaches the plugin whoever installed it, and one that met no plugin is a defect (CCR-BR-115); BEH-BR-183, 184: the checks follow the stop in two phases, the options of a stop, the event modes, the list of one realm, `Bridger.base` and the leases of contributions (CCR-BR-109 to 110, CCR-BR-116)<br>0.42 (2026-12-29): `scriptedCapabilityPolicy` and `memoryCallLog` exist; its `behave` has no "fail" (CCR-BR-108)<br>0.41 (2026-12-29): `scriptedAccessPolicy` and `scriptedRefusalList` exist (CCR-BR-107)<br>0.40 (2026-12-29): `Fault.loadFails` exists; where its message is seen (CCR-BR-106)<br>0.39 (2026-12-29): Check 102: `dependent` of a registry (CCR-BR-105)<br>0.38 (2026-12-29): BEH-BR-177, 178, 180: `TestHost` exists; `PendingStep.plugin`, the order and the owner of items, what is no item (CCR-BR-102)<br>0.37 (2026-12-29): Source: `Scheduler.ts` (CCR-BR-100)<br>0.36 (2026-12-29): checks 55 and 56 follow the new form of the port (CCR-BR-088)<br>0.35 (2026-12-29): BEH-BR-179, check 57, and `scriptedGate`: `GateRefused` and one `audit` state (CCR-BR-081)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-21) |
+> | Change History | 0.52 (2026-12-30): BEH-BR-177: `TestHost.layer` provides the host as `TestHost` too (CCR-BR-154)<br>0.51 (2026-12-30): checks 77 to 79 and 93 to 95 withdrawn, 80, 92 and 118 changed (CCR-BR-148)<br>0.50 (2026-12-30): BEH-BR-178: a test that steps nothing is told so (CCR-BR-146)<br>0.49 (2026-12-29): `interceptions`, `mandatoryInterceptions`, `interceptionCatalog`, `mandatoryInterceptionIds` (CCR-BR-136)<br>0.48 (2026-12-29): `TestHost.make` takes `requires` (CCR-BR-130)<br>0.47 (2026-12-29): Check 26: the interceptors of the host (CCR-BR-126)<br>0.46 (2026-12-29): Check 96: a stop right after the start (CCR-BR-125)<br>0.45 (2026-12-29): Check 119, `Plugin.define`; check 90 names both functions that make a definition (CCR-BR-124)<br>0.44 (2026-12-29): Checks 99 and 116: a plugin that does not start begins the undo (CCR-BR-122)<br>0.43 (2026-12-29): BEH-BR-180: a fault reaches the plugin whoever installed it, and one that met no plugin is a defect (CCR-BR-115); BEH-BR-183, 184: the checks follow the stop in two phases, the options of a stop, the event modes, the list of one realm, `Bridger.base` and the leases of contributions (CCR-BR-109 to 110, CCR-BR-116)<br>0.42 (2026-12-29): `scriptedCapabilityPolicy` and `memoryCallLog` exist; its `behave` has no "fail" (CCR-BR-108)<br>0.41 (2026-12-29): `scriptedAccessPolicy` and `scriptedRefusalList` exist (CCR-BR-107)<br>0.40 (2026-12-29): `Fault.loadFails` exists; where its message is seen (CCR-BR-106)<br>0.39 (2026-12-29): Check 102: `dependent` of a registry (CCR-BR-105)<br>0.38 (2026-12-29): BEH-BR-177, 178, 180: `TestHost` exists; `PendingStep.plugin`, the order and the owner of items, what is no item (CCR-BR-102)<br>0.37 (2026-12-29): Source: `Scheduler.ts` (CCR-BR-100)<br>0.36 (2026-12-29): checks 55 and 56 follow the new form of the port (CCR-BR-088)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-21) |
 
 ---
 
@@ -64,7 +64,7 @@ interface PendingStep {
 
 TestHost.make<EBase, const Requires extends readonly Port[] = readonly []>(options?: BridgerOptions<EBase, Requires>):
   Effect.Effect<TestHost, EBase, Scope.Scope | Exclude<IdentifiersOf<Requires>, IdGenerator>>   // it has an IdGenerator
-TestHost.layer<EBase>(options?: BridgerOptions<EBase>): Layer.Layer<Bridger.Host, EBase>   // provides TestHost as Bridger.Host
+TestHost.layer<EBase>(options?: BridgerOptions<EBase>): Layer.Layer<Bridger.Host | TestHost, EBase>   // one host under both keys: `yield* TestHost` steps it
 ```
 
 ```
@@ -1119,8 +1119,8 @@ REQUIREMENT: The core test suite MUST also contain at least one test for each
                  schema, writes no record, consults no gate or
                  fingerprinter, emits no event and carries no value (its
                  rejections are `{ _tag, message }`, `_tag` the concrete
-                 tag of the error — an `InstallError` member's own tag,
-                 never "InstallError"); `reconcile` with
+                 tag of the error — a `DefinitionError` member's own tag,
+                 never "DefinitionError"); `reconcile` with
                  `expect` fails `PlanStale` with no record when stale at the
                  call — also when `configChange.paths`, an entry's
                  incoming version or digest, its `consentDiff` or `prune`,

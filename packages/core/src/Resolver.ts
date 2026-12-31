@@ -2,7 +2,7 @@
 import { Context, Deferred, Effect, HashSet, Option } from "effect"
 import type { Origin } from "./Attribution.js"
 import { mismatchOf, providedBy, requiredBy, type Required } from "./Contract.js"
-import { DependencyCycle, DuplicatePlugin, DuplicateProvider, IncompatibleContract, InvalidDefinition, type IncompatibleEngine, type InstallError, UnknownRealm } from "./Errors.js"
+import { DependencyCycle, DuplicatePlugin, DuplicateProvider, IncompatibleContract, InvalidDefinition, type IncompatibleEngine, type DefinitionError, UnknownRealm } from "./Errors.js"
 import { byCodeUnit } from "./internal/byCodeUnit.js"
 import { checkDefinition } from "./internal/definition.js"
 import type { Interceptions, MandatoryInterceptions, NamedInterception } from "./Interception.js"
@@ -231,7 +231,7 @@ const checkIn = (registry: Registry, { parent, realm }: Site, def: Installable):
   return stray && new InvalidDefinition({ id: def.id, reason: `not-shared: ${stray.key}` })
 }
 /** The first failing check, in the order of BEH-BR-018, once its realm is known. A disabled plugin holds no service, so the last three wait for `enable`. */
-export const checkInstall = (registry: Registry, site: Site, def: Installable, disabled: boolean): Exclude<InstallError, UnknownRealm> | undefined => {
+export const checkInstall = (registry: Registry, site: Site, def: Installable, disabled: boolean): DefinitionError | undefined => {
   const invalid = checkIn(registry, site, def)
   if (invalid) return invalid
   const name = nameOf({ def, realm: site.realm })
@@ -239,7 +239,7 @@ export const checkInstall = (registry: Registry, site: Site, def: Installable, d
   return checkAgain(registry, site, def, disabled)
 }
 /** For a plugin that is installed: the checks that do not concern its name, against all other plugins (BEH-BR-050, 062). */
-export const checkAgain = (registry: Registry, site: Site, def: Installable, disabled: boolean): Exclude<InstallError, UnknownRealm> | undefined => {
+export const checkAgain = (registry: Registry, site: Site, def: Installable, disabled: boolean): DefinitionError | undefined => {
   const invalid = checkIn(registry, site, def)
   if (invalid || disabled) return invalid
   for (const { key: serviceId } of def.provides) {

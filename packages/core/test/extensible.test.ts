@@ -2,7 +2,7 @@
 import { expect } from "@effect/vitest"
 import { Bridger, Contract, ContributionUnavailable, Extensible, Plugin } from "../src/index.js"
 import { Context, Deferred, Effect, Exit, Fiber, Schema, Scope, Stream } from "effect"
-import { closable, containing, entry, errorOf, failureOf, fork, installed, settle, untyped } from "./support.js"
+import { closable, containing, entry, errorOf, failureOf, fork, installed, logged, settle, untyped } from "./support.js"
 import { it } from "./watched.js"
 
 interface PricesShape {
@@ -17,6 +17,7 @@ const inner = (): PricesShape => ({
   of: (item, amount = 1) => item === "none" ? Effect.fail("no price") : Effect.succeed(100 * amount),
   list: (from) => Stream.make(from, from + 1), total: Effect.succeed(7), currency: () => "EUR"
 })
+const raise = (error: Error): never => { throw error }
 const owner = Plugin.define({ id: "prices", provides: { prices: Prices, extended: PricesExtended } }, () => Effect.map(Extensible.make(Prices, inner()), ({ registry, service }) => ({ prices: service, extended: registry })))
 const extender = (id: string, extension: Extensible.Extension<PricesShape>, priority = 0) => Plugin.define({ id, requires: [PricesExtended] }, () => Effect.flatMap(PricesExtended, (prices) => prices.add(id, extension, { priority })))
 const priceOf = (host: Pick<Bridger.Host, "use">, item = "x") => host.use(Prices, (prices) => prices.of(item))
@@ -164,3 +165,38 @@ it.effect("BEH-BR-168: the plugin is named, and its build fails; a contract that
   const { registry } = yield* Extensible.make(taxAt("1.2.0"), tax)
   expect(failureOf(yield* Effect.exit(registry.add("x", free, { extends: taxAt("2.0.0") })))).toMatchObject({ message: containing("what x extends") })
 }))
+
+it.effect("BEH-BR-168: a defect of an extension reaches the caller as it is, and the log names whose it is", () => {
+  const { layer, lines } = logged(), bug = new Error("a bug")
+  return Effect.gen(function* () {
+    const { host } = yield* installed([owner]), told = () => lines.splice(0)
+    yield* host.install(extender("outer", { of: (next, ...args) => next(...args), list: (next, from) => next(from), total: (next) => next }, -1))
+    yield* host.install(extender("vat", { of: (next, item, ...rest) => item === "throws" ? raise(bug) : Effect.flatMap(next(item, ...rest), () => Effect.die(bug)), list: () => Stream.die(bug), total: () => Effect.die(bug) }))
+    yield* host.awaitIdle()
+    const line = (member: string) => [`Warn Bridger: extension vat of test/Prices, from plugin vat, failed in ${member}: a bug`]
+    for (const item of ["x", "throws"]) {
+      expect(failureOf(yield* Effect.exit(priceOf(host, item)))).toBe(bug)
+      expect(told()).toEqual(line("of"))
+    }
+    expect(failureOf(yield* Effect.exit(host.use(Prices, (prices) => Stream.runDrain(prices.list(1)))))).toBe(bug)
+    expect(told()).toEqual(line("list"))
+    expect(failureOf(yield* Effect.exit(host.use(Prices, (prices) => prices.total)))).toBe(bug)
+    expect(told()).toEqual(line("total"))
+    // What the service declares is an answer, not a bug.
+    expect(failureOf(yield* Effect.exit(priceOf(host, "none")))).toBe("no price")
+    expect(told()).toEqual([])
+  }).pipe(Effect.provide(layer))
+})
+
+it.effect("BEH-BR-168: a defect of the service itself is not laid at the door of its extensions, and one of the application has no plugin", () => {
+  const { layer, lines } = logged(), bug = new Error("a bug")
+  return Effect.gen(function* () {
+    const { registry, service } = yield* Extensible.make(Prices, { ...inner(), total: Effect.die(bug), list: () => Stream.die(bug) })
+    yield* registry.add("own", { of: () => Effect.die(bug), total: (next) => next, list: (next, from) => next(from) })
+    expect(failureOf(yield* Effect.exit(service.total))).toBe(bug)
+    expect(failureOf(yield* Effect.exit(Stream.runDrain(service.list(1))))).toBe(bug)
+    expect(lines).toEqual([])
+    yield* Effect.exit(service.of("x"))
+    expect(lines).toEqual(["Warn Bridger: extension own of test/Prices failed in of: a bug"])
+  }).pipe(Effect.provide(layer))
+})

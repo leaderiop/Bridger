@@ -4,7 +4,7 @@ import type { CapabilityPolicyShape } from "./Capability.js"
 import { makeCaptures } from "./Captures.js"
 import { Clock, Deferred, Duration, Effect, Equal, Exit, Option, Scope, Stream, Context } from "effect"
 import type { AccessPolicyShape } from "./AccessPolicy.js"
-import { type AuditUnavailable, CleanupError, type ConfigFingerprintUnavailable, ConfigInvalid, Conflict, DuplicateRealm, EntriesRejected, HostClosed, IdleTimeout, NotActive, RealmInUse, ReplaceError, ReplaceRolledBack, SettleTimeout, UnknownPlugin, UnknownRealm, WouldDeadlock, type InstallError, InvalidRealm, type LeaseError, type Refusal, type RemoveError, type StopError, type UseError } from "./Errors.js"
+import { type AuditUnavailable, CleanupError, type ConfigFingerprintUnavailable, ConfigInvalid, Conflict, DuplicateRealm, EntriesRejected, HostClosed, IdleTimeout, NotActive, RealmInUse, ReplaceError, ReplaceRolledBack, SettleTimeout, UnknownPlugin, UnknownRealm, WouldDeadlock, type DefinitionError, type InstallError, InvalidRealm, type LeaseError, type Refusal, type RemoveError, type StopError, type UseError } from "./Errors.js"
 import { makeBuilds, type Builds } from "./Builds.js"
 import { makeClose, type Close } from "./Close.js"
 import { makeChildren, type Children } from "./Children.js"
@@ -25,6 +25,7 @@ import type { AuditRecord } from "./Audit.js"
 import { showing, type AuditWriter } from "./AuditWriter.js"
 import { only } from "./internal/only.js"
 import { idProblem } from "./internal/definition.js"
+import type { ErrorOf } from "./internal/operationErrors.js"
 import { checkNames, withNames } from "./internal/options.js"
 import { present } from "./internal/present.js"
 import { servicesOf } from "./internal/servicesOf.js"
@@ -65,12 +66,17 @@ export interface ReplaceOptions extends StopOptions {
   readonly rollback?: Plugin.Installable
 }
 
-type Replaced = Effect.Effect<void, StopError | ReplaceError | ReplaceRolledBack | ConfigInvalid | ConfigFingerprintUnavailable>
+type Fallback = Plugin.Installable | undefined
+/** `ReplaceRolledBack` only of a call that names a `rollback`. */
+type Replaced<Rollback extends Fallback> = Effect.Effect<PluginHandle, StopError | ReplaceError | ConfigInvalid | ConfigFingerprintUnavailable | ([Rollback] extends [undefined] ? never : ReplaceRolledBack)>
+
+/** Whether the call can fail with this, as `Replaced` says of it. */
+const isErrorWith = <Rollback extends Fallback>(rollback: Rollback | undefined, error: ErrorOf<"replace">): error is Effect.Error<Replaced<Rollback>> => error._tag !== "ReplaceRolledBack" || rollback !== undefined
 
 /** A plugin that is known to have no schema needs no second argument. */
 export interface Replace {
-  (plugin: Plugin.Configured<never>, next?: typeof NextConfig.source, options?: ReplaceOptions): Replaced
-  <Raw>(plugin: Plugin.Configured<Raw> | Plugin.Lazy, next: NextConfig<NoInfer<Raw>>, options?: ReplaceOptions): Replaced
+  <Rollback extends Fallback = undefined>(plugin: Plugin.Configured<never>, next?: typeof NextConfig.source, options?: ReplaceOptions & { readonly rollback?: Rollback }): Replaced<Rollback>
+  <Raw, Rollback extends Fallback = undefined>(plugin: Plugin.Configured<Raw> | Plugin.Lazy, next: NextConfig<NoInfer<Raw>>, options?: ReplaceOptions & { readonly rollback?: Rollback }): Replaced<Rollback>
 }
 
 export interface ShutdownOptions extends OperationOptions {
@@ -87,7 +93,7 @@ export interface RealmOperations<E> {
    * Registers the plugin and returns; it does not wait for the build. Providers may be installed in any order: a plugin
    * starts by itself once all it requires is active. A plugin that cannot start is a state, not an error of this call.
    */
-  readonly install: <Raw>(plugin: Plugin.Configured<Raw> | Plugin.Lazy, options?: InstallOptions<NoInfer<Raw>>) => Effect.Effect<PluginHandle, Exclude<InstallError, UnknownRealm> | E | ConfigInvalid | ConfigFingerprintUnavailable | HostClosed | Refusal>
+  readonly install: <Raw>(plugin: Plugin.Configured<Raw> | Plugin.Lazy, options?: InstallOptions<NoInfer<Raw>>) => Effect.Effect<PluginHandle, InstallError | E>
   /**
    * Stops the plugin, after every plugin that uses it, and forgets it. Those others stay installed and wait for another
    * provider. New calls are refused at once; running ones may finish. Interrupting the caller does not stop the removal.
@@ -102,7 +108,7 @@ export interface RealmOperations<E> {
    * old one does not come back by itself, unless `rollback` names it: then the call waits for the build, and fails with
    * `ReplaceRolledBack` after a failed one. The plugin's own configuration goes with the old definition, so the call says what the
    * new one gets, as `reconfigure` does, unless it has no schema; a rollback brings back what the plugin was
-   * configured with. A disabled plugin stays disabled.
+   * configured with. A disabled plugin stays disabled. The handle is that of the installation, which stays the same.
    */
   readonly replace: Replace
   /**
@@ -118,7 +124,7 @@ export interface RealmOperations<E> {
   /** Stops the plugin as `remove` does but keeps it, with its `config`. Until `enable`, others may provide its services. */
   readonly disable: (ref: PluginRef, options?: StopOptions) => Effect.Effect<void, StopError>
   /** Lets a disabled plugin start again, once `install` would accept it now. Does nothing to any other, not even one that failed. */
-  readonly enable: (ref: PluginRef, options?: OperationOptions) => Effect.Effect<void, Refusal | UnknownPlugin | Conflict | Exclude<InstallError, UnknownRealm> | WouldDeadlock | HostClosed>
+  readonly enable: (ref: PluginRef, options?: OperationOptions) => Effect.Effect<void, Refusal | UnknownPlugin | Conflict | DefinitionError | WouldDeadlock | HostClosed>
   /** Lets a plugin that failed start again. Does nothing to one that did not fail; never happens by itself. It does not wait for the build. */
   readonly retry: (ref: PluginRef, options?: OperationOptions) => Effect.Effect<void, Refusal | UnknownPlugin | Conflict | WouldDeadlock | HostClosed>
   /**
@@ -393,13 +399,13 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
   /** `scope` is that of the `reconcile` that installs it. */
   const installs = <E>(ask: Ask, into: Pick<Target<E>, "id" | "realm">, def: Plugin.Installable, given: Own, { disabled = false, interceptions = [], ...own }: Omit<InstallOptions, "config">, scope?: string) => {
     const list = [...interceptions], policy = policyWithin(UNBOUND, own), target: PluginId = { id: def.id, realm: into.id }
-    const check = Effect.flatMap(into.realm, (realm): Effect.Effect<Found, Exclude<InstallError, UnknownRealm> | ConfigInvalid | ConfigFingerprintUnavailable> => {
+    const check = Effect.flatMap(into.realm, (realm): Effect.Effect<Found, DefinitionError | ConfigInvalid | ConfigFingerprintUnavailable> => {
       const error = checkInstall(registry, { realm }, def, disabled)
       return error ? Effect.fail(error) : configurations.ofInstall({ def, realm, link }, given)
     })
     // `check` is asked only of a call that somebody approves or records.
     const fits = Effect.flatMap(into.realm, (realm) => checkInstall(registry, { realm }, def, disabled) ? Effect.void : configurations.fits({ def, realm, link }, given))
-    return ask("install", { target, installed: installedAs(() => find(registry, target)), def, policy, check, ...(!disabled && { starts: () => ({ def, realm: into.id }) }) }, (call) => Effect.map(Effect.andThen(fits, revisions.commit((w): Effect.Effect<PluginHandle, Exclude<InstallError, UnknownRealm> | E | ConfigInvalid | ConfigFingerprintUnavailable | HostClosed> => {
+    return ask("install", { target, installed: installedAs(() => find(registry, target)), def, policy, check, ...(!disabled && { starts: () => ({ def, realm: into.id }) }) }, (call) => Effect.map(Effect.andThen(fits, revisions.commit((w): Effect.Effect<PluginHandle, DefinitionError | E | ConfigInvalid | ConfigFingerprintUnavailable | HostClosed> => {
       if (isClosing(registry)) return Effect.fail(new HostClosed())
       return Effect.flatMap(into.realm, (realm) => {
         const error = checkInstall(registry, { realm }, def, disabled), { override } = ownAsFound(given, call)
@@ -415,8 +421,10 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
   const lendingHere = <A, E>(wait: Effect.Effect<A, E>): Effect.Effect<A, E> => Effect.flatMap(Effect.zipWith(CurrentTransition, ActivePlugin, (step, owner) => Option.isSome(step) ? owner : Option.none()), Option.match({
     onNone: () => wait, onSome: (owner) => builds.lend(owner)(wait)
   }))
-  const on = <R extends Asked>(request: R, find: () => Registration | undefined, target: PluginId, options?: StopOptions) =>
+  /** Gives the installation that it was done to. */
+  const doneTo = <R extends Asked>(request: R, find: () => Registration | undefined, target: PluginId, options?: StopOptions) =>
     withNames(request.operation, isStop(request) ? STOP : OPERATION, options)(operations.operate(oversight.byCaller(options), request, find, target, options))
+  const on = <R extends Asked>(...call: Parameters<typeof doneTo<R>>) => Effect.asVoid(doneTo(...call))
   const onNamed = <R extends Asked>(request: R, target: PluginId, options?: StopOptions) => on(request, () => find(registry, target), target, options)
 
   /** A plugin given by its id alone is one of this realm. */
@@ -433,8 +441,12 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
       // What is approved and recorded is what the build reads, whatever becomes of the caller's object.
       install: (def, { config, ...options } = {}) => withNames("install", INSTALL, options)(installs(oversight.byCaller(options), into, def, ownOf(config), options)),
       remove: (ref, options) => onRef({ operation: "remove" }, ref, options),
-      replace: (def: Plugin.Installable, next: NextConfig = NextConfig.source, { rollback, ...options }: ReplaceOptions = {}) =>
-        onNamed({ operation: "replace", def, config: ownFrom(next), ...(rollback && { fallback: { def: rollback } }) }, idOf(def.id), options),
+      replace: <Rollback extends Fallback = undefined>(def: Plugin.Installable, next: NextConfig = NextConfig.source, { rollback, ...options }: ReplaceOptions & { readonly rollback?: Rollback } = {}) => {
+        const target = idOf(def.id)
+        return doneTo({ operation: "replace", def, config: ownFrom(next), ...(rollback && { fallback: { def: rollback } }) }, () => find(registry, target), target, options).pipe(
+          Effect.catch((error): Effect.Effect<never, Effect.Error<Replaced<Rollback>>> => isErrorWith(rollback, error) ? Effect.fail(error) : Effect.die(error)),
+          Effect.map(handleOf))
+      },
       reconfigure: (ref, next, options) => onRef({ operation: "reconfigure", config: ownFrom(next) }, ref, options),
       restart: (ref, options) => onRef({ operation: "restart" }, ref, options),
       disable: (ref, options) => onRef({ operation: "disable" }, ref, options),

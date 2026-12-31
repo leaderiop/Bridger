@@ -138,7 +138,8 @@ export class RealmInUse extends Schema.TaggedError<RealmInUse>()("RealmInUse", {
 export class InvalidRealm extends Schema.TaggedError<InvalidRealm>()("InvalidRealm", { id: Schema.String, reason: Schema.String }) {
   override get message() { return `realm ${this.id} is refused: ${this.reason}` }
 }
-export type InstallError = UnknownRealm | InvalidDefinition | IncompatibleEngine | DuplicatePlugin | DuplicateProvider | DependencyCycle | IncompatibleContract
+/** Why a definition is not taken: it is wrong in itself, or does not fit what is installed. */
+export type DefinitionError = InvalidDefinition | IncompatibleEngine | DuplicatePlugin | DuplicateProvider | DependencyCycle | IncompatibleContract
 /** The new definition was refused, for the reason `install` would give. The plugin runs on, unchanged. */
 export class ReplaceError extends Schema.TaggedError<ReplaceError>()("ReplaceError", {
   ...Plugin, cause: Schema.Union([InvalidDefinition, IncompatibleEngine, DuplicatePlugin, DuplicateProvider, DependencyCycle, IncompatibleContract])
@@ -272,8 +273,12 @@ export class WouldDeadlock extends Schema.TaggedError<WouldDeadlock>()("WouldDea
 export type RemoveError = Refusal | UnknownPlugin | CleanupError | DrainTimeout | WouldDeadlock | HostClosed
 /** Of `restart` and `disable`. */
 export type StopError = RemoveError | Conflict | Superseded
+/** Of `install`. That of a `RealmHandle` can fail with `UnknownRealm` besides. */
+export type InstallError = Refusal | DefinitionError | ConfigInvalid | ConfigFingerprintUnavailable | HostClosed
+/** Of a plugin that mounts a child, itself or as a group. */
+export type ChildInstallError = DefinitionError | UnknownRealm | ConfigInvalid | Conflict | HostClosed | ChildNotAllowed
 /** Of any operation. Which of them one can fail with follows from its row in the tables of behaviour 08. */
-export type OperationError = StopError | ReplaceError | ReplaceRolledBack | ConfigInvalid | ConfigFingerprintUnavailable | InstallError
+export type OperationError = StopError | ReplaceError | ReplaceRolledBack | ConfigInvalid | ConfigFingerprintUnavailable | UnknownRealm | DefinitionError
 
 /** The host did not take a change back: another call has changed the plugin since, or removed it. */
 export class ChangedSinceApply extends Schema.TaggedError<ChangedSinceApply>()("ChangedSinceApply", Plugin) {

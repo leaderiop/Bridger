@@ -345,7 +345,7 @@ for (const [operation, end] of [["remove", undefined], ["disable", { state: "dis
     const calling = yield* fork<void, unknown, never>(operation === "replace" ? host.replace(plugin("a", () => Effect.void), NextConfig.source) : host[operation]("a"))
     expect(yield* entry(host, "a")).toMatchObject({ state: "starting", activation: 1 })
     yield* Deferred.succeed(until, undefined)
-    expect(yield* Fiber.join(calling)).toEqual(Exit.void)
+    expect(Exit.asVoid(yield* Fiber.join(calling))).toEqual(Exit.void)
     yield* host.awaitIdle()
     const after = yield* entry(host, "a")
     expect(builds).toBe(operation === "restart" ? 2 : 1)
