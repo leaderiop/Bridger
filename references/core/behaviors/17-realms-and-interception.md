@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-BEH-17                                               |
-> | Revision       | 0.41                                                         |
+> | Revision       | 0.42                                                         |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.41 (2026-12-30): BEH-BR-147: `awaitSettled` is gone (CCR-BR-161)<br>0.40 (2026-12-30): BEH-BR-145: `CurrentRealm`; BEH-BR-151: a wrapper adds no member (CCR-BR-160)<br>0.39 (2026-12-30): BEH-BR-145: `arrange` of a realm (CCR-BR-159)<br>0.38 (2026-12-30): BEH-BR-147: `PluginRef` takes a definition (CCR-BR-158)<br>0.37 (2026-12-30): BEH-BR-146: refusals say what to do; BEH-BR-147: a handle ends with its realm; BEH-BR-151: a service cannot be changed (CCR-BR-157)<br>0.36 (2026-12-30): BEH-BR-149: the snapshot of one realm; BEH-BR-151: an interception that wraps nothing (CCR-BR-156)<br>0.35 (2026-12-30): BEH-BR-145: the id of a realm is a name, and each of the two options of `defineRealm` is checked by itself (CCR-BR-153)<br>0.34 (2026-12-30): BEH-BR-151: a copy of what `wrap` is given is complete (CCR-BR-151)<br>0.33 (2026-12-30): BEH-BR-147: `requireApplied` and `wake` act in the realm they are called on (CCR-BR-149)<br>0.32 (2026-12-30): BEH-BR-145: the host acts in the realm of whoever has it (CCR-BR-140)<br>0.31 (2026-12-29): BEH-BR-151: a plugin extends through `Extensible` (CCR-BR-137)<br>0.30 (2026-12-29): `interceptions`, `mandatoryInterceptions`, `interceptionCatalog`, `mandatoryInterceptionIds` (CCR-BR-136)<br>0.29 (2026-12-29): BEH-BR-147: a `RealmHandle` takes a `PluginRef` (CCR-BR-133)<br>0.28 (2026-12-29): BEH-BR-147: `requireActive` acts in the realm it is called on (CCR-BR-128)<br>0.27 (2026-12-29): BEH-BR-151: `BridgerOptions.interceptors`, the innermost (CCR-BR-126)<br>0.26 (2026-12-29): BEH-BR-145: `RealmOptions.config` (CCR-BR-117)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-17) |
+> | Change History | 0.42 (2026-12-31): BEH-BR-145: `realms.open` gives the realm that is there, `RealmMismatch`; BEH-BR-147: `realms.get`, `plugin` (CCR-BR-167)<br>0.41 (2026-12-30): BEH-BR-147: `awaitSettled` is gone (CCR-BR-161)<br>0.40 (2026-12-30): BEH-BR-145: `CurrentRealm`; BEH-BR-151: a wrapper adds no member (CCR-BR-160)<br>0.39 (2026-12-30): BEH-BR-145: `arrange` of a realm (CCR-BR-159)<br>0.38 (2026-12-30): BEH-BR-147: `PluginRef` takes a definition (CCR-BR-158)<br>0.37 (2026-12-30): BEH-BR-146: refusals say what to do; BEH-BR-147: a handle ends with its realm; BEH-BR-151: a service cannot be changed (CCR-BR-157)<br>0.36 (2026-12-30): BEH-BR-149: the snapshot of one realm; BEH-BR-151: an interception that wraps nothing (CCR-BR-156)<br>0.35 (2026-12-30): BEH-BR-145: the id of a realm is a name, and each of the two options of `defineRealm` is checked by itself (CCR-BR-153)<br>0.34 (2026-12-30): BEH-BR-151: a copy of what `wrap` is given is complete (CCR-BR-151)<br>0.33 (2026-12-30): BEH-BR-147: `requireApplied` and `wake` act in the realm they are called on (CCR-BR-149)<br>0.32 (2026-12-30): BEH-BR-145: the host acts in the realm of whoever has it (CCR-BR-140)<br>0.31 (2026-12-29): BEH-BR-151: a plugin extends through `Extensible` (CCR-BR-137)<br>0.30 (2026-12-29): `interceptions`, `mandatoryInterceptions`, `interceptionCatalog`, `mandatoryInterceptionIds` (CCR-BR-136)<br>0.29 (2026-12-29): BEH-BR-147: a `RealmHandle` takes a `PluginRef` (CCR-BR-133)<br>0.28 (2026-12-29): BEH-BR-147: `requireActive` acts in the realm it is called on (CCR-BR-128)<br>0.27 (2026-12-29): BEH-BR-151: `BridgerOptions.interceptors`, the innermost (CCR-BR-126)<br>0.26 (2026-12-29): BEH-BR-145: `RealmOptions.config` (CCR-BR-117)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-17) |
 
 ---
 
@@ -34,7 +34,7 @@ slots and the cycle check) and `packages/core/src/Host.ts` (`defineRealm`,
 (what applies to a plugin, and in which order),
 `packages/core/src/Lifecycle.ts` (required services) and
 `packages/core/src/PluginRuntime.ts` (optional ones) implement BEH-BR-151 and
-152. `retireRealm` is not implemented. How `defineRealm` is attributed, gated and audited is in
+152. How `defineRealm` is attributed, gated and audited is in
 [22 — Attributable Operations](./22-attributable-operations.md),
 [23 — Audit Sink and Record](./23-audit-sink-and-record.md) and
 [25 — Operation Gate](./25-operation-gate.md).
@@ -57,34 +57,47 @@ interface RealmOptions {
 }
 
 interface Host {
-  defineRealm(id: string, options: RealmOptions, operation?: OperationOptions):
-    Effect.Effect<
-      RealmHandle,
-      | InvalidRealm | DuplicateRealm | HostClosed
-      | Unattributed | ReasonRequired | AuditUnavailable | OperationRejected
-    >
+  readonly realms: {
+    open(id: string, options: RealmOptions, operation?: OperationOptions):   // the operation "defineRealm"
+      Effect.Effect<
+        RealmHandle,
+        | InvalidRealm | RealmMismatch | HostClosed
+        | Unattributed | ReasonRequired | AuditUnavailable | OperationRejected
+      >
+    get(id: string): Effect.Effect<RealmHandle, UnknownRealm>
+  }
 }
+
+class RealmMismatch extends Schema.TaggedError<RealmMismatch>()("RealmMismatch",
+  { id: Schema.String, differs: Schema.Array(Schema.String) }) {}   // the options that differ
 
 class InvalidRealm extends Schema.TaggedError<InvalidRealm>()("InvalidRealm",
   { id: Schema.String, reason: Schema.String }) {}               // reason names the host-owned ServiceId the realm would
                                                                  // isolate, or the segment or owner-actor rule a
                                                                  // Realm.ephemeral id breaks (33, BEH-BR-336)
 
-const tenantA = yield* host.defineRealm("tenant-a", { isolate: [Database] })
+const tenantA = yield* host.realms.open("tenant-a", { isolate: [Database] })
 yield* tenantA.install(repository)
 ```
 
 ```
 REQUIREMENT: Every host MUST have a realm with id "default" from construction
-             until close. It isolates no key and needs no `defineRealm` call.
+             until close. It isolates no key and needs no `realms.open` call.
 ```
 
 ```
-REQUIREMENT: `defineRealm(id, options)` MUST register a realm with the given
-             isolated keys and interceptions. Defining an id that already
-             exists — including "default" — MUST fail with
-             `DuplicateRealm { id }` and MUST leave the existing realm
-             unchanged.
+REQUIREMENT: `realms.open(id, options)` MUST register a realm with the given
+             options. When a realm of that id exists, "default" included,
+             the call MUST change nothing: with the same options it MUST
+             give a handle for that realm, and ask no gate and record
+             nothing; with others it MUST fail with `RealmMismatch { id,
+             differs }`, which names the options that differ. When another
+             call defines the realm while this one waits for its approval,
+             the same MUST hold, and its record says that it changed nothing.
+             `isolate` MUST be compared by service id, in any order; a
+             function, and each member of `interceptions`, `mandatoryInterceptions`
+             and `arrange`, by identity; an option that is absent counts as
+             its default (CCR-BR-167).
 ```
 
 ```
@@ -102,8 +115,8 @@ REQUIREMENT: A realm's `isolate`, `interceptions`, `mandatoryInterceptions` and 
              MUST be fixed when it is defined, as they were when `defineRealm` was
              called: a later change of the caller's list changes nothing
              (CCR-BR-067). No operation changes a realm. A realm
-             lives until its host closes or until `retireRealm` retires it
-             while empty
+             lives until its host closes or until `retire` of its handle
+             takes it out
              ([33 — Realm Families](./33-realm-families.md), BEH-BR-335).
 ```
 
@@ -122,7 +135,7 @@ REQUIREMENT: Whoever gets `Bridger.Host` for a realm — a plugin installed in
              it, by any route, or code in `use`, `useAll` or `lease` of its
              handle — MUST get a host whose operations on plugins and
              services are those of that realm, where a string names a plugin
-             of it. A reference `{ id, realm }` and `Host.realm(id)` MUST
+             of it. A reference `{ id, realm }` and `Host.realms.get(id)` MUST
              reach any realm. What does not depend on a realm, such as
              `snapshot`, `changes` and `shutdown`, MUST be the same for all
              (CCR-BR-140).
@@ -132,22 +145,17 @@ REQUIREMENT: Whoever gets `Bridger.Host` for a realm — a plugin installed in
 REQUIREMENT: `defineRealm` is a mutating host operation. It MUST follow the
              call order of BEH-BR-188 (attribution, latch, validation, gate,
              audit) like every other mutating operation; `InvalidRealm` and
-             `DuplicateRealm` are its validation step.
+             `RealmMismatch` are its validation step.
 ```
 
-A realm only decides *which provider a key resolves to*. It has no
-lifecycle of its own beyond its definition, which is why there is no
-`removeRealm`: removing a realm would mean deciding what happens to plugins
-still installed in it, and the plugins are already removed individually by
-the operations that own them. `retireRealm` retires only an empty realm and
-decides nothing about plugins (33, BEH-BR-335). A realm that is no longer used costs one
-entry in `HostSnapshot.realms`.
+A realm only decides *which provider a key resolves to*. `retire` of its handle
+removes the plugins in it, each as `remove` does, and then the realm (33, BEH-BR-335).
 
-`defineRealm` takes its attribution as a third parameter rather than inside
+`realms.open` takes its attribution as a third parameter rather than inside
 `RealmOptions`, because `RealmOptions` describes the realm and is the same
 value whoever defines it.
 
-**Settled here.** (1) Redefining `"default"` fails with `DuplicateRealm`,
+**Settled here.** (1) Opening `"default"` with other options fails with `RealmMismatch`,
 like any existing id; SPEC.md says only that the default realm "always
 exists". (2) Realm definitions are immutable; SPEC.md gives no operation that
 changes one, and an operation that silently re-resolved every installed
@@ -160,7 +168,9 @@ shared service that was built with the host of the default realm keeps to that
 realm when a tenant's plugin calls it. (5) Until CCR-BR-153 any string was a
 realm's id, so that a tenant whose name was missing got the realm "", and a
 `context` among the realm's own options was passed over: the record said that
-nobody had asked for the realm.
+nobody had asked for the realm. (6) Until CCR-BR-167 a second definition failed with
+`DuplicateRealm`, whatever its options. A tenant that comes with its first request comes twice at
+once, so every application wrote the same retry around it.
 
 ```
 REQUIREMENT: `CurrentRealm.get` MUST give the realm of the plugin on whose behalf the fiber runs, or
@@ -282,7 +292,7 @@ realm's scope (CCR-BR-032). The host-owned keys `Bridger.Host` and
 interface PluginId { readonly id: string; readonly realm: string }
 type PluginRef = string | { readonly id: string; readonly realm?: string }   // without a realm: "default"
 
-// host.realm("tenant-a"): Effect.Effect<RealmHandle, UnknownRealm>; RealmHandle: 02 — Host Construction, BEH-BR-013
+// host.realms.get("tenant-a"): Effect.Effect<RealmHandle, UnknownRealm>; RealmHandle: 02 — Host Construction, BEH-BR-013
 
 interface InstallOptions<Raw = unknown> extends OperationOptions {   // 03 — Installation, BEH-BR-022
   readonly config?: Raw
@@ -327,8 +337,8 @@ REQUIREMENT: An interface of a behaviour not yet implemented that names a
 ```
 
 ```
-REQUIREMENT: `defineRealm(R)`, once it has succeeded, and `Host.realm(R)`
-             MUST give a `RealmHandle` for R. `Host.realm` MUST fail with
+REQUIREMENT: `realms.open(R)`, once it has succeeded, and `Host.realms.get(R)`
+             MUST give a `RealmHandle` for R. `Host.realms.get` MUST fail with
              `UnknownRealm { id }` when R is not defined; it is a read: it
              changes, asks and records nothing. "default" is a realm like
              any other for it. A handle names its realm and holds nothing of
@@ -343,19 +353,20 @@ REQUIREMENT: `Plugin.Runtime.install` with a `realm` that has not been
 ```
 
 ```
-REQUIREMENT: Every plugin-addressed operation of `Host` MUST take a
+REQUIREMENT: `plugin` and every other member of `Host` that names plugins MUST take a
              `PluginRef`; a bare string MUST mean the plugin of that id in
              the default realm. The members of a `RealmHandle` MUST act as
              those of `Host` do, on the plugin of that id in its realm: they
              take a `PluginRef` too, whose bare string means that realm, and a
              `PluginId` of another realm MUST be a defect that names the
              plugin and both realms, before anything is asked, recorded or
-             changed (CCR-BR-133).
-             `install`, `replace` and `reconcile` MUST act in the default
+             changed (CCR-BR-133); `plugin` MUST throw it at the call
+             (CCR-BR-167).
+             `install` and `reconcile` MUST act in the default
              realm when called on `Host`, and in the handle's realm when
              called on a `RealmHandle`; `use`, `useAll` and `lease` MUST
              resolve their keys with scopeOf of that same realm. None of the
-             six takes a `realm` option (CCR-BR-086), nor does an entry of
+             five takes a `realm` option (CCR-BR-086), nor does an entry of
              the list that `reconcile` takes name a realm (18 —
              Reconciliation and Confluence, BEH-BR-153; CCR-BR-112).
 ```
@@ -363,7 +374,7 @@ REQUIREMENT: Every plugin-addressed operation of `Host` MUST take a
 ```
 REQUIREMENT: On a `RealmHandle` whose realm is no longer defined (33 —
              Realm Families, BEH-BR-335), `install`, `reconcile`,
-             `requireActive`, `requireApplied`, `wake`,
+             `requireActive`, `wake`,
              `use`, `useAll` and `lease` MUST fail with
              `UnknownRealm { id }`, registering nothing, admitting no lease and running no callback;
              `UnknownRealm` is part of their error unions there, and not on

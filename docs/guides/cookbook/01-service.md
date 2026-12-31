@@ -26,8 +26,7 @@ const welcome = Plugin.define({
 
 await Effect.runPromise(Effect.scoped(Effect.gen(function* () {
   const host = yield* Bridger.make()
-  yield* host.reconcile([{ plugin: welcome }, { plugin: greeter }])
-  yield* host.requireActive(["example/greeter", "example/welcome"])
+  yield* host.reconcile("app", [{ plugin: welcome }, { plugin: greeter }]) // waits until both run
   yield* Console.log(yield* host.use(Greeter, ({ greet }) => greet("application")))
 })).pipe(Effect.provideService(References.MinimumLogLevel, "Warn")))
 ```

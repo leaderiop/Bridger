@@ -229,20 +229,20 @@ it.effect("BEH-BR-119, 163, 165, 168: what a plugin adds names it, there and in 
   yield* menu.add("app", "of the application")
   const { close, host } = yield* installed([contributor("sales", ["orders", "quotes"], log)], { base: based(Menu, menu) })
   expect((yield* menu.view).entries.map((x) => [x.id, x.owner])).toEqual([["app", undefined], ["orders", id("sales")], ["quotes", id("sales")]])
-  expect((yield* host.inspect("sales")).contributions).toEqual([{ registry: "menu", id: "orders", policed: false }, { registry: "menu", id: "quotes", policed: false }])
+  expect((yield* host.plugin("sales").inspect).contributions).toEqual([{ registry: "menu", id: "orders", policed: false }, { registry: "menu", id: "quotes", policed: false }])
   // A restart may add the same ids again.
-  yield* host.restart("sales")
+  yield* host.plugin("sales").restart()
   yield* host.awaitIdle()
   expect(yield* ids(menu)).toEqual(["app", "orders", "quotes"])
   log.length = 0
-  const open = yield* Deferred.make<void>(), user = yield* using(menu, "quotes", open, log), disabling = yield* fork(host.disable("sales"))
+  const open = yield* Deferred.make<void>(), user = yield* using(menu, "quotes", open, log), disabling = yield* fork(host.plugin("sales").disable())
   // Both are out of sight as soon as it stops, and are removed the last first.
-  expect([yield* ids(menu), (yield* host.inspect("sales")).contributions.length]).toEqual([["app"], 2])
+  expect([yield* ids(menu), (yield* host.plugin("sales").inspect).contributions.length]).toEqual([["app"], 2])
   yield* Deferred.succeed(open, undefined)
   yield* Fiber.join(disabling)
   yield* Fiber.join(user)
   expect(log).toEqual(["done", "quotes released", "orders released"])
-  expect([yield* ids(menu), (yield* host.inspect("sales")).contributions]).toEqual([["app"], []])
+  expect([yield* ids(menu), (yield* host.plugin("sales").inspect).contributions]).toEqual([["app"], []])
   yield* close
 }))
 
@@ -254,7 +254,7 @@ it.effect("BEH-BR-119, 164: a plugin can take back one thing while it runs, and 
     yield* Scope.provide(items.add("offer", "2"), scope)
   })) })], { base: based(Menu, menu) })
   yield* Scope.close(scope, Exit.void)
-  expect([(yield* host.inspect("sales")).contributions, yield* ids(menu)]).toEqual([[{ registry: "registry", id: "orders", policed: false }], ["orders"]])
+  expect([(yield* host.plugin("sales").inspect).contributions, yield* ids(menu)]).toEqual([[{ registry: "registry", id: "orders", policed: false }], ["orders"]])
 }))
 
 it.effect("BEH-BR-163, 164: a build that fails takes back what it added", () => Effect.gen(function* () {
@@ -267,10 +267,10 @@ it.effect("BEH-BR-163, 164: a build that fails takes back what it added", () => 
 
 it.effect("BEH-BR-088, 166: a callback that waits for the plugin of what it uses is refused at once, also from a hold of a scope", () => Effect.gen(function* () {
   const menu = yield* ContributionRegistry.make<string>({ name: "registry", drainTimeout: "5 seconds" }), { host } = yield* installed([contributor("sales", ["orders"])], { base: based(Menu, menu) })
-  for (const waiting of [menu.use("orders", () => host.disable("sales")), menu.useAll(() => host.disable("sales")), Effect.scoped(Effect.andThen(menu.acquire("orders"), host.disable("sales")))])
+  for (const waiting of [menu.use("orders", () => host.plugin("sales").disable()), menu.useAll(() => host.plugin("sales").disable()), Effect.scoped(Effect.andThen(menu.acquire("orders"), host.plugin("sales").disable()))])
     expect(yield* errorOf(waiting)).toMatchObject({ _tag: "WouldDeadlock", ...id("sales") })
   expect(states(yield* host.snapshot)).toEqual({ sales: "active" })
-  yield* host.disable("sales")
+  yield* host.plugin("sales").disable()
 }))
 
 const Name = Schema.Literals(["a", "b", "c"])
@@ -278,7 +278,7 @@ it.effect.prop("BEH-BR-164, 160: whatever plugins came and went, in whatever ord
   const scope = yield* Scope.make(), menu = yield* Scope.provide(ContributionRegistry.make<string>({ name: "registry" }), scope), host = yield* Scope.provide(SteppedHost.make({ base: based(Menu, menu) }), scope)
   const plugins = { a: contributor("a", ["a1", "a2"]), b: contributor("b", ["b1"]), c: contributor("c", ["c1"]) }
   for (const { at, op, step } of script) {
-    yield* fork<unknown, unknown, never>(op === "install" ? host.install(plugins[at]) : host[op](at))
+    yield* fork<unknown, unknown, never>(op === "install" ? host.install(plugins[at]) : host.plugin(at)[op]())
     yield* host.stepPlugin(step)
   }
   const { plugins: there }: HostSnapshot = yield* host.runUntilIdle, active = there.flatMap(({ id, state }) => state === "active" ? [id] : [])

@@ -21,9 +21,9 @@ it.effect("BEH-BR-024: a wait that fails says what the plugin waits for in the e
   yield* host.install({ ...broken("a", "no disk"), provides: [A] })
   yield* host.awaitIdle()
   yield* late("waits for test/A, whose provider plugin a failed: no disk")
-  yield* host.disable("a")
+  yield* host.plugin("a").disable()
   yield* late("waits for test/A, whose provider plugin a is disabled")
-  yield* host.disable("d")
+  yield* host.plugin("d").disable()
   yield* late("is disabled")
 }))
 
@@ -48,9 +48,9 @@ it.effect("BEH-BR-120: a plugin that waits too long is also in the log, with the
 }))
 
 it.effect("BEH-BR-040: requireActive succeeds only when all of them run, and says of each other one why it does not", () => Effect.gen(function* () {
-  const host = yield* Bridger.make(), acme = yield* host.defineRealm("acme", { isolate: [A] })
+  const host = yield* Bridger.make(), acme = yield* host.realms.open("acme", { isolate: [A] })
   yield* host.requireActive([])
-  yield* host.reconcile([{ plugin: service("a", A, []) }, { plugin: broken("bad", "no disk") }, { plugin: service("c", C, [B]) }, { plugin: service("d", D, []), disabled: true }])
+  yield* host.reconcile("default", [{ plugin: service("a", A, []) }, { plugin: broken("bad", "no disk") }, { plugin: service("c", C, [B]) }, { plugin: service("d", D, []), disabled: true }], { onFailure: "report" })
   yield* host.requireActive(["a"])
   const error = yield* Effect.flip(host.requireActive(["a", "bad", "c", "d", "nobody"]))
   expect(error).toMatchObject({ _tag: "NotActive", plugins: [{ ...id("bad"), state: "failed" }, { ...id("c"), state: "waiting" }, { ...id("d"), state: "disabled" }, { ...id("nobody"), state: "uninstalled" }] })

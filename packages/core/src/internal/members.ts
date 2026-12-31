@@ -12,7 +12,7 @@ const isWork = (value: unknown): value is Work => typeof value === "object" && E
 const isCallable = (value: unknown): value is Method => isMethod(value) && !Effect.isEffect(value)
 const isObject = (value: unknown): value is object => typeof value === "object" && value !== null
 /** A member that cannot be read has no value yet. */
-const read = (from: object, name: PropertyKey): unknown => { try { return Reflect.get(from, name) } catch { return undefined } }
+export const read = (from: object, name: PropertyKey): unknown => { try { return Reflect.get(from, name) } catch { return undefined } }
 
 const chainOf = (service: object): ReadonlyArray<object> => {
   const chain: Array<object> = []
@@ -22,8 +22,20 @@ const chainOf = (service: object): ReadonlyArray<object> => {
 /** What a service has, by name: its own and what its classes give it, private to nobody but a symbol. A service that is a function, or no object at all, has none. */
 export const membersOf = (service: unknown): ReadonlySet<string> => new Set(!isObject(service) ? [] : chainOf(service).flatMap((x) => Object.getOwnPropertyNames(x)).filter((name) => name !== "constructor"))
 /** Several members under one name, as in `{ orders: { list, get } }`: an object literal of which each part does something. One that also holds a value is that value's, and may be written to. */
-const isGroup = (value: unknown): value is object => isObject(value) && Reflect.getPrototypeOf(value) === Object.prototype
+export const isGroup = (value: unknown): value is object => isObject(value) && Reflect.getPrototypeOf(value) === Object.prototype
   && Object.keys(value).length > 0 && Object.keys(value).every((name) => { const part = read(value, name); return isMethod(part) || isWork(part) || Stream.isStream(part) })
+const GIVES = Symbol("@bridger/core/gives")
+/** Marks a method that does nothing itself, and gives something of which the members with these names count as the service's own. */
+export const giving = <F extends (...args: never) => object>(names: Readonly<Record<string, true>>, method: F): F => Object.assign(method, { [GIVES]: Object.keys(names) })
+export const isGiving = (member: unknown): boolean => isMethod(member) && GIVES in member
+/** The names under which a part of the member can be granted: those of a group, or of what the method gives. */
+const partsOf = (member: unknown): ReadonlyArray<string> => {
+  if (isGroup(member)) return Object.keys(member)
+  const names = isGiving(member) && isMethod(member) ? read(member, GIVES) : undefined
+  return Array.isArray(names) ? names.filter((name) => typeof name === "string") : []
+}
+/** What a grant of the service can name: its members, and "orders.list" for a part of one. */
+export const grantableOf = (service: unknown): ReadonlySet<string> => new Set(!isObject(service) ? [] : [...membersOf(service)].flatMap((name) => [name, ...partsOf(read(service, name)).map((part) => `${name}.${part}`)]))
 /** Whether anything of it can be called or run. What the language itself has, such as a list or a map, is a value and no service: some of it would not work through a view. */
 export const isService = (value: unknown): boolean => isMethod(value) || (isObject(value) && !Effect.isEffect(value) && Object.prototype.toString.call(value) === "[object Object]"
   && [...membersOf(value)].some((name) => { const member = read(value, name); return isMethod(member) || isWork(member) || Stream.isStream(member) || isGroup(member) }))

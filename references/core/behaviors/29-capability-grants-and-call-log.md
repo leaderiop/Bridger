@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-BEH-29                                               |
-> | Revision       | 0.14                                                          |
+> | Revision       | 0.15                                                          |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.14 (2026-12-29): `requires` can name `CapabilityPolicy` and `CallLog` (CCR-BR-130)<br>0.13 (2026-12-29): BEH-BR-274: the message of `ResolutionRefused` names the consumer (CCR-BR-113)<br>0.13 (2026-12-29): BEH-BR-273: a base service declares its contract in `Bridger.base` (CCR-BR-113)<br>0.12 (2026-12-29): Implemented; what an ungranted member does, which services stay without a layer, an answer that a change overtakes, `isThere`, the outcome of a dispatch (CCR-BR-108)<br>0.11 (2026-12-29): an optional service is reached through `Plugin.Optional` (CCR-BR-080)<br>0.10 (2026-11-22): BEH-BR-273 settled (2): `resolve`'s `provider` is the provider allow-list hook and BEH-BR-229 is a compatibility check, not identity (improvement report 06, S11)<br>0.9 (2026-11-22): BEH-BR-282 core's mandatory delivery layer names the provider as `via` while a delivered service's method runs (improvement report 06, R6)<br>0.8 (2026-11-22): BEH-BR-276 `CallEntry.contribution`, BEH-BR-277 `CallInfo.contributed(id)`: the contribution a broker chose (19, BEH-BR-168; report 02 R3)<br>0.7 (2026-11-10): BEH-BR-280 the core-produced `refusal` entry is the one exception to kind "call" and always follows "drop" (audit round 2, Low); the unwired-equivalence statements cover files 02–20 and 22–34 (audit round 2, Low) (CCR-BR-034)<br>0.6 (2026-11-09): BEH-BR-280 `CrossingInfo.disclosed`, the names of the identity claims that crossed with the call, never their values, accepted on offered crossing entries and checked for empty or repeated names (requested by remote CCR-RM-004 and MCP CCR-MC-004, finding F-07) (CCR-BR-033)<br>0.5 (2026-11-08): BEH-BR-279 capacity judged only at the reservation, before the member runs (G-P18, second half not adopted); INV-BR-052 link retitled; check 72 `Grant.all` keeps a layer when `changes` is declared (G-P13) (CCR-BR-029)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-29) |
+> | Change History | 0.15 (2026-12-31): BEH-BR-273, 275, 276: a grant can name a part of a member, and the log says which (CCR-BR-167)<br>0.14 (2026-12-29): `requires` can name `CapabilityPolicy` and `CallLog` (CCR-BR-130)<br>0.13 (2026-12-29): BEH-BR-274: the message of `ResolutionRefused` names the consumer (CCR-BR-113)<br>0.13 (2026-12-29): BEH-BR-273: a base service declares its contract in `Bridger.base` (CCR-BR-113)<br>0.12 (2026-12-29): Implemented; what an ungranted member does, which services stay without a layer, an answer that a change overtakes, `isThere`, the outcome of a dispatch (CCR-BR-108)<br>0.11 (2026-12-29): an optional service is reached through `Plugin.Optional` (CCR-BR-080)<br>0.10 (2026-11-22): BEH-BR-273 settled (2): `resolve`'s `provider` is the provider allow-list hook and BEH-BR-229 is a compatibility check, not identity (improvement report 06, S11)<br>0.9 (2026-11-22): BEH-BR-282 core's mandatory delivery layer names the provider as `via` while a delivered service's method runs (improvement report 06, R6)<br>0.8 (2026-11-22): BEH-BR-276 `CallEntry.contribution`, BEH-BR-277 `CallInfo.contributed(id)`: the contribution a broker chose (19, BEH-BR-168; report 02 R3)<br>0.7 (2026-11-10): BEH-BR-280 the core-produced `refusal` entry is the one exception to kind "call" and always follows "drop" (audit round 2, Low); the unwired-equivalence statements cover files 02–20 and 22–34 (audit round 2, Low) (CCR-BR-034)<br>0.6 (2026-11-09): BEH-BR-280 `CrossingInfo.disclosed`, the names of the identity claims that crossed with the call, never their values, accepted on offered crossing entries and checked for empty or repeated names (requested by remote CCR-RM-004 and MCP CCR-MC-004, finding F-07) (CCR-BR-033)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-29) |
 
 ---
 
@@ -93,7 +93,8 @@ interface Grant {                                                // the compiler
 }
 declare const Grant: {
   readonly all: (key: Context.Key<any, any>) => Grant
-  readonly of:  <S>(key: Context.Key<any, S>, options: { readonly methods: readonly (keyof S & string)[] }) => Grant
+  readonly of:  <S>(key: Context.Key<any, S>, options: { readonly methods: readonly MemberName<S>[] }) => Grant
+  // MemberName: a member, or a part of one written "member.part" (BEH-BR-275)
 }
 
 class ResolutionRefused extends Schema.TaggedError<ResolutionRefused>()("ResolutionRefused", {
@@ -294,7 +295,21 @@ REQUIREMENT: A grant with `members: "all"` MUST add no narrowing layer,
 ```
 
 ```
-REQUIREMENT: Narrowing MUST be shallow and documented as such: a value that a
+REQUIREMENT: A grant MAY name a part of a member, written "member.part", one
+             level deep: of a member that is a plain object, as `audit` and
+             `realms` of `Bridger.Host`, each of its members; and of
+             `plugin` of `Bridger.Host` the members of the handle that it
+             gives, but for `id` and `realm`, which whoever names a plugin
+             may read. To name the member grants all of its parts. With parts
+             alone the member MUST be there with those parts, and the
+             others MUST be denied by the rules above, as "member.part". The
+             compiler and the check for a malformed grant MUST know the
+             parts, and a part of anything else MUST be malformed
+             (CCR-BR-167).
+```
+
+```
+REQUIREMENT: Narrowing MUST be shallow and documented as such, but for these parts: a value that a
              granted member returns is delivered as the provider returned
              it, and MAY expose more than the grant names.
 ```
@@ -410,6 +425,13 @@ REQUIREMENT: The recorder MUST produce exactly one `CallEntry` per call of a
 ```
 
 ```
+REQUIREMENT: For a part (BEH-BR-275) `member` MUST be "member.part", as in
+             "audit.controls" and "plugin.restart", whether the grant names
+             parts or not. `plugin` itself does nothing and MUST NOT have an
+             entry (CCR-BR-167).
+```
+
+```
 REQUIREMENT: A `CallEntry` MUST NOT contain arguments, results, error
              messages, configuration values, services or causes. `actor` is
              the calling fiber's `CurrentActor`, recorded as given.
@@ -420,7 +442,7 @@ REQUIREMENT: Entries MUST reach `record` through the hand-off queue of
              BEH-BR-279, each `record` call bounded by `callLogTimeout`.
              Under the failure policy "drop", the failure, death or timeout
              of `record` MUST NOT change the call's outcome; it MUST
-             increment `Host.controls.callLog.failed`, and MUST be logged at
+             increment `Host.audit.controls.callLog.failed`, and MUST be logged at
              warning level naming the service id and member. Under
              "refuse", BEH-BR-279 states the outcome.
 ```
@@ -510,7 +532,7 @@ the companion's egress proxy and granted like any other.
 REQUIREMENT: With no `CapabilityPolicy` and no `CallLog` wired, no narrowing
              layer or recorder MUST exist, `CurrentCall` MUST never be set,
              `ResolutionRefused` and `CallLogUnavailable` MUST never be
-             produced, `Host.offerCallEntry` MUST do nothing, and every
+             produced, `Host.audit.offerCallEntry` MUST do nothing, and every
              operation
              MUST behave exactly as files 02–20 and 22–34 specify.
 ```
@@ -542,7 +564,7 @@ class CallLogUnavailable extends Schema.TaggedError<CallLogUnavailable>()("CallL
   member: Schema.optional(Schema.String),
   why: Schema.Literals(["queue-full", "record-failed", "record-timeout", "host-closing"])
 }) {}
-// a defect inside a recorded service call; a typed error of Host.offerCallEntry (BEH-BR-280)
+// a defect inside a recorded service call; a typed error of Host.audit.offerCallEntry (BEH-BR-280)
 
 // HostControls.callLog (24, BEH-BR-212):
 //   { failed: number; dropped: number; refused: number; onFailure: "drop" | "refuse"; queue: number }
@@ -572,7 +594,7 @@ REQUIREMENT: The host MUST keep one hand-off queue of at most `queue`
 REQUIREMENT: Under "drop", when a recorded call completes, its entry MUST be
              queued and the call's outcome MUST be delivered without waiting
              for `record`. When the queue is full, the entry MUST be dropped
-             and counted in `Host.controls.callLog.dropped`. A `record`
+             and counted in `Host.audit.controls.callLog.dropped`. A `record`
              that fails, dies or times out MUST be counted in
              `callLog.failed`. Neither MUST change the call's outcome; each
              MUST be logged at warning level naming the service id and
@@ -622,7 +644,7 @@ REQUIREMENT: When the host closes, after the last plugin has stopped, the
 ```
 
 ```
-REQUIREMENT: `Host.controls.callLog` MUST report `failed`, `dropped` and
+REQUIREMENT: `Host.audit.controls.callLog` MUST report `failed`, `dropped` and
              `refused` (each never decreasing) and the effective
              `onFailure` and `queue`.
 ```
@@ -723,7 +745,7 @@ REQUIREMENT: Every entry core produces from a member call on a capture MUST
 ```
 
 ```
-REQUIREMENT: `Host.offerCallEntry` MUST do nothing and succeed when no
+REQUIREMENT: `Host.audit.offerCallEntry` MUST do nothing and succeed when no
              `CallLog` is wired. Otherwise it MUST check that `companion`
              is non-empty and that exactly the info field of `kind` is
              present (`crossing`, `refusal`, `revocation` or `dispatch`),
@@ -802,7 +824,7 @@ event delivery companion's envelope and the remote companion's tokens carry
 the same text and a receiver can decode it without guessing; realm ids and
 child ids may contain "/" and ":" (G47), which is why each field is
 percent-encoded rather than joined by a separator they might contain.
-(3) `offerCallEntry` is a member of the `Host`, so a grant on `Bridger.Host`
+(3) `offerCallEntry` is a member of `Host.audit`, so a grant on `Bridger.Host`
 can withhold it from a plugin like any other member (BEH-BR-275). This
 closes URS gap G43. (4) `epoch` is an opaque string in both `CrossingInfo`
 and `RevocationInfo`: the remote companion's epochs come from the
@@ -994,10 +1016,10 @@ REQUIREMENT: The following checks MUST pass before this file's behaviours
                  synchronous member is refused only at admission; `select`
                  returning "drop" or "refuse" overrides the port's default;
                  at close, queued entries get `callLogTimeout` and waiting
-                 callers die with "host-closing"; `Host.controls.callLog`
+                 callers die with "host-closing"; `Host.audit.controls.callLog`
                  reports the counters (BEH-BR-279).
              110. Core's entries have `kind` "call" or, for a refused
-                 capture, "refusal"; `Host.offerCallEntry` queues
+                 capture, "refusal"; `Host.audit.offerCallEntry` queues
                  "crossing", "refusal" and "revocation" entries completed
                  with actor, correlation and annotations from the fiber,
                  refuses a malformed one with `InvalidCallEntry`, follows

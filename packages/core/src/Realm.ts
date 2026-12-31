@@ -51,6 +51,15 @@ export interface Realm {
 }
 /** Read at once, so that it stays what it was whatever becomes of the caller's object. */
 export const realmOf = (id: string, { arrange = [], config, interceptions = [], isolate, mandatoryInterceptions = [], provideNonIsolated = "refuse" }: RealmOptions): Realm => ({ id, isolated: new Set(isolate.map(({ key }) => key)), provideNonIsolated, interceptions: [...interceptions], mandatoryInterceptions: [...mandatoryInterceptions], arrange: [...arrange], ...only("config", config) })
+const isAlike = (a: ReadonlyArray<unknown>, b: ReadonlyArray<unknown>) => a.length === b.length && a.every((x, i) => x === b[i])
+/** The options of which `b` says something else than `a`. A function is the same only if it is the same object. */
+export const differingIn = (a: Realm, b: Realm): ReadonlyArray<string> => {
+  const alike: { readonly [K in keyof RealmOptions]-?: boolean } = {
+    isolate: a.isolated.size === b.isolated.size && [...a.isolated].every((serviceId) => b.isolated.has(serviceId)), provideNonIsolated: a.provideNonIsolated === b.provideNonIsolated,
+    interceptions: isAlike(a.interceptions, b.interceptions), mandatoryInterceptions: isAlike(a.mandatoryInterceptions, b.mandatoryInterceptions), config: a.config === b.config, arrange: isAlike(a.arrange, b.arrange)
+  }
+  return Object.entries(alike).flatMap(([name, isSame]) => isSame ? [] : [name])
+}
 /** The one that every host has. All that its plugins provide is for every realm. */
 export const defaultRealm = realmOf(DEFAULT, { isolate: [], provideNonIsolated: "allow" })
 

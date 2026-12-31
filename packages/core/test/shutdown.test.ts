@@ -17,7 +17,7 @@ it.effect("BEH-BR-105, 106, 109: shutdown stops everything and reports it; a lat
   expect(log).toEqual(["b closed before a", "a closed"])
   expect((yield* host.snapshot).plugins).toEqual([])
   expect(yield* Effect.flip(host.install(service("late", A, [])))).toMatchObject({ _tag: "HostClosed" })
-  expect(yield* Effect.flip(host.inspect("a"))).toMatchObject({ _tag: "HostClosed" })
+  expect(yield* Effect.flip(host.plugin("a").inspect)).toMatchObject({ _tag: "HostClosed" })
   expect(yield* host.shutdown({ timeout: 1 })).toBe(report)
   yield* close
   expect(yield* host.shutdown()).toBe(report)
@@ -40,7 +40,7 @@ it.effect("BEH-BR-105: an install that a close has overtaken on its way installs
 
 it.effect("BEH-BR-106, 107: who needed more than the drain limit, whose callers were interrupted, and what leaked, now or before", () => Effect.gen(function* () {
   const { host } = yield* installed([service("a", A, []), service("slow", B, []), leaky("leaks", C), leaky("old", D, "stuck")], { timeouts: { drain: "5 seconds" } })
-  yield* Effect.exit(host.disable("old"))
+  yield* Effect.exit(host.plugin("old").disable())
   const gate = yield* Deferred.make<void>()
   const using = [yield* holding(host, A, yield* Deferred.make<void>()), yield* holding(host, B, gate)]
   yield* settle
@@ -81,7 +81,7 @@ it.effect("BEH-BR-106: the report is about the close alone", () => Effect.gen(fu
   yield* holding(host, A, yield* Deferred.make<void>())
   yield* holding(host, C, gate)
   yield* settle
-  const before = [yield* Effect.forkChild(host.restart("a", { drain: "1 second", onDrainTimeout: "revoke" })), yield* Effect.forkChild(host.restart("c", { drain: "forever" }))]
+  const before = [yield* Effect.forkChild(host.plugin("a").restart({ drain: "1 second", onDrainTimeout: "revoke" })), yield* Effect.forkChild(host.plugin("c").restart({ drain: "forever" }))]
   yield* settle
   yield* pass("6 seconds")
   yield* Deferred.succeed(gate, undefined)
@@ -125,8 +125,8 @@ it.effect("BEH-BR-074, 106: a cleanup that is being tried again when the host cl
     const again = yield* Deferred.make<void>()
     let tries = 0
     const { host } = yield* installed([service("a", A, [], [], Effect.suspend(() => ++tries === 1 ? Effect.die("busy") : Effect.andThen(Deferred.await(again), fixed ? Effect.void : Effect.die("still busy"))))])
-    yield* Effect.exit(host.disable("a"))
-    const trying = yield* Effect.forkChild(Effect.exit(host.retryCleanup("a")))
+    yield* Effect.exit(host.plugin("a").disable())
+    const trying = yield* Effect.forkChild(Effect.exit(host.plugin("a").retryCleanup()))
     yield* settle
     const closing = yield* Effect.forkChild(host.shutdown())
     yield* settle

@@ -1,29 +1,50 @@
 // What a call can name a plugin by, what it can wait for, and how its errors go together (references/core BEH-BR-013, 040, 157; ADR-BR-008).
 import { expect } from "@effect/vitest"
 import { Deferred, Effect, Exit, Fiber, Layer } from "effect"
-import { isDefinitionError, isRefusal, NextConfig, Plugin, ReasonRequired } from "../src/index.js"
-import { A, B, C, D, errorOf, fork, id, installed, logged, pass, service, states } from "./support.js"
+import { isDefinitionError, isRefusal, NextConfig, Plugin, ReasonRequired, UnknownPlugin } from "../src/index.js"
+import { A, B, C, D, errorOf, fork, id, installed, pass, service, states } from "./support.js"
 import { it } from "./watched.js"
 
 it.effect("BEH-BR-013: a definition stands for the plugin of its id, wherever one is named", () => Effect.gen(function* () {
-  const a = service("a", A, []), { host } = yield* installed([a]), tenant = yield* host.defineRealm("tenant", { isolate: [A] })
+  const a = service("a", A, []), { host } = yield* installed([a]), tenant = yield* host.realms.open("tenant", { isolate: [A] })
   yield* tenant.install(a)
   yield* host.requireActive([a])
-  yield* host.restart(a)
-  yield* tenant.disable(a)
+  yield* host.plugin(a).restart()
+  yield* tenant.plugin(a).disable()
   yield* host.awaitIdle({ everyRealm: true })
-  expect([(yield* host.inspect(a)).state, (yield* tenant.inspect(a)).state]).toEqual(["active", "disabled"])
-  yield* host.remove(a)
+  expect([(yield* host.plugin(a).inspect).state, (yield* tenant.plugin(a).inspect).state]).toEqual(["active", "disabled"])
+  yield* host.plugin(a).remove()
   expect((yield* host.snapshot).plugins.map(({ id, realm }) => [id, realm])).toEqual([["a", "tenant"]])
+}))
+
+it.effect("BEH-BR-013: `plugin` with a name is whatever has it at each call, and with a handle that installation alone", () => Effect.gen(function* () {
+  const { host } = yield* installed([]), named = host.plugin("a"), gone = new UnknownPlugin(id("a"))
+  expect(yield* named.state).toBe("uninstalled")
+  expect(yield* errorOf(named.restart())).toEqual(gone)
+  const first = yield* host.install(service("a", A, [])), kept = host.plugin(first)
+  yield* host.requireActive([named, kept])
+  yield* named.remove()
+  yield* host.install(service("a", B, []))
+  yield* host.awaitIdle()
+  expect([yield* named.state, yield* kept.state, yield* first.state]).toEqual(["active", "uninstalled", "uninstalled"])
+  expect((yield* named.inspect).provides).toEqual([B.key])
+  for (const handle of [kept, first]) expect(yield* errorOf(handle.remove())).toEqual(gone)
+  expect(states(yield* host.snapshot)).toEqual({ a: "active" })
+}))
+
+it.effect("BEH-BR-013, 060: a plugin is not replaced by one with another id", () => Effect.gen(function* () {
+  const { host } = yield* installed([service("a", A, [])])
+  expect(yield* errorOf(host.plugin("a").replace(service("b", B, []), { config: NextConfig.source }))).toMatchObject({ _tag: "InvalidDefinition", id: "b", reason: "it is to replace plugin a, and has another id" })
+  expect(states(yield* host.snapshot)).toEqual({ a: "active" })
 }))
 
 it.effect("BEH-BR-040: with `dependents` it is up only when all that needs it is, but for what somebody turned off", () => Effect.gen(function* () {
   let gate: Effect.Effect<void> = Effect.void
   const b = Plugin.fromLayer({ id: "b", requires: [A], provides: [B], build: Layer.effect(B, Effect.suspend(() => Effect.as(gate, "b"))) })
   const { host } = yield* installed([service("a", A, []), b, service("c", C, [B]), service("off", D, [A])]), open = yield* Deferred.make<void>()
-  yield* host.disable("off")
+  yield* host.plugin("off").disable()
   gate = Deferred.await(open)
-  const a = yield* host.replace(service("a", A, []), { config: NextConfig.current })
+  const a = yield* host.plugin("a").replace(service("a", A, []), { config: NextConfig.current })
   // Without it the others are waited for all the same, but for no longer than the call may take, and none of them fails it.
   const alone = yield* fork(a.requireActive({ timeout: "500 millis" }))
   yield* pass("499 millis")
@@ -44,26 +65,7 @@ it.effect("BEH-BR-040: with `dependents` it is up only when all that needs it is
 it.effect("ADR-BR-008: the errors of a call go together in groups that can be asked for", () => Effect.gen(function* () {
   const { host } = yield* installed([service("a", A, [])]), refused = new ReasonRequired({ operation: "remove" })
   const kindOf = (error: unknown) => isDefinitionError(error) ? `definition: ${error._tag}` : isRefusal(error) ? `refusal: ${error._tag}` : "other"
-  const calls: ReadonlyArray<Effect.Effect<unknown, unknown>> = [host.install(service("a", A, [])), host.replace(service("a", A, [A]), { config: NextConfig.source }), host.remove("b"), Effect.fail(refused), Effect.fail("text")]
+  const calls: ReadonlyArray<Effect.Effect<unknown, unknown>> = [host.install(service("a", A, [])), host.plugin("a").replace(service("a", A, [A]), { config: NextConfig.source }), host.plugin("b").remove(), Effect.fail(refused), Effect.fail("text")]
   expect(yield* Effect.forEach(calls, (call) => Effect.map(Effect.flip(call), kindOf)))
     .toEqual(["definition: DuplicatePlugin", "definition: InvalidDefinition", "other", "refusal: ReasonRequired", "other"])
-}))
-
-it.effect("BEH-BR-155: a list that has nothing in common with the last one of its scope says so, as it may be another list", () => Effect.gen(function* () {
-  const { layer, lines } = logged(), told = () => lines.filter((line) => line.includes("nothing in common")).length
-  yield* Effect.gen(function* () {
-    const { host } = yield* installed([]), a = { plugin: service("a", A, []) }, b = { plugin: service("b", B, []) }, c = { plugin: service("c", C, []) }
-    yield* host.reconcile([a, b])
-    // Some went, or all of them.
-    yield* host.reconcile([b, c])
-    yield* host.reconcile([])
-    expect(lines.filter((line) => line.includes("an empty list for realm default"))).toHaveLength(1)
-    yield* host.reconcile([a])
-    expect(told()).toBe(0)
-    yield* host.reconcile([b], { scope: "other" })
-    yield* host.reconcile([c], { scope: "other" })
-    expect(told()).toBe(0)
-    yield* host.reconcile([b])
-    expect(told()).toBe(1)
-  }).pipe(Effect.provide(layer))
 }))

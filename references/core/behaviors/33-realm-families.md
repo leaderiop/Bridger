@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-BEH-33                                               |
-> | Revision       | 0.20                                                         |
+> | Revision       | 0.21                                                         |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.20 (2026-12-30): BEH-BR-335: `removeAll` names all that failed (CCR-BR-157)<br>0.19 (2026-12-30): BEH-BR-335: `removeAll` removes at the same time (CCR-BR-156)<br>0.18 (2026-12-30): BEH-BR-335: `removeAll` (CCR-BR-155)<br>0.17 (2026-12-29): BEH-BR-335 is implemented; a `reconcile` whose realm was retired fails as a whole (CCR-BR-119)<br>0.16 (2026-12-29): BEH-BR-329 to 333 and 336: the family prunes through `reconcile` of the member's `RealmHandle`, with `drain` and `onDrainTimeout`; an eviction out of time is undone and parks nothing(CCR-BR-109, CCR-BR-110, CCR-BR-112)<br>0.15 (2026-12-29): BEH-BR-332, 336: `use` goes through the `RealmHandle` (CCR-BR-086)<br>0.14 (2026-12-28): `use` of a family and of an ephemeral realm takes a record of keys, as `useAll` does (CCR-BR-072)<br>0.13 (2026-12-28): `Attribution.ts` exists, without `Actor.narrow` (CCR-BR-056)<br>0.12 (2026-11-22): BEH-BR-330 a member realm is defined with `provideNonIsolated: "refuse"`, so a member plugin providing a key the realm does not isolate is rejected (report 02 R6)<br>0.11 (2026-11-22): BEH-BR-331 creation waits by subscribing to the host's snapshot changes, never by polling (report 02 D-07)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-33) |
+> | Change History | 0.21 (2026-12-31): BEH-BR-335: `retire` of a handle removes the plugins first; `retireRealm` is the step that takes an empty realm out (CCR-BR-167)<br>0.20 (2026-12-30): BEH-BR-335: `removeAll` names all that failed (CCR-BR-157)<br>0.19 (2026-12-30): BEH-BR-335: `removeAll` removes at the same time (CCR-BR-156)<br>0.18 (2026-12-30): BEH-BR-335: `removeAll` (CCR-BR-155)<br>0.17 (2026-12-29): BEH-BR-335 is implemented; a `reconcile` whose realm was retired fails as a whole (CCR-BR-119)<br>0.16 (2026-12-29): BEH-BR-329 to 333 and 336: the family prunes through `reconcile` of the member's `RealmHandle`, with `drain` and `onDrainTimeout`; an eviction out of time is undone and parks nothing(CCR-BR-109, CCR-BR-110, CCR-BR-112)<br>0.15 (2026-12-29): BEH-BR-332, 336: `use` goes through the `RealmHandle` (CCR-BR-086)<br>0.14 (2026-12-28): `use` of a family and of an ephemeral realm takes a record of keys, as `useAll` does (CCR-BR-072)<br>0.13 (2026-12-28): `Attribution.ts` exists, without `Actor.narrow` (CCR-BR-056)<br>0.12 (2026-11-22): BEH-BR-330 a member realm is defined with `provideNonIsolated: "refuse"`, so a member plugin providing a key the realm does not isolate is rejected (report 02 R6)<br>0.11 (2026-11-22): BEH-BR-331 creation waits by subscribing to the host's snapshot changes, never by polling (report 02 D-07)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-33) |
 
 ---
 
@@ -27,8 +27,8 @@ by hand from `defineRealm`, `install` and `remove`, and neither can give a
 realm back, because realms live as long as their host. This file adds three
 helpers — `Realm.family`, created lazily per key and evicted when idle only
 through lease drain; `Realm.ephemeral`, bound to a scope; and `Actor.narrow`,
-a derived label for work done on someone's behalf — and one host operation,
-`retireRealm`, which retires an empty realm. It has no SPEC.md source section
+a derived label for work done on someone's behalf — and one operation of a realm,
+`retireRealm`. It has no SPEC.md source section
 ([ADR-BR-048](../decisions/048-realm-families-and-retirement.md), amending
 [ADR-BR-019](../decisions/019-realms-are-resolution-namespaces.md) for realm
 retirement only). This file owns BEH-BR-329–344 and uses BEH-BR-329–338;
@@ -47,7 +47,7 @@ numbers 339–344 of the block are reserved.
 > narrowed actor may do is the consumer's gate or capability policy
 > ([29 — Capability Grants and Call Log](./29-capability-grants-and-call-log.md)).
 
-Source: `Host.retireRealm` (BEH-BR-335) in `packages/core/src/Host.ts`.
+Source: `RealmHandle.retire` (BEH-BR-335) in `packages/core/src/Host.ts`.
 Planned source: `packages/core/src/RealmFamily.ts` *(Planned)*, and
 `Actor.narrow`, which `packages/core/src/Attribution.ts` does not have yet.
 
@@ -134,8 +134,8 @@ REQUIREMENT: A family MUST assume one owner: the code that made it. Family
              owner, documented with `Realm.family`. Core MUST NOT claim to
              detect a duplicate: a second family with the same `id` fails
              only where one of its operations collides with the first's
-             (for example `DuplicateRealm` when a member realm already
-             exists), and otherwise shares the first's reconcile scopes.
+             (for example `RealmMismatch` when a member realm is there
+             with other options), and otherwise shares the first's reconcile scopes.
 ```
 
 ```
@@ -242,8 +242,8 @@ differently on two days, which is a configuration change no operation named.
 ```
 REQUIREMENT: The first `use` of a key with no member MUST create it:
              `defineRealm(${id}/${K}, realm(K))` when the realm is not
-             defined, then `reconcile(plugins(K), { scope:
-             family:${id}/${K} })` of its `RealmHandle`, both with
+             defined, then `reconcile(family:${id}/${K},
+             plugins(K), { onFailure: "report" })` of its `RealmHandle`, both with
              `options.context`. Creation MUST be serialized per key:
              concurrent `use` calls of one key MUST share one creation.
 ```
@@ -356,7 +356,7 @@ REQUIREMENT: When `idleEvict` is set and a "ready" member, or a "creating"
              member whose wait expired (BEH-BR-331) and that no call is
              waiting on, has had no holder for `idleEvict.after`, the family
              MUST evict it: mark it
-             "evicting", call `reconcile([], { scope: family:${id}/${K},
+             "evicting", call `reconcile(family:${id}/${K}, [], { onFailure: "report",
              drain: idleEvict.drain, pruneAcknowledgeLeaks: true })` of
              the realm's `RealmHandle`
              with `options.context` (`drain` defaulting to
@@ -479,7 +479,7 @@ operator decision, which is exactly the automatic retry
 [ADR-BR-005](../decisions/005-failure-is-sticky.md) refuses. A failure stays
 visible until someone resets it, under their own name.
 
-## BEH-BR-335: retireRealm retires an empty realm
+## BEH-BR-335: A realm is retired with its plugins, or stays
 
 > **Invariant:** [INV-BR-044](../invariants.md#inv-br-044-a-realm-is-retired-only-when-empty-and-eviction-never-forces), [INV-BR-022](../invariants.md#inv-br-022-one-requested-and-one-terminal-record-per-mutating-call)
 > **See:** [ADR-BR-048](../decisions/048-realm-families-and-retirement.md), [ADR-BR-019](../decisions/019-realms-are-resolution-namespaces.md)
@@ -488,34 +488,40 @@ visible until someone resets it, under their own name.
 
 ```ts
 // illustrative — not type-checked
-interface Host {
-  retireRealm(id: string, operation?: OperationOptions):
+interface RealmHandle {
+  retire(options?: StopOptions):
     Effect.Effect<void,
       | UnknownRealm | RealmInUse | HostClosed
       | Unattributed | ReasonRequired | AuditUnavailable | OperationRejected>
 }
 class RealmInUse extends Schema.TaggedError<RealmInUse>()("RealmInUse", {
-  id: Schema.String, plugins: Schema.Array(Schema.String)
+  id: Schema.String,
+  plugins: Schema.Array(Schema.Struct({ id: Schema.String, reason: Schema.optionalKey(EntryReason) }))   // why it could not be removed; none for one that came meanwhile
 }) {}
 // Operation gains "retireRealm" (22 — Attributable Operations, BEH-BR-185).
-
-// On the host, for its "default" realm, and on every RealmHandle, for its own:
-readonly removeAll: (options?: StopOptions) => Effect.Effect<void,
-  | RemoveAllFailed | WouldDeadlock | HostClosed
-  | Unattributed | ReasonRequired | AuditUnavailable | OperationRejected>   // and UnknownRealm on a RealmHandle
 ```
 
 ```
-REQUIREMENT: `removeAll` MUST remove every plugin that is installed in the
-             realm when it is called and is no child, whoever installed it, all at
+REQUIREMENT: `retire` MUST ask for approval once for the realm, before
+             anything stops. It MUST then remove every plugin that is
+             installed in the realm and is no child, whoever installed it, all at
              the same time, but each only after those that depend on it have
-             ended, each as `remove` does, with a request and a record of its
-             own. When one fails the others MUST go on, and the call MUST then
-             fail with `RemoveAllFailed { failed }`, which has the `id`, the
-             `realm` and the `reason` of each. What refuses the call as a whole
-             MUST fail with an error of its own (CCR-BR-157).
-             One that is gone by its turn MUST be passed over (CCR-BR-155,
-             CCR-BR-156).
+             ended, each as `remove` does with the same options, with a
+             request and a record of its own. When one fails the others MUST
+             go on; one that is gone by its turn MUST be passed over. It MUST
+             then take the realm out as `retireRealm` below, and when a
+             plugin is still there MUST fail with `RealmInUse`, which names
+             each with the `reason` of its failure, and leave the realm. What
+             refuses the call as a whole MUST fail with an error of its own
+             (CCR-BR-167).
+```
+
+```
+REQUIREMENT: `retireRealm(R)` is the step that takes an empty realm out. A
+             realm family and an ephemeral realm (BEH-BR-329, BEH-BR-336)
+             and a companion that says `retireRealm` MUST use it alone,
+             without the removals before it: what others have installed
+             there is not theirs to remove (CCR-BR-167).
 ```
 
 ```
@@ -523,7 +529,7 @@ REQUIREMENT: `retireRealm(R)` MUST be a mutating operation following the
              call order of BEH-BR-188. Its validation (step 4) MUST fail with
              `UnknownRealm` when R is not defined, MUST refuse "default" with
              `RealmInUse { id: "default", plugins: [] }`, and MUST fail with
-             `RealmInUse` listing the plugins when any plugin — in any
+             `RealmInUse` naming the plugins when any plugin — in any
              state, including `disabled`, `failed` and parked `stopping` —
              is installed in R. The emptiness check MUST be repeated at the
              linearization point.
@@ -553,7 +559,7 @@ REQUIREMENT: On success the realm MUST disappear from `HostSnapshot.realms`
 ```
 
 ```
-REQUIREMENT: Retirement MUST NOT stop, remove or revoke anything. A realm
+REQUIREMENT: `retireRealm` MUST NOT stop, remove or revoke anything. A realm
              with a plugin in it MUST NOT be retired by any path.
 ```
 
@@ -565,8 +571,8 @@ REQUIREMENT: The records of `retireRealm` MUST have `operation:
 
 BEH-BR-145 gave no `removeRealm` because removing a realm would mean
 deciding what happens to the plugins still in it. Retirement answers that by
-refusing whenever there are any: the plugins are removed first, by the
-operations that own them, and retiring the empty namespace is then a
+refusing whenever there are any. `retire` of the handle removes them first, for whoever ends a
+tenant and means all of it, and taking the empty namespace out is then a
 bookkeeping step with nothing to decide. Without it, a family whose keys
 keep changing and every ephemeral realm would leave one entry in
 `HostSnapshot.realms` each, forever, against NFR-BR-007.
@@ -586,6 +592,10 @@ it. (4) A `reconcile` is for the realm that had the name when it was called.
 When that was retired before its turn came, or before one of its installations,
 the call as a whole fails with `UnknownRealm`, also when another realm has the
 name by then: it registers nothing there, and changes no plugin of it.
+
+**Settled here (CCR-BR-167).** (5) Until then the host had `retireRealm` for an empty realm and `removeAll` for
+its plugins, with an error of its own, `RemoveAllFailed`. Every tenant that left took both calls, and a plugin that came
+between them failed the second.
 
 ## BEH-BR-336: Realm.ephemeral is a realm bound to a scope
 
@@ -615,7 +625,7 @@ declare const Realm: {
     readonly drain?: Duration.Input               // default BridgerOptions.drainTimeout
     readonly activationTimeout?: Duration.Input   // default 30 seconds
   }): Effect.Effect<EphemeralRealm,
-      InvalidRealm | DuplicateRealm | FamilyMemberUnavailable | Unattributed | ReasonRequired | AuditUnavailable | OperationRejected
+      InvalidRealm | RealmMismatch | FamilyMemberUnavailable | Unattributed | ReasonRequired | AuditUnavailable | OperationRejected
       | HostClosed,
       Scope.Scope>
 }
@@ -661,8 +671,8 @@ REQUIREMENT: `Realm.ephemeral` MUST define the realm `ephemeral/${segment}`,
 
 ```
 REQUIREMENT: When the caller's scope closes, the ephemeral realm MUST be
-             torn down with `options.context`: `reconcile([], { scope:
-             ephemeral:${segment}, drain: options.drain, onDrainTimeout:
+             torn down with `options.context`: `reconcile(ephemeral:${segment}, [],
+             { onFailure: "report", drain: options.drain, onDrainTimeout:
              "revoke", pruneAcknowledgeLeaks: true })` of its `RealmHandle`,
              reporting each plugin whose leases were taken back, and then
              `retireRealm`. Every prune of `Realm.ephemeral`, the undo of a

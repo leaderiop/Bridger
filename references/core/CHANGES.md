@@ -23,6 +23,8 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/README.md`
 
+- 0.123 (2026-12-29): CCR-BR-135 registered (CCR-BR-135)
+- 0.122 (2026-12-29): CCR-BR-134 registered (CCR-BR-134)
 - 0.121 (2026-12-29): CCR-BR-133 registered (CCR-BR-133)
 - 0.120 (2026-12-29): CCR-BR-132 registered (CCR-BR-132)
 - 0.119 (2026-12-29): CCR-BR-131 registered (CCR-BR-131)
@@ -172,6 +174,7 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/invariants.md`
 
+- 0.55 (2026-12-29): INV-BR-005, 017, 018: Source names `Close.ts` (CCR-BR-097)
 - 0.54 (2026-12-29): INV-BR-002, 016: Source names `Children.ts`; INV-BR-016: `Host.ts` for `awaitIdle` and `shutdown` (CCR-BR-096)
 - 0.53 (2026-12-29): INV-BR-004, 007, 050: Source names `Builds.ts`; INV-BR-005: also `Operations.ts` (CCR-BR-095)
 - 0.52 (2026-12-29): INV-BR-001, 002, 009, 011, 012, 016: Source names `Operations.ts`; INV-BR-028: `Configuration.ts` (CCR-BR-094)
@@ -456,6 +459,7 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/decisions/008-error-taxonomy.md`
 
+- 0.30 (2026-12-29): Every error has a message; `KeyMismatch` of a call (CCR-BR-113); `DrainTimeout.stop` (CCR-BR-109); `replace` with `rollback` (CCR-BR-110); `of` in `LeaseRevoked` and `LeaseTimeout`, `GenerationDrainTimeout` (CCR-BR-116); `ServiceUnavailable.provider`, `CleanupError.causes`
 - 0.29 (2026-12-29): `IncompatibleContract`: `dependent`, `provider`; `ContributionUnavailable`: who raises it (CCR-BR-105)
 - 0.28 (2026-12-29): `LeaseRevoked` and `LeaseTimeout`: `id` of a contribution (CCR-BR-103)
 - 0.27 (2026-12-29): `WouldDeadlock`: also from `awaitActive` (CCR-BR-101)
@@ -909,6 +913,8 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/behaviors/18-reconciliation-and-confluence.md`
 
+- 0.23 (2026-12-29): Source: `Operations.ts` (CCR-BR-094)
+- 0.22 (2026-12-29): Source: `Reconcile.ts` holds the whole call (CCR-BR-091)
 - 0.21 (2026-12-29): BEH-BR-153: an entry takes its id from its plugin; `DesiredChange` for a patch by id (CCR-BR-079)
 - 0.20 (2026-12-29): BEH-BR-154: a new definition and its configuration are one `replace` (CCR-BR-076)
 - 0.19 (2026-12-29): BEH-BR-154: a pending `replace` by the same definition counts (CCR-BR-075)
@@ -962,6 +968,8 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/behaviors/21-testing-host.md`
 
+- 0.40 (2026-12-29): `Fault.loadFails` exists; where its message is seen (CCR-BR-106)
+- 0.39 (2026-12-29): Check 102: `dependent` of a registry (CCR-BR-105)
 - 0.38 (2026-12-29): BEH-BR-177, 178, 180: `TestHost` exists; `PendingStep.plugin`, the order and the owner of items, what is no item (CCR-BR-102)
 - 0.37 (2026-12-29): Source: `Scheduler.ts` (CCR-BR-100)
 - 0.36 (2026-12-29): checks 55 and 56 follow the new form of the port (CCR-BR-088)
@@ -1066,6 +1074,7 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/behaviors/24-time-ids-and-sequence.md`
 
+- 0.11 (2026-11-11): BEH-BR-212 `HostControlsData` declared as the JSON encoding of `HostControls` without `closed`, durations in milliseconds and "forever" as the string, with a requirement (CL3); BEH-BR-213 `shutdown`'s own `requested` record unwritten at close is signalled by `CloseTail.auditDegraded` (CL1) (SPEC-AUDIT-07) (CCR-BR-039)
 - 0.10 (2026-11-11): BEH-BR-212 `HostControlsData`, `HostControls` without `closed`, the data-only projection a serialized report embeds (for the GxP companion's and the kit's reports, G1); BEH-BR-212 and BEH-BR-213 a terminal, `rejected` or system record lost in the close flush, numbered or not, sets `CloseTail.auditDegraded`, the error log alone only for a never-numbered `requested` record (C2) (SPEC-AUDIT-06) (CCR-BR-038)
 - 0.9 (2026-11-11): BEH-BR-212 `HostControls.closed` and `CloseTail`, `auditPosition.lastNumbered`, Settled note (C3, C5); BEH-BR-213 limits restated with `CloseTail` (C5); BEH-BR-210 the ephemeral realm segment is checked, never altered (C7) (SPEC-AUDIT-05) (CCR-BR-037)
 - 0.8 (2026-11-10): BEH-BR-213 a record mid-retry when the host closes holds its number and leaves no gap, rather than "was never numbered" (CL7); a record unwritten at close is signalled by the error log and `auditPosition`, not `CloseReport.auditDegraded` (C5) (CCR-BR-036)
@@ -1160,6 +1169,7 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/behaviors/29-capability-grants-and-call-log.md`
 
+- 0.5 (2026-11-08): BEH-BR-279 capacity judged only at the reservation, before the member runs (G-P18, second half not adopted); INV-BR-052 link retitled; check 72 `Grant.all` keeps a layer when `changes` is declared (G-P13) (CCR-BR-029)
 - 0.4 (2026-11-08): BEH-BR-280 `CrossingInfo.epoch` and `RevocationInfo.epoch` are opaque strings; entry kind "dispatch" with `DispatchInfo` for companion dispatches that ran or replayed a stored outcome (G66 closed); BEH-BR-276 `CallEntry.kind` and `dispatch` field; BEH-BR-281 cites `Entitlement.capabilityPolicy`; check 112 (CCR-BR-027)
 - 0.3 (2026-11-08): BEH-BR-279 call-log failure policy (`onFailure` "drop" or "refuse", bounded hand-off queue, `CallLogUnavailable`); BEH-BR-280 entry kinds ("call", "crossing", "refusal", "revocation"), `Host.offerCallEntry` and `PrincipalRef.encode`/`decode`; BEH-BR-281 `CapabilityPolicy.changes` re-resolves live captures (narrowing on entitlement lapse); BEH-BR-276 `CallEntry` gains `kind`, `correlationId` and `sanitized`, Open closed; BEH-BR-275 a grant layer is kept when the policy declares `changes`; checks 107, 110 and 111 (CCR-BR-026)
 - 0.2 (2026-11-08): `ResolutionRequest.contract` is `{ name, version }` of the bound provision; one member set for narrowing and the malformed-grant check; the port never receives an actor, stated with the route for companions that admit by actor (CCR-BR-022)
@@ -1182,6 +1192,7 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/behaviors/32-generic-gate-and-plan.md`
 
+- 0.11 (2026-11-11): BEH-BR-318 `ReconcilePlan.cold`, the option the plan was computed with; BEH-BR-319 `expect` compares it, a mismatch carrying no `id` or `realm`; REQ-BR-083 row (C8) (SPEC-AUDIT-07) (CCR-BR-039)
 - 0.10 (2026-11-11): BEH-BR-319 `ReconcileOptions` copy names `cold` (H9); BEH-BR-320 the documentation states that a plan binds code only through `meta.digest` (CL15) (SPEC-AUDIT-05) (CCR-BR-037)
 - 0.9 (2026-11-10): BEH-BR-319 `expect` binds code only through `meta.digest`; without one only `meta.version` is compared (C6); BEH-BR-317, BEH-BR-322 a `DependencyCycle` found by the diff is a validation-stage rejection (C7); BEH-BR-324 `failed` names the in-flight or next forward action when the latch or shutdown stops the apply; BEH-BR-326 latch `notUndone` holds only actions not yet undone; REQ-BR-100 row (C15; audit round 3, Low) (CCR-BR-035)
 - 0.8 (2026-11-10): BEH-BR-319 `expect` also compares each entry's `incoming` version and digest and its `consentDiff`, and configuration values are stated to be outside a plan (H2); BEH-BR-324 `notUndone` is never empty, an apply stopped before any action completed fails with `ApplyRolledBack` (audit round 2, Low); BEH-BR-325 `children` counts the actions that wrote a record of their own (audit round 2, Low); REQ-BR-083 extended (H2); BEH-BR-326 and REQ-BR-100: a latch or shutdown before any forward action completed yields `ApplyRolledBack`, as BEH-BR-324 (review of CCR-BR-034) (CCR-BR-034)
@@ -1308,6 +1319,8 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/behaviors/03-installation.md`
 
+- 0.12 (2026-12-28): The handle has `restart` (CCR-BR-050)
+- 0.11 (2026-12-28): The handle has `remove` (CCR-BR-049)
 - 0.10 (2026-12-28): `DuplicateProvider.provider` and `PluginHandle.plugin` are a `PluginId`; errors carry the realm; `ActivationFailed.code` (CCR-BR-047)
 - 0.9 (2026-12-27): Source exists in part (CCR-BR-046)
 - 0.8 (2026-12-01): UI adapter references follow the Effect UI adapter (ADR-KT-006, CCR-KT-013)

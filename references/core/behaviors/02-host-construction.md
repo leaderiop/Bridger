@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-BEH-02                                               |
-> | Revision       | 0.54                                                         |
+> | Revision       | 0.55                                                         |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.54 (2026-12-30): BEH-BR-015: a host without a gate or an audit sink says so (CCR-BR-162)<br>0.53 (2026-12-30): BEH-BR-011: `timeouts` and `limits` in groups; BEH-BR-013: `awaitIdle` is of one realm, and `awaitSettled` is gone (CCR-BR-161)<br>0.52 (2026-12-30): BEH-BR-013: `PluginRef` takes a definition; `requireActive` with `dependents`; `declaredContributions` is on `link` alone (CCR-BR-158)<br>0.51 (2026-12-30): BEH-BR-013: `awaitIdle` fails with `SettleTimeout`, and a `RealmHandle` has one (CCR-BR-157)<br>0.50 (2026-12-30): BEH-BR-011: `arrange`; BEH-BR-013: `config` is an option of `replace`, a `RealmHandle` has a snapshot (CCR-BR-156)<br>0.49 (2026-12-30): BEH-BR-013: `removeAll` (CCR-BR-155)<br>0.48 (2026-12-30): BEH-BR-013: `replace` gives a handle; `InstallError` is all that `install` fails with (CCR-BR-154)<br>0.47 (2026-12-30): BEH-BR-010: `HeldPlugins` holds `Hold`s (CCR-BR-152)<br>0.46 (2026-12-30): BEH-BR-013: what `rollback` waits for (CCR-BR-150)<br>0.45 (2026-12-30): BEH-BR-013: `requireApplied`; `wake` acts in one realm (CCR-BR-149)<br>0.44 (2026-12-29): `interceptions`, `mandatoryInterceptions`, `interceptionCatalog`, `mandatoryInterceptionIds` (CCR-BR-136)<br>0.43 (2026-12-29): BEH-BR-013: a `RealmHandle` takes a `PluginRef` (CCR-BR-133)<br>0.42 (2026-12-29): BEH-BR-011, BEH-BR-014: an unknown option is refused (CCR-BR-131)<br>0.41 (2026-12-29): BEH-BR-009, BEH-BR-011: `requires` (CCR-BR-130)<br>0.40 (2026-12-29): `requireActive` (CCR-BR-128)<br>0.39 (2026-12-29): BEH-BR-011: `interceptors` (CCR-BR-126)<br>0.38 (2026-12-29): BEH-BR-011: `ConfigSource` is told the realm (CCR-BR-117)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-02) |
+> | Change History | 0.55 (2026-12-31): BEH-BR-013: `plugin`, `realms` and `audit`; what is done with one plugin is on its handle (CCR-BR-167)<br>0.54 (2026-12-30): BEH-BR-015: a host without a gate or an audit sink says so (CCR-BR-162)<br>0.53 (2026-12-30): BEH-BR-011: `timeouts` and `limits` in groups; BEH-BR-013: `awaitIdle` is of one realm, and `awaitSettled` is gone (CCR-BR-161)<br>0.52 (2026-12-30): BEH-BR-013: `PluginRef` takes a definition; `requireActive` with `dependents`; `declaredContributions` is on `link` alone (CCR-BR-158)<br>0.51 (2026-12-30): BEH-BR-013: `awaitIdle` fails with `SettleTimeout`, and a `RealmHandle` has one (CCR-BR-157)<br>0.50 (2026-12-30): BEH-BR-011: `arrange`; BEH-BR-013: `config` is an option of `replace`, a `RealmHandle` has a snapshot (CCR-BR-156)<br>0.49 (2026-12-30): BEH-BR-013: `removeAll` (CCR-BR-155)<br>0.48 (2026-12-30): BEH-BR-013: `replace` gives a handle; `InstallError` is all that `install` fails with (CCR-BR-154)<br>0.47 (2026-12-30): BEH-BR-010: `HeldPlugins` holds `Hold`s (CCR-BR-152)<br>0.46 (2026-12-30): BEH-BR-013: what `rollback` waits for (CCR-BR-150)<br>0.45 (2026-12-30): BEH-BR-013: `requireApplied`; `wake` acts in one realm (CCR-BR-149)<br>0.44 (2026-12-29): `interceptions`, `mandatoryInterceptions`, `interceptionCatalog`, `mandatoryInterceptionIds` (CCR-BR-136)<br>0.43 (2026-12-29): BEH-BR-013: a `RealmHandle` takes a `PluginRef` (CCR-BR-133)<br>0.42 (2026-12-29): BEH-BR-011, BEH-BR-014: an unknown option is refused (CCR-BR-131)<br>0.41 (2026-12-29): BEH-BR-009, BEH-BR-011: `requires` (CCR-BR-130)<br>0.40 (2026-12-29): `requireActive` (CCR-BR-128)<br>0.39 (2026-12-29): BEH-BR-011: `interceptors` (CCR-BR-126)<br>0.38 (2026-12-29): BEH-BR-011: `ConfigSource` is told the realm (CCR-BR-117)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-02) |
 
 ---
 
@@ -31,7 +31,7 @@ Source: `packages/core/src/Bridger.ts`, which implements BEH-BR-009, 012 and
 `closeTimeout`, `drainTimeout`, `shutdownTimeout`, `onClose`, `attribution`, `auditTimeout`, `auditMessage`, `gateTimeout`, `fingerprintTimeout`, `staleFailureLimit`,
 `listenerConcurrency`, `emitDepthCap`, `eventBuffer`, `resolutionTimeout`, `callLogTimeout` and `stallWarning` of BEH-BR-011, and
 `packages/core/src/Host.ts`, which implements `install`, `remove`, `replace`,
-`reconfigure`, `restart`, `disable`, `enable`, `retry`, `abort`, `retryCleanup`, `acknowledgeAuditDegraded`, `defineRealm`, `realm`, `reconcile`, `requireActive`, `use`, `useAll`, `lease`, `snapshot`, `changes`, `events`, `inspect`, `shutdown`, `controls`, `offerCallEntry` and `awaitIdle` of BEH-BR-013, with `OperationOptions` on
+`reconfigure`, `restart`, `disable`, `enable`, `retry`, `abort`, `retryCleanup` and `inspect` of a handle, and `plugin`, `realms`, `audit`, `reconcile`, `requireActive`, `use`, `useAll`, `lease`, `snapshot`, `changes`, `events`, `shutdown` and `awaitIdle` of BEH-BR-013, with `OperationOptions` on
 each that changes something. The
 other members and options are not implemented, and `BridgerOptions` does not accept
 an option before it has an effect (CCR-BR-047).
@@ -382,48 +382,28 @@ interface Host {
     Effect.Effect<PluginHandle, InstallError>     // 03
   install(plugin: Plugin.Any | LazyPluginDefinition, options?: InstallOptions):
     Effect.Effect<PluginHandle, InstallError>     // 01, 27
-  remove(ref: PluginRef, options?: StopOptions):
-    Effect.Effect<void, UnknownPlugin | CleanupError | DrainTimeout | WouldDeadlock | HostClosed | G>   // 06
-  replace(plugin: Plugin.Configured<never>, options?: ReplaceOptions & { readonly config?: typeof NextConfig.source | typeof NextConfig.current }):
-    Effect.Effect<PluginHandle, DefinitionError | ReplaceRolledBack | ConfigInvalid | ConfigFingerprintUnavailable | UnknownPlugin | Conflict
-      | Superseded | CleanupError | DrainTimeout | WouldDeadlock | HostClosed | G>               // 07; for a plugin without a schema
-  replace<Raw>(plugin: Plugin.Configured<Raw>, options: ReplaceOptions & { readonly config: NextConfig<NoInfer<Raw>> | typeof NextConfig.current }):
-    Effect.Effect<PluginHandle, DefinitionError | ReplaceRolledBack | ConfigInvalid | ConfigFingerprintUnavailable | UnknownPlugin | Conflict
-      | Superseded | CleanupError | DrainTimeout | WouldDeadlock | HostClosed | G>               // 07; also takes a LazyPluginDefinition (01, 27)
-  retry(ref: PluginRef, options?: OperationOptions):
-    Effect.Effect<void, UnknownPlugin | Conflict | WouldDeadlock | HostClosed | G>               // 07
-  reconfigure(ref: PluginRef, next: NextConfig, options?: StopOptions & HandoffCallOptions):
-    Effect.Effect<void, UnknownPlugin | ConfigInvalid | ConfigFingerprintUnavailable | Conflict
-      | Superseded | CleanupError | DrainTimeout | WouldDeadlock | HostClosed | G>               // 11, 34
-  restart(ref: PluginRef, options?: StopOptions & HandoffCallOptions):
-    Effect.Effect<void, UnknownPlugin | Conflict | Superseded | CleanupError
-      | DrainTimeout | WouldDeadlock | HostClosed | G>                                           // 07, 34
-  disable(ref: PluginRef, options?: StopOptions):
-    Effect.Effect<void, UnknownPlugin | Conflict | Superseded | CleanupError
-      | DrainTimeout | WouldDeadlock | HostClosed | G>                                           // 07
-  enable(ref: PluginRef, options?: OperationOptions):
-    Effect.Effect<void, UnknownPlugin | Conflict | DefinitionError | WouldDeadlock | HostClosed | G> // 07
-  abort(ref: PluginRef, options?: OperationOptions):
-    Effect.Effect<void, UnknownPlugin | Conflict | HostClosed | G>                               // 08, BEH-BR-074
-  retryCleanup(ref: PluginRef, options?: OperationOptions):
-    Effect.Effect<void, UnknownPlugin | Conflict | CleanupError | WouldDeadlock | HostClosed | G> // 08
-  reconcile(desired: readonly DesiredPlugin[], options?: ReconcileOptions):   // for one realm: here the "default" one
-    Effect.Effect<ReconcileReport, Unattributed | ReasonRequired | AuditUnavailable | PlanStale
-      | ApplyRolledBack | PartialApply | HostClosed>                                             // 18, 32; gate refusals are per entry;
-                                                                                                 // the last two only with atomic: true (BEH-BR-324)
-  defineRealm(id: string, options: RealmOptions, operation?: OperationOptions):
-    Effect.Effect<RealmHandle, InvalidRealm | DuplicateRealm | HostClosed | G>                   // 17
-  retireRealm(id: string, operation?: OperationOptions):
-    Effect.Effect<void, UnknownRealm | RealmInUse | HostClosed | G>                              // 33
-  removeAll(options?: StopOptions): Effect.Effect<void, CleanupError | DrainTimeout | WouldDeadlock | HostClosed | G>  // 33, BEH-BR-335
+  plugin<Raw = unknown>(ref: PluginRef | Plugin.Configured<Raw>): PluginHandle<Raw>              // 03, BEH-BR-024; asks and changes nothing
+  reconcile<Mode extends "fail" | "report" | "undo" = "fail">(list: string, desired: readonly DesiredPlugin[],
+      options?: ReconcileOptions<Mode>):                                      // for one realm: here the "default" one
+    Effect.Effect<ReconcileReport, Unattributed | ReasonRequired | AuditUnavailable | PlanStale | HostClosed
+      | (Mode extends "fail" ? EntriesRejected | NotActive | WouldDeadlock : never)
+      | (Mode extends "undo" ? ApplyRolledBack | PartialApply | WouldDeadlock : never)>          // 18, 32; gate refusals are per entry
+  readonly realms: {
+    open(id: string, options: RealmOptions, operation?: OperationOptions):                       // the operation "defineRealm"
+      Effect.Effect<RealmHandle, InvalidRealm | RealmMismatch | HostClosed | G>                  // 17, BEH-BR-145
+    get(id: string): Effect.Effect<RealmHandle, UnknownRealm>                                    // 17, BEH-BR-147; not mutating
+  }
+  readonly audit: {
+    acknowledge(options: { readonly context: OperationContext & { readonly reason: string } }):  // the operation "acknowledgeAuditDegraded"
+      Effect.Effect<void, HostClosed | G>                                                        // 23
+    offerCallEntry(entry: OfferedCallEntry, options?: { readonly onFailure?: "drop" | "refuse" }):
+      Effect.Effect<void, CallLogUnavailable | InvalidCallEntry>                                 // 29; not mutating
+    }
   shutdown(options?: OperationOptions & { readonly timeout?: Duration.Input }):
     Effect.Effect<CloseReport, Unattributed | ReasonRequired | WouldDeadlock>   // 12; never gated, never blocked by the
                                                                  // latch or by an unwritable record
-  acknowledgeAuditDegraded(options: { readonly context: OperationContext & { readonly reason: string } }):
-    Effect.Effect<void, HostClosed | G>                                                          // 23
 
   // — observation and diagnostics (not mutating) —
-  realm(id: string): Effect.Effect<RealmHandle, UnknownRealm>                                    // 17, BEH-BR-147
   readonly snapshot: Effect.Effect<HostSnapshot>                                                 // 04
   readonly changes: Stream.Stream<HostSnapshot>                                                  // 04
   readonly events: Stream.Stream<HostEvent>                                                      // 13
@@ -431,16 +411,10 @@ interface Host {
     Effect.Effect<HostSnapshot, SettleTimeout | WouldDeadlock | HostClosed>                      // 05, BEH-BR-040
   requireActive(refs: readonly PluginRef[], options?: { readonly timeout?: Duration.Input; readonly dependents?: boolean }):
     Effect.Effect<void, NotActive | WouldDeadlock | HostClosed>                                  // 05, BEH-BR-040
-  requireApplied(report: ReconcileReport, options?: { readonly timeout?: Duration.Input }):
-    Effect.Effect<void, EntriesRejected | NotActive | WouldDeadlock | HostClosed>                // 18, BEH-BR-157
-  inspect(ref: PluginRef): Effect.Effect<PluginInspection, UnknownPlugin | HostClosed>           // 13
-  readonly controls: Effect.Effect<HostControls>                                                      // 24
-  plan(desired: readonly DesiredPlugin[], options?: ReconcileOptions):
+  plan(list: string, desired: readonly DesiredPlugin[], options?: ReconcileOptions):
     Effect.Effect<ReconcilePlan, HostClosed>                                                     // 32; read-only
   wake(trigger: LazyTrigger, options?: { readonly context?: { readonly correlationId?: string } }):
     Effect.Effect<WakeReport, HostClosed>                                                        // 27
-  offerCallEntry(entry: OfferedCallEntry, options?: { readonly onFailure?: "drop" | "refuse" }):
-    Effect.Effect<void, CallLogUnavailable | InvalidCallEntry>                                   // 29; not mutating
   readonly link: HostLink                                                                        // 27, BEH-BR-250
 
   // — leases (not mutating) —
@@ -461,13 +435,13 @@ interface Host {
 // One realm of the host (17, BEH-BR-147). Its members are those of Host with the same names, for the plugins and
 // services of that realm: a bare string means that realm, and a PluginId of another one is a defect. Those that need the realm to be there, `install`, `reconcile`,
 // `requireActive`, `use`, `useAll` and `lease`, also fail with UnknownRealm.
-interface RealmHandle extends Pick<Host, "install" | "remove" | "replace" | "reconfigure" | "restart" | "disable"
-    | "enable" | "retry" | "abort" | "retryCleanup" | "reconcile" | "requireActive" | "use" | "useAll" | "lease" | "inspect"> {
+interface RealmHandle extends Pick<Host, "install" | "plugin" | "reconcile" | "requireActive" | "wake" | "use" | "useAll" | "lease"> {
   readonly id: string
   readonly snapshot: Effect.Effect<RealmSnapshot, UnknownRealm>   // 17, BEH-BR-149
   readonly changes: Stream.Stream<RealmSnapshot>
   awaitIdle(options?: { readonly timeout?: Duration.Input; readonly plugins?: readonly PluginRef[] }):   // 05, BEH-BR-040: of the plugins of this realm
     Effect.Effect<RealmSnapshot, SettleTimeout | WouldDeadlock | HostClosed | UnknownRealm>
+  retire(options?: StopOptions): Effect.Effect<void, UnknownRealm | RealmInUse | HostClosed | G>         // 33, BEH-BR-335; the operation "retireRealm"
 }
 
 // The one name of a plugin (17, BEH-BR-147). A Schema.
@@ -515,16 +489,29 @@ REQUIREMENT: The host MUST expose exactly the members above, with the error
 
 ```
 REQUIREMENT: This behaviour MUST be the single source of every `Host`
-             member's parameters and error union, and of `PluginHandle`'s
-             `remove` and `restart`, which take the options and have the
-             unions of `Host.remove` and `Host.restart` (03 — Installation,
-             BEH-BR-024). A signature repeated in another behaviour file
-             MUST equal the one here; where one differs, this behaviour
-             governs and the copy is a defect of that file.
+             member's parameters and error union, and 03 — Installation,
+             BEH-BR-024, that of every `PluginHandle` member. A signature
+             repeated in another behaviour file MUST equal the one there;
+             where one differs, the source governs and the copy is a defect
+             of that file.
 ```
 
 ```
-REQUIREMENT: Every operation of `Host` that names a plugin MUST take a
+REQUIREMENT: What can be done with one plugin MUST be a member of its handle alone, and neither of
+             `Host` nor of `RealmHandle` (ADR-BR-059). Where a text of this package or of a companion says
+             `Host.<operation>` or `host.<operation>(ref, …)` of `remove`, `replace`, `reconfigure`,
+             `restart`, `disable`, `enable`, `retry`, `abort`, `retryCleanup` or `inspect`, it means that
+             operation of `host.plugin(ref)`; `Host.controls` and `Host.offerCallEntry` are members of `Host.audit`.
+             `defineRealm`, `retireRealm` and `acknowledgeAuditDegraded` are the names of the operations
+             of `realms.open`, `RealmHandle.retire` and `audit.acknowledge` in approvals, records and
+             `requireReason`. A `reconcile` that a companion writes with a
+             `scope` is one of the list of that name, and it means `onFailure: "undo"` where it says
+             `atomic`, and else "report". The defect of an option that does not exist MUST name the member
+             (CCR-BR-167).
+```
+
+```
+REQUIREMENT: Every member of `Host` that names a plugin MUST take a
              `PluginRef`. A bare string MUST mean the plugin of that ID in
              the "default" realm, and on a `RealmHandle` the one in its
              realm (CCR-BR-086). Two plugins with the same ID in different realms MUST be
@@ -627,7 +614,7 @@ the interface that called itself canonical. The interface now carries what
 the owning files had added: `restart` and `reconfigure` take
 `HandoffCallOptions` (34 — State Handoff, BEH-BR-353), and so does
 `PluginHandle.restart`; `reconcile` adds `ApplyRolledBack` and
-`PartialApply`, raised only with `atomic: true` (32 — Generic Gate and Plan,
+`PartialApply`, raised only with `onFailure: "undo"` (32 — Generic Gate and Plan,
 BEH-BR-324). The owning files now carry what only this interface had:
 `install` adds `ConfigFingerprintUnavailable` in 03 and `reconfigure` in 11
 (item 7 above), and `use`, `useAll` and `lease` add `ResolutionRefused` in
@@ -800,7 +787,7 @@ snapshot. The `ConfigFingerprinter` (CCR-BR-014,
 same rule, for the same reason: fingerprints that appeared on some changes
 and not on others would leave approvals bound to some values and not to
 others with nothing showing why. Which ports are wired is also reported by
-`Host.controls` (24 — Time, Identifiers and Sequence, BEH-BR-212). The
+`Host.audit.controls` (24 — Time, Identifiers and Sequence, BEH-BR-212). The
 policy ports of [28](./28-plugin-principal-and-mandatory-policy.md) and
 [29](./29-capability-grants-and-call-log.md) (CCR-BR-018) and the
 `EntitlementView` of [10](./10-runtime-failure-and-health.md), BEH-BR-089

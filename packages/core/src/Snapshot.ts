@@ -41,7 +41,7 @@ export type ProviderId = typeof ProviderId.Type
 
 /**
  * What becomes of the records of changes. "unwired": there is no audit sink, and never will be. "degraded": records may be
- * missing, and every change is refused until `acknowledgeAuditDegraded`. "recording": nothing is missing that was not acknowledged.
+ * missing, and every change is refused until `Host.audit.acknowledge`. "recording": nothing is missing that was not acknowledged.
  */
 const trail = <const Counts extends Schema.Struct.Fields>(counts: Counts) =>
   Schema.Union([Schema.Struct({ state: Schema.Literal("unwired") }), Schema.Struct({ state: Schema.Literals(["recording", "degraded"]), ...counts })])
@@ -84,7 +84,7 @@ const Common = {
   ...Id,
   /** Of a child: the plugin that mounted it, and with whose activation it goes. */
   parentId: Schema.optionalKey(PluginId),
-  /** The `scope` of the `reconcile` that installed it: only a list of that scope in its realm changes or removes it. */
+  /** The name of the list whose `reconcile` installed it: only a list of that name in its realm changes or removes it. */
   scope: Schema.optionalKey(Schema.String),
   /** The service ids of the definition: who needs what, and who would provide it, whatever the state. */
   ...Declared,
@@ -104,7 +104,7 @@ export type Operation = typeof Operation.Type
 /**
  * Where a call that ran out of time has left the stop it had begun. "undone": taken back; the plugin goes on in the same activation, as if
  * nobody had asked. "parked": the plugin is still "stopping" and refuses new callers until another call, or the stop of its provider or
- * parent, takes that up. `because`: "asked", the call said so; else why it could not be undone, in the words of `Host.abort`:
+ * parent, takes that up. `because`: "asked", the call said so; else why it could not be undone, in the words of `PluginHandle.abort`:
  * "provider-stopping" and "remove" (its provider, or its parent, stops, and it with that).
  */
 export const StopLeft = Schema.Union([

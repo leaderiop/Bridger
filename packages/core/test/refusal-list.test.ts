@@ -25,7 +25,7 @@ describe("BEH-BR-267: what a call would start", () => {
   it.effect("is refused before the gate is asked: one record, and nothing has changed", () => Effect.gen(function* () {
     const { asked, bad, host, lines, logs, records } = yield* guarded([{ ...given(service("a", A, []), "one"), config: Schema.Struct({ x: Schema.optionalKey(Schema.Number) }) }], { config: () => Effect.succeed({}) }), before = yield* host.snapshot
     bad.add("one").add("two")
-    const calls = { install: host.install(given(service("b", B, []), "two"), by("c", "why")), replace: host.replace(given(service("a", A, []), "two"), { config: NextConfig.source, ...by("c") }), restart: host.restart("a", by("c")), reconfigure: host.reconfigure("a", NextConfig.value({ x: 1 }), by("c")) }
+    const calls = { install: host.install(given(service("b", B, []), "two"), by("c", "why")), replace: host.plugin("a").replace(given(service("a", A, []), "two"), { config: NextConfig.source, ...by("c") }), restart: host.plugin("a").restart(by("c")), reconfigure: host.plugin("a").reconfigure(NextConfig.value({ x: 1 }), by("c")) }
     for (const operation of ["install", "replace", "restart", "reconfigure"] as const) {
       expect(yield* errorOf(Effect.provideContext<unknown, unknown, never, never>(calls[operation], logs))).toMatchObject(rejected(operation, operation === "install" ? "b" : "a"))
       expect(yield* next(records)).toMatchObject([{ operation, phase: "rejected", correlationId: "c", error: { _tag: "OperationRejected", message: REASON, refusedBy: "refusal-list" } }])
@@ -43,18 +43,18 @@ describe("BEH-BR-267: what a call would start", () => {
       return [Exit.isSuccess(exit), ...(yield* subjects).slice(before).map(({ digest }) => digest)]
     })
     expect(yield* subjects).toEqual([{ id: "a", realm: "default", version: "1.0.0", digest: "one" }, { id: "a", realm: "default", version: "1.0.0", digest: "one" }])
-    expect(yield* of(host.retry("a"))).toEqual([true])
-    expect(yield* of(host.enable("a"))).toEqual([true])
+    expect(yield* of(host.plugin("a").retry())).toEqual([true])
+    expect(yield* of(host.plugin("a").enable())).toEqual([true])
     // Before the gate, and when it starts.
-    expect(yield* of(host.restart("a"))).toEqual([true, "one", "one"])
-    expect(yield* of(host.disable("a"))).toEqual([true])
-    expect(yield* of(host.restart("a"))).toEqual([false])
-    expect(yield* of(host.reconfigure("a", NextConfig.source))).toEqual([true])
-    expect(yield* of(host.replace(given(a, "two"), { config: NextConfig.source }))).toEqual([true])
-    expect(yield* of(host.enable("a"))).toEqual([true, "two", "two"])
+    expect(yield* of(host.plugin("a").restart())).toEqual([true, "one", "one"])
+    expect(yield* of(host.plugin("a").disable())).toEqual([true])
+    expect(yield* of(host.plugin("a").restart())).toEqual([false])
+    expect(yield* of(host.plugin("a").reconfigure(NextConfig.source))).toEqual([true])
+    expect(yield* of(host.plugin("a").replace(given(a, "two"), { config: NextConfig.source }))).toEqual([true])
+    expect(yield* of(host.plugin("a").enable())).toEqual([true, "two", "two"])
     expect(yield* of(host.install(given(service("off", A, []), "off"), { disabled: true }))).toEqual([true])
-    expect(yield* of(host.restart("plain"))).toEqual([true])
-    expect(yield* of(host.remove("a"))).toEqual([true])
+    expect(yield* of(host.plugin("plain").restart())).toEqual([true])
+    expect(yield* of(host.plugin("a").remove())).toEqual([true])
     expect(asked.map(({ operation }) => operation)).toEqual(["retry", "enable", "restart", "disable", "restart", "reconfigure", "replace", "enable", "install", "restart", "remove"])
   }))
 
@@ -62,18 +62,18 @@ describe("BEH-BR-267: what a call would start", () => {
     const a = Plugin.fromLayer({ id: "a", requires: [], provides: [A], config: Schema.Struct({ level: Schema.Number, port: Schema.Number }), volatile: ["level"], build: Layer.succeed(A, "a") })
     const { bad, host } = yield* guarded([given(a, "one")], { config: () => Effect.succeed({ level: 1, port: 1 }) })
     bad.add("one")
-    yield* host.reconfigure("a", NextConfig.value({ level: 2, port: 1 }))
-    expect(yield* errorOf(host.reconfigure("a", NextConfig.value({ level: 2, port: 2 })))).toMatchObject(rejected("reconfigure"))
+    yield* host.plugin("a").reconfigure(NextConfig.value({ level: 2, port: 1 }))
+    expect(yield* errorOf(host.plugin("a").reconfigure(NextConfig.value({ level: 2, port: 2 })))).toMatchObject(rejected("reconfigure"))
     expect(yield* entry(host, "a")).toMatchObject({ state: "active" })
   }))
 
   it.effect("that waits for a stop of the host is asked about before it waits", () => Effect.gen(function* () {
     const { bad, host } = yield* guarded([service("a", A, []), given(service("b", B, [A]), "b")]), open = yield* Deferred.make<void>()
     yield* holding(host, B, open)
-    yield* fork(host.disable("a"))
+    yield* fork(host.plugin("a").disable())
     expect(yield* entry(host, "b")).toMatchObject({ state: "stopping", reason: "dependency-loss" })
     bad.add("b")
-    expect(yield* errorOf(host.restart("b"))).toMatchObject(rejected("restart", "b"))
+    expect(yield* errorOf(host.plugin("b").restart())).toMatchObject(rejected("restart", "b"))
     yield* Deferred.succeed(open, undefined)
     yield* host.awaitIdle()
     // It lacks what it requires, so nothing has tried to start it.
@@ -96,11 +96,11 @@ describe("BEH-BR-267: what a call would start", () => {
 describe("BEH-BR-267: what the host starts itself", () => {
   it.effect("a plugin whose provider returns stays off, and so do those that need it", () => Effect.gen(function* () {
     const log: Array<string> = [], { bad, host, records } = yield* guarded([service("a", A, []), given(service("b", B, [A], log), "b"), service("c", C, [B])])
-    yield* host.disable("a")
+    yield* host.plugin("a").disable()
     yield* next(records)
     log.length = 0
     bad.add("b")
-    yield* host.enable("a", by("c"))
+    yield* host.plugin("a").enable(by("c"))
     yield* host.awaitIdle()
     expect(states(yield* host.snapshot)).toEqual({ a: "active", b: "disabled", c: "waiting" })
     const all = yield* next(records), start = the(all.find(({ operation }) => operation === "system-start")), refused = the(all.find(({ operation }) => operation === "start-refused"))
@@ -130,7 +130,7 @@ describe("BEH-BR-267: what the host starts itself", () => {
     // It is no longer woken, until a call turns it on again.
     bad.clear()
     expect(yield* wake).toEqual({ triggered: [] })
-    yield* host.enable("lazy")
+    yield* host.plugin("lazy").enable()
     expect(yield* entry(host, "lazy")).toMatchObject({ state: "dormant" })
     yield* host.use(Bridger.Events, (events) => events.emit(PING, 1))
     yield* settle
@@ -149,7 +149,7 @@ describe("BEH-BR-267: what the host starts itself", () => {
     const log: Array<string> = [], { bad, host } = yield* guarded([service("a", A, []), given(service("b", B, [A], log), "b")]), heard = yield* recorder(host)
     log.length = 0
     bad.add("b")
-    yield* host.restart("a")
+    yield* host.plugin("a").restart()
     yield* host.awaitIdle()
     expect([states(yield* host.snapshot), log]).toEqual([{ a: "active", b: "disabled" }, ["b closed before a"]])
     expect((yield* next(heard)).map(brief).filter((x) => x.includes(" b "))).not.toContain("build-started b")
@@ -198,7 +198,7 @@ describe("BEH-BR-267: work of a plugin that would run again", () => {
     expect([runs, (yield* asked) - before]).toEqual([1, 0])
     yield* pass("1 second")
     expect([runs, (yield* asked) - before]).toEqual([2, 1])
-    yield* host.restart("b")
+    yield* host.plugin("b").restart()
     yield* host.awaitIdle()
     yield* settle
     expect([runs, (yield* asked) - before]).toEqual([3, 1])
@@ -233,13 +233,13 @@ describe("BEH-BR-267: work of a plugin that would run again", () => {
     const { bad, host, records } = yield* guarded([a])
     yield* holding(host, A, open)
     yield* settle
-    yield* fork(Effect.exit(host.disable("a", { drain: "1 second", onDrainTimeout: "park" })))
+    yield* fork(Effect.exit(host.plugin("a").disable({ drain: "1 second", onDrainTimeout: "park" })))
     yield* settle
     bad.add("one")
     yield* Deferred.succeed(breaks, undefined)
     yield* pass("2 seconds")
     yield* next(records)
-    yield* host.abort("a")
+    yield* host.plugin("a").abort()
     yield* settle
     yield* Deferred.succeed(open, undefined)
     yield* host.awaitIdle()
@@ -259,7 +259,7 @@ describe("BEH-BR-267: work of a plugin that would run again", () => {
     yield* Deferred.succeed(breaks, undefined)
     yield* settle
     bad.clear()
-    const restarting = yield* fork(host.restart("a"))
+    const restarting = yield* fork(host.plugin("a").restart())
     yield* Deferred.succeed(open, undefined)
     expect(yield* errorOf(Effect.flatten(Fiber.join(restarting)))).toMatchObject({ _tag: "Conflict", pending: "disabled" })
     expect(yield* entry(host, "a")).toMatchObject(isRefused)
@@ -303,7 +303,7 @@ describe("BEH-BR-071: a plugin that the list has turned off", () => {
   const off = Effect.gen(function* () {
     const made = yield* guarded([service("b", B, []), given(service("a", A, [B]), "one")])
     made.bad.add("one")
-    yield* made.host.restart("b")
+    yield* made.host.plugin("b").restart()
     yield* made.host.awaitIdle()
     expect(yield* entry(made.host, "a")).toMatchObject(isRefused)
     made.bad.clear()
@@ -312,52 +312,52 @@ describe("BEH-BR-071: a plugin that the list has turned off", () => {
   const state = (host: Bridger.Host) => Effect.map(Effect.andThen(host.awaitIdle(), entry(host, "a")), (a) => a?.state === "disabled" ? a.reason ?? "by a call" : a?.state)
   it.effect("retry and restart are refused, and a configuration is kept for later", () => Effect.gen(function* () {
     const { host } = yield* off
-    for (const call of [host.retry("a"), host.restart("a")]) expect(yield* errorOf(call)).toMatchObject({ _tag: "Conflict", pending: "disabled" })
-    yield* host.reconfigure("a", NextConfig.source)
+    for (const call of [host.plugin("a").retry(), host.plugin("a").restart()]) expect(yield* errorOf(call)).toMatchObject({ _tag: "Conflict", pending: "disabled" })
+    yield* host.plugin("a").reconfigure(NextConfig.source)
     expect(yield* state(host)).toBe("refused-digest")
   }))
   it.effect("enable starts it, once the list allows that", () => Effect.gen(function* () {
     const { bad, host } = yield* off
     bad.add("one")
-    expect(yield* errorOf(host.enable("a"))).toMatchObject(rejected("enable"))
+    expect(yield* errorOf(host.plugin("a").enable())).toMatchObject(rejected("enable"))
     expect(yield* state(host)).toBe("refused-digest")
     bad.clear()
-    yield* host.enable("a")
+    yield* host.plugin("a").enable()
     expect(yield* state(host)).toBe("active")
   }))
   it.effect("replace starts another definition, unless that is refused; after a disable it stays off", () => Effect.gen(function* () {
     const { bad, host } = yield* off, other = given(service("a", A, [B]), "two")
     bad.add("two")
-    expect(yield* errorOf(host.replace(other, { config: NextConfig.source }))).toMatchObject(rejected("replace"))
+    expect(yield* errorOf(host.plugin(other).replace(other, { config: NextConfig.source }))).toMatchObject(rejected("replace"))
     bad.clear()
-    yield* host.replace(other, { config: NextConfig.source })
+    yield* host.plugin(other).replace(other, { config: NextConfig.source })
     expect(yield* state(host)).toBe("active")
     const again = (yield* off).host
-    yield* again.disable("a")
+    yield* again.plugin("a").disable()
     expect(yield* state(again)).toBe("by a call")
-    yield* again.replace(other, { config: NextConfig.source })
+    yield* again.plugin(other).replace(other, { config: NextConfig.source })
     expect(yield* state(again)).toBe("by a call")
   }))
   it.effect("replace checks the definition as one that starts", () => Effect.gen(function* () {
     const { host } = yield* off
     yield* host.install(service("other", A, []))
-    expect(yield* errorOf(host.replace(given(service("a", A, [B]), "two"), { config: NextConfig.source }))).toMatchObject({ _tag: "DuplicateProvider" })
+    expect(yield* errorOf(host.plugin("a").replace(given(service("a", A, [B]), "two"), { config: NextConfig.source }))).toMatchObject({ _tag: "DuplicateProvider" })
     expect(yield* state(host)).toBe("refused-digest")
   }))
   it.effect("BEH-BR-154, 159: a list for reconcile counts it as one that is on", () => Effect.gen(function* () {
     const bad = new Set<string>(), { layer } = yield* TestHost.scriptedRefusalList(({ digest }) => bad.has(digest) ? Option.some("revoked") : Option.none()), { host } = yield* installed([]).pipe(Effect.provideContext(yield* Layer.build(layer)))
     const b = { plugin: digested("b") }, a = { plugin: given(service("x", B, [A]), "x") }
-    yield* host.reconcile([a, b])
+    yield* host.reconcile("default", [a, b], { onFailure: "report" })
     yield* host.awaitIdle()
     bad.add("x")
-    yield* host.restart("a")
+    yield* host.plugin("a").restart()
     yield* host.awaitIdle()
     expect(yield* entry(host, "x")).toMatchObject(isRefused)
-    expect(yield* host.reconcile([a, b])).toMatchObject({ unchanged: [id("x"), id("a")], enabled: [], disabled: [], rejected: [] })
+    expect(yield* host.reconcile("default", [a, b], { onFailure: "report" })).toMatchObject({ unchanged: [id("x"), id("a")], enabled: [], disabled: [], rejected: [] })
     // Off by the list for reconcile is something else.
-    expect(yield* host.reconcile([{ ...a, disabled: true }, b])).toMatchObject({ disabled: [id("x")] })
+    expect(yield* host.reconcile("default", [{ ...a, disabled: true }, b], { onFailure: "report" })).toMatchObject({ disabled: [id("x")] })
     expect((yield* entry(host, "x"))).not.toHaveProperty("reason")
-    expect(yield* host.reconcile([a, b])).toMatchObject({ enabled: [], rejected: [{ ...id("x"), reason: rejected("enable", "x") }] })
+    expect(yield* host.reconcile("default", [a, b], { onFailure: "report" })).toMatchObject({ enabled: [], rejected: [{ ...id("x"), reason: rejected("enable", "x") }] })
   }))
 })
 
@@ -373,7 +373,7 @@ it.effect("BEH-BR-267, INV-BR-037: with `requireDigest` no definition is let in 
   expect(yield* errorOf(host.install(plain))).toEqual(why)
   expect(yield* errorOf(host.install(plain, { disabled: true }))).toEqual(why)
   yield* host.install(given(plain, "one"))
-  expect(yield* errorOf(host.replace(plain, { config: NextConfig.source }))).toMatchObject(why)
+  expect(yield* errorOf(host.plugin(plain).replace(plain, { config: NextConfig.source }))).toMatchObject(why)
   const { host: free } = yield* installed([given(plain, "one")])
-  expect([(yield* host.controls).wired.refusalList, (yield* entry(free, "a"))?.state]).toEqual([false, "active"])
+  expect([(yield* host.audit.controls).wired.refusalList, (yield* entry(free, "a"))?.state]).toEqual([false, "active"])
 }))

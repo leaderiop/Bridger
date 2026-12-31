@@ -65,7 +65,7 @@ it.effect("4. a provider that is new enough binds, though its key is another obj
   yield* host.install(Plugin.fromLayer({ id: "checkout", requires: [pay20().range("^2")], provides: [], build: Layer.empty }))
   yield* host.awaitIdle()
   expect(yield* states(host)).toEqual({ pay: "active", checkout: "active" })
-  expect(yield* host.inspect("checkout")).toMatchObject({ contracts: { requires: [{ serviceId: "shop/Pay@2", range: "^2", bound: "2.1.0" }], provides: [] } })
+  expect(yield* host.plugin("checkout").inspect).toMatchObject({ contracts: { requires: [{ serviceId: "shop/Pay@2", range: "^2", bound: "2.1.0" }], provides: [] } })
 }))
 it.effect("5. `replace` with an older provider is refused before anything stops: the running one keeps its activation", () => Effect.gen(function* () {
   const host = yield* Bridger.make()
@@ -73,7 +73,7 @@ it.effect("5. `replace` with an older provider is refused before anything stops:
   yield* host.install(checkout())
   yield* host.awaitIdle()
   const { revision } = yield* host.snapshot
-  expect(yield* Effect.flip(host.replace(oldProvider()))).toMatchObject(incompatible)
+  expect(yield* Effect.flip(host.plugin("pay").replace(oldProvider()))).toMatchObject(incompatible)
   expect((yield* host.snapshot).revision).toBe(revision)
   expect(yield* host.use(pay21(), (x) => x.refund(5))).toBe("refunded")
 }))
@@ -81,7 +81,7 @@ it.effect("6. a disabled plugin is no party to it, until `enable`", () => Effect
   const host = yield* Bridger.make()
   yield* host.install(oldProvider())
   yield* host.install(checkout(), { disabled: true })
-  expect(yield* Effect.flip(host.enable("checkout"))).toMatchObject(incompatible)
+  expect(yield* Effect.flip(host.plugin("checkout").enable())).toMatchObject(incompatible)
 }))
 it.effect("7. optional: an older provider counts as absent, and fails no call; a newer one is then used", () => Effect.gen(function* () {
   const host = yield* Bridger.make(), log: Array<string> = [], contract = pay21()
@@ -95,7 +95,7 @@ it.effect("7. optional: an older provider counts as absent, and fails no call; a
   }))
   yield* host.awaitIdle()
   expect([yield* states(host), log]).toEqual([{ pay: "active", checkout: "active" }, []])
-  yield* host.replace(newProvider())
+  yield* host.plugin("pay").replace(newProvider())
   yield* host.awaitIdle()
   // The run is work beside the plugin, which `awaitIdle` does not wait for.
   for (let i = 0; i < 50; i++) yield* Effect.yieldNow
@@ -104,7 +104,7 @@ it.effect("7. optional: an older provider counts as absent, and fails no call; a
 it.effect("8. realms: only the provider that the consumer would get counts, and the error names both realms", () => Effect.gen(function* () {
   const host = yield* Bridger.make()
   yield* host.install(oldProvider())
-  const own = yield* host.defineRealm("acme", { isolate: [pay21()] }), sharing = yield* host.defineRealm("globex", { isolate: [] })
+  const own = yield* host.realms.open("acme", { isolate: [pay21()] }), sharing = yield* host.realms.open("globex", { isolate: [] })
   yield* own.install(newProvider())
   yield* own.install(checkout())
   expect(yield* Effect.flip(sharing.install(checkout()))).toMatchObject({ ...incompatible, dependent: { id: "checkout", realm: "globex" } })
@@ -119,8 +119,8 @@ it.effect("9. a provider in `base` is named \"base\", and a version that nobody 
 }))
 it.effect("10. `reconcile` upgrades the provider before it installs the consumer, whatever the order of the list", () => Effect.gen(function* () {
   const host = yield* Bridger.make()
-  yield* host.reconcile([{ plugin: oldProvider() }])
-  expect(yield* host.reconcile([{ plugin: checkout() }, { plugin: newProvider() }])).toMatchObject({ rejected: [], replaced: [{ id: "pay" }], installed: [{ id: "checkout" }] })
+  yield* host.reconcile("default", [{ plugin: oldProvider() }], { onFailure: "report" })
+  expect(yield* host.reconcile("default", [{ plugin: checkout() }, { plugin: newProvider() }], { onFailure: "report" })).toMatchObject({ rejected: [], replaced: [{ id: "pay" }], installed: [{ id: "checkout" }] })
 }))
 it.effect("11. a range outside the major, or one that is no range, is InvalidDefinition and names the rule", () => Effect.gen(function* () {
   const host = yield* Bridger.make()

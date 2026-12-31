@@ -15,9 +15,9 @@ it.effect("BEH-BR-045: with \"revoke\" a build that hangs is interrupted once th
     const { host } = yield* installed([])
     yield* host.install(hangs)
     yield* settle
-    if (how === "joined") yield* fork(host.remove("a"))
+    if (how === "joined") yield* fork(host.plugin("a").remove())
     yield* settle
-    const call = yield* fork(how === "disable" ? host.disable("a", limits) : how === "replace" ? host.replace(service("a", A, []), { config: NextConfig.source, ...limits }) : host.remove("a", limits))
+    const call = yield* fork(how === "disable" ? host.plugin("a").disable(limits) : how === "replace" ? host.plugin("a").replace(service("a", A, []), { config: NextConfig.source, ...limits }) : host.plugin("a").remove(limits))
     yield* pass("999 millis")
     expect(call.pollUnsafe()).toBeUndefined()
     yield* pass("1 millis")
@@ -50,7 +50,7 @@ it.effect("BEH-BR-040: who waits for a plugin waits for those that came back aft
   const { host } = yield* installed([service("a", A, [])])
   yield* host.install(slow("b"))
   yield* pass("1 second")
-  yield* host.restart("a")
+  yield* host.plugin("a").restart()
   const ready = yield* fork(Effect.andThen(host.requireActive(["a"]), host.use(B, Effect.succeed)))
   yield* pass("1 second")
   expect(yield* joined(ready)).toBe("b")

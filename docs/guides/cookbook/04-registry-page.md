@@ -24,7 +24,7 @@ await Effect.runPromise(Effect.scoped(Effect.gen(function* () {
   yield* host.install(settings)
   yield* host.requireActive(["billing/settings"])
   yield* show
-  yield* host.remove("billing/settings")
+  yield* host.plugin("billing/settings").remove()
   yield* show
 })).pipe(Effect.provideService(References.MinimumLogLevel, "Warn")))
 ```
@@ -39,7 +39,7 @@ it and whoever reads it. Here the application makes it with `Pages.make()` and g
 service. A plugin can do that too, with `provides: { pages: Pages }`. But then to replace that plugin stops all
 that add to the list, as it stops whoever requires it, and they start again after it. So let the application make the list, or a small plugin that does nothing else. An entry goes with the plugin that added it. The lowest `priority` comes
 first, then the order of the ids. Two entries with one id are refused with
-`DuplicateContribution`. `host.inspect` lists the ids that a plugin has added,
+`DuplicateContribution`. `inspect` of its handle lists the ids that a plugin has added,
 never the values.
 
 - **To stand next to an entry that you know,** say so instead of guessing at a
@@ -50,7 +50,7 @@ never the values.
   another plugin has made the registry:
   `Bridger.make({ arrange: [Pages.arrangement((entry) => entry.id === "billing/settings" ? Option.none() : Option.some(entry))] })`.
 - **To give one tenant another list,** arrange it for its realm:
-  `host.defineRealm("acme", { isolate: [], arrange: [Pages.arrangement(…)] })`. That comes after the arrangement of the host, and is asked when somebody looks.
+  `host.realms.open("acme", { isolate: [], arrange: [Pages.arrangement(…)] })`. That comes after the arrangement of the host, and is asked when somebody looks.
 - **To change an entry of your own,** such as a badge that counts, use
   `pages.update(id, value)`. Nobody sees the entry gone in between.
 - **An entry that does not fit** is refused where it is added, and
@@ -60,7 +60,7 @@ never the values.
   The host compares them at `install` and `replace`, before anything stops. Everything of one
   major version fits: add only optional fields to `entry`, and for any other change make `example/pages@2`.
   An owner that no longer takes what was built for an earlier one says so with `accepts: "^1.4"`.
-- **When an entry does not appear,** look at `host.inspect`: `contributions` of the plugin that adds
+- **When an entry does not appear,** look at `host.plugin(id).inspect`: `contributions` of the plugin that adds
   it, and `registries` of the one that made the list. A plugin that has declared entries in its
   manifest and not added them is named in the log after 30 seconds. So are an arrangement and a sleeping plugin
   that name a registry which nobody has made.

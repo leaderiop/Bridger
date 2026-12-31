@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-BEH-21                                               |
-> | Revision       | 0.56                                                         |
+> | Revision       | 0.57                                                         |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.56 (2026-12-30): BEH-BR-180: a fault is at work when `inject` returns (CCR-BR-159)<br>0.55 (2026-12-30): `ReplaceError` is gone (CCR-BR-158)<br>0.54 (2026-12-30): BEH-BR-177, 178: `TestHost` goes on by itself, `SteppedHost` is stepped (CCR-BR-157)<br>0.53 (2026-12-30): BEH-BR-178: a `TestHost` that goes on by itself, and a hint after one second (CCR-BR-156)<br>0.52 (2026-12-30): BEH-BR-177: `TestHost.layer` provides the host as `TestHost` too (CCR-BR-154)<br>0.51 (2026-12-30): checks 77 to 79 and 93 to 95 withdrawn, 80, 92 and 118 changed (CCR-BR-148)<br>0.50 (2026-12-30): BEH-BR-178: a test that steps nothing is told so (CCR-BR-146)<br>0.49 (2026-12-29): `interceptions`, `mandatoryInterceptions`, `interceptionCatalog`, `mandatoryInterceptionIds` (CCR-BR-136)<br>0.48 (2026-12-29): `TestHost.make` takes `requires` (CCR-BR-130)<br>0.47 (2026-12-29): Check 26: the interceptors of the host (CCR-BR-126)<br>0.46 (2026-12-29): Check 96: a stop right after the start (CCR-BR-125)<br>0.45 (2026-12-29): Check 119, `Plugin.define`; check 90 names both functions that make a definition (CCR-BR-124)<br>0.44 (2026-12-29): Checks 99 and 116: a plugin that does not start begins the undo (CCR-BR-122)<br>0.43 (2026-12-29): BEH-BR-180: a fault reaches the plugin whoever installed it, and one that met no plugin is a defect (CCR-BR-115); BEH-BR-183, 184: the checks follow the stop in two phases, the options of a stop, the event modes, the list of one realm, `Bridger.base` and the leases of contributions (CCR-BR-109 to 110, CCR-BR-116)<br>0.42 (2026-12-29): `scriptedCapabilityPolicy` and `memoryCallLog` exist; its `behave` has no "fail" (CCR-BR-108)<br>0.41 (2026-12-29): `scriptedAccessPolicy` and `scriptedRefusalList` exist (CCR-BR-107)<br>0.40 (2026-12-29): `Fault.loadFails` exists; where its message is seen (CCR-BR-106)<br>0.39 (2026-12-29): Check 102: `dependent` of a registry (CCR-BR-105)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-21) |
+> | Change History | 0.57 (2026-12-31): the operations have their places (ADR-BR-059) (CCR-BR-167)<br>0.56 (2026-12-30): BEH-BR-180: a fault is at work when `inject` returns (CCR-BR-159)<br>0.55 (2026-12-30): `ReplaceError` is gone (CCR-BR-158)<br>0.54 (2026-12-30): BEH-BR-177, 178: `TestHost` goes on by itself, `SteppedHost` is stepped (CCR-BR-157)<br>0.53 (2026-12-30): BEH-BR-178: a `TestHost` that goes on by itself, and a hint after one second (CCR-BR-156)<br>0.52 (2026-12-30): BEH-BR-177: `TestHost.layer` provides the host as `TestHost` too (CCR-BR-154)<br>0.51 (2026-12-30): checks 77 to 79 and 93 to 95 withdrawn, 80, 92 and 118 changed (CCR-BR-148)<br>0.50 (2026-12-30): BEH-BR-178: a test that steps nothing is told so (CCR-BR-146)<br>0.49 (2026-12-29): `interceptions`, `mandatoryInterceptions`, `interceptionCatalog`, `mandatoryInterceptionIds` (CCR-BR-136)<br>0.48 (2026-12-29): `TestHost.make` takes `requires` (CCR-BR-130)<br>0.47 (2026-12-29): Check 26: the interceptors of the host (CCR-BR-126)<br>0.46 (2026-12-29): Check 96: a stop right after the start (CCR-BR-125)<br>0.45 (2026-12-29): Check 119, `Plugin.define`; check 90 names both functions that make a definition (CCR-BR-124)<br>0.44 (2026-12-29): Checks 99 and 116: a plugin that does not start begins the undo (CCR-BR-122)<br>0.43 (2026-12-29): BEH-BR-180: a fault reaches the plugin whoever installed it, and one that met no plugin is a defect (CCR-BR-115); BEH-BR-183, 184: the checks follow the stop in two phases, the options of a stop, the event modes, the list of one realm, `Bridger.base` and the leases of contributions (CCR-BR-109 to 110, CCR-BR-116)<br>0.42 (2026-12-29): `scriptedCapabilityPolicy` and `memoryCallLog` exist; its `behave` has no "fail" (CCR-BR-108)<br>0.41 (2026-12-29): `scriptedAccessPolicy` and `scriptedRefusalList` exist (CCR-BR-107)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-21) |
 
 ---
 
@@ -902,7 +902,7 @@ REQUIREMENT: The core test suite MUST also contain at least one test for each
                  `ConfigFingerprintUnavailable` before the gate: no record
                  is written, nothing changes, and the error's `message` is
                  written by core, not taken from the port (BEH-BR-188).
-             57. `Host.controls` reports the host's wiring and limits; its
+             57. `Host.audit.controls` reports the host's wiring and limits; its
                  `auditPosition.lastWritten` and `lastNumbered` follow the
                  writer and never decrease; it stays readable after the host
                  closes; `closed` resolves only after the host scope has
@@ -1052,7 +1052,7 @@ REQUIREMENT: The core test suite MUST also contain at least one test for each
                  requests as specified, a `child` request from a provider
                  method serving another plugin carries the parent
                  activation's principal, a throwing `decide` denies with
-                 "policy-defect", and `Host.controls` reports the wiring;
+                 "policy-defect", and `Host.audit.controls` reports the wiring;
                  with nothing wired, the suites of files 02–20 and 22–34 pass with
                  only the additive fields of BEH-BR-266 added to the values
                  they compare (BEH-BR-263 to BEH-BR-266).
@@ -1143,7 +1143,7 @@ REQUIREMENT: The core test suite MUST also contain at least one test for each
                  `drain` or `onDrainTimeout` differ — with a
                  parent `failed` record when stale at the intent, and a
                  mismatch of `hostId`, `realm`, `scope`, `prune`, `drain`,
-                 `onDrainTimeout`, `atomic` or `cold` (an absent option being
+                 `onDrainTimeout`, `onFailure: "undo"` or `cold` (an absent option being
                  its default) carrying no `id`, and
                  otherwise gates every entry (BEH-BR-317, BEH-BR-318,
                  BEH-BR-319, BEH-BR-320).
@@ -1388,17 +1388,17 @@ REQUIREMENT: The core test suite MUST also contain at least one test for each
                  `Host.plan` shows the same order and no lazy `load` runs;
                  an entry that would close a dependency cycle is a
                  validation-stage rejection (`DependencyCycle`) listed in
-                 the plan's `rejected`, and with `atomic` the call applies
+                 the plan's `rejected`, and with `onFailure: "undo"` the call applies
                  nothing (18 — Reconciliation and Confluence, BEH-BR-156; 32,
                  BEH-BR-317, BEH-BR-322).
-             99. With `atomic: true` the first refused or failed forward
+             99. With `onFailure: "undo"` the first refused or failed forward
                  action stops the apply and every completed action is
                  undone in reverse by the opposite operation, each
                  attributed to the call, gated with `undo: true` and
                  recorded with `undoes`; the call fails `ApplyRolledBack`;
                  a validation-stage rejection applies nothing; a listed
                  plugin that does not start begins the undo, and one that
-                 had failed before does not; the plan carries `atomic` and
+                 had failed before does not; the plan carries `onFailure: "undo"` and
                  per-entry `undo`; a multi-action entry (`[replace,
                  reconfigure, enable]`, `[disable, replace, reconfigure]`)
                  is undone in full with each check made against what the
@@ -1495,7 +1495,7 @@ REQUIREMENT: The core test suite MUST also contain at least one test for each
                  (`requested`, `rejected`, terminal), each carrying
                  `sanitized: true`, while a system record the call causes
                  carries the replaced correlation without `sanitized`;
-                 `Host.controls` reports `buildTimeout`
+                 `Host.audit.controls` reports `buildTimeout`
                  (23 — Audit Sink and Record, BEH-BR-195, BEH-BR-196,
                  BEH-BR-202; 22, BEH-BR-185; 24, BEH-BR-212).
             109. `AccessPolicy.declaredOnly` and `AccessPolicy.ask` (28,
@@ -1506,7 +1506,7 @@ REQUIREMENT: The core test suite MUST also contain at least one test for each
                  an `expect` plan stale (32, BEH-BR-318).
             110. `ChildHandle.unmount` writes `unmount-requested` with
                  `requestedBy` before the removal's records, which it
-                 causes; call-log entry kinds, `Host.offerCallEntry` and
+                 causes; call-log entry kinds, `Host.audit.offerCallEntry` and
                  the `PrincipalRef` encoding (14 — Children and Groups,
                  BEH-BR-126; 22, BEH-BR-190; 29, BEH-BR-280).
             111. `CapabilityPolicy.changes` re-resolves live captures,

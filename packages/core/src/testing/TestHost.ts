@@ -167,7 +167,7 @@ const makeFaults = () => {
       Stream.flatMap(() => Stream.fromIterable(Option.toArray(Option.fromUndefinedOr(builds.get(keyOf(plugin)))))))
     /** In a fiber of its own, which a revocation interrupts. */
     const hold = (plugin: PluginId, provides: Plugin.Keys, isHeld: Effect.Effect<unknown>) => Effect.flatMap(Effect.forkChild(Effect.scoped(
-      host.realm(plugin.realm).pipe(Effect.flatMap((realm) => realm.lease(Object.fromEntries(provides.map((key) => [key.key, key])))), Effect.andThen(isHeld), Effect.andThen(Effect.never))
+      host.realms.get(plugin.realm).pipe(Effect.flatMap((realm) => realm.lease(Object.fromEntries(provides.map((key) => [key.key, key])))), Effect.andThen(isHeld), Effect.andThen(Effect.never))
     )), Fiber.await)
     /** What it does by itself for as long as it lasts, beside what `injection` does. `begun`: it has done that once, or could not. */
     const acting = ({ kind, plugin }: Fault, begun: Effect.Effect<unknown>): Effect.Effect<void> => {
@@ -226,7 +226,7 @@ const makeStepped: Make<SteppedHost> = (options) => Effect.gen(function* () {
   const advance = (isMeant?: (step: PendingStep) => boolean) => Effect.flatMap(next(isMeant), (item) => item ? Effect.as(Effect.andThen(letGo(item), settled), true) : Effect.succeed(false))
   /** A parked stop is part of the call whose operation it still carries out, if there is one. */
   const parked = ({ plugins }: HostSnapshot) => Effect.forEach(plugins.flatMap((x) => x.state === "stopping" && x.parked ? [x] : []), ({ id, realm, reason }) =>
-    Effect.map(Effect.option(host.inspect({ id, realm })), (seen): PendingStep => {
+    Effect.map(Effect.option(host.plugin({ id, realm }).inspect), (seen): PendingStep => {
       const pending = Option.getOrUndefined(seen)?.pending
       return { kind: "stop", plugin: { id, realm }, owner: reason, ...(pending && { correlationId: pending.correlationId }), parked: true }
     }))

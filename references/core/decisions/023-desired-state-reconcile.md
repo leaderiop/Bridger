@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-ADR-023                                              |
-> | Revision       | 0.6                                                          |
+> | Revision       | 0.7                                                          |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Proposed — amended by ADR-BR-051                             |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Architecture Decision Record                                 |
-> | Change History | 0.6 (2026-12-29): An entry takes its id from its plugin (CCR-BR-079)<br>0.5 (2026-12-29): A new version and its configuration are one action (CCR-BR-076)<br>0.4 (2026-11-10): The `rejected` union defers to BEH-BR-157 instead of restating it (C24) (CCR-BR-034)<br>0.3 (2026-11-08): Amended by ADR-BR-051 (CCR-BR-025)<br>0.2 (2026-10-02): Consistency fixes from independent review (CCR-BR-002)<br>0.1 (2026-10-02): Initial draft (CCR-BR-001) |
+> | Change History | 0.7 (2026-12-31): amended by ADR-BR-059 (CCR-BR-167)<br>0.6 (2026-12-29): An entry takes its id from its plugin (CCR-BR-079)<br>0.5 (2026-12-29): A new version and its configuration are one action (CCR-BR-076)<br>0.4 (2026-11-10): The `rejected` union defers to BEH-BR-157 instead of restating it (C24) (CCR-BR-034)<br>0.3 (2026-11-08): Amended by ADR-BR-051 (CCR-BR-025)<br>0.2 (2026-10-02): Consistency fixes from independent review (CCR-BR-002)<br>0.1 (2026-10-02): Initial draft (CCR-BR-001) |
 
 ---
 
@@ -57,6 +57,10 @@ Applications usually keep the plugin set as data: a configuration file, a module
 
 **Trade-off accepted**: per-entry outcomes with scoped ownership, at the cost of no batch atomicity, in exchange for a reconcile that is idempotent, convergent and honest about partial results.
 
+**Amendments (2026-12-31, CCR-BR-167)**:
+
+- The name of a list is the first argument, in place of `options.scope`; and a list that is not applied fails, unless the call says `onFailure: "report"` ([ADR-BR-059](./059-one-place-per-operation.md)). Errors are still per entry: the other changes are made.
+
 ## References
 
 - Behaviours: [18 — Reconciliation and confluence](../behaviors/18-reconciliation-and-confluence.md), [23 — Audit sink and record](../behaviors/23-audit-sink-and-record.md), [25 — Operation gate](../behaviors/25-operation-gate.md)
@@ -64,4 +68,4 @@ Applications usually keep the plugin set as data: a configuration file, a module
 - Requirements: [URS-BR-016](../urs.md#urs-br-016-drive-the-plugin-set-from-a-declarative-list), [URS-BR-028](../urs.md#urs-br-028-know-which-plugin-version-was-active-at-any-time)
 - Decisions: [ADR-BR-004](../decisions/004-replace-is-stop-then-start.md), [ADR-BR-005](../decisions/005-failure-is-sticky.md), [ADR-BR-018](../decisions/018-configuration-decoded-before-build.md), [ADR-BR-030](../decisions/030-audit-sink-port.md), [ADR-BR-032](../decisions/032-operation-gate.md)
 - Source: `docs/SPEC.md` — "Desired-state reconciliation", "Confluence"
-- Amended by: [ADR-BR-051](./051-atomic-bundle-apply.md) — `reconcile` acts in dependency order, and `atomic: true` undoes a list that does not complete (CCR-BR-025).
+- Amended by: [ADR-BR-051](./051-atomic-bundle-apply.md) — `reconcile` acts in dependency order, and `onFailure: "undo"` undoes a list that does not complete (CCR-BR-025).

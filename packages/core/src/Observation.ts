@@ -91,7 +91,7 @@ const contractsOf = (r: Registration, captured: ReadonlyMap<string, Provider> | 
   }),
   provides: def.provides.flatMap((key) => providedBy(key) ?? [])
 })
-/** One plugin's own view, as `Host.inspect` gives it. */
+/** One plugin's own view, as `PluginHandle.inspect` gives it. */
 export const inspectionOf = (registry: Registry, r: Registration, revision: number, staleFailureLimit: number): PluginInspection => {
   const { status } = r, pending = pendingOf(r), running = runOf(r), used = new Set([...r.def.requires, ...r.def.optional ?? []].map(({ key }) => key))
   return { ...snapshotOf(registry, r, staleFailureLimit), revision, contracts: contractsOf(r, running?.providers), leases: running?.leases.size ?? 0,

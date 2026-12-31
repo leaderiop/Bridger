@@ -1,10 +1,10 @@
 // What a consumer gets of a service, as a policy decides (BEH-BR-273, 274, 275, 281 and 282).
 import { expect } from "@effect/vitest"
 import { Context, Deferred, Effect, Exit, Fiber, Layer, Option, Queue, Schema, Scope, Stream } from "effect"
-import { NextConfig, Actor, Annotation, Bridger, CapabilityDenied, CapabilityPolicy, CurrentActor, CurrentAnnotations, CurrentPlugin, Grant, Interception, Plugin, ResolutionRefused, type CapabilityPolicyShape, type ResolutionRequest, type Flow, type ResolveAgain } from "../src/index.js"
+import { NextConfig, Actor, Annotation, Bridger, CallLog, type CallEntry, CapabilityDenied, CapabilityPolicy, CurrentActor, CurrentAnnotations, CurrentPlugin, Grant, Interception, Plugin, ResolutionRefused, type CapabilityPolicyShape, type ResolutionRequest, type Flow, type ResolveAgain } from "../src/index.js"
 import { TestHost } from "../src/testing/TestHost.js"
 import { Price, PriceKey, priced, Stock, stock, stocked, taker, type StockShape } from "./calls.js"
-import { A, ann, B, brief, closable, entry, failureOf, fork, logged, pass, recorder, service, settle, states, the, untyped, listed } from "./support.js"
+import { A, ann, B, brief, closable, entry, failureOf, fork, id, logged, pass, recorder, service, settle, states, the, untyped, listed } from "./support.js"
 import { it } from "./watched.js"
 
 const label = (id: string, flows: ReadonlyArray<Flow>) => Annotation.key<string, false>(id, { schema: Schema.String, combine: (_, b) => b, monotonic: false, flows })
@@ -44,7 +44,7 @@ it.effect("BEH-BR-273, 274: the policy is asked once for each service that anybo
     { serviceId: "test/Stock", provider, route: "lease", by: application, labels: [] },
     ...["optional", "optional", "whenAvailable"].map((route) => ({ serviceId: "test/Stock", provider, route, by: "ui", labels: [] }))
   ])
-  expect((yield* host.controls).wired).toMatchObject({ capabilityPolicy: true, callLog: false })
+  expect((yield* host.audit.controls).wired).toMatchObject({ capabilityPolicy: true, callLog: false })
 }))
 
 it.effect("BEH-BR-273: a contract is named with the version that its provider declares", () => Effect.gen(function* () {
@@ -76,9 +76,9 @@ it.effect("BEH-BR-274: a refused required service fails the activation, and `ret
   yield* Effect.provide(Effect.andThen(host.install(taker(got)), host.awaitIdle()), layer)
   expect(yield* entry(host, "taker")).toMatchObject({ state: "failed", failure: { phase: "activation", code: "ResolutionRefused", message: "resolution refused: test/Stock for plugin:taker@default: not\nyou" } })
   expect(lines[0]).toBe(`Warn Bridger: plugin:taker@default does not get test/Stock: "not\\nyou"`)
-  expect((yield* host.inspect("stock")).leases).toBe(0)
+  expect((yield* host.plugin("stock").inspect).leases).toBe(0)
   expect(events.map(({ type }) => type)).not.toContain("resolution-refused")
-  yield* host.retry("taker")
+  yield* host.plugin("taker").retry()
   yield* host.awaitIdle()
   expect([states(yield* host.snapshot), got.length, (yield* requests).length]).toEqual([{ stock: "active", taker: "active" }, 1, 2])
 }))
@@ -91,7 +91,7 @@ it.effect("BEH-BR-274: `use`, `useAll` and `lease` fail, run nothing and hold no
   const run = () => Effect.sync(() => { ran = true })
   for (const call of [host.use(Stock, run), host.useAll({ stock: Stock }, run), Scope.provide(host.lease({ stock: Stock }), scope)]) {
     expect(yield* Effect.flip(call)).toEqual(refused("no"))
-    expect((yield* host.inspect("stock")).leases).toBe(0)
+    expect((yield* host.plugin("stock").inspect).leases).toBe(0)
   }
   expect(ran).toBe(false)
 }))
@@ -126,9 +126,9 @@ it.effect("BEH-BR-274: a refused `whenAvailable` run does not start, and is aske
   yield* Effect.scoped(Effect.gen(function* () {
     yield* listed(Stock, runtime.whenAvailable({ stock: Stock }, () => Effect.sync(() => { runs++ })))
     yield* pass("1 minute")
-    expect([runs, (yield* requests).length, (yield* host.inspect("stock")).leases, states(yield* host.snapshot).ui]).toEqual([0, 1, 0, "active"])
+    expect([runs, (yield* requests).length, (yield* host.plugin("stock").inspect).leases, states(yield* host.snapshot).ui]).toEqual([0, 1, 0, "active"])
     expect(events.map(brief)).toContain("resolution-refused ui")
-    yield* host.restart("stock")
+    yield* host.plugin("stock").restart()
     yield* settle
     expect([runs, (yield* requests).length]).toEqual([1, 2])
   }))
@@ -143,8 +143,8 @@ it.effect("BEH-BR-274: a `whenAvailable` run is no run while the policy decides,
   yield* Effect.scoped(Effect.gen(function* () {
     yield* listed(Stock, runtime.whenAvailable({ stock: Stock }, () => Effect.void, { name: "x" }))
     yield* settle
-    expect((yield* host.inspect("ui")).whenAvailable).toMatchObject([{ name: "x", running: false }])
-    yield* host.remove("stock")
+    expect((yield* host.plugin("ui").inspect).whenAvailable).toMatchObject([{ name: "x", running: false }])
+    yield* host.plugin("stock").remove()
     expect(states(yield* host.snapshot)).toEqual({ ui: "active" })
   }))
 }))
@@ -200,10 +200,10 @@ it.effect("BEH-BR-274: a caller that is interrupted while the policy decides hol
     ended = false
     const fiber = yield* Effect.forkChild(call)
     yield* settle
-    expect((yield* host.inspect("stock")).leases).toBe(1)
+    expect((yield* host.plugin("stock").inspect).leases).toBe(1)
     fiber.interruptUnsafe()
     yield* settle
-    expect([ended, (yield* host.inspect("stock")).leases]).toEqual([true, 0])
+    expect([ended, (yield* host.plugin("stock").inspect).leases]).toEqual([true, 0])
   }
 }))
 
@@ -273,7 +273,57 @@ it.effect("BEH-BR-275: a grant on the host lets a plugin read it and change noth
   yield* host.awaitIdle()
   const narrow = the(got[0])
   expect([states(yield* narrow.snapshot), yield* narrow.use(A, Effect.succeed)]).toEqual([{ a: "active", reader: "active" }, "a"])
-  expect(failureOf(yield* Effect.exit(Effect.suspend(() => narrow.remove("a"))))).toBeInstanceOf(CapabilityDenied)
+  expect(failureOf(yield* Effect.exit(Effect.suspend(() => narrow.plugin("a").remove())))).toBeInstanceOf(CapabilityDenied)
+}))
+
+it.effect("BEH-BR-275: a grant names what can be done with a plugin, and nothing else can be, whoever gives the handle its id", () => Effect.gen(function* () {
+  const grant = Grant.of(Bridger.Host, { methods: ["snapshot", "plugin.restart", "plugin.state", "requireActive", "audit.controls"] })
+  const { host } = yield* guardedBy(({ serviceId }) => serviceId === Bridger.Host.key ? grant : { serviceId, members: "all" })
+  const got: Array<Bridger.Host> = [], a = yield* host.install(service("a", A, []))
+  yield* host.install(Plugin.fromLayer({ id: "medic", requires: [Bridger.Host], provides: [], build: Layer.effectDiscard(Effect.map(Bridger.Host, (x) => { got.push(x) })) }))
+  yield* host.awaitIdle()
+  const narrow = the(got[0]), denied = <X, E>(call: () => Effect.Effect<X, E>) => Effect.map(Effect.exit(Effect.suspend(call)), failureOf)
+  const no = (member: string) => new CapabilityDenied({ serviceId: Bridger.Host.key, member, consumer: "plugin:medic@default" })
+  for (const handle of [narrow.plugin("a"), narrow.plugin(a)]) {
+    expect({ id: handle.id, realm: handle.realm }).toEqual(id("a"))
+    expect(yield* handle.state).toBe("active")
+    yield* handle.restart()
+    yield* narrow.requireActive([handle])
+    expect(yield* denied(() => handle.remove())).toEqual(no("plugin.remove"))
+    expect(yield* denied(() => handle.inspect)).toEqual(no("plugin.inspect"))
+  }
+  expect((yield* host.plugin("a").inspect).state).toBe("active")
+  expect((yield* narrow.audit.controls).wired).toMatchObject({ capabilityPolicy: true })
+  expect(yield* denied(() => narrow.audit.acknowledge({ context: { actor: ann, reason: "looked" } }))).toEqual(no("audit.acknowledge"))
+  expect(yield* denied(() => narrow.use(A, Effect.succeed))).toEqual(no("use"))
+  expect("realms" in narrow).toBe(false)
+}))
+
+it.effect("BEH-BR-275, 276: what is done with a plugin has an entry of its own in the log, and to ask for its handle has none", () => Effect.gen(function* () {
+  const entries: Array<CallEntry> = [], log = Effect.provideService(CallLog, { select: ({ serviceId }) => serviceId === Bridger.Host.key && "drop", record: (entry) => Effect.sync(() => { entries.push(entry) }) })
+  let members: Grant["members"] = "all"
+  const { host } = yield* guardedBy(({ serviceId }) => ({ serviceId, members: serviceId === Bridger.Host.key ? members : "all" })).pipe(log), got: Array<Bridger.Host> = []
+  const medic = (name: string) => Plugin.fromLayer({ id: name, requires: [Bridger.Host], provides: [], build: Layer.effectDiscard(Effect.map(Bridger.Host, (x) => { got.push(x) })) })
+  yield* host.install(service("a", A, []))
+  yield* host.install(medic("one"))
+  yield* host.awaitIdle()
+  members = ["plugin.restart"]
+  yield* host.install(medic("two"))
+  yield* host.awaitIdle()
+  const [one, two] = [the(got[0]), the(got[1])]
+  yield* one.plugin("a").restart()
+  yield* one.realms.open("tenant", { isolate: [] })
+  yield* two.plugin("a").restart()
+  yield* Effect.exit(Effect.suspend(() => two.plugin("a").remove()))
+  yield* settle
+  expect(entries.map(({ consumer, member, outcome }) => [consumer.kind === "plugin" && consumer.principal.id, member, outcome])).toEqual([["one", "plugin.restart", "success"], ["one", "realms.open", "success"], ["two", "plugin.restart", "success"], ["two", "plugin.remove", "denied"]])
+}))
+
+it.effect("BEH-BR-273, 275: a grant of a part that is not there is malformed", () => Effect.gen(function* () {
+  for (const name of ["plugin.restrat", "install.remove", "audit.controls.x", "plugin."]) {
+    const { host } = yield* guardedBy(({ serviceId }) => ({ serviceId, members: serviceId === Bridger.Host.key ? [name] : "all" }))
+    expect(yield* Effect.flip(host.use(Bridger.Host, Effect.succeed))).toMatchObject({ _tag: "ResolutionRefused", reason: "malformed grant" })
+  }
 }))
 
 // ---- BEH-BR-281
@@ -320,7 +370,7 @@ it.effect("BEH-BR-281: what somebody has can be narrowed and restored, for calls
 
 it.effect("BEH-BR-281: a call in progress keeps the grant it began with", () => Effect.gen(function* () {
   const { change, got, host } = yield* changing("all"), gate = yield* Deferred.make<string>()
-  yield* host.replace(stocked(stock(() => Deferred.await(gate))), { config: NextConfig.source })
+  yield* host.plugin("stock").replace(stocked(stock(() => Deferred.await(gate))), { config: NextConfig.source })
   yield* host.install(taker(got))
   yield* host.awaitIdle()
   const call = yield* fork(the(got[0]).get("x"))
@@ -350,7 +400,7 @@ it.effect("BEH-BR-281: it asks again about what matches and is still held, and n
   // It had no such member when it was handed over, and gets none now.
   expect(Object.keys(leased).sort()).toEqual(["adjust", "get", "has"])
   yield* Scope.close(scope, Exit.void)
-  yield* host.remove("taker")
+  yield* host.plugin("taker").remove()
   const events = yield* recorder(host)
   yield* change(["has", "nothing"])
   expect([who(), isDenied(the(got[1])), events.map(brief)]).toEqual([["other required"], true, ["resolution-refused other"]])

@@ -28,7 +28,7 @@ it.effect("BEH-BR-140, 249: an event of one realm wakes the dormant plugins that
     yield* (yield* Bridger.Events).on(Posted, ({ tenant }) => Effect.sync(() => { heard.push(`${where} hears ${tenant}`) }))
   })) }), { activation: [{ _tag: "OnEvent", eventId: "seams/posted" }] })
   const { host } = yield* installed([])
-  for (const tenant of ["acme", "globex"]) yield* (yield* host.defineRealm(tenant, { isolate: [] })).install(ear(tenant))
+  for (const tenant of ["acme", "globex"]) yield* (yield* host.realms.open(tenant, { isolate: [] })).install(ear(tenant))
   yield* host.install(ear("default"))
   yield* host.use(Bridger.Events, (events) => events.emit(Posted, { tenant: "acme" }))
   yield* host.awaitIdle({ everyRealm: true })
@@ -54,9 +54,9 @@ it.effect("BEH-BR-190, 246: a lazy plugin takes the next configuration like any 
   yield* host.install(sized, { config: { size: 1 } })
   yield* host.awaitIdle()
   const moved = (operation: string) => records.filter((r) => r.operation === operation && r.phase === "requested").map((r) => r.configFrom)
-  yield* host.replace(lazy(sized), { config: NextConfig.source })
+  yield* host.plugin("a").replace(lazy(sized), { config: NextConfig.source })
   expect(moved("replace")).toEqual([{ before: "caller", after: "unknown" }])
-  yield* host.replace(lazy(sized, { config: { schema: {} } }), { config: NextConfig.value({ size: 2 }) })
+  yield* host.plugin("a").replace(lazy(sized, { config: { schema: {} } }), { config: NextConfig.value({ size: 2 }) })
   expect(moved("replace").at(-1)).toEqual({ before: "unknown", after: "caller" })
   expect(yield* entry(host, "a")).toMatchObject({ state: "dormant" })
   yield* host.wake({ _tag: "OnService", serviceId: "test/A" })
@@ -66,10 +66,10 @@ it.effect("BEH-BR-190, 246: a lazy plugin takes the next configuration like any 
 
 it.effect("BEH-BR-074, 155: what a parked disable keeps closed, a later list that leaves it out removes", () => Effect.gen(function* () {
   const { host } = yield* closable(), until = yield* Deferred.make<void>(), b = { plugin: service("b", B, []) }
-  yield* host.reconcile([{ plugin: service("a", A, []) }, b])
+  yield* host.reconcile("default", [{ plugin: service("a", A, []) }, b], { onFailure: "report" })
   yield* host.awaitIdle()
   yield* holding(host, A, until)
-  const killing = yield* fork(errorOf(host.disable("a", { drain: "1 second", onDrainTimeout: "park" })))
+  const killing = yield* fork(errorOf(host.plugin("a").disable({ drain: "1 second", onDrainTimeout: "park" })))
   yield* pass("1 second")
   expect(yield* yield* Fiber.join(killing)).toMatchObject({ _tag: "DrainTimeout", ...id("a") })
   expect(yield* errorOf(host.use(A, Effect.succeed))).toMatchObject({ _tag: "ServiceUnavailable" })
@@ -77,7 +77,7 @@ it.effect("BEH-BR-074, 155: what a parked disable keeps closed, a later list tha
   yield* pass("1 second")
   // It stays closed until somebody goes on with it.
   expect(yield* entry(host, "a")).toMatchObject({ state: "stopping", parked: true })
-  yield* host.disable("a", { onDrainTimeout: "park" })
-  expect(yield* host.reconcile([b])).toMatchObject({ removed: [id("a")], rejected: [] })
+  yield* host.plugin("a").disable({ onDrainTimeout: "park" })
+  expect(yield* host.reconcile("default", [b], { onFailure: "report" })).toMatchObject({ removed: [id("a")], rejected: [] })
   expect(states(yield* host.snapshot)).toEqual({ b: "active" })
 }))

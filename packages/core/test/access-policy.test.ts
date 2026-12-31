@@ -43,7 +43,7 @@ describe("BEH-BR-264: what the policy is asked", () => {
       { kind: "contribute", registry: "menu", id: "own" }, { ...by, kind: "contribute", registry: "menu", id: "x" },
       { ...by, kind: "child", childId: "app/kid", childRealm: "default", definition: { version: "3", digest: "sha-3" } }
     ])
-    expect((yield* host.inspect("app")).contributions).toEqual([])
+    expect((yield* host.plugin("app").inspect).contributions).toEqual([])
   }))
 
   it.effect("what it denies does not happen, and is a defect of whoever tried", () => Effect.gen(function* () {
@@ -63,7 +63,7 @@ describe("BEH-BR-264: what the policy is asked", () => {
     answer = { deny: "not here" }
     expect(yield* denied(asSelf(events.emit(PING, "a")))).toEqual(new AccessDenied({ kind: "emit", subject: "t/ping", principal: "app", reason: "not here" }))
     yield* settle
-    expect([heard, (yield* registry.view).entries, states(yield* host.snapshot), (yield* host.inspect("app")).listeners]).toEqual([[], [], { app: "active" }, []])
+    expect([heard, (yield* registry.view).entries, states(yield* host.snapshot), (yield* host.plugin("app").inspect).listeners]).toEqual([[], [], { app: "active" }, []])
     expect(yield* next(told)).toMatchObject([{ type: "child-refused", childId: id("app/kid") }])
     // The reason is for the caller alone.
     expect(lines).toEqual([
@@ -78,11 +78,11 @@ describe("BEH-BR-264: what the policy is asked", () => {
     const { manifest: said, meta } = manifest("late", { activation: [{ _tag: "OnEvent", eventId: "t/ping" }] })
     yield* host.install(Plugin.lazy({ manifest: the(said), ...(meta?.digest !== undefined && { digest: meta.digest }), load: Effect.never }))
     yield* host.awaitIdle()
-    expect((yield* host.inspect("ear")).state).toBe("failed")
+    expect((yield* host.plugin("ear").inspect).state).toBe("failed")
     expect((yield* host.snapshot).plugins.find((x) => x.id === "ear")).toMatchObject({ failure: { phase: "build" } })
     expect(failureOf(yield* Effect.exit(Effect.flatMap(busOf(host), (events) => events.emit(PING, "a"))))).toMatchObject({ _tag: "AccessDenied" })
     yield* settle
-    expect((yield* host.inspect("late")).state).toBe("dormant")
+    expect((yield* host.plugin("late").inspect).state).toBe("dormant")
   }))
 
   it.effect("one that throws, or answers with something else, has denied", () => Effect.gen(function* () {
@@ -116,7 +116,7 @@ describe("BEH-BR-264: what the policy is asked", () => {
     })) })
     yield* host.awaitIdle()
     const held = yield* the(runtimes[0]).asSelf(Effect.context<never>())
-    yield* host.remove("app")
+    yield* host.plugin("app").remove()
     expect(yield* requests).toMatchObject([{ kind: "emit", principal: { id: "app" } }])
     for (const act of [events.emit(PING, "a"), Effect.scoped(events.on(PING, () => Effect.void)), Effect.scoped(registry.add("x", "v"))])
       expect(failureOf(yield* Effect.exit(Effect.provideContext(act, held)))).toMatchObject({ _tag: "PrincipalRetired" })
@@ -131,14 +131,14 @@ describe("BEH-BR-265: what can be seen of it", () => {
   it.effect("the controls say whether the host has one and what is mandatory; a contribution, whether its registry has", () => Effect.gen(function* () {
     const around = (key: Context.Key<unknown, string>) => Interception.mandatory({ key, wrap: (x) => x })
     const { made: { host }, registry } = yield* policed(allow, closable({ mandatoryInterceptions: [around(B), around(A), around(A)] })), bare = yield* ContributionRegistry.make<string>({ name: "bare" }), runtimes: Array<Plugin.RuntimeShape> = []
-    yield* host.defineRealm("r", { isolate: [], mandatoryInterceptions: [around(B)] })
-    yield* host.defineRealm("s", { isolate: [] })
-    const controls = yield* host.controls
+    yield* host.realms.open("r", { isolate: [], mandatoryInterceptions: [around(B)] })
+    yield* host.realms.open("s", { isolate: [] })
+    const controls = yield* host.audit.controls
     expect(controls).toMatchObject({ wired: { accessPolicy: true }, mandatory: [{ serviceIds: ["test/A", "test/B"], unprovided: ["test/A", "test/B"] }, { realm: "r", serviceIds: ["test/B"], unprovided: ["test/B"] }] })
     expect(yield* Schema.encodeEffect(HostControlsData)(controls)).toMatchObject({ mandatory: [{ serviceIds: ["test/A", "test/B"], unprovided: ["test/A", "test/B"] }, { realm: "r", serviceIds: ["test/B"], unprovided: ["test/B"] }] })
     yield* host.install({ ...open(runtimes), build: Layer.effectDiscard(Effect.andThen(registry.add("x", "v"), bare.add("y", "v"))) })
     yield* host.awaitIdle({ everyRealm: true })
-    expect((yield* host.inspect("app")).contributions).toEqual([{ registry: "menu", id: "x", policed: true }, { registry: "bare", id: "y", policed: false }])
+    expect((yield* host.plugin("app").inspect).contributions).toEqual([{ registry: "menu", id: "x", policed: true }, { registry: "bare", id: "y", policed: false }])
   }))
 })
 
@@ -175,7 +175,7 @@ describe("BEH-BR-269: `ask`, for the bus of a companion", () => {
     expect(lines).toEqual(["Warn Bridger: the access policy denies emit far", "Warn Bridger: the access policy denies emit far to plugin app"])
     // Without a policy.
     expect([yield* AccessPolicy.ask(publish), yield* asSelf(AccessPolicy.ask(publish))]).toEqual(["allow", "allow"])
-    yield* host.remove("app")
+    yield* host.plugin("app").remove()
     expect([yield* ask(publish, { principal: kept }), yield* AccessPolicy.ask(publish, { principal: kept })]).toEqual([{ deny: "principal-retired" }, { deny: "principal-retired" }])
     expect([(yield* requests).length, lines.length]).toEqual([3, 2])
     const copy: PluginPrincipal = { ...kept }
@@ -187,7 +187,7 @@ it.effect("BEH-BR-265: a mandatory interception of a service that nobody provide
   const { layer, lines } = logged(), around = (key: Context.Key<unknown, string>) => Interception.mandatory({ key, wrap: (x) => x })
   yield* Effect.gen(function* () {
     const { host } = yield* closable({ mandatoryInterceptions: [around(A), around(B)], limits: { stallWarning: "30 seconds" } })
-    const acme = yield* host.defineRealm("acme", { isolate: [A], mandatoryInterceptions: [around(A)] })
+    const acme = yield* host.realms.open("acme", { isolate: [A], mandatoryInterceptions: [around(A)] })
     // It need not run: what counts is that it is installed.
     yield* host.install(service("b", B, []), { disabled: true })
     yield* TestClock.adjust("31 seconds")
@@ -195,9 +195,9 @@ it.effect("BEH-BR-265: a mandatory interception of a service that nobody provide
     expect(lines.toSorted()).toEqual([text("of realm acme"), text("of the host")])
     // In one realm is enough for the host, but not for another realm.
     yield* host.install(service("a", A, []), { disabled: true })
-    expect((yield* host.controls).mandatory).toEqual([{ serviceIds: ["test/A", "test/B"], unprovided: [] }, { realm: "acme", serviceIds: ["test/A"], unprovided: ["test/A"] }])
+    expect((yield* host.audit.controls).mandatory).toEqual([{ serviceIds: ["test/A", "test/B"], unprovided: [] }, { realm: "acme", serviceIds: ["test/A"], unprovided: ["test/A"] }])
     yield* acme.install(service("a", A, []), { disabled: true })
-    expect((yield* host.controls).mandatory).toMatchObject([{ unprovided: [] }, { unprovided: [] }])
+    expect((yield* host.audit.controls).mandatory).toMatchObject([{ unprovided: [] }, { unprovided: [] }])
     yield* TestClock.adjust("60 seconds")
     expect(lines).toHaveLength(2)
   }).pipe(Effect.provide(layer))

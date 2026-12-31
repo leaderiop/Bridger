@@ -14,16 +14,16 @@ describe("BEH-BR-141: a rule of a plugin that is on its way back", () => {
     const { host } = yield* installed([]), check = host.use(Bridger.Events, (events) => events.check(May, 1))
     yield* host.install(rule(0))
     yield* host.requireActive(["rule"])
-    for (const change of [host.restart("rule"), host.replace(rule(1))]) {
+    for (const change of [host.plugin("rule").restart(), host.plugin("rule").replace(rule(1))]) {
       yield* fork(change)
       yield* settle
       const asked = yield* fork(Effect.flip(check))
       yield* pass("1 second")
       expect(yield* joined(asked)).toBe("no")
     }
-    yield* host.disable("rule")
+    yield* host.plugin("rule").disable()
     yield* check
-    yield* host.remove("rule")
+    yield* host.plugin("rule").remove()
     yield* check
   }))
 })
@@ -35,18 +35,18 @@ describe("BEH-BR-081: waitFor", () => {
     const call = yield* fork(errorOf(host.use(A, Effect.succeed, { waitFor: "5 seconds" })))
     yield* pass("1 second")
     expect(yield* joined(call)).toMatchObject({ provider: { state: "failed" }, message: containing("no route") })
-    const acme = yield* host.defineRealm("acme", { isolate: [A] })
+    const acme = yield* host.realms.open("acme", { isolate: [A] })
     expect(yield* errorOf(acme.use(A, Effect.succeed))).toMatchObject({ message: "test/A is not available in realm acme: nobody provides it" })
     const late = yield* fork(errorOf(acme.use(A, Effect.succeed, { waitFor: "5 seconds" })))
     yield* settle
-    yield* host.retireRealm("acme")
+    yield* Effect.flatMap(host.realms.get("acme"), (it) => it.retire())
     expect(yield* joined(late)).toMatchObject({ _tag: "UnknownRealm" })
   }))
 })
 
 it.effect("BEH-BR-145: a shared service learns for which realm it is called", () => Effect.gen(function* () {
   class Where extends Context.Service<Where, { readonly am: Effect.Effect<string> }>()("test/Where") {}
-  const { host } = yield* installed([Plugin.define({ id: "where", provides: { where: Where } }, () => Effect.succeed({ where: { am: CurrentRealm.get } }))]), acme = yield* host.defineRealm("acme", { isolate: [] })
+  const { host } = yield* installed([Plugin.define({ id: "where", provides: { where: Where } }, () => Effect.succeed({ where: { am: CurrentRealm.get } }))]), acme = yield* host.realms.open("acme", { isolate: [] })
   expect([yield* host.use(Where, ({ am }) => am), yield* acme.use(Where, ({ am }) => am)]).toEqual(["default", "acme"])
 }))
 
@@ -60,8 +60,8 @@ it("BEH-BR-151: an interception adds no member, as that would change nothing", (
 it.effect("BEH-BR-163: two registries of one name in one realm are a mistake", () => Effect.gen(function* () {
   const maker = (id: string) => Plugin.define({ id }, () => Effect.asVoid(ContributionRegistry.make<string>({ name: "same" }))), { host } = yield* installed([maker("one"), maker("two")])
   expect(states(yield* host.snapshot)).toEqual({ one: "active", two: "failed" })
-  yield* host.remove("one")
-  yield* host.retry("two")
+  yield* host.plugin("one").remove()
+  yield* host.plugin("two").retry()
   yield* host.requireActive(["two"])
 }))
 
@@ -76,10 +76,10 @@ describe("BEH-BR-168, 239: an extension", () => {
     more.add("fee", members.includes("charge") ? { charge: (go, x) => Effect.map(go(x), (y) => `${y}+fee`) } : { refund: (go, x) => Effect.map(go(x), (y) => `${y}+fee`) }, { extends: old })))
   it.effect("whose member the owner changes keeps the owner from being replaced, and nothing stops", () => Effect.gen(function* () {
     const { host } = yield* installed([owner(old), fee(["charge"])])
-    expect(yield* errorOf(host.replace(owner(next)))).toMatchObject({ _tag: "IncompatibleContract", mismatchedMethods: ["charge"] })
+    expect(yield* errorOf(host.plugin("pay").replace(owner(next)))).toMatchObject({ _tag: "IncompatibleContract", mismatchedMethods: ["charge"] })
     expect(states(yield* host.snapshot)).toEqual({ pay: "active", fee: "active" })
-    yield* host.replace(fee(["refund"]))
-    yield* host.replace(owner(next))
+    yield* host.plugin("fee").replace(fee(["refund"]))
+    yield* host.plugin("pay").replace(owner(next))
     yield* host.requireActive(["pay", "fee"])
     expect(yield* host.use(next, (x) => x.refund(1))).toBe("-1+fee")
   }))

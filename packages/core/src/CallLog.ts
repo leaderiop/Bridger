@@ -73,7 +73,7 @@ export interface CallLogShape {
   /** Called for one entry after the other. */
   readonly record: (entry: CallEntry) => Effect.Effect<void>
   /**
-   * What becomes of a call whose entry cannot be recorded. "drop", the default: the call goes on and the entry is lost, which `Host.controls` counts.
+   * What becomes of a call whose entry cannot be recorded. "drop", the default: the call goes on and the entry is lost, which `Host.audit.controls` counts.
    * "refuse": a call does not begin when the queue is full, and does not give its result until `record` has taken the entry; else it dies with
    * `CallLogUnavailable`. What the call did is then done all the same. A method that returns no effect cannot wait: it is only refused at the start.
    */
@@ -89,7 +89,7 @@ export interface CallLogShape {
  */
 export class CallLog extends Context.Service<CallLog, CallLogShape>()("@bridger/core/CallLog") {}
 
-/** In a call of a service a defect, and of `Host.offerCallEntry` an error: the log could not take the entry, and was to refuse then. */
+/** In a call of a service a defect, and of `Host.audit.offerCallEntry` an error: the log could not take the entry, and was to refuse then. */
 export class CallLogUnavailable extends Schema.TaggedError<CallLogUnavailable>()("CallLogUnavailable", {
   serviceId: Schema.String, member: Schema.optionalKey(Schema.String), why: Schema.Literals(["queue-full", "record-failed", "record-timeout", "host-closing"])
 }) {

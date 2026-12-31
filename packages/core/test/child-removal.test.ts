@@ -1,7 +1,7 @@
 // How a child comes and goes (BEH-BR-121), without a host: the plugins are plain data, and nothing is built.
 import { expect } from "@effect/vitest"
 import { Deferred, Effect, Exit, Fiber, identity, Scope } from "effect"
-import type { PluginHandle } from "../src/index.js"
+import type { PluginHandle, PluginId } from "../src/index.js"
 import { CurrentOrigin } from "../src/Attribution.js"
 import { makeChildren } from "../src/Children.js"
 import { leasing } from "../src/Lease.js"
@@ -25,14 +25,14 @@ const made = Effect.gen(function* () {
     configurations: { fits: () => Effect.void },
     // It is up at once, and no build has a place to lend.
     builds: { firstStatus: () => world().add("kid", B).status, lend: () => identity, leave: () => identity },
-    handleOf: (r): PluginHandle => ({ ...nameOf(r), state: Effect.succeed("active"), requireActive: () => Effect.void, remove: () => Effect.void, reconfigure: () => Effect.void, restart: () => Effect.void, disable: () => Effect.void, enable: () => Effect.void, retry: () => Effect.void, abort: () => Effect.void, retryCleanup: () => Effect.void, inspect: Effect.die("not asked") })
+    handleOf: (r): PluginHandle => ({ ...nameOf(r), state: Effect.succeed("active"), requireActive: () => Effect.void, remove: () => Effect.void, replace: () => Effect.die("not asked"), reconfigure: () => Effect.void, restart: () => Effect.void, disable: () => Effect.void, enable: () => Effect.void, retry: () => Effect.void, abort: () => Effect.void, retryCleanup: () => Effect.void, inspect: Effect.die("not asked") })
   })
   const parent = add("app", A), scope = yield* Scope.make(), mounted = Scope.provide(mount({ registration: parent, running: the(runOf(parent)) }, origin)(service("kid", B, [])), scope)
   /** Without the news of the mount in the log. */
   const install = Effect.tap(mounted, () => Effect.andThen(settle, Effect.sync(() => { log.length = 0 })))
   /** Mounts what no realm would take, in one that there is not. */
   const wrong = Scope.provide(mount({ registration: parent, running: the(runOf(parent)) }, origin)(service("", B, []), { realm: "nowhere" }), scope)
-  return { causes, install, wrong, kidOf: (plugin: PluginHandle) => the(plugins.get(keyOf(plugin))), log, parent, registry, revisions, scope, stops }
+  return { causes, install, wrong, kidOf: (plugin: PluginId) => the(plugins.get(keyOf(plugin))), log, parent, registry, revisions, scope, stops }
 })
 
 it.effect("BEH-BR-121: an unmount that finds its parent stopping waits, and begins again once that stop is taken back", () => Effect.gen(function* () {

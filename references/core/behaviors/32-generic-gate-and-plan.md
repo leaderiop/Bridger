@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-BEH-32                                               |
-> | Revision       | 0.26                                                         |
+> | Revision       | 0.27                                                         |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.26 (2026-12-30): BEH-BR-322: `awaitSettled` is gone (CCR-BR-161)<br>0.25 (2026-12-30): BEH-BR-322: the failure is told once what ran before runs again (CCR-BR-159)<br>0.24 (2026-12-30): `ReplaceError` is gone (CCR-BR-158)<br>0.23 (2026-12-30): `DefinitionError` in place of `InstallError` (CCR-BR-154)<br>0.22 (2026-12-30): decisions with `Proposals.decide` in place of hook points (CCR-BR-148)<br>0.21 (2026-12-30): BEH-BR-322: what had failed before counts (CCR-BR-139)<br>0.20 (2026-12-29): `interceptions`, `mandatoryInterceptions`, `interceptionCatalog`, `mandatoryInterceptionIds` (CCR-BR-136)<br>0.19 (2026-12-29): BEH-BR-322: a listed plugin that comes to wait for good did not start (CCR-BR-128)<br>0.18 (2026-12-29): BEH-BR-322 to 326 are implemented: `atomic` waits for the listed plugins and undoes when one does not start, and `settle` is dropped; one undo action per change; the errors carry tagged reasons (CCR-BR-122)<br>0.17 (2026-12-29): BEH-BR-317 to 319, 323 and 326: a plan is of one realm (CCR-BR-112); `drain` and `onDrainTimeout` in place of `pruneDrain` and `pruneForce`, and a forward action out of time is undone unless it was to park (CCR-BR-109, CCR-BR-110)<br>0.16 (2026-12-29): BEH-BR-315: maps to and from `GateRefused` (CCR-BR-081)<br>0.15 (2026-12-29): BEH-BR-317: the paths of a `replace` with `config` (CCR-BR-076)<br>0.14 (2026-12-28): Source: the diff exists, without `plan`, `expect` and `atomic` (CCR-BR-069)<br>0.13 (2026-11-22): BEH-BR-327 each plan entry and gate request carries its reversibility; BEH-BR-328 an atomic apply runs what it cannot take back last (improvement report 06, R4)<br>0.12 (2026-11-21): BEH-BR-322 `settle` (improvement report 01, R4)<br>0.11 (2026-11-11): BEH-BR-318 `ReconcilePlan.cold`, the option the plan was computed with; BEH-BR-319 `expect` compares it, a mismatch carrying no `id` or `realm`; REQ-BR-083 row (C8) (SPEC-AUDIT-07) (CCR-BR-039)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-32) |
+> | Change History | 0.27 (2026-12-31): BEH-BR-322: `atomic` is `onFailure: "undo"`, with a `timeout` (CCR-BR-167)<br>0.26 (2026-12-30): BEH-BR-322: `awaitSettled` is gone (CCR-BR-161)<br>0.25 (2026-12-30): BEH-BR-322: the failure is told once what ran before runs again (CCR-BR-159)<br>0.24 (2026-12-30): `ReplaceError` is gone (CCR-BR-158)<br>0.23 (2026-12-30): `DefinitionError` in place of `InstallError` (CCR-BR-154)<br>0.22 (2026-12-30): decisions with `Proposals.decide` in place of hook points (CCR-BR-148)<br>0.21 (2026-12-30): BEH-BR-322: what had failed before counts (CCR-BR-139)<br>0.20 (2026-12-29): `interceptions`, `mandatoryInterceptions`, `interceptionCatalog`, `mandatoryInterceptionIds` (CCR-BR-136)<br>0.19 (2026-12-29): BEH-BR-322: a listed plugin that comes to wait for good did not start (CCR-BR-128)<br>0.18 (2026-12-29): BEH-BR-322 to 326 are implemented: `atomic` waits for the listed plugins and undoes when one does not start, and `settle` is dropped; one undo action per change; the errors carry tagged reasons (CCR-BR-122)<br>0.17 (2026-12-29): BEH-BR-317 to 319, 323 and 326: a plan is of one realm (CCR-BR-112); `drain` and `onDrainTimeout` in place of `pruneDrain` and `pruneForce`, and a forward action out of time is undone unless it was to park (CCR-BR-109, CCR-BR-110)<br>0.16 (2026-12-29): BEH-BR-315: maps to and from `GateRefused` (CCR-BR-081)<br>0.15 (2026-12-29): BEH-BR-317: the paths of a `replace` with `config` (CCR-BR-076)<br>0.14 (2026-12-28): Source: the diff exists, without `plan`, `expect` and `atomic` (CCR-BR-069)<br>0.13 (2026-11-22): BEH-BR-327 each plan entry and gate request carries its reversibility; BEH-BR-328 an atomic apply runs what it cannot take back last (improvement report 06, R4)<br>0.12 (2026-11-21): BEH-BR-322 `settle` (improvement report 01, R4)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-32) |
 
 ---
 
@@ -29,7 +29,7 @@ detected and re-planned; and adds `Host.plan`, a dry run of `reconcile` that
 returns the diff with no effect, so that an agent can propose a plugin set,
 show what would change and ask for approval before anything happens. It has
 no SPEC.md source section. Of it, `packages/core/src/Reconcile.ts` has the
-diff and the option `atomic` (BEH-BR-322 to 326), without the handoff;
+diff and the option `onFailure: "undo"` (BEH-BR-322 to 326), without the handoff;
 `Host.plan`, `expect`, `Gate<Req>` and the reversibility of entries are
 planned ([ADR-BR-047](../decisions/047-generic-gate-and-plan.md),
 building on [ADR-BR-032](../decisions/032-operation-gate.md) and
@@ -302,7 +302,7 @@ interface Host {                 // also on a RealmHandle, whose union adds Unkn
 REQUIREMENT: A plan is, like the list it is made from, of one realm:
              `Host.plan` plans `Host.reconcile`, for the realm "default", and
              `plan` of a `RealmHandle` its `reconcile` (18, BEH-BR-153;
-             CCR-BR-112). `plan` MUST compute the diff `reconcile(desired, options)`
+             CCR-BR-112). `plan` MUST compute the diff `reconcile(list, desired, options)`
              would compute against the host state at one revision — entry
              validation, ownership, the keyed diff, the action order of one
              entry, pruning and the cycle check of the change phase
@@ -337,10 +337,10 @@ REQUIREMENT: When a `RefusalList` is wired, `plan` — and `reconcile` at
              would submit, and MUST list an entry with a refused action in
              `rejected` with `{ _tag: "OperationRejected", message:
              "refused-digest: <reason>" }` instead of in `entries`. Without
-             `atomic`, `reconcile` MUST still issue that entry's actions in
+             `onFailure: "undo"`, `reconcile` MUST still issue that entry's actions in
              order, so that step 4b refuses the refused one and writes its
              `rejected` record (BEH-BR-267) and the entry receives no
-             further action (BEH-BR-157); with `atomic`, it is a
+             further action (BEH-BR-157); with `onFailure: "undo"`, it is a
              validation-stage rejection
              (BEH-BR-322). The plan's `rejected` set, compared by `expect`
              (BEH-BR-319), therefore goes stale when the list changes
@@ -462,7 +462,7 @@ REQUIREMENT: For an `install` or `replace` entry whose incoming definition
 REQUIREMENT: `policy` MUST be present on every entry whose actions begin
              with `install`, carrying the entry's catalog ids in order and
              its `allowChildren`; it MUST NOT carry an interception value.
-             When the plan is computed with `atomic: true`, `undo` MUST be
+             When the plan is computed with `onFailure: "undo"`, `undo` MUST be
              present on every entry with actions and MUST list the undo
              actions BEH-BR-323 would issue if all the entry's actions
              completed, in the order they would be issued; it MUST be absent
@@ -534,7 +534,7 @@ REQUIREMENT: With `expect`, `reconcile` MUST compare, at step 4 of BEH-BR-188
              the same actions in the same order, each entry's
              `configChange.paths`, `policy`, `incoming` (version and digest,
              each compared present or absent) and `consentDiff` equal, the
-             same `atomic`, the same `cold` (an absent option being
+             same `onFailure: "undo"`, the same `cold` (an absent option being
              `false`; 34 — State Handoff, BEH-BR-353, CCR-BR-039), the
              same `unchanged` and
              validation `rejected` sets, and each entry's `expected` equal
@@ -547,7 +547,7 @@ REQUIREMENT: With `expect`, `reconcile` MUST compare, at step 4 of BEH-BR-188
              `expected` — MUST carry that
              entry's `id` and `realm`. A mismatch not about one entry
              (`hostId`, `realm`, `scope`, `prune`, `drain`,
-             `onDrainTimeout`, `atomic`, `cold`) MUST carry no `id`
+             `onDrainTimeout`, `onFailure: "undo"`, `cold`) MUST carry no `id`
              and no `realm`, and a `reason` naming the field (CCR-BR-028).
 ```
 
@@ -607,7 +607,7 @@ an approver approved a set of changes, and applying the part that still fits
 is a different set nobody approved. (2) Entry-level outcomes after the check
 — a gate refusal, an operational failure — remain per entry as today; the
 plan describes what would be *attempted*, and the report says what happened.
-With `atomic: true` an entry-level failure instead stops the apply and undoes
+With `onFailure: "undo"` an entry-level failure instead stops the apply and undoes
 it (BEH-BR-322), so that the set is applied as approved or, failing that,
 returned to where it was — or reported exactly as left (BEH-BR-324).
 
@@ -619,11 +619,11 @@ returned to where it was — or reported exactly as left (BEH-BR-324).
 
 ```ts
 // illustrative — not type-checked: an agent proposes a plugin set
-const proposal = yield* host.plan(desired, { scope: "agent-tools" })
+const proposal = yield* host.plan("agent-tools", desired)
 yield* approvals.request({ plan: proposal, requestedBy: agentActor })    // consumer / companion store
 // ... later, after a person approves ...
-yield* host.reconcile(desired, {
-  scope: "agent-tools", expect: proposal,
+yield* host.reconcile("agent-tools", desired, {
+  expect: proposal,
   context: { actor: approver, reason: "approved change #42", correlationId: approvalId }
 })
 // Each entry action is gated; the consumer's gate answers from the recorded approval.
@@ -727,10 +727,10 @@ refusal.
 
 ```ts
 // illustrative — not type-checked: switch a terminal's bundle at a safe point, as approved
-const plan = yield* host.plan(bundle, { scope: "terminal", atomic: true })
+const plan = yield* host.plan("terminal", bundle, { onFailure: "undo" })
 // ... approval outside core ...
-yield* host.reconcile(bundle, {
-  scope: "terminal", expect: plan, atomic: true,
+yield* host.reconcile("terminal", bundle, {
+  expect: plan, onFailure: "undo",
   context: { actor: operator, reason: "end-of-day bundle switch", correlationId: approvalId }
 }).pipe(
   Effect.catchTag("ApplyRolledBack", (e) => report.rolledBack(e)),   // the previous set is registered again
@@ -739,10 +739,12 @@ yield* host.reconcile(bundle, {
 ```
 
 ```
-REQUIREMENT: With `atomic: true`, after its last forward action
+REQUIREMENT: With `onFailure: "undo"`, after its last forward action
              `reconcile` MUST wait until no listed plugin, and no member of
              one, changes by itself any more (05 — Activation, as
-             `awaitIdle` with `plugins` does). One that is then `failed`, `waiting`,
+             `awaitIdle` with `plugins` does), or `timeout` has passed: one
+             that is still on its way then counts as one that did not start,
+             with `timedOut` (CCR-BR-167). One that is then `failed`, `waiting`,
              `disabled` by the refusal list, or whose stop is parked, MUST count as a forward action that did not
              complete: the undo of this behaviour applies, it is in `failed`
              with `ActivationFailed` when it is `failed` and with
@@ -755,7 +757,7 @@ REQUIREMENT: With `atomic: true`, after its last forward action
 
 ```
 REQUIREMENT: Called by code that holds a plugin, or from a build or a
-             finalizer of one, `reconcile` with `atomic: true` MUST fail with
+             finalizer of one, `reconcile` with `onFailure: "undo"` MUST fail with
              `WouldDeadlock`, change nothing and write no record. The type
              of `reconcile` MUST name `ApplyRolledBack`, `PartialApply` and
              `WouldDeadlock` only for a call that can have the option
@@ -763,13 +765,13 @@ REQUIREMENT: Called by code that holds a plugin, or from a build or a
 ```
 
 ```
-REQUIREMENT: `ReconcileOptions.atomic` MUST default to false. Without it,
+REQUIREMENT: `ReconcileOptions.onFailure` MUST default to "fail". Without "undo",
              `reconcile` MUST behave exactly as 18 — Reconciliation and
              Confluence and BEH-BR-319 specify.
 ```
 
 ```
-REQUIREMENT: With `atomic: true`, `reconcile` MUST issue its forward actions
+REQUIREMENT: With `onFailure: "undo"`, `reconcile` MUST issue its forward actions
              in the order of BEH-BR-156 and MUST stop at the first forward
              action that does not complete — rejected at validation of that
              action, at configuration fingerprinting, by the `RefusalList`
@@ -783,7 +785,7 @@ REQUIREMENT: With `atomic: true`, `reconcile` MUST issue its forward actions
 ```
 
 ```
-REQUIREMENT: With `atomic: true`, a diff that holds a validation-stage
+REQUIREMENT: With `onFailure: "undo"`, a diff that holds a validation-stage
              rejection (the plan's `rejected`, BEH-BR-318, `PolicyMismatch`,
              a `DependencyCycle` found by the diff (18, BEH-BR-156) and a
              `RefusalList` refusal included) MUST apply nothing. The
@@ -793,7 +795,7 @@ REQUIREMENT: With `atomic: true`, a diff that holds a validation-stage
 ```
 
 ```
-REQUIREMENT: What `atomic` covers MUST be the host's plugin set as far as
+REQUIREMENT: What `onFailure: "undo"` covers MUST be the host's plugin set as far as
              the diff addresses it: for each (id, realm) the call acts on,
              whether it is registered, its definition, its override, its
              `disabled` flag, its reconcile ownership, its mandatory
@@ -813,7 +815,7 @@ REQUIREMENT: Core documentation MUST state that an atomic apply is not a
 A bundle switch on a terminal is approved as one change. Before this
 option, `reconcile` applied what it could and reported the rest, so a gate
 refusal on the fifth of eight entries left four new plugins beside four old
-ones — a set nobody approved, running until someone noticed. `atomic` makes
+ones — a set nobody approved, running until someone noticed. `onFailure: "undo"` makes
 the outcome binary at the level of the plugin set: either every entry
 completed, or the call issues, under the same call, the ordinary operations
 that put back what it changed.
@@ -824,7 +826,7 @@ host cannot take it back and does not pretend to
 ([19 — Contribution Registry](./19-contribution-registry.md), BEH-BR-161).
 (2) A plugin that does not start triggers the undo (CCR-BR-122). Earlier
 revisions left that to a second option, `settle`, which meant nothing without
-`atomic`; without it, a list that moved a service to a provider of another id
+`onFailure: "undo"`; without it, a list that moved a service to a provider of another id
 removed the old provider, reported success and left every dependent waiting
 when the new one did not start. That is the very case for which a caller asks
 for all or nothing. The objection was that `reconcile` does not wait for
@@ -840,7 +842,7 @@ action, which stops the apply like any refused forward action (R1-12). (4) A
 listed plugin that had failed before the call counts, though the list has not
 caused that (CCR-BR-139). It used to be passed over, and then success did not
 mean that the list runs. Who wants the rest applied leaves the plugin out,
-disables it, or does without `atomic`.
+disables it, or does without `onFailure: "undo"`.
 
 ```
 REQUIREMENT: `ApplyRolledBack` and `PartialApply` MUST be told once no plugin that was active
@@ -988,7 +990,7 @@ class PartialApply extends Schema.TaggedError<PartialApply>()("PartialApply", {
 ```
 
 ```
-REQUIREMENT: With `atomic: true`, when every forward action completed,
+REQUIREMENT: With `onFailure: "undo"`, when every forward action completed,
              `reconcile` MUST return its `ReconcileReport` as without the
              option, with `rejected` empty. When a forward action did not
              complete and every undo action completed, the call MUST fail
@@ -1307,7 +1309,7 @@ scenario once code exists; none has run.
 | REQ-BR-081 | `Gate.run` calls `decide` once with only "gate"-flow annotations, maps defects, timeouts and malformed drafts to `Refuse`, returns the draft and its `draftId` unchanged, and ends without a decision on caller interruption; `Gate.all` consults in order, the first refusal wins, a deferral yields to a later refusal; `Draft.check` reports every mismatch and nothing else | BEH-BR-313, BEH-BR-314, BEH-BR-316, BEH-BR-321 |
 | REQ-BR-082 | `OperationGate.fromGate`: `Defer` reaches the host as `OperationRejected` with the defer reason and one `rejected` record; with and without the adapter, every host scenario of 25 — Operation Gate produces identical records | BEH-BR-315 |
 | REQ-BR-083 | `Host.plan` equals the diff `reconcile` then applies, including the decoded `configChange.paths` of a `reconfigure` entry, writes no record, consults no gate or fingerprinter, emits no event and carries no value; `reconcile` with `expect` fails `PlanStale` with no record when stale at the call (including a changed incoming version, digest or consent diff), with a parent `failed` record when stale at the intent, with host-level mismatches carrying no `id` or `realm`, compares `realm`, `scope`, `prune`, `drain`, `onDrainTimeout` and `cold` (an absent option as its default), and otherwise gates every entry | BEH-BR-317, BEH-BR-318, BEH-BR-319, BEH-BR-320 |
-| REQ-BR-099 | With `atomic: true`: actions in dependency order; the first refused or failed forward action stops the apply; completed actions are undone in reverse with the opposite operations, each attributed to the call, gated with `undo: true` and recorded with `undoes`; the call fails `ApplyRolledBack`; a validation-stage rejection applies nothing; a listed plugin that does not start begins the undo, and one that had failed before does not; the plan lists `undo` and `atomic`, and `expect` compares `atomic`; a multi-action entry is undone in full, each check against what the action undone had left; an undone `replace` gets its previous override back; undo removals use the call's `drain` and `onDrainTimeout` whatever `prune` is, and a forward action undone at its limit parks nothing; a refused digest in the diff applies nothing and one refused at step 4b stops the apply | BEH-BR-317, BEH-BR-318, BEH-BR-319, BEH-BR-322, BEH-BR-323, BEH-BR-324, BEH-BR-325, BEH-BR-326 |
+| REQ-BR-099 | With `onFailure: "undo"`: actions in dependency order; the first refused or failed forward action stops the apply; completed actions are undone in reverse with the opposite operations, each attributed to the call, gated with `undo: true` and recorded with `undoes`; the call fails `ApplyRolledBack`; a validation-stage rejection applies nothing; a listed plugin that does not start begins the undo, and one that had failed before does not; the plan lists `undo` and `onFailure: "undo"`, and `expect` compares `onFailure: "undo"`; a multi-action entry is undone in full, each check against what the action undone had left; an undone `replace` gets its previous override back; undo removals use the call's `drain` and `onDrainTimeout` whatever `prune` is, and a forward action undone at its limit parks nothing; a refused digest in the diff applies nothing and one refused at step 4b stops the apply | BEH-BR-317, BEH-BR-318, BEH-BR-319, BEH-BR-322, BEH-BR-323, BEH-BR-324, BEH-BR-325, BEH-BR-326 |
 | REQ-BR-100 | An undo refused by the gate, failing, or skipped by `ChangedSinceApply` yields `PartialApply` with every action left applied and a `reconcile-partial` event; a forward stop left parked (`onDrainTimeout: "park"`) yields `PartialApply`; a latch set mid-apply and shutdown each yield `PartialApply` with no further action once a forward action has completed, and `ApplyRolledBack` (`failed` naming the next forward action) before; caller interruption after the intent still completes the undo and the parent record; an undo `replace` hands off state as any replace; the next reconcile waits for the undo | BEH-BR-323, BEH-BR-324, BEH-BR-326, BEH-BR-353 |
 
 ---

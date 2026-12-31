@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-AG-BEH-04                                            |
-> | Revision       | 0.11                                                         |
+> | Revision       | 0.12                                                         |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.11 (2026-12-29): The `DesiredPlugin` of a plugin has no `id` of its own (CCR-AG-013)<br>0.10 (2026-11-11): BEH-AG-025: the caller's scope is the loop's scope for the spawn call, closed once the outcome settles or the turn ends, so the realm is removed when the subagent ends (PL2); when the realm's teardown stops before removing the subagent's loop, `spawnSubagent` ends the subagent's task with `TaskRegistry.stop`, `failed` "LoopStopped" by `Actor.system` (A2) (SPEC-AUDIT-09) (CCR-AG-012)<br>0.9 (2026-11-11): BEH-AG-025: `spawnSubagent` follows the subagent's task and settles its result from it — `done` → `Done`, `failed` → `SubagentFailed` "failed" with the task's `error`, `cancelled` → "cancelled" — and a subagent entering `needs-input` fails it "needs-input" through `TaskRegistry.settle` and is cancelled (A3); `request.parent.onDeferred`, which `settleDeferred` calls under the subagent's registration lock as the parent's first-to-settle compare-and-set, the result settling `Deferred` only when it answers true (A4); the scope close ends the subagent with the parent's real end from `request.parent.ending`: no cancel when the parent's loop stopped (the realm's removal ends it "LoopStopped" by `Actor.system`), the parent cancel's resolved actor otherwise, `parent.context` when no cancel ended the parent (A5); `request.parent.loop` and the annotation `Agent.SpawnedBy`, passed as `spawn.spawnedBy`, so that the host tools put the parent loop on a subagent's call path (A1); BEH-AG-030: the parent records the result as its spawn call's outcome (A2) (SPEC-AUDIT-08) (CCR-AG-011)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-ag-beh-04) |
+> | Change History | 0.12 (2026-12-31): core `RealmMismatch` (CCR-AG-015)<br>0.11 (2026-12-29): The `DesiredPlugin` of a plugin has no `id` of its own (CCR-AG-013)<br>0.10 (2026-11-11): BEH-AG-025: the caller's scope is the loop's scope for the spawn call, closed once the outcome settles or the turn ends, so the realm is removed when the subagent ends (PL2); when the realm's teardown stops before removing the subagent's loop, `spawnSubagent` ends the subagent's task with `TaskRegistry.stop`, `failed` "LoopStopped" by `Actor.system` (A2) (SPEC-AUDIT-09) (CCR-AG-012)<br>0.9 (2026-11-11): BEH-AG-025: `spawnSubagent` follows the subagent's task and settles its result from it — `done` → `Done`, `failed` → `SubagentFailed` "failed" with the task's `error`, `cancelled` → "cancelled" — and a subagent entering `needs-input` fails it "needs-input" through `TaskRegistry.settle` and is cancelled (A3); `request.parent.onDeferred`, which `settleDeferred` calls under the subagent's registration lock as the parent's first-to-settle compare-and-set, the result settling `Deferred` only when it answers true (A4); the scope close ends the subagent with the parent's real end from `request.parent.ending`: no cancel when the parent's loop stopped (the realm's removal ends it "LoopStopped" by `Actor.system`), the parent cancel's resolved actor otherwise, `parent.context` when no cancel ended the parent (A5); `request.parent.loop` and the annotation `Agent.SpawnedBy`, passed as `spawn.spawnedBy`, so that the host tools put the parent loop on a subagent's call path (A1); BEH-AG-030: the parent records the result as its spawn call's outcome (A2) (SPEC-AUDIT-08) (CCR-AG-011)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-ag-beh-04) |
 
 ---
 
@@ -89,7 +89,7 @@ class SubagentParentUnattributed extends Schema.TaggedError<SubagentParentUnattr
 
 type SubagentError =
   | SubagentToolNotInParent | SubagentParentUnattributed
-  | InvalidRealm | DuplicateRealm | FamilyMemberUnavailable          // core Realm.ephemeral (BEH-BR-336)
+  | InvalidRealm | RealmMismatch | FamilyMemberUnavailable          // core Realm.ephemeral (BEH-BR-336)
   | Unattributed | ReasonRequired | AuditUnavailable | OperationRejected | HostClosed
   | ServiceUnavailable | KeyMismatch | UnknownRealm | LeaseRevoked | LeaseTimeout   // core EphemeralRealm.use (BEH-BR-336)
   | ResolutionRefused | AgentStartError                               // the subagent loop's start (01, BEH-AG-003)

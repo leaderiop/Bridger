@@ -29,7 +29,7 @@ it.effect("BEH-BR-094, 096: a plugin that breaks is hidden, stops after its depe
   yield* settle
   expect(yield* host.snapshot).toMatchObject({ availableServiceIds: ["@bridger/core/Events", "@bridger/core/Host"], plugins: [
     { id: "a", state: "stopping", reason: "runtime-failure", next: "failed", parked: false }, { id: "b", state: "stopping", reason: "dependency-loss", next: "waiting" }] })
-  expect(yield* host.inspect("a")).toMatchObject({ parked: false, background: [{ name: "loop", policy: "fail-plugin", restarts: 0, running: false }] })
+  expect(yield* host.plugin("a").inspect).toMatchObject({ parked: false, background: [{ name: "loop", policy: "fail-plugin", restarts: 0, running: false }] })
   yield* Deferred.succeed(gate, undefined)
   yield* host.awaitIdle()
   const failure = { phase: "runtime", code: "RuntimeFailed", message: "background loop: socket closed" }
@@ -70,10 +70,10 @@ it.effect("BEH-BR-073, 096: a call that meets the failing stop waits for it and 
     yield* settle
     yield* Deferred.fail(breaks, "lost")
     yield* settle
-    const calling = yield* Effect.forkChild(host[call]("a"))
+    const calling = yield* Effect.forkChild(host.plugin("a")[call]())
     yield* settle
-    expect([call, calling.pollUnsafe(), yield* host.inspect("a")]).toMatchObject([call, undefined, { state: "stopping" }])
-    expect(yield* host.inspect("a")).not.toHaveProperty("pending")
+    expect([call, calling.pollUnsafe(), yield* host.plugin("a").inspect]).toMatchObject([call, undefined, { state: "stopping" }])
+    expect(yield* host.plugin("a").inspect).not.toHaveProperty("pending")
     yield* Deferred.succeed(gate, undefined)
     yield* Fiber.join(calling)
     // `breaks` has failed for good, so what starts again breaks again.
@@ -119,7 +119,7 @@ it.effect("BEH-BR-094: the failure takes up a parked stop of a dependent and end
   const { host } = yield* installed([a, service("b", B, [A])], { timeouts: { drain: "5 seconds" } })
   yield* holding(host, B, yield* Deferred.make<void>())
   yield* settle
-  const disabling = yield* Effect.forkChild(Effect.flip(host.disable("b", { drain: "1 second", onDrainTimeout: "park" })))
+  const disabling = yield* Effect.forkChild(Effect.flip(host.plugin("b").disable({ drain: "1 second", onDrainTimeout: "park" })))
   yield* pass("1 second")
   yield* Fiber.join(disabling)
   const seen = yield* recorder(host)
@@ -136,7 +136,7 @@ it.effect("BEH-BR-091, 074: a failure during another stop does not redirect it; 
     const { host } = yield* installed([a], { timeouts: { drain: "1 second" } })
     yield* holding(host, A, gate)
     yield* settle
-    const disabling = yield* Effect.forkChild(Effect.flip(host.disable("a", { onDrainTimeout: "park" })))
+    const disabling = yield* Effect.forkChild(Effect.flip(host.plugin("a").disable({ onDrainTimeout: "park" })))
     yield* pass("1 second")
     yield* Fiber.join(disabling)
     const seen = yield* recorder(host)
@@ -145,13 +145,13 @@ it.effect("BEH-BR-091, 074: a failure during another stop does not redirect it; 
     expect(yield* entry(host, "a")).toMatchObject({ state: "stopping", reason: "disable", next: "disabled", parked: true })
     expect(seen.map(brief)).toEqual(["runtime-failure a"])
     if (abort) {
-      yield* host.abort("a")
+      yield* host.plugin("a").abort()
       yield* settle
       expect(seen.map(brief)).toEqual(["runtime-failure a", "stop-aborted a ends disable", "stopping>active a operator", "active>stopping a runtime-failure"])
       expect(seen[3]).toMatchObject({ causeSeq: the(seen[0]).seq, revision: the(seen[2]).revision + 1 })
     }
     yield* Deferred.succeed(gate, undefined)
-    yield* abort ? Effect.asVoid(host.awaitIdle()) : host.disable("a")
+    yield* abort ? Effect.asVoid(host.awaitIdle()) : host.plugin("a").disable()
     expect(yield* entry(host, "a")).toMatchObject({ state: abort ? "failed" : "disabled" })
   }
 }))
@@ -162,7 +162,7 @@ it.effect("BEH-BR-094: a cleanup that fails during the stop is the stricter fail
   yield* Deferred.fail(breaks, "lost")
   yield* settle
   expect(yield* entry(host, "a")).toMatchObject({ state: "failed", failure: { phase: "cleanup", message: "background loop: lost; then its cleanup failed: busy", causes: [{ message: "busy" }] } })
-  expect(yield* Effect.flip(host.retry("a"))).toMatchObject({ _tag: "Conflict", pending: "cleanup-failure" })
+  expect(yield* Effect.flip(host.plugin("a").retry())).toMatchObject({ _tag: "Conflict", pending: "cleanup-failure" })
 }))
 
 it.effect("BEH-BR-091: a signal during the build fails the activation, and nothing of it is ever seen", () => Effect.gen(function* () {
@@ -186,7 +186,7 @@ it.effect("BEH-BR-091: a signal during the build fails the activation, and nothi
 
 it.effect("BEH-BR-049, 091: a replacement that breaks during its build is rolled back like one that does not build", () => Effect.gen(function* () {
   const { host } = yield* installed([service("a", A, [])])
-  expect(yield* Effect.flip(host.replace(working(({ reportFailure }) => reportFailure(Cause.fail("no"))), { config: NextConfig.source, rollback: service("a", A, []) }))).toMatchObject({ _tag: "ReplaceRolledBack", failure: { phase: "activation", message: "no" }, rollback: { state: "restored" } })
+  expect(yield* Effect.flip(host.plugin("a").replace(working(({ reportFailure }) => reportFailure(Cause.fail("no"))), { config: NextConfig.source, rollback: service("a", A, []) }))).toMatchObject({ _tag: "ReplaceRolledBack", failure: { phase: "activation", message: "no" }, rollback: { state: "restored" } })
 }))
 
 it.effect("BEH-BR-039, 091: a build that is discarded anyway takes its signal with it", () => Effect.gen(function* () {
@@ -197,7 +197,7 @@ it.effect("BEH-BR-039, 091: a build that is discarded anyway takes its signal wi
     yield* Deferred.await(gate)
   })) }))
   yield* settle
-  const removing = yield* Effect.forkChild(host.remove("b"))
+  const removing = yield* Effect.forkChild(host.plugin("b").remove())
   yield* settle
   const seen = yield* recorder(host)
   yield* Deferred.succeed(gate, undefined)
@@ -211,7 +211,7 @@ it.effect("BEH-BR-089, 091: an activation that is over speaks neither for the ne
   const runtimes: Array<Plugin.RuntimeShape> = [], lost = Cause.fail("lost")
   const { close, host } = yield* installed([working((x) => Effect.sync(() => { runtimes.push(x) })), service("c", C, [], [], Effect.sleep("1 second"))])
   const seen = yield* recorder(host)
-  yield* host.restart("a")
+  yield* host.plugin("a").restart()
   yield* host.awaitIdle()
   yield* the(runtimes[0]).reportFailure(lost)
   yield* settle
@@ -228,9 +228,9 @@ it.effect("BEH-BR-089, 091: an activation that is over speaks neither for the ne
 it.effect("BEH-BR-091: a run that is over does not speak for the stop of the next one", () => Effect.gen(function* () {
   const runtimes: Array<Plugin.RuntimeShape> = []
   const { host } = yield* installed([working((x) => Effect.andThen(Effect.addFinalizer(() => runtimes.length > 1 ? Effect.sleep("1 second") : Effect.void), Effect.sync(() => { runtimes.push(x) })))])
-  yield* host.restart("a")
+  yield* host.plugin("a").restart()
   yield* host.awaitIdle()
-  const seen = yield* recorder(host), disabling = yield* Effect.forkChild(host.disable("a"))
+  const seen = yield* recorder(host), disabling = yield* Effect.forkChild(host.plugin("a").disable())
   yield* settle
   expect(states(yield* host.snapshot)).toEqual({ a: "stopping" })
   yield* the(runtimes[0]).reportFailure(Cause.fail("lost"))
@@ -250,10 +250,10 @@ it.effect("BEH-BR-089, 090: work ends with the plugin, before what the plugin ho
   }))])
   yield* settle
   expect(log).toEqual(["once closed"])
-  expect((yield* host.inspect("a")).background).toEqual([{ name: "loop", policy: "fail-plugin", restarts: 0, running: true }, { name: "once", policy: "fail-plugin", restarts: 0, running: false }])
-  yield* host.disable("a")
+  expect((yield* host.plugin("a").inspect).background).toEqual([{ name: "loop", policy: "fail-plugin", restarts: 0, running: true }, { name: "once", policy: "fail-plugin", restarts: 0, running: false }])
+  yield* host.plugin("a").disable()
   expect(log).toEqual(["once closed", "loop closed", "cache closed", "connection closed"])
-  expect(yield* host.inspect("a")).toMatchObject({ state: "disabled", background: [] })
+  expect(yield* host.plugin("a").inspect).toMatchObject({ state: "disabled", background: [] })
 }))
 
 it.effect("BEH-BR-089, 090: when the build fails, work ends before what that build had opened", () => Effect.gen(function* () {
@@ -277,7 +277,7 @@ it.effect("BEH-BR-089, 090: when the build fails, work ends before what that bui
 it.effect("BEH-BR-046, 090: work that fails to clean up after itself is a failed cleanup of the plugin", () => Effect.gen(function* () {
   yield* plants("defects")
   const { host } = yield* installed([working(({ background }) => background("loop", Effect.andThen(Effect.addFinalizer(() => Effect.die("still locked")), Effect.never)))])
-  expect(yield* Effect.flip(host.disable("a"))).toMatchObject({ _tag: "CleanupError", causes: [{ message: "background loop: still locked" }] })
+  expect(yield* Effect.flip(host.plugin("a").disable())).toMatchObject({ _tag: "CleanupError", causes: [{ message: "background loop: still locked" }] })
 }))
 
 it.effect("BEH-BR-090, 134: a run that has lasted `resetAfter` was a good one, and the restarts begin anew", () => Effect.gen(function* () {
@@ -294,7 +294,7 @@ it.effect("BEH-BR-090, 134: a run that has lasted `resetAfter` was a good one, a
   expect(states(yield* host.snapshot)).toMatchObject({ background: "active", reactive: "active", strict: "failed", twice: "failed" })
   expect(yield* entry(host, "twice")).toMatchObject({ failure: { message: containing("after 2 restarts: lost") } })
   expect(yield* entry(host, "strict")).toMatchObject({ failure: { message: containing("after 5 restarts: lost") } })
-  expect((yield* host.inspect("background")).background).toMatchObject([{ restarts: 8 }])
+  expect((yield* host.plugin("background").inspect).background).toMatchObject([{ restarts: 8 }])
 }))
 it.effect("BEH-BR-090: restarts follow the schedule and touch nothing but the work; when it gives up, the plugin fails", () => Effect.gen(function* () {
   for (const [given, delays] of [[{}, [1, 2, 4, 8, 16]], [{ schedule: Schedule.upTo(Schedule.spaced("3 seconds"), { times: 2 }) }, [3, 3]]] as const) {
@@ -303,11 +303,11 @@ it.effect("BEH-BR-090: restarts follow the schedule and touch nothing but the wo
     const { revision } = yield* host.snapshot
     for (const [restarts, delay] of delays.entries()) {
       yield* pass("1 second")
-      expect((yield* host.inspect("a")).background).toEqual([{ name: "loop", policy: "restart", restarts, running: false }])
+      expect((yield* host.plugin("a").inspect).background).toEqual([{ name: "loop", policy: "restart", restarts, running: false }])
       yield* pass(delay * 1000 - 1)
       expect(runs).toBe(restarts + 1)
       yield* pass(1)
-      expect((yield* host.inspect("a")).background).toEqual([{ name: "loop", policy: "restart", restarts: restarts + 1, running: true }])
+      expect((yield* host.plugin("a").inspect).background).toEqual([{ name: "loop", policy: "restart", restarts: restarts + 1, running: true }])
     }
     expect((yield* host.snapshot).revision).toBe(revision)
     yield* pass("1 second")
@@ -318,7 +318,7 @@ it.effect("BEH-BR-090: restarts follow the schedule and touch nothing but the wo
 it.effect("BEH-BR-090: a restart that waits for its turn ends with the plugin", () => Effect.gen(function* () {
   let runs = 0
   const { host } = yield* installed([working(({ background }) => background("loop", Effect.suspend(() => { runs++; return Effect.fail("lost") }), { onFailure: "restart" }))])
-  yield* host.disable("a")
+  yield* host.plugin("a").disable()
   yield* pass("1 hour")
   expect(runs).toBe(1)
 }))
@@ -339,13 +339,13 @@ it.effect("BEH-BR-086, 090: a lease that the host takes back is a failure of the
     yield* host.install(working(({ background }) => background("reader", Effect.andThen(Effect.ignore(host.lease({ B })), Effect.never), { onFailure })))
     yield* host.awaitIdle()
     yield* settle
-    expect((yield* host.inspect("b")).leases).toBe(1)
-    const removing = yield* Effect.forkChild(host.remove("b", { drain: "1 second", onDrainTimeout: "revoke" }))
+    expect((yield* host.plugin("b").inspect).leases).toBe(1)
+    const removing = yield* Effect.forkChild(host.plugin("b").remove({ drain: "1 second", onDrainTimeout: "revoke" }))
     yield* pass("1 second")
     yield* Fiber.join(removing)
     yield* pass("1 second")
     expect([onFailure, (yield* entry(host, "a"))?.state]).toEqual([onFailure, state])
-    if (state === "active") expect((yield* host.inspect("a")).background).toMatchObject([{ restarts, running: onFailure === "restart" }])
+    if (state === "active") expect((yield* host.plugin("a").inspect).background).toMatchObject([{ restarts, running: onFailure === "restart" }])
   }
 }))
 
@@ -356,7 +356,7 @@ it.effect("BEH-BR-088: work is no step of the plugin: it may wait for the host, 
     carried.push(yield* CurrentTransition, yield* heldIds)
     yield* host.awaitIdle()
     yield* Deferred.await(go)
-    yield* host.disable("a")
+    yield* host.plugin("a").disable()
   }), { onFailure: "fail-plugin" })))
   yield* host.awaitIdle()
   yield* settle
@@ -380,7 +380,7 @@ it.effect.each(["background", "whenAvailable"] as const)("BEH-BR-083, 088: %s th
     yield* host.use(A, () => host.use(Starter, (x) => x.start(Effect.gen(function* () {
       held.push(yield* heldIds)
       yield* Deferred.await(ended)
-      restarted.push(failureOf(yield* Effect.exit(host.restart("a"))))
+      restarted.push(failureOf(yield* Effect.exit(host.plugin("a").restart())))
     }))))
     yield* Deferred.succeed(ended, undefined)
     yield* settle
@@ -398,9 +398,9 @@ it.effect("BEH-BR-118: work that is over gives way to the next of its name; two 
   const { host } = yield* installed([working((x) => Effect.sync(() => { runtime = x }))])
   yield* runtime.background("first", Effect.void)
   for (let i = 0; i < 3; i++) { yield* runtime.background("job", Effect.void); yield* settle }
-  expect((yield* host.inspect("a")).background.map((x) => x.name)).toEqual(["first", "job"])
+  expect((yield* host.plugin("a").inspect).background.map((x) => x.name)).toEqual(["first", "job"])
   for (let i = 0; i < 2; i++) yield* runtime.background("job", Effect.never)
-  expect((yield* host.inspect("a")).background.map((x) => x.running)).toEqual([false, true, true])
+  expect((yield* host.plugin("a").inspect).background.map((x) => x.running)).toEqual([false, true, true])
 }))
 
 // ---- health checks
@@ -426,7 +426,7 @@ it.effect("BEH-BR-092: the checks move the health, one good one clears the count
   for (let i = 0; i < 2; i++) { yield* pass("10 seconds"); expect(yield* health).toBe("degraded") }
   yield* pass("10 seconds")
   expect(yield* entry(host, "a")).toMatchObject({ state: "failed", failure: { phase: "runtime", message: "health check failed (3 in a row): disk full" } })
-  yield* host.retry("a")
+  yield* host.plugin("a").retry()
   yield* host.awaitIdle()
   expect(yield* health).toBe("unknown")
   yield* pass("20 seconds")
@@ -448,7 +448,7 @@ it.effect("BEH-BR-093: a check that takes too long has failed, even one that can
   for (const hang of [Effect.never, Effect.uninterruptible(Effect.sleep("1 minute"))]) {
     const { host } = yield* installed([checked(hang, 1)])
     yield* pass("11999 millis")
-    expect(yield* host.inspect("a")).toMatchObject({ state: "active", leases: 1 })
+    expect(yield* host.plugin("a").inspect).toMatchObject({ state: "active", leases: 1 })
     yield* pass("1 millis")
     expect((yield* entry(host, "a"))?.state).toBe(hang === Effect.never ? "failed" : "stopping")
     yield* pass("1 minute")
@@ -462,7 +462,7 @@ it.effect("BEH-BR-092, 093: a stop ends the check that runs, at once and uncount
     Effect.onInterrupt(Effect.never, () => Effect.andThen(Effect.sleep("1 second"), Effect.sync(() => { log.push("check ended") }))), { every: "10 seconds", timeout: "1 minute" })])
   yield* pass("10 seconds")
   yield* host.awaitIdle()
-  const disabling = yield* Effect.forkChild(host.disable("a"))
+  const disabling = yield* Effect.forkChild(host.plugin("a").disable())
   yield* pass("1 second")
   yield* Fiber.join(disabling)
   expect(log).toEqual(["check ended", "closed"])
@@ -478,7 +478,7 @@ it.effect("BEH-BR-092, 093: whatever the order within one instant, no check star
     const { host } = yield* installed([withHealth(Plugin.fromLayer({ id: "a", requires: [], provides: [A], build: Layer.effect(A, Effect.as(Effect.addFinalizer(() => Effect.sync(() => { closed = true })), "a")) }),
       Effect.suspend(() => { if (closed) wrong.push("checked while closed"); return stopFirst ? Effect.fail("ill") : Effect.andThen(some, Effect.fail("ill")) }), { every: "10 seconds" })])
     const seen = yield* recorder(host)
-    const stopping = yield* Effect.forkChild(Effect.sleep("10 seconds").pipe(Effect.andThen(stopFirst ? some : Effect.void), Effect.andThen(Effect.exit(host.disable("a")))))
+    const stopping = yield* Effect.forkChild(Effect.sleep("10 seconds").pipe(Effect.andThen(stopFirst ? some : Effect.void), Effect.andThen(Effect.exit(host.plugin("a").disable()))))
     yield* pass("10 seconds")
     yield* settle
     yield* Fiber.join(stopping)
@@ -492,11 +492,11 @@ it.effect("BEH-BR-093, 074: an aborted stop goes on with the health and the coun
   const { host } = yield* installed([checked(Effect.suspend(() => { checks++; return Effect.fail("slow") }), 2)])
   yield* holding(host, A, yield* Deferred.make<void>())
   yield* pass("10 seconds")
-  const disabling = yield* Effect.forkChild(Effect.flip(host.disable("a", { drain: "30 seconds", onDrainTimeout: "park" })))
+  const disabling = yield* Effect.forkChild(Effect.flip(host.plugin("a").disable({ drain: "30 seconds", onDrainTimeout: "park" })))
   yield* pass("30 seconds")
   yield* Fiber.join(disabling)
   expect(checks).toBe(1)
-  yield* host.abort("a")
+  yield* host.plugin("a").abort()
   expect(yield* entry(host, "a")).toMatchObject({ state: "active", health: "degraded" })
   yield* pass("10 seconds")
   expect(yield* entry(host, "a")).toMatchObject({ state: "stopping", reason: "runtime-failure" })
@@ -505,7 +505,7 @@ it.effect("BEH-BR-093, 074: an aborted stop goes on with the health and the coun
 it.effect("BEH-BR-092: a check holds its plugin, so a call from it that waits for the plugin is refused", () => Effect.gen(function* () {
   let host!: Bridger.Host
   const refused: Array<unknown> = []
-  ;({ host } = yield* installed([checked(Effect.suspend(() => Effect.flatMap(Effect.flip(host.restart("a")), (e) => Effect.sync(() => { refused.push(e) }))))]))
+  ;({ host } = yield* installed([checked(Effect.suspend(() => Effect.flatMap(Effect.flip(host.plugin("a").restart()), (e) => Effect.sync(() => { refused.push(e) }))))]))
   yield* pass("10 seconds")
   expect(refused).toMatchObject([{ _tag: "WouldDeadlock", id: "a" }])
 }))
@@ -525,14 +525,14 @@ it.effect("BEH-BR-075, 092: a closing host ends the checks and the work", () => 
 it.effect("a plugin knows its own name, as the host shows it: also a child, a member of a group, and one in another realm", () => Effect.gen(function* () {
   const told: Array<PluginId> = []
   const who = (name: string, then: Run = () => Effect.void) => Plugin.fromLayer({ id: name, requires: [], provides: [], build: Layer.effectDiscard(Effect.flatMap(Plugin.Runtime, (runtime) => { told.push(runtime.plugin); return then(runtime) })) })
-  const { host } = yield* closable(), tenant = yield* host.defineRealm("tenant", { isolate: [] })
+  const { host } = yield* closable(), tenant = yield* host.realms.open("tenant", { isolate: [] })
   yield* host.install(who("app", ({ install }) => Effect.andThen(install(who("kid")), install(who("guest"), { realm: "tenant" }))))
   yield* tenant.install(Plugin.group({ id: "suite" }, [{ plugin: who("one", ({ install }) => install(who("deep"))) }]))
   yield* host.awaitIdle({ everyRealm: true })
   const names = (all: ReadonlyArray<PluginId>) => all.map((x) => `${x.realm} ${x.id}`).toSorted()
   expect(names(told)).toEqual(["default app", "default app/kid", "tenant app/guest", "tenant suite/one", "tenant suite/one/deep"])
   // The same as anywhere else: it finds the plugin, and compares by value.
-  for (const plugin of told) expect(yield* host.inspect(plugin)).toMatchObject({ ...plugin, state: "active" })
+  for (const plugin of told) expect(yield* host.plugin(plugin).inspect).toMatchObject({ ...plugin, state: "active" })
 }))
 
 it.effect("BEH-BR-090: work that a method starts goes on after the call, until the plugin stops", () => Effect.gen(function* () {
@@ -544,8 +544,8 @@ it.effect("BEH-BR-090: work that a method starts goes on after the call, until t
   yield* host.use(Jobs, (jobs) => jobs.run)
   yield* settle
   expect(seen).toEqual(["began"])
-  expect((yield* host.inspect("a")).background).toEqual([{ name: "job", policy: "fail-plugin", restarts: 0, running: true }])
-  yield* host.disable("a")
+  expect((yield* host.plugin("a").inspect).background).toEqual([{ name: "job", policy: "fail-plugin", restarts: 0, running: true }])
+  yield* host.plugin("a").disable()
   expect(seen).toEqual(["began", "closed"])
 }))
 
@@ -554,5 +554,5 @@ it.effect("BEH-BR-090: work whose scope ends before it begins is not shown as ru
   const { host } = yield* installed([working((x) => Effect.sync(() => { runtime = x }))])
   yield* Effect.scoped(runtime.background("job", Effect.never))
   yield* settle
-  expect((yield* host.inspect("a")).background).toEqual([{ name: "job", policy: "fail-plugin", restarts: 0, running: false }])
+  expect((yield* host.plugin("a").inspect).background).toEqual([{ name: "job", policy: "fail-plugin", restarts: 0, running: false }])
 }))

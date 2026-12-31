@@ -47,7 +47,7 @@ const removal = (arm: () => void, log: Array<string>) => Effect.gen(function* ()
   yield* settle
   yield* holding(host, B, until, log)
   yield* settle
-  calls.push(yield* fork(host.remove("a", { onDrainTimeout: "revoke" })))
+  calls.push(yield* fork(host.plugin("a").remove({ onDrainTimeout: "revoke" })))
   yield* pass("500 millis")
   return yield* over(host, scope, calls)
 })
@@ -60,11 +60,11 @@ const repairs = (arm: () => void, log: Array<string>) => Effect.gen(function* ()
   arm()
   const calls: Array<Fiber.Fiber<Exit.Exit<unknown, unknown>>> = [
     yield* fork(host.install(service("a", A, [], log, Effect.suspend(() => ++tries < 3 ? Effect.die("busy") : Effect.void)))),
-    yield* fork(host.disable("a")), yield* fork(host.retryCleanup("a")), yield* fork(host.retryCleanup("a")),
-    yield* fork(host.install(broken("bad"))), yield* fork(host.retry("bad")),
+    yield* fork(host.plugin("a").disable()), yield* fork(host.plugin("a").retryCleanup()), yield* fork(host.plugin("a").retryCleanup()),
+    yield* fork(host.install(broken("bad"))), yield* fork(host.plugin("bad").retry()),
     yield* fork(host.install(Plugin.fromLayer({ id: "slow", requires: [], provides: [B], build: Layer.effect(B, Effect.as(Deferred.await(until), "slow")) })))
   ]
-  calls.push(yield* fork(host.replace(Plugin.fromLayer({ id: "slow", requires: [], provides: [B], build: Layer.succeed(B, "quick") }))))
+  calls.push(yield* fork(host.plugin("slow").replace(Plugin.fromLayer({ id: "slow", requires: [], provides: [B], build: Layer.succeed(B, "quick") }))))
   yield* Deferred.succeed(until, undefined)
   return yield* over(host, scope, calls)
 })
@@ -112,11 +112,11 @@ for (const stops of ["unmount", "restart of the parent"] as const)
       })) }))
       yield* host.awaitIdle()
       const kid = yield* Deferred.await(mounting)
-      yield* fork(host.disable("app/kid"))
+      yield* fork(host.plugin("app/kid").disable())
       closing = Effect.andThen(Deferred.await(until), Effect.die("busy"))
       armed = true
-      const cleaning = yield* fork(host.retryCleanup("app/kid"))
-      const waiting = yield* fork(stops === "unmount" ? kid.unmount({ context: { actor: ann } }) : host.restart("app"))
+      const cleaning = yield* fork(host.plugin("app/kid").retryCleanup())
+      const waiting = yield* fork(stops === "unmount" ? kid.unmount({ context: { actor: ann } }) : host.plugin("app").restart())
       yield* Deferred.succeed(until, undefined)
       yield* pass("1 minute")
       expect([armed, cleaning.pollUnsafe() !== undefined, waiting.pollUnsafe() !== undefined]).toEqual([false, true, true])
@@ -137,9 +137,9 @@ it.effect("BEH-BR-074: whoever has a cleanup tried again is told that the host h
     let closing: Effect.Effect<void> = Effect.die("busy")
     yield* host.install(service("a", A, [], [], Effect.suspend(() => closing)))
     yield* host.awaitIdle()
-    yield* fork(host.disable("a"))
+    yield* fork(host.plugin("a").disable())
     closing = Effect.andThen(Deferred.await(until), Effect.die("busy"))
-    const trying = yield* fork(host.retryCleanup("a")), shutdown = yield* fork(host.shutdown())
+    const trying = yield* fork(host.plugin("a").retryCleanup()), shutdown = yield* fork(host.shutdown())
     armed = true
     yield* Deferred.succeed(until, undefined)
     expect(failureOf(yield* Fiber.join(trying))).toMatchObject({ _tag: "HostClosed" })
@@ -173,7 +173,7 @@ const fails = (arm: () => void, log: Array<string>) => Effect.gen(function* () {
 })
 /** Nobody wants it any more by the time it is done. */
 const discarded = (arm: () => void, log: Array<string>) => Effect.gen(function* () {
-  const { ends, host, scope } = yield* family(log, Effect.succeed("b")), disabling = yield* fork(host.disable("b"))
+  const { ends, host, scope } = yield* family(log, Effect.succeed("b")), disabling = yield* fork(host.plugin("b").disable())
   arm()
   yield* Deferred.succeed(ends, undefined)
   for (let i = 0; i < 5; i++) yield* pass("1 second")
@@ -191,7 +191,7 @@ const unmounted = (arm: () => void, log: Array<string>) => Effect.gen(function* 
   yield* settle
   yield* holding(host, C, until)
   yield* settle
-  const restarting = yield* fork(host.restart("b/kid", { onDrainTimeout: "park", drain: "3 seconds" }))
+  const restarting = yield* fork(host.plugin("b/kid").restart({ onDrainTimeout: "park", drain: "3 seconds" }))
   arm()
   const closing = yield* fork(Effect.andThen(Scope.close(own, Exit.void), Effect.sync(() => { log.push("scope closed") })))
   for (let i = 0; i < 8; i++) yield* pass("1 second")

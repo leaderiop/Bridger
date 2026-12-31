@@ -103,7 +103,7 @@ it.effect("INV-BR-046: a veto that its running plugin has not added refuses, and
   const decided = Effect.andThen(host.awaitIdle(), host.use(Bridger.Events, () => Proposals.decide(rules, "judge", sale, { timeout: "1 second" })))
   yield* host.install(limit("limt"))
   expect(yield* decided).toEqual({ _tag: "Refused", refusals: [{ _tag: "NoAnswer", by: "limit", reason: "absent" }] })
-  yield* host.replace(limit("limit"))
+  yield* host.plugin("limit").replace(limit("limit"))
   expect(yield* decided).toEqual(allowed)
 }))
 

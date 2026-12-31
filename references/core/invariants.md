@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-INV                                                  |
-> | Revision       | 0.75                                                         |
+> | Revision       | 0.76                                                         |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.75 (2026-12-30): INV-BR-012: `ReplaceError` is gone (CCR-BR-158)<br>0.74 (2026-12-30): `DefinitionError` in place of `InstallError` (CCR-BR-154)<br>0.73 (2026-12-30): INV-BR-016: a lease that has ended does not count (CCR-BR-152)<br>0.72 (2026-12-30): INV-BR-046: also a veto that a running plugin has not added (CCR-BR-149)<br>0.71 (2026-12-30): decisions with `Proposals.decide` in place of hook points (CCR-BR-148)<br>0.70 (2026-12-30): `requireActive` of a handle (CCR-BR-146)<br>0.69 (2026-12-29): `interceptions`, `mandatoryInterceptions`, `interceptionCatalog`, `mandatoryInterceptionIds` (CCR-BR-136)<br>0.68 (2026-12-29): INV-BR-031: the schemas fit (CCR-BR-135)<br>0.67 (2026-12-29): INV-BR-047: the lease that closes the gap before delivery (CCR-BR-125)<br>0.66 (2026-12-29): INV-BR-048 is implemented (CCR-BR-122)<br>0.65 (2026-12-29): INV-BR-005, 006, 009, 017, 030: a stop drains, then ends; INV-BR-012, 013, 022, 027, 028: what a record tells of a configuration; INV-BR-015, 031: keys of the base; INV-BR-016: `check` and `ask`; INV-BR-021: a list is that of one realm; the introduction: part of it is implemented (CCR-BR-109 to CCR-BR-116)<br>0.64 (2026-12-29): Sources of INV-BR-038 and 052 (CCR-BR-108)<br>0.63 (2026-12-29): Sources of INV-BR-035, 036, 037 and 050 (CCR-BR-107)<br>0.62 (2026-12-29): Sources of INV-BR-032 to 034, 046 and 047 (CCR-BR-106)<br>0.61 (2026-12-29): Source: `Contract.ts` exists (CCR-BR-105)<br>0.60 (2026-12-29): Source: `Generation.ts` exists (CCR-BR-104)<br>0.59 (2026-12-29): Source: `ContributionRegistry.ts` exists (CCR-BR-103)<br>0.58 (2026-12-29): INV-BR-024: `TestHost.ts` exists (CCR-BR-102)<br>0.57 (2026-12-29): INV-BR-016: `awaitActive` (CCR-BR-101)<br>0.56 (2026-12-29): INV-BR-016: the read of a configuration source (CCR-BR-099)<br>0.55 (2026-12-29): INV-BR-005, 017, 018: Source names `Close.ts` (CCR-BR-097)<br>Earlier revisions: [CHANGES.md](CHANGES.md#bridger-inv) |
+> | Change History | 0.76 (2026-12-31): the operations have their places (ADR-BR-059) (CCR-BR-167)<br>0.75 (2026-12-30): INV-BR-012: `ReplaceError` is gone (CCR-BR-158)<br>0.74 (2026-12-30): `DefinitionError` in place of `InstallError` (CCR-BR-154)<br>0.73 (2026-12-30): INV-BR-016: a lease that has ended does not count (CCR-BR-152)<br>0.72 (2026-12-30): INV-BR-046: also a veto that a running plugin has not added (CCR-BR-149)<br>0.71 (2026-12-30): decisions with `Proposals.decide` in place of hook points (CCR-BR-148)<br>0.70 (2026-12-30): `requireActive` of a handle (CCR-BR-146)<br>0.69 (2026-12-29): `interceptions`, `mandatoryInterceptions`, `interceptionCatalog`, `mandatoryInterceptionIds` (CCR-BR-136)<br>0.68 (2026-12-29): INV-BR-031: the schemas fit (CCR-BR-135)<br>0.67 (2026-12-29): INV-BR-047: the lease that closes the gap before delivery (CCR-BR-125)<br>0.66 (2026-12-29): INV-BR-048 is implemented (CCR-BR-122)<br>0.65 (2026-12-29): INV-BR-005, 006, 009, 017, 030: a stop drains, then ends; INV-BR-012, 013, 022, 027, 028: what a record tells of a configuration; INV-BR-015, 031: keys of the base; INV-BR-016: `check` and `ask`; INV-BR-021: a list is that of one realm; the introduction: part of it is implemented (CCR-BR-109 to CCR-BR-116)<br>0.64 (2026-12-29): Sources of INV-BR-038 and 052 (CCR-BR-108)<br>0.63 (2026-12-29): Sources of INV-BR-035, 036, 037 and 050 (CCR-BR-107)<br>0.62 (2026-12-29): Sources of INV-BR-032 to 034, 046 and 047 (CCR-BR-106)<br>0.61 (2026-12-29): Source: `Contract.ts` exists (CCR-BR-105)<br>0.60 (2026-12-29): Source: `Generation.ts` exists (CCR-BR-104)<br>0.59 (2026-12-29): Source: `ContributionRegistry.ts` exists (CCR-BR-103)<br>0.58 (2026-12-29): INV-BR-024: `TestHost.ts` exists (CCR-BR-102)<br>0.57 (2026-12-29): INV-BR-016: `awaitActive` (CCR-BR-101)<br>0.56 (2026-12-29): INV-BR-016: the read of a configuration source (CCR-BR-099)<br>Earlier revisions: [CHANGES.md](CHANGES.md#bridger-inv) |
 
 ---
 
@@ -1930,7 +1930,7 @@ read once with `Effect.serviceOption` and are not in the requirements of
 `CurrentCall` exists; core exports no implementation of any of them.
 
 **Implication**: the policy seams cost an unwired deployment nothing, and an
-unwired policy is reported as unwired by `Host.controls`, so it cannot be
+unwired policy is reported as unwired by `Host.audit.controls`, so it cannot be
 mistaken for a wired one.
 
 **Verification** *(Planned)*: the suites of files 02–20 and 22–34 on a host with none
@@ -2150,7 +2150,7 @@ never passes `onDrainTimeout: "revoke"` and never revokes a lease.
 **Source**: `packages/core/src/Host.ts` — the emptiness check at
 validation and again at the linearization point;
 `packages/core/src/RealmFamily.ts` *(Planned)* — eviction through
-`reconcile([], { scope })` with a bounded drain that is undone at its limit, abandoned on
+`reconcile(list, [], { onFailure: "report" })` with a bounded drain that is undone at its limit, abandoned on
 `DrainTimeout`.
 
 **Implication**: reclaiming idle members cannot cut off a call, and no realm
@@ -2290,7 +2290,7 @@ unchecked: no test citing this id asserts at-most-once delivery of a held event 
 
 ## INV-BR-048: An atomic apply leaves the prior plugin set, or reports what it left
 
-A `reconcile` with `atomic: true` that has changed something ends in exactly
+A `reconcile` with `onFailure: "undo"` that has changed something ends in exactly
 one of three ways: every forward action completed, no listed plugin failed to
 start, and the report is returned; every completed action
 was undone by an attributed, gated, recorded opposite operation and the call
@@ -2298,7 +2298,7 @@ fails with `ApplyRolledBack`; or the call fails with `PartialApply` listing
 every completed action that was not undone, with its reason. No completed
 action is left applied without appearing in `PartialApply.notUndone`.
 
-**Source**: `packages/core/src/Reconcile.ts` — with `atomic`, the call keeps
+**Source**: `packages/core/src/Reconcile.ts` — with `onFailure: "undo"`, the call keeps
 each completed action with what the plugin had before it, and undoes them in
 reverse completion order before the parent terminal record is written.
 

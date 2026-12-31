@@ -20,8 +20,8 @@ const open = (given: Array<Plugin.RuntimeShape>, name = "app", more: Partial<Plu
 describe("BEH-BR-260, 261: what is mandatory", () => {
   it.effect("is outside all that is not, from the installation out to the host, and stays when a child has a list of its own", () => Effect.gen(function* () {
     const { host } = yield* closable({ mandatoryInterceptions: [must("H1"), must("H2")] }), log: Array<string> = []
-    const inR = yield* host.defineRealm("r", { isolate: [], interceptions: [may("r")], mandatoryInterceptions: [must("R1"), must("R2")] })
-    yield* host.defineRealm("s", { isolate: [], mandatoryInterceptions: [must("S")] })
+    const inR = yield* host.realms.open("r", { isolate: [], interceptions: [may("r")], mandatoryInterceptions: [must("R1"), must("R2")] })
+    yield* host.realms.open("s", { isolate: [], mandatoryInterceptions: [must("S")] })
     yield* host.install(service("a", A, []))
     yield* inR.install(reader("p", log, (runtime) => Effect.gen(function* () {
       yield* runtime.install(reader("bare", log, (inner) => inner.install(reader("grand", log), { mandatoryInterceptions: [must("G")] })), { interceptions: [], mandatoryInterceptions: [must("C")] })
@@ -32,7 +32,7 @@ describe("BEH-BR-260, 261: what is mandatory", () => {
     expect(log.sort()).toEqual([
       "bare: H2(H1(R2(R1(C(P2(P1(r(a))))))))", "grand: H2(H1(R2(R1(G(C(P2(P1(r(a)))))))))", "moved: H2(H1(S(P2(P1(p(a))))))", "p: H2(H1(R2(R1(P2(P1(p(r(a))))))))", "plain: H2(H1(a))"
     ])
-    const seen = yield* host.inspect({ id: "p/bare", realm: "r" })
+    const seen = yield* host.plugin({ id: "p/bare", realm: "r" }).inspect
     expect(Schema.decodeUnknownSync(PluginInspection)(JSON.parse(JSON.stringify(seen)))).toEqual(seen)
     expect(seen.interceptions.map(({ id, source }) => `${source} ${id}`)).toEqual(["realm r", ...["P1", "P2", "C", "R1", "R2", "H1", "H2"].map((x) => `mandatory ${x}`)])
     const snapshot = yield* host.snapshot
@@ -42,15 +42,15 @@ describe("BEH-BR-260, 261: what is mandatory", () => {
 
   it.effect("stays as it was given, whatever is done to the plugin or to the lists", () => Effect.gen(function* () {
     const log: Array<string> = [], ofHost = [must("H")], own = [must("P")], ofRealm = [must("R")]
-    const { host } = yield* closable({ mandatoryInterceptions: ofHost }), inR = yield* host.defineRealm("r", { isolate: [], mandatoryInterceptions: ofRealm })
+    const { host } = yield* closable({ mandatoryInterceptions: ofHost }), inR = yield* host.realms.open("r", { isolate: [], mandatoryInterceptions: ofRealm })
     yield* host.install(service("a", A, []))
     yield* inR.install(reader("p", log), { mandatoryInterceptions: own })
     for (const list of [ofHost, own, ofRealm]) list.length = 0
     yield* host.awaitIdle({ everyRealm: true })
-    yield* inR.replace(reader("p", log), { config: NextConfig.source })
+    yield* inR.plugin("p").replace(reader("p", log), { config: NextConfig.source })
     yield* host.awaitIdle({ everyRealm: true })
-    yield* inR.disable("p")
-    yield* inR.enable("p")
+    yield* inR.plugin("p").disable()
+    yield* inR.plugin("p").enable()
     yield* host.awaitIdle({ everyRealm: true })
     expect(log).toEqual(["p: H(R(P(a)))", "p: H(R(P(a)))", "p: H(R(P(a)))"])
   }))
@@ -81,7 +81,7 @@ describe("BEH-BR-260, 261: what is mandatory", () => {
 describe("BEH-BR-262: for whoever asks the host itself", () => {
   it.effect("the application gets what is for all, a plugin also what is for plugins and for itself, on the realm of the call and on its own", () => Effect.gen(function* () {
     const { host } = yield* closable({ mandatoryInterceptions: [must("H"), must("Hp", "plugins")] }), runtimes: Array<Plugin.RuntimeShape> = []
-    const inR = yield* host.defineRealm("r", { isolate: [], interceptions: [may("r")], mandatoryInterceptions: [must("R"), must("Rp", "plugins")] }), inS = yield* host.defineRealm("s", { isolate: [], mandatoryInterceptions: [must("S", "all")] })
+    const inR = yield* host.realms.open("r", { isolate: [], interceptions: [may("r")], mandatoryInterceptions: [must("R"), must("Rp", "plugins")] }), inS = yield* host.realms.open("s", { isolate: [], mandatoryInterceptions: [must("S", "all")] })
     yield* host.install(service("a", A, []))
     yield* inR.install(open(runtimes), { interceptions: [may("p")], mandatoryInterceptions: [must("P")] })
     yield* host.awaitIdle({ everyRealm: true })
@@ -98,7 +98,7 @@ describe("BEH-BR-262: for whoever asks the host itself", () => {
   it.effect("a wrapper that throws is a defect of the call, which has run nothing and holds nothing any more", () => Effect.gen(function* () {
     const { host } = yield* installed([service("a", A, [])], { mandatoryInterceptions: [Interception.mandatory({ key: A, wrap: () => { throw new Error("no policy") } })] })
     let ran = false
-    const run = () => Effect.sync(() => { ran = true }), leases = Effect.map(host.inspect("a"), (x) => x.leases)
+    const run = () => Effect.sync(() => { ran = true }), leases = Effect.map(host.plugin("a").inspect, (x) => x.leases)
     for (const call of [host.use(A, run), host.useAll({ A }, run)]) expect(failureOf(yield* Effect.exit(call))).toMatchObject({ message: "no policy" })
     yield* Effect.scoped(Effect.gen(function* () {
       expect(failureOf(yield* Effect.exit(host.lease({ A })))).toMatchObject({ message: "no policy" })
@@ -109,7 +109,7 @@ describe("BEH-BR-262: for whoever asks the host itself", () => {
   }))
 
   it.effect("a lease is held until its scope closes, as without any", () => Effect.gen(function* () {
-    const { host } = yield* installed([service("a", A, [])], { mandatoryInterceptions: [must("H")] }), leases = Effect.map(host.inspect("a"), (x) => x.leases)
+    const { host } = yield* installed([service("a", A, [])], { mandatoryInterceptions: [must("H")] }), leases = Effect.map(host.plugin("a").inspect, (x) => x.leases)
     yield* Effect.scoped(Effect.gen(function* () {
       yield* host.lease({ A })
       expect(yield* leases).toBe(1)
@@ -167,11 +167,11 @@ describe("BEH-BR-219: what the gate is told", () => {
     // One that only has the name of one in the catalog is none of the catalog.
     yield* host.install(open(runtimes), { allowChildren: false, mandatoryInterceptions: [listed, must("listed"), must("own", "all", B)] })
     yield* host.awaitIdle({ everyRealm: true })
-    yield* host.restart("app")
-    yield* host.replace(open(runtimes), { config: NextConfig.source })
+    yield* host.plugin("app").restart()
+    yield* host.plugin("app").replace(open(runtimes), { config: NextConfig.source })
     yield* host.awaitIdle({ everyRealm: true })
-    yield* host.defineRealm("r", { isolate: [] })
-    yield* host.remove("app")
+    yield* host.realms.open("r", { isolate: [] })
+    yield* host.plugin("app").remove()
     const [refused, ...others] = yield* next(asked)
     expect(refused).toMatchObject({ allowChildren: true, mandatoryInterceptions: [] })
     expect(others.map(({ allowChildren, mandatoryInterceptions, operation }) => [operation, { allowChildren, mandatoryInterceptions }])).toEqual([
@@ -184,21 +184,21 @@ describe("BEH-BR-153, 154: a list", () => {
   it.effect("names what is mandatory from the catalog, in its order, and whether the plugin may mount others", () => Effect.gen(function* () {
     const { host } = yield* closable({ interceptionCatalog: [must("one"), must("two")] }), log: Array<string> = [], plugin = reader("p", log), entry = { plugin, mandatoryInterceptionIds: ["two", "one"], allowChildren: false }
     yield* host.install(service("a", A, []))
-    expect(yield* host.reconcile([entry])).toMatchObject({ installed: [id("p")], rejected: [] })
+    expect(yield* host.reconcile("default", [entry], { onFailure: "report" })).toMatchObject({ installed: [id("p")], rejected: [] })
     yield* host.awaitIdle()
     expect(log).toEqual(["p: one(two(a))"])
     expect((yield* host.snapshot).plugins.find((x) => x.id === "p")?.allowChildren).toBe(false)
-    expect(yield* host.reconcile([entry])).toMatchObject({ unchanged: [id("p")], rejected: [] })
+    expect(yield* host.reconcile("default", [entry], { onFailure: "report" })).toMatchObject({ unchanged: [id("p")], rejected: [] })
     for (const [change, fields] of [[{ mandatoryInterceptionIds: ["one", "two"] }, ["mandatoryInterceptionIds"]], [{ mandatoryInterceptionIds: ["two"] }, ["mandatoryInterceptionIds"]], [{ allowChildren: true }, ["allowChildren"]]] as const)
-      expect(yield* host.reconcile([{ ...entry, ...change, disabled: true }])).toMatchObject({ disabled: [], rejected: [{ ...id("p"), reason: { _tag: "PolicyMismatch", fields } }] })
-    expect(yield* host.reconcile([{ plugin }])).toMatchObject({ rejected: [{ reason: { fields: ["mandatoryInterceptionIds", "allowChildren"] } }] })
+      expect(yield* host.reconcile("default", [{ ...entry, ...change, disabled: true }], { onFailure: "report" })).toMatchObject({ disabled: [], rejected: [{ ...id("p"), reason: { _tag: "PolicyMismatch", fields } }] })
+    expect(yield* host.reconcile("default", [{ plugin }], { onFailure: "report" })).toMatchObject({ rejected: [{ reason: { fields: ["mandatoryInterceptionIds", "allowChildren"] } }] })
     expect((yield* host.snapshot).plugins.find((x) => x.id === "p")?.state).toBe("active")
   }))
 
   it.effect("that names what the catalog does not have, or one twice, installs nothing of that entry", () => Effect.gen(function* () {
     const { host } = yield* closable({ interceptionCatalog: [must("one")] })
     for (const [mandatoryInterceptionIds, reason] of [[["two"], "mandatoryInterceptionIds names two, which the host does not know"], [["one", "one"], "mandatoryInterceptionIds names one twice"]] as const)
-      expect(yield* host.reconcile([{ plugin: reader("p", []), mandatoryInterceptionIds }])).toMatchObject({ installed: [], rejected: [{ reason: { _tag: "InvalidDefinition", reason } }] })
+      expect(yield* host.reconcile("default", [{ plugin: reader("p", []), mandatoryInterceptionIds }], { onFailure: "report" })).toMatchObject({ installed: [], rejected: [{ reason: { _tag: "InvalidDefinition", reason } }] })
     for (const interceptionCatalog of [[must("")], [must("x"), must("x")]]) expect(failureOf(yield* Effect.exit(closable({ interceptionCatalog })))).toMatchObject({ message: containing("BridgerOptions.interceptionCatalog") })
   }))
 })

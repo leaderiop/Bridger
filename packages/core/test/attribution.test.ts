@@ -12,15 +12,15 @@ type Call = (host: Bridger.Host, options?: OperationOptions) => Effect.Effect<un
 /** Every call that changes something. None but `install`, `disable` and `shutdown` of an active "a" would; the rest are refused before that shows. */
 const calls = {
   install: (host: Bridger.Host, options?: OperationOptions) => host.install(service("new", B, []), options),
-  remove: (host: Bridger.Host, options?: OperationOptions) => host.remove("a", options),
-  replace: (host: Bridger.Host, options?: OperationOptions) => host.replace(service("a", A, []), { config: NextConfig.source, ...options }),
-  reconfigure: (host: Bridger.Host, options?: OperationOptions) => host.reconfigure("a", NextConfig.source, options),
-  restart: (host: Bridger.Host, options?: OperationOptions) => host.restart("a", options),
-  disable: (host: Bridger.Host, options?: OperationOptions) => host.disable("a", options),
-  enable: (host: Bridger.Host, options?: OperationOptions) => host.enable("a", options),
-  retry: (host: Bridger.Host, options?: OperationOptions) => host.retry("a", options),
-  abort: (host: Bridger.Host, options?: OperationOptions) => host.abort("a", options),
-  retryCleanup: (host: Bridger.Host, options?: OperationOptions) => host.retryCleanup("a", options),
+  remove: (host: Bridger.Host, options?: OperationOptions) => host.plugin("a").remove(options),
+  replace: (host: Bridger.Host, options?: OperationOptions) => host.plugin("a").replace(service("a", A, []), { config: NextConfig.source, ...options }),
+  reconfigure: (host: Bridger.Host, options?: OperationOptions) => host.plugin("a").reconfigure(NextConfig.source, options),
+  restart: (host: Bridger.Host, options?: OperationOptions) => host.plugin("a").restart(options),
+  disable: (host: Bridger.Host, options?: OperationOptions) => host.plugin("a").disable(options),
+  enable: (host: Bridger.Host, options?: OperationOptions) => host.plugin("a").enable(options),
+  retry: (host: Bridger.Host, options?: OperationOptions) => host.plugin("a").retry(options),
+  abort: (host: Bridger.Host, options?: OperationOptions) => host.plugin("a").abort(options),
+  retryCleanup: (host: Bridger.Host, options?: OperationOptions) => host.plugin("a").retryCleanup(options),
   shutdown: (host: Bridger.Host, options?: OperationOptions) => host.shutdown(options)
 }
 const each = Struct.keys(calls).map((name): readonly [keyof typeof calls, Call] => [name, calls[name]])
@@ -61,10 +61,10 @@ it.effect("BEH-BR-187: a context counts as a whole instead of the current actor,
 
 it.effect("BEH-BR-188: a closed host says so first, and attribution comes before the plugin is looked up", () => Effect.gen(function* () {
   const { close, host } = yield* closable({ attribution: { require: true } })
-  expect(yield* Effect.flip(host.remove("nobody"))).toMatchObject({ _tag: "Unattributed" })
-  expect(yield* Effect.flip(host.remove("nobody", by(ann)))).toMatchObject({ _tag: "UnknownPlugin" })
+  expect(yield* Effect.flip(host.plugin("nobody").remove())).toMatchObject({ _tag: "Unattributed" })
+  expect(yield* Effect.flip(host.plugin("nobody").remove(by(ann)))).toMatchObject({ _tag: "UnknownPlugin" })
   yield* close
-  expect(yield* Effect.flip(host.remove("nobody"))).toMatchObject({ _tag: "HostClosed" })
+  expect(yield* Effect.flip(host.plugin("nobody").remove())).toMatchObject({ _tag: "HostClosed" })
 }))
 
 it.effect("BEH-BR-108, 110, 189: the end of the scope needs nobody's name; a shutdown does, also one that would join, until there is a report", () => Effect.gen(function* () {
@@ -123,7 +123,7 @@ it.effect("BEH-BR-187: a plugin never sees who acted; its build and its cleanup 
   yield* Deferred.succeed(late, undefined)
   yield* TestClock.adjust("1 second")
   expect(yield* next()).toEqual(["a goes on: nobody, nothing", "a is checked: nobody, nothing"])
-  yield* CurrentCorrelation.with("request-2")(host.restart("a"))
+  yield* CurrentCorrelation.with("request-2")(host.plugin("a").restart())
   expect(yield* next()).toEqual(["b closes: nobody, request-2", "a closes: nobody, request-2", "a builds: nobody, request-2", "a goes on: nobody, nothing", "a works: nobody, nothing", "b builds: nobody, request-2"])
   yield* Effect.provideService(CurrentCorrelation.with("request-3")(host.use(A, () => probe(seen, "a caller"))), CurrentActor, ann)
   expect(yield* next()).toEqual(["a caller: u-1, request-3"])
@@ -156,19 +156,19 @@ it.effect("BEH-BR-187: also a failed build, a discarded one, and a cleanup that 
   const { host } = yield* closable()
   yield* host.install(plugin(Effect.fail("no")), correlate("one"))
   yield* host.awaitIdle()
-  yield* host.replace(plugin(Deferred.await(gate)), { config: NextConfig.source, ...correlate("two") })
+  yield* host.plugin("a").replace(plugin(Deferred.await(gate)), { config: NextConfig.source, ...correlate("two") })
   yield* settle
-  const removing = yield* Effect.forkChild(Effect.exit(host.disable("a", correlate("three"))))
+  const removing = yield* Effect.forkChild(Effect.exit(host.plugin("a").disable(correlate("three"))))
   yield* settle
   yield* Deferred.succeed(gate, undefined)
   yield* Fiber.join(removing)
-  yield* host.enable("a", correlate("four"))
+  yield* host.plugin("a").enable(correlate("four"))
   yield* host.awaitIdle()
-  yield* Effect.exit(host.disable("a", correlate("five")))
-  yield* host.retryCleanup("a", correlate("six"))
+  yield* Effect.exit(host.plugin("a").disable(correlate("five")))
+  yield* host.plugin("a").retryCleanup(correlate("six"))
   yield* host.install(loaded({ id: "b", provides: [A], build: Layer.effectDiscard(Effect.addFinalizer(() => probe(seen, "closes"))) }), correlate("seven"))
   yield* host.awaitIdle()
-  expect((yield* host.inspect("b")).state).toBe("failed")
+  expect((yield* host.plugin("b").inspect).state).toBe("failed")
   expect(seen).toEqual(["one", "three", "five", "six", "seven"].map((x) => `closes: nobody, ${x}`))
 }))
 
@@ -176,20 +176,20 @@ it.effect("BEH-BR-187: also what still runs of a build that took too long, and i
   const seen: Array<string> = []
   const { host } = yield* closable({ timeouts: { build: "1 second" } })
   // Part of the change that wants it gone, if there is one.
-  for (const [ask, expected] of [[Effect.void, "early"], [host.disable("a", correlate("late")), "late"]] as const) {
+  for (const [ask, expected] of [[Effect.void, "early"], [host.plugin("a").disable(correlate("late")), "late"]] as const) {
     yield* host.install(loaded({ id: "a", build: Layer.effectDiscard(Effect.never.pipe(Effect.onInterrupt(() => probe(seen, "ends")))) }), correlate("early"))
     yield* settle
     yield* Effect.forkChild(ask)
     yield* pass("1 second")
     expect(seen.splice(0)).toEqual([`ends: nobody, ${expected}`])
-    yield* host.remove("a")
+    yield* host.plugin("a").remove()
   }
 }))
 
 it.effect("BEH-BR-187: what follows a build whose plugin has to go is part of the change that wants it gone", () => Effect.gen(function* () {
   for (const fails of [false, true]) for (const [change, expected, requires = [A]] of [
-    [(host: Bridger.Host) => host.restart("a", correlate("late")), ["a closes: nobody, late", "a builds: nobody, late"]],
-    [(host: Bridger.Host) => host.remove("p", correlate("late")), ["a closes: nobody, late"]],
+    [(host: Bridger.Host) => host.plugin("a").restart(correlate("late")), ["a closes: nobody, late", "a builds: nobody, late"]],
+    [(host: Bridger.Host) => host.plugin("p").remove(correlate("late")), ["a closes: nobody, late"]],
     [(host: Bridger.Host) => host.shutdown(correlate("late")), ["a closes: nobody, late"]],
     [(host: Bridger.Host) => host.shutdown(correlate("late")), ["a closes: nobody, late"], []]
   ] as const) {
@@ -245,11 +245,11 @@ it.effect("BEH-BR-187: a runtime failure is part of the request that found out, 
   yield* host.awaitIdle()
   yield* CurrentCorrelation.with("request")(runtime.reportFailure(Cause.fail("lost")))
   yield* settle
-  yield* host.retry("a", correlate("two"))
+  yield* host.plugin("a").retry(correlate("two"))
   yield* host.awaitIdle()
   yield* runtime.reportFailure(Cause.fail("lost"))
   yield* settle
-  yield* host.retry("a", correlate("three"))
+  yield* host.plugin("a").retry(correlate("three"))
   yield* host.awaitIdle()
   yield* close
   expect(seen.filter((x) => x.startsWith("closes"))).toEqual(["closes: nobody, request", "closes: nobody, id-2", "closes: nobody, id-3"])
@@ -290,9 +290,9 @@ it.effect("BEH-BR-118, 192: only an inspection shows the correlation of what is 
     const { host } = yield* installed(chain()), context = { actor: { id: "secret-actor", kind: "user", display: "secret-name" }, reason: "secret-reason", correlationId: "secret-id" } as const
     yield* holding(host, A, yield* Deferred.make<void>())
     yield* settle
-    const failed = yield* Effect.forkChild(Effect.flip(host.restart("a", { drain: "1 second", context })))
+    const failed = yield* Effect.forkChild(Effect.flip(host.plugin("a").restart({ drain: "1 second", context })))
     yield* settle
-    expect((yield* host.inspect("a")).pending).toEqual({ operation: "restart", correlationId: "secret-id" })
+    expect((yield* host.plugin("a").inspect).pending).toEqual({ operation: "restart", correlationId: "secret-id" })
     const during = yield* host.snapshot
     yield* TestClock.adjust("1 second")
     const error = yield* Fiber.join(failed)

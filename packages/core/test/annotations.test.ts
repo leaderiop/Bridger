@@ -74,15 +74,15 @@ it.effect("BEH-BR-292: a change has the labels of its fiber and its context; a c
   yield* next(approval.asked)
   const around = <X, E>(call: Effect.Effect<X, E>) => call.pipe(Annotation.add(Ticket, "T-1"), Annotation.add(Site, "s1"), Annotation.add(Quiet, "q"), taint("web"))
   const asked = (call: Effect.Effect<unknown, unknown>) => Effect.andThen(call, Effect.map(next(approval.asked), (seen) => seen.map((r) => shown(r.annotations))))
-  expect(yield* asked(around(host.restart("a")))).toEqual([{ "acme/ticket": "T-1", "acme/site": "s1", "bridger:taint": ["web"] }])
+  expect(yield* asked(around(host.plugin("a").restart()))).toEqual([{ "acme/ticket": "T-1", "acme/site": "s1", "bridger:taint": ["web"] }])
   // Stating an actor launders nothing.
-  expect(yield* asked(around(host.restart("a", labelled(Annotations.empty))))).toEqual([{ "acme/ticket": "T-1", "acme/site": "s1", "bridger:taint": ["web"] }])
-  expect(yield* asked(around(host.restart("a", labelled(Annotations.add(Annotations.add(one(Ticket, "T-2"), Site, "s2"), Annotation.Taint, new Set(["mail"]))))))).toEqual([{ "acme/ticket": "T-2", "acme/site": "s1+s2", "bridger:taint": ["web", "mail"] }])
-  expect(yield* asked(host.restart("a", labelled(forged)).pipe(Effect.provide(layer)))).toEqual([{}])
+  expect(yield* asked(around(host.plugin("a").restart(labelled(Annotations.empty))))).toEqual([{ "acme/ticket": "T-1", "acme/site": "s1", "bridger:taint": ["web"] }])
+  expect(yield* asked(around(host.plugin("a").restart(labelled(Annotations.add(Annotations.add(one(Ticket, "T-2"), Site, "s2"), Annotation.Taint, new Set(["mail"]))))))).toEqual([{ "acme/ticket": "T-2", "acme/site": "s1+s2", "bridger:taint": ["web", "mail"] }])
+  expect(yield* asked(host.plugin("a").restart(labelled(forged)).pipe(Effect.provide(layer)))).toEqual([{}])
   expect(lines).toEqual(["Error Bridger: a context holds something that Annotations did not make; it counts as empty"])
   yield* next(sink.records)
   const before = yield* host.snapshot
-  expect(failureOf(yield* Effect.exit(around(host.restart("a", labelled(one(text("acme/ticket"), "T-3"))))))).toMatchObject({ _tag: "DuplicateAnnotationKey" })
+  expect(failureOf(yield* Effect.exit(around(host.plugin("a").restart(labelled(one(text("acme/ticket"), "T-3"))))))).toMatchObject({ _tag: "DuplicateAnnotationKey" })
   expect([yield* next(sink.records), yield* next(approval.asked)]).toEqual([[], []])
   expect(yield* host.snapshot).toBe(before)
 }))
@@ -103,7 +103,7 @@ it.effect("BEH-BR-293: every record of a call has the same labels, those for the
   yield* next(sink.records)
   const around = <X, E>(call: Effect.Effect<X, E>) => call.pipe(taint("web"), Annotation.add(Annotation.Provenance, [{ source: "mail", ref: "7" }]), Annotation.add(Annotation.Deadline, { at: 1e6 }), Annotation.add(Ticket, "T-1"), Annotation.add(Site, "s1"))
   const annotations = [{ key: "acme/ticket", value: "T-1" }, { key: "bridger:provenance", value: [{ source: "mail", ref: "7" }] }, { key: "bridger:taint", value: ["web"] }]
-  yield* around(host.restart("a"))
+  yield* around(host.plugin("a").restart())
   yield* host.awaitIdle()
   const seen = yield* next(sink.records)
   expect(seen.filter((r) => r.phase !== "system").map((r) => [r.phase, r.annotations])).toEqual([["requested", annotations], ["completed", annotations]])
@@ -111,10 +111,10 @@ it.effect("BEH-BR-293: every record of a call has the same labels, those for the
   expect(system.length).toBeGreaterThan(2)
   for (const r of [...seen.filter((r) => r.phase !== "system"), ...system]) expect("annotationsOmitted" in r || (r.phase === "system" && "annotations" in r)).toBe(false)
   allow = false
-  yield* Effect.flip(around(host.restart("a")))
+  yield* Effect.flip(around(host.plugin("a").restart()))
   expect((yield* next(sink.records)).map((r) => [r.phase, r.annotations])).toEqual([["rejected", annotations]])
   allow = true
-  yield* host.restart("a").pipe(Annotation.add(Site, "s1"))
+  yield* host.plugin("a").restart().pipe(Annotation.add(Site, "s1"))
   const unlabelled = yield* next(sink.records)
   expect(unlabelled.length).toBeGreaterThan(1)
   for (const r of unlabelled) expect("annotations" in r || "annotationsOmitted" in r).toBe(false)
@@ -126,7 +126,7 @@ it.effect("BEH-BR-293: a label that cannot or must not be recorded is named and 
   const sink = audit(), { host } = yield* sink.wired(installed([service("a", A, [])]))
   yield* next(sink.records)
   const recorded = (...labels: ReadonlyArray<readonly [AnnotationKey<unknown>, unknown]>) => Effect.gen(function* () {
-    yield* host.restart("a", labelled(labels.reduce((bag, [key, value]) => Annotations.add(bag, key, value), Annotations.empty)))
+    yield* host.plugin("a").restart(labelled(labels.reduce((bag, [key, value]) => Annotations.add(bag, key, value), Annotations.empty)))
     const { annotations, annotationsOmitted } = the((yield* next(sink.records))[0])
     return [annotations?.map(({ key }) => key), annotationsOmitted]
   })
@@ -153,7 +153,7 @@ it.effect("BEH-BR-293: a label that cannot or must not be recorded is named and 
 it.effect("BEH-BR-293, 204: a record that the sink can never store loses its labels", () => Effect.gen(function* () {
   const sink = audit((r) => r.annotations ? Effect.fail(new AuditWriteFailed({ message: "no", permanent: true })) : Effect.void), { host } = yield* sink.wired(installed([service("a", A, [])]))
   yield* next(sink.records)
-  yield* host.restart("a", labelled(one(Ticket, "T-1")))
+  yield* host.plugin("a").restart(labelled(one(Ticket, "T-1")))
   const stubs = (yield* next(sink.records)).filter((r) => r.error?._tag === "UnrepresentableRecord")
   expect(stubs).toHaveLength(2)
   for (const stub of stubs) expect("annotations" in stub).toBe(false)
@@ -183,7 +183,7 @@ it.effect("BEH-BR-187, 292: a plugin's service sees its caller's labels; whateve
   yield* Deferred.succeed(late, undefined)
   yield* TestClock.adjust("1 second")
   expect(yield* next(seen)).toEqual([`fork: none, ${none}`, `check: none, ${none}`])
-  yield* around(host.reconfigure("a", NextConfig.value({ n: 2 })))
+  yield* around(host.plugin("a").reconfigure(NextConfig.value({ n: 2 })))
   expect((yield* next(seen)).sort()).toEqual(["background", "build", "choose", "close", "fingerprint", "fork"].map((where) => `${where}: none, ${none}`))
   yield* around(host.use(A, () => Effect.andThen(probe("service"), work)))
   expect((yield* next(seen)).sort()).toEqual([`later: none, ${none}`, "service: bridger:taint, u-1"])
@@ -210,7 +210,7 @@ it.effect("BEH-BR-291: a deadline shortens the timeout of a use, and bounds none
   yield* pass("3 seconds")
   expect(over()).toEqual([1000, 2000, "done", 2000, 0, 1000, "done"])
   // Nothing is left holding the plugin.
-  yield* host.remove("a")
+  yield* host.plugin("a").remove()
 }))
 
 it.effect.each(["5 seconds", "forever"] as const)("BEH-BR-291: a deadline shortens the wait for the gate (%s), whoever set it; once past, nobody is asked", (gateTimeout) => Effect.gen(function* () {
@@ -219,7 +219,7 @@ it.effect.each(["5 seconds", "forever"] as const)("BEH-BR-291: a deadline shorte
   yield* next(asked)
   answer = Effect.never
   const now = yield* Clock.currentTimeMillis
-  for (const [n, call] of [host.restart("a").pipe(until(now + 1000)), host.restart("a", labelled(one(Annotation.Deadline, { at: now + 2000 })))].entries()) {
+  for (const [n, call] of [host.plugin("a").restart().pipe(until(now + 1000)), host.plugin("a").restart(labelled(one(Annotation.Deadline, { at: now + 2000 })))].entries()) {
     const fiber = yield* Effect.forkChild(Effect.exit(call))
     yield* pass("999 millis")
     expect([asked.length, fiber.pollUnsafe()]).toEqual([n + 1, undefined])
@@ -227,7 +227,7 @@ it.effect.each(["5 seconds", "forever"] as const)("BEH-BR-291: a deadline shorte
     expect(failureOf(yield* Fiber.join(fiber))).toMatchObject({ _tag: "OperationRejected", refusal: { by: "host", reason: "gate-timeout" } })
   }
   answer = Effect.void
-  expect(yield* Effect.flip(host.restart("a").pipe(until(now)))).toMatchObject({ refusal: { by: "host", reason: "gate-timeout" } })
+  expect(yield* Effect.flip(host.plugin("a").restart().pipe(until(now)))).toMatchObject({ refusal: { by: "host", reason: "gate-timeout" } })
   expect(asked).toHaveLength(2)
 }))
 
@@ -239,7 +239,7 @@ it.effect("BEH-BR-291: a deadline ends neither a drain, nor the wait for the tra
   const now = yield* Clock.currentTimeMillis, held = yield* Deferred.make<void>()
   yield* holding(host, A, held)
   const broken = Plugin.fromLayer({ id: "a", requires: [], provides: [A], build: Layer.effect(A, Effect.andThen(Effect.sleep("1 second"), Effect.fail("no luck"))) })
-  const call = yield* Effect.forkChild(Effect.exit(host.replace(broken, { config: NextConfig.source, rollback: service("a", A, []), ...labelled(labels) }).pipe(until(now + 1000))))
+  const call = yield* Effect.forkChild(Effect.exit(host.plugin(broken).replace(broken, { config: NextConfig.source, rollback: service("a", A, []), ...labelled(labels) }).pipe(until(now + 1000))))
   yield* pass("5 seconds")
   expect(call.pollUnsafe()).toBeUndefined()
   yield* Deferred.succeed(held, undefined)
@@ -262,7 +262,7 @@ it.effect("BEH-BR-292: work done for a caller somewhere else is that caller's, o
   yield* next(sink.records)
   const caller = yield* Effect.provideService(CurrentCorrelation.with("request")(CallerContext.current), CurrentActor, ann).pipe(taint("web"), Annotation.add(Ticket, "T-1"))
   expect(caller).toMatchObject({ actor: ann, correlationId: "request" })
-  yield* CallerContext.serve(caller)(host.restart("a")).pipe(taint("mail"), Annotation.add(Ticket, "T-0"))
+  yield* CallerContext.serve(caller)(host.plugin("a").restart()).pipe(taint("mail"), Annotation.add(Ticket, "T-0"))
   expect((yield* next(sink.records))[0]).toMatchObject({ actor: ann, correlationId: "request", annotations: [{ key: "acme/ticket", value: "T-0+T-1" }, { key: "bridger:taint", value: ["mail", "web"] }] })
   const nobody = yield* CallerContext.current
   expect(nobody).toEqual({ actor: Actor.unattributed, annotations: Annotations.empty })

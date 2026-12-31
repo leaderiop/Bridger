@@ -230,7 +230,7 @@ it.effect("BEH-BR-024: the handle's requireActive waits for a provider that is o
 it.effect("BEH-BR-024: the handle's requireActive is about its own installation, and ends with the host", () => Effect.gen(function* () {
   const { close, host } = yield* closable(), gate = yield* Deferred.make<void>(), first = yield* host.install(a)
   yield* first.requireActive()
-  yield* host.remove("a")
+  yield* host.plugin("a").remove()
   const second = yield* host.install(a)
   yield* second.requireActive()
   expect(yield* Effect.flip(first.requireActive())).toMatchObject({ _tag: "NotActive", plugins: [{ id: "a", state: "uninstalled" }] })
@@ -330,7 +330,7 @@ it.effect("BEH-BR-098: configuration comes from the ambient provider, a given on
 it.effect("BEH-BR-098: a function is told the plugin with its realm, at the build and at each check of a call, and for a child", () => Effect.gen(function* () {
   const seen: Array<unknown> = [], ports: Record<string, number> = { "default p": 1, "acme p": 2, "globex p": 3, "acme parent/kid": 4 }, asked: Array<unknown> = []
   const host = yield* Bridger.make({ config: (plugin) => Effect.sync(() => { asked.push(plugin); return { ...raw, port: ports[`${plugin.realm} ${plugin.id}`] } }) })
-  const acme = yield* host.defineRealm("acme", { isolate: [] }), globex = yield* host.defineRealm("globex", { isolate: [] })
+  const acme = yield* host.realms.open("acme", { isolate: [] }), globex = yield* host.realms.open("globex", { isolate: [] })
   for (const realm of [host, acme, globex]) {
     yield* realm.install(configured("p", seen))
     yield* host.awaitIdle({ everyRealm: true })
@@ -341,7 +341,7 @@ it.effect("BEH-BR-098: a function is told the plugin with its realm, at the buil
   // The check of a call reads for the same plugin as the build after it.
   asked.length = 0
   ports["acme p"] = 5
-  yield* acme.reconfigure("p", NextConfig.source)
+  yield* acme.plugin("p").reconfigure(NextConfig.source)
   yield* host.awaitIdle({ everyRealm: true })
   expect([seen.at(-1), asked]).toEqual([[5, "s3cret", true, "Some"], [{ id: "p", realm: "acme" }, { id: "p", realm: "acme" }]])
 }))
@@ -349,20 +349,20 @@ it.effect("BEH-BR-098: a function is told the plugin with its realm, at the buil
 it.effect("BEH-BR-098: a realm can have a source of its own, which counts in place of that of the host", () => Effect.gen(function* () {
   const seen: Array<unknown> = [], provider = ConfigProvider.fromUnknown({ p: raw, acme: { p: { ...raw, port: 2 } }, empty: {} })
   const host = yield* Bridger.make({ config: provider })
-  const acme = yield* host.defineRealm("acme", { isolate: [], config: ConfigProvider.nested(provider, "acme") })
-  const own = yield* host.defineRealm("own", { isolate: [], config: ({ id, realm }) => Effect.succeed({ ...raw, port: `${realm}/${id}`.length }) })
-  const plain = yield* host.defineRealm("plain", { isolate: [] }), empty = yield* host.defineRealm("empty", { isolate: [], config: ConfigProvider.nested(provider, "empty") })
+  const acme = yield* host.realms.open("acme", { isolate: [], config: ConfigProvider.nested(provider, "acme") })
+  const own = yield* host.realms.open("own", { isolate: [], config: ({ id, realm }) => Effect.succeed({ ...raw, port: `${realm}/${id}`.length }) })
+  const plain = yield* host.realms.open("plain", { isolate: [] }), empty = yield* host.realms.open("empty", { isolate: [], config: ConfigProvider.nested(provider, "empty") })
   for (const realm of [host, acme, own, plain, empty]) {
     yield* realm.install(configured("p", seen))
     yield* host.awaitIdle({ everyRealm: true })
   }
   expect(seen).toEqual([25, 2, 5, 25].map((port) => [port, "s3cret", true, "Some"]))
   // What the realm's source lacks is not looked for in that of the host.
-  expect(yield* empty.inspect("p")).toMatchObject({ state: "failed", failure: { code: "ConfigInvalid", message: noConfig } })
+  expect(yield* empty.plugin("p").inspect).toMatchObject({ state: "failed", failure: { code: "ConfigInvalid", message: noConfig } })
   // A value of the plugin's own still comes first, and dropping it leads back to the realm's source.
-  yield* acme.reconfigure("p", NextConfig.value({ ...raw, port: 9 }))
+  yield* acme.plugin("p").reconfigure(NextConfig.value({ ...raw, port: 9 }))
   yield* host.awaitIdle({ everyRealm: true })
-  yield* acme.reconfigure("p", NextConfig.source)
+  yield* acme.plugin("p").reconfigure(NextConfig.source)
   yield* host.awaitIdle({ everyRealm: true })
   expect(seen.slice(4)).toEqual([9, 2].map((port) => [port, "s3cret", true, "Some"]))
 }))
@@ -568,7 +568,7 @@ it.effect("BEH-BR-114: a failed build is reported before its cleanup ends, and a
   yield* settle
   yield* TestClock.adjust("5 seconds")
   expect(yield* outcome("slow")).toMatchObject({ outcome: "interrupted", durationMs: 5000, activation: 1 })
-  expect(yield* host.inspect("slow")).toMatchObject({ state: "failed", lastBuildMs: 5000 })
+  expect(yield* host.plugin("slow").inspect).toMatchObject({ state: "failed", lastBuildMs: 5000 })
   const before = (yield* host.snapshot).revision
   yield* host.install(Plugin.fromLayer({ id: "p", requires: [], provides: [], build: Layer.effectDiscard(Effect.fail("x")) }))
   expect(yield* outcome("p")).toMatchObject({ outcome: "failure", revision: before + 1 })
@@ -613,20 +613,20 @@ it.effect("BEH-BR-118: inspect describes one plugin at one revision, by id or by
   yield* host.install({ ...b, optional: [C] })
   const handle = yield* host.install(a)
   const { revision } = yield* host.awaitIdle({ everyRealm: true })
-  const seen = yield* host.inspect("b")
+  const seen = yield* host.plugin("b").inspect
   expect(seen).toEqual({ id: "b", realm: "default", revision, state: "active", activation: 2, health: "unknown", providerIds: [{ id: "a", realm: "default", activation: 1 }], ...ids(["test/A"], ["test/B"], ["test/C"]), leases: 0, parked: false, configFrom: "none", interceptions: [], children: [], listeners: [], contributions: [], registries: [], contracts: { requires: [], provides: [] }, whenAvailable: [], background: [], lastBuildMs: 0, allowChildren: true, mandatoryServiceIds: [] })
   expect(yield* Schema.decodeUnknownEffect(PluginInspection)(JSON.parse(JSON.stringify(seen)))).toEqual(seen)
   expect(handle).toMatchObject({ id: "a", realm: "default" })
-  expect(yield* host.inspect(handle)).toMatchObject({ id: "a", state: "active" })
-  expect(yield* Effect.flip(host.inspect("nobody"))).toMatchObject({ _tag: "UnknownPlugin", id: "nobody", realm: "default" })
-  expect(yield* Effect.flip(host.inspect({ id: "a", realm: "other" }))).toMatchObject({ _tag: "UnknownPlugin", realm: "other" })
+  expect(yield* host.plugin(handle).inspect).toMatchObject({ id: "a", state: "active" })
+  expect(yield* Effect.flip(host.plugin("nobody").inspect)).toMatchObject({ _tag: "UnknownPlugin", id: "nobody", realm: "default" })
+  expect(yield* Effect.flip(host.plugin({ id: "a", realm: "other" }).inspect)).toMatchObject({ _tag: "UnknownPlugin", realm: "other" })
   yield* host.install(Plugin.fromLayer({ id: "waits", requires: [C], provides: [], build: noop }))
-  expect(yield* host.inspect("waits")).not.toHaveProperty("lastBuildMs")
+  expect(yield* host.plugin("waits").inspect).not.toHaveProperty("lastBuildMs")
   // Why it does not run, as its entry in the snapshot says it.
   yield* host.install(Plugin.fromLayer({ id: "bad", requires: [], provides: [], build: Layer.effectDiscard(Effect.fail("disk on fire")) }))
-  const { plugins } = yield* host.awaitIdle({ everyRealm: true }), told = [yield* host.inspect("waits"), yield* host.inspect("bad")]
+  const { plugins } = yield* host.awaitIdle({ everyRealm: true }), told = [yield* host.plugin("waits").inspect, yield* host.plugin("bad").inspect]
   expect(told).toMatchObject([{ state: "waiting", missingServiceIds: ["test/C"] }, { state: "failed", failure: { phase: "build", message: "disk on fire" } }])
   for (const x of told) expect(x).toMatchObject(the(plugins.find((p) => p.id === x.id)))
   yield* close
-  expect(yield* Effect.flip(host.inspect("a"))).toMatchObject({ _tag: "HostClosed" })
+  expect(yield* Effect.flip(host.plugin("a").inspect)).toMatchObject({ _tag: "HostClosed" })
 }))

@@ -74,8 +74,8 @@ it.effect("each kind of run sees this of what started it, and nothing else", () 
     }))
     yield* settle
   })))
-  yield* as("reconfigure")(host.reconfigure("p", NextConfig.source))
-  yield* as("reconfigure")(host.reconfigure("p", NextConfig.value("own")))
+  yield* as("reconfigure")(host.plugin("p").reconfigure(NextConfig.source))
+  yield* as("reconfigure")(host.plugin("p").reconfigure(NextConfig.value("own")))
   yield* host.awaitIdle()
   yield* close
   expect(seen).toMatchInlineSnapshot(`

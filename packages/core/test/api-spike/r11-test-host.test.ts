@@ -24,8 +24,8 @@ it.effect("a fake dependency that is itself a plugin, which leaves and comes bac
   yield* host.install(invoices)
   yield* host.install(db)
   yield* host.runUntilIdle
-  yield* run(host, host.remove("db"))
-  expect((yield* host.inspect("invoices")).state).toBe("waiting")
+  yield* run(host, host.plugin("db").remove())
+  expect((yield* host.plugin("invoices").inspect).state).toBe("waiting")
 }))
 
 it.effect("a gate that wants a reason, and the trail of both answers", () => Effect.gen(function* () {
@@ -34,9 +34,9 @@ it.effect("a gate that wants a reason, and the trail of both answers", () => Eff
   const host = yield* SteppedHost.make({ base }).pipe(Effect.provide(Layer.merge(gate.layer, sink.layer)))
   yield* host.install(invoices, { context })
   yield* host.runUntilIdle
-  const refused = yield* Effect.flip(host.remove("invoices", { context }))
+  const refused = yield* Effect.flip(host.plugin("invoices").remove({ context }))
   expect(refused).toMatchObject({ _tag: "OperationRejected", refusal: { by: "gate", reason: "say why" } })
-  yield* run(host, host.remove("invoices", { context: { ...context, reason: "replaced by billing" } }))
+  yield* run(host, host.plugin("invoices").remove({ context: { ...context, reason: "replaced by billing" } }))
   expect((yield* sink.records).filter((x) => x.operation === "remove").map(({ actor, phase, reason }) => [actor.id, phase, reason])).toEqual([
     ["ada", "rejected", undefined], ["ada", "requested", "replaced by billing"], ["ada", "completed", "replaced by billing"]
   ])
@@ -50,9 +50,9 @@ it.effect("a build that fails once", () => Effect.gen(function* () {
     yield* host.runUntilIdle
   }))
   expect((yield* host.snapshot).plugins).toMatchObject([{ id: "invoices", state: "failed", failure: { message: "injected fault: buildFails" } }])
-  yield* host.retry("invoices")
+  yield* host.plugin("invoices").retry()
   yield* host.runUntilIdle
-  expect((yield* host.inspect("invoices")).state).toBe("active")
+  expect((yield* host.plugin("invoices").inspect).state).toBe("active")
 }))
 
 it.effect("a slow caller at the drain limit, on the TestClock", () => Effect.gen(function* () {
@@ -60,7 +60,7 @@ it.effect("a slow caller at the drain limit, on the TestClock", () => Effect.gen
   yield* host.install(invoices)
   yield* host.runUntilIdle
   const caller = yield* Effect.forkScoped(host.use(Invoices, () => Effect.sleep("1 minute")))
-  const removing = yield* Effect.forkChild(Effect.exit(host.remove("invoices")))
+  const removing = yield* Effect.forkChild(Effect.exit(host.plugin("invoices").remove()))
   yield* host.runUntilIdle
   yield* TestClock.adjust("5 seconds")
   yield* host.runUntilIdle
@@ -68,7 +68,7 @@ it.effect("a slow caller at the drain limit, on the TestClock", () => Effect.gen
   expect(Exit.isFailure(exit) && Cause.squash(exit.cause)).toMatchObject({ _tag: "DrainTimeout", id: "invoices", leases: 1 })
   yield* TestClock.adjust("1 minute")
   yield* Fiber.join(caller)
-  yield* run(host, host.remove("invoices"))
+  yield* run(host, host.plugin("invoices").remove())
 }))
 
 it.effect("the same through the fault, which needs no caller", () => Effect.gen(function* () {
@@ -78,13 +78,13 @@ it.effect("the same through the fault, which needs no caller", () => Effect.gen(
   yield* Effect.scoped(Effect.gen(function* () {
     yield* host.inject(Fault.holdLease("invoices"))
     yield* host.runUntilIdle
-    const removing = yield* Effect.forkChild(Effect.flip(host.remove("invoices")))
+    const removing = yield* Effect.forkChild(Effect.flip(host.plugin("invoices").remove()))
     yield* host.runUntilIdle
     yield* TestClock.adjust("5 seconds")
     yield* host.runUntilIdle
     expect(yield* Fiber.join(removing)).toMatchObject({ _tag: "DrainTimeout", leases: 1 })
   }))
-  yield* run(host, host.remove("invoices"))
+  yield* run(host, host.plugin("invoices").remove())
 }))
 
 // ---- readable failures
@@ -95,7 +95,7 @@ it.effect("`run` says what holds a call up, where a bare call would only time ou
   yield* host.install(invoices)
   yield* host.runUntilIdle
   const caller = yield* Effect.forkScoped(host.use(Invoices, () => Effect.sleep("1 minute")))
-  const exit = yield* Effect.exit(run(host, host.remove("invoices")))
+  const exit = yield* Effect.exit(run(host, host.plugin("invoices").remove()))
   expect(String(Exit.isFailure(exit) && Cause.squash(exit.cause))).toBe("Error: the call waits for the clock or for a lease; pending: nothing; plugins: invoices stopping")
   yield* TestClock.adjust("1 minute")
   yield* Fiber.join(caller)
@@ -113,5 +113,5 @@ it.effect("a fault reaches a plugin that another one mounts", () => Effect.gen(f
   yield* host.inject(Fault.buildFails("app/invoices"))
   yield* host.install(Plugin.group({ id: "app" }, [{ plugin: invoices }]))
   yield* host.runUntilIdle
-  expect((yield* host.inspect("app/invoices")).state).toBe("failed")
+  expect((yield* host.plugin("app/invoices").inspect).state).toBe("failed")
 }))

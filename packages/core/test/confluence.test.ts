@@ -33,11 +33,11 @@ const shown = (plugins: ReadonlyArray<{ readonly id: string; readonly realm: str
 
 it.effect.prop("BEH-BR-160: whatever was done to it, a host rests in the states that the model gives, but that a lazy plugin which nothing needs may still be dormant", [Start, Lazies, History], ([start, lazies, steps]) => Effect.gen(function* () {
   const { close, host } = yield* closable({ limits: { concurrency: 1 } }), enabled = new Map<string, { readonly at: keyof typeof defs; readonly realm: string; readonly on: boolean }>()
-  yield* host.defineRealm("tenant", { isolate, provideNonIsolated: "allow" })
+  yield* host.realms.open("tenant", { isolate, provideNonIsolated: "allow" })
   for (const { at, op, realm, wait } of [...(["a", "b", "c", "d"] as const).map((at) => ({ at, op: "install", realm: start[at], wait: false } as const)), ...steps]) {
     const name = `${at}@${realm}`
-    const exit = yield* Effect.exit<unknown, unknown, never>(op === "install" ? (yield* host.realm(realm)).install(lazies[at] ? lazily(defs[at]) : defs[at])
-      : op === "wake" ? (yield* host.realm(realm)).wake({ _tag: "OnService", serviceId: the(defs[at].provides[0]).key }) : host[op]({ id: at, realm }))
+    const exit = yield* Effect.exit<unknown, unknown, never>(op === "install" ? (yield* host.realms.get(realm)).install(lazies[at] ? lazily(defs[at]) : defs[at])
+      : op === "wake" ? (yield* host.realms.get(realm)).wake({ _tag: "OnService", serviceId: the(defs[at].provides[0]).key }) : host.plugin({ id: at, realm })[op]())
     if (Exit.isSuccess(exit)) switch (op) {
       case "install": case "enable": enabled.set(name, { at, realm, on: true }); break
       case "disable": enabled.set(name, { at, realm, on: false }); break
@@ -60,12 +60,12 @@ const Lists = Arbitrary.array(Arbitrary.array(Arbitrary.schema(Wanted), { maxLen
 
 it.effect.prop("BEH-BR-159: whatever lists came before, a host ends as the last one says, and that one again changes nothing", [Lists, Arbitrary.schema(Schema.Boolean)], ([lists, wait]) => Effect.gen(function* () {
   const { close, host } = yield* closable({ limits: { concurrency: 1 } })
-  yield* host.defineRealm("tenant", { isolate, provideNonIsolated: "allow" })
+  yield* host.realms.open("tenant", { isolate, provideNonIsolated: "allow" })
   // One entry for each plugin: which of two providers of one service would win depends on who came first.
   const entries = lists.map((list) => [...new Map(list.map((x) => [x.at, x])).values()].map(({ at, disabled, realm, version }) => ({ id: at, realm, disabled, version })))
   // The generated name stays beside the entry: that of a plugin is any string.
-  const listed = (list: (typeof entries)[number]) => Effect.forEach(["default", "tenant"], (realm) => Effect.flatMap(host.realm(realm), ({ reconcile }) =>
-    reconcile(list.filter((x) => x.realm === realm).map(({ disabled, id, version }) => ({ disabled, plugin: { ...defs[id], meta: { version, digest: version } } })))))
+  const listed = (list: (typeof entries)[number]) => Effect.forEach(["default", "tenant"], (realm) => Effect.flatMap(host.realms.get(realm), ({ reconcile }) =>
+    reconcile("default", list.filter((x) => x.realm === realm).map(({ disabled, id, version }) => ({ disabled, plugin: { ...defs[id], meta: { version, digest: version } } })), { onFailure: "report" })))
   for (const list of entries) {
     // A provider for both realms can move to the one whose list comes first: there is room for it only once the other has let it go.
     yield* listed(list)

@@ -12,25 +12,30 @@ Which call do you need?
 | You want to | Call |
 | ----------- | ---- |
 | have exactly these plugins, now and after each change of the list | [`reconcile`](#bringing-a-host-to-a-list-of-plugins) |
-| add, change or remove a single plugin | `install`, [`replace`](#replacing-a-plugin-with-a-way-back), `reconfigure`, `remove` |
-| wait until some plugins run, or learn why they do not | `requireActive`, or `requireApplied` for the report of a `reconcile` |
+| add a single plugin | `install` |
+| change, restart, inspect or remove a single plugin | `host.plugin(id)`, and on that [`replace`](#replacing-a-plugin-with-a-way-back), `reconfigure`, `restart`, `inspect`, `remove` |
+| wait until some plugins run, or learn why they do not | `requireActive`; `reconcile` does it for its list |
 | wait until nothing changes any more, whatever became of it | `awaitIdle` |
 | use a service of a plugin | `use` for a call, `lease` for as long as a scope lasts |
 | keep the application running until it is told to stop | [an application that stays up](#an-application-that-stays-up) |
-| give each customer plugins of their own | [`defineRealm`](#tenants) |
+| give each customer plugins of their own | [`realms.open`](#tenants) |
 | see what is there, and why | [`snapshot`, `inspect`](#inspecting-a-host) |
+| know what the host records, or let changes go on after records were lost | [`audit`](#attribution-and-audit) |
+
+`host.plugin(id)` looks nothing up: it stands for whatever has the id when you use it. The handle that `install` gives
+has the same calls, and stands for that installation alone, never for a later plugin of the same id.
 
 **`install` does not wait for the plugin to start.** It fails when the plugin cannot be
 installed, as when its id is taken. Whether it starts is told by `requireActive`, of
 the host or of the handle that `install` gives. `requireActive` also waits for the plugins that stopped with it and come back after it.
-Give `reconfigure` the definition or the handle, and the compiler checks the configuration; of an id it knows nothing.
+`host.plugin(mailer)`, with the definition in place of the id, lets the compiler check the configuration of a `reconfigure`; of an id it knows nothing.
 
 ### What each call waits for
 
 | Call | Ends when |
 | ---- | --------- |
 | `install`, `enable`, `retry` | the plugin is registered; its build goes on |
-| `reconcile` | every change is made; the builds go on. With `atomic`, once the listed plugins run |
+| `reconcile` | the listed plugins run. With `onFailure: "report"`, once every change is made; the builds go on |
 | `replace`, `restart` | the old one has stopped; the build of the new one goes on. `replace` with `rollback` waits for the build, and for the plugins that need it |
 | `reconfigure` | the new value has reached the plugin, for `volatile` fields; else as `restart` |
 | `remove`, `disable` | the plugin has stopped, and those that need it |
@@ -141,25 +146,24 @@ const program = Effect.scoped(Effect.gen(function* () {
   const context = { actor: deployBot, reason: "release 1.4" }
 
   // Every record of the run carries this correlation id
-  const report = yield* host.reconcile([
+  const report = yield* host.reconcile("app", [
     { plugin: store },
     { plugin: database },
     { plugin: audit },
     { plugin: logger },
     { plugin: notifier },
     { plugin: mailer, config: { host: "smtp.example", retries: 2 } }
-  ], { scope: "app", context }).pipe(CurrentCorrelation.with("release-1.4"))
-  yield* host.requireApplied(report)
-  yield* Console.log(`${report.installed.length} installed, ${report.rejected.length} rejected`)
+  ], { context }).pipe(CurrentCorrelation.with("release-1.4"))
+  yield* Console.log(`${report.installed.length} installed`)
 
   yield* host.use(Writer, ({ write }) => write("a-1", "two chairs"))
   yield* Console.log(yield* host.use(Reader, ({ read }) => read("a-1")))
   yield* host.use(Bridger.Events, (events) => events.parallel(OrderPlaced, { id: "a-1" }))
 
-  yield* host.reconfigure("example/mailer", NextConfig.value({ host: "smtp.example", retries: 5 }), { context })
+  yield* host.plugin(mailer).reconfigure(NextConfig.value({ host: "smtp.example", retries: 5 }), { context })
   yield* Console.log(yield* host.use(Mailer, ({ send }) => send("bob")))
 
-  yield* host.remove("example/logger", { context })
+  yield* host.plugin("example/logger").remove({ context })
   const { state, missingServiceIds } = yield* waiting(host)
   yield* Console.log(`order-audit is ${state} for ${missingServiceIds.join()}`)
 }))
@@ -177,7 +181,7 @@ await Effect.runPromise(program.pipe(Effect.provideService(References.MinimumLog
 It prints:
 
 ```text output of main.ts
-6 installed, 0 rejected
+6 installed
 mail is on: to ada by smtp.example, 2 tries
 two chairs
 log: order a-1
@@ -235,31 +239,35 @@ A shell cannot set a variable with a `/` in its name. Give the plugin an id with
 environment in a function, which can take the names that you like.
 
 `reconcile` brings the host to a list: it installs what is missing, replaces
-what changed, and removes only what this `scope` installed earlier. **Two parts of an
-application that each apply a list need a `scope` each:** without one both speak for "default", and each removes what only the other names. The order
-of the list does not matter for what starts when. It reports a rejected entry
-in `rejected` and goes on with the others.
+what changed, and removes only what the list of this name installed earlier. **Two parts of an
+application that each apply a list give it a name each:** with one name for both, each removes what only the other names. The order
+of the list does not matter for what starts when.
 
-A plugin whose build fails is installed all the same, so it is in `installed`.
-`awaitIdle` does not tell you either: it succeeds with failed plugins. That is
-what `requireApplied(report)` above is for: it succeeds when every entry was
-taken and all that the list wants to run does run. That includes a plugin that
-was replaced or left as it was; only disabled and lazy ones do not count.
+What happens when something is not as the list wants it is for `onFailure` to say:
+
+| `onFailure` | The other changes | The call |
+| ----------- | ----------------- | -------- |
+| `"fail"`, the default | are made | waits until the listed plugins run, and fails when one does not |
+| `"undo"` | are taken back | waits the same, and fails |
+| `"report"` | are made | does not wait and does not fail; read `rejected` of the report |
+
 It fails with `NotActive` when a plugin does not run, and the message says why,
-as in "plugin example/mailer failed: no route to host". It fails with
-`EntriesRejected` when an entry was refused. Do not ask `requireActive` instead:
+as in "plugin example/mailer failed: no route to host"; what is disabled or lazy does not count.
+It fails with `EntriesRejected` when an entry was refused. Do not ask `requireActive` in place of that:
 **after a refused upgrade the old version still runs**, so that succeeds.
+`timeout` limits the wait. Without it the call ends when none of the plugins changes by itself any more.
 
 The same list again does not start a plugin that has failed: a loop that applies it
 every minute would repeat the same failing build. With `retryFailed: true` it does.
 
-With `atomic: true` the list is applied as a whole or not at all. Use it when
-one plugin takes over from another, as when `sqlite-db` leaves the list and
-`pg-db` comes. The call waits until the listed plugins have started. If one
-fails, had failed already, or needs a service that nobody provides, it takes every change back, so the old provider and what needs it run
+`"undo"` is for a plugin that takes over from another, as when `sqlite-db` leaves the list and
+`pg-db` comes. If one fails, had failed already, or needs a service that nobody provides, the call takes every change back, so the old provider and what needs it run
 again, and it fails with `ApplyRolledBack`. `PartialApply` names what could not
 be taken back. Plugins that had stopped start afresh, and what one has done
 outside the program, such as a migration, stays done.
+
+`"report"` is for a page or a loop that shows what is wrong and goes on. A plugin whose build fails is installed all the same, so it is in `installed`:
+the report tells what was changed, not what runs.
 
 ## Replacing a plugin, with a way back
 
@@ -294,24 +302,24 @@ const unmet = Plugin.define({
 
 await Effect.runPromise(Effect.scoped(Effect.gen(function* () {
   const host = yield* Bridger.make()
-  const state = Effect.map(host.inspect("example/mailer"), (mailer) => `the mailer is ${mailer.state}`)
+  const state = Effect.map(host.plugin("example/mailer").inspect, (mailer) => `the mailer is ${mailer.state}`)
   yield* host.install(old, { config: { host: "smtp.example" } })
   yield* host.requireActive(["example/mailer"])
 
   // The new version keeps the configuration. Waits for it, and puts the old one back when it fails
-  yield* host.replace(broken, { config: NextConfig.current, rollback: old }).pipe(
+  yield* host.plugin("example/mailer").replace(broken, { config: NextConfig.current, rollback: old }).pipe(
     Effect.catchTag("ReplaceRolledBack", ({ message, rollback }) => Console.log(`${rollback.state}: ${message}`)))
   yield* Console.log(yield* host.use(Mailer, ({ send }) => send("ada")))
 
   // Without rollback the call succeeds, and the plugin fails afterwards
-  yield* host.replace(broken, { config: NextConfig.current })
+  yield* host.plugin("example/mailer").replace(broken, { config: NextConfig.current })
   yield* host.awaitIdle()
   yield* Console.log(yield* state)
 
   // A version that needs what nobody provides does not start either
-  yield* host.replace(old, { config: NextConfig.current })
+  yield* host.plugin("example/mailer").replace(old, { config: NextConfig.current })
   yield* host.requireActive([old])
-  yield* host.replace(unmet, { rollback: old }).pipe(
+  yield* host.plugin("example/mailer").replace(unmet, { rollback: old }).pipe(
     Effect.catchTag("ReplaceRolledBack", ({ message }) => Console.log(message)))
   yield* Console.log(yield* state)
 })).pipe(Effect.provideService(References.MinimumLogLevel, "None")))
@@ -343,7 +351,7 @@ the mailer is active
   after it. Without `rollback`, wait for them with `requireActive([mailer], { dependents: true })`.
 
 For several plugins that have to change together, use `reconcile` with
-`atomic: true`, as above.
+`onFailure: "undo"`, as above.
 
 ## Several plugins under one name
 
@@ -372,7 +380,7 @@ configuration source under its own id, here `messaging/example/mailer`.
 
 ## Tenants
 
-A **realm** is a part of the host with plugins of its own. `defineRealm` makes one
+A **realm** is a part of the host with plugins of its own. `host.realms.open` makes one
 for a tenant, and gives a handle with the operations of the host, for that realm
 alone. `isolate` names the services of which the tenant has its own provider;
 all others come from the "default" realm. An application without tenants does
@@ -387,8 +395,8 @@ import { Database, database, Reader, store, Writer } from "./plugins.js"
 const program = Effect.scoped(Effect.gen(function* () {
   const host = yield* Bridger.make()
   const join = (tenant: string) => Effect.gen(function* () {
-    const realm = yield* host.defineRealm(tenant, { isolate: [Database, Reader, Writer] })
-    yield* realm.requireApplied(yield* realm.reconcile([{ plugin: database }, { plugin: store }]))
+    const realm = yield* host.realms.open(tenant, { isolate: [Database, Reader, Writer] })
+    yield* realm.reconcile("app", [{ plugin: database }, { plugin: store }])
     return realm
   })
   const acme = yield* join("acme"), globex = yield* join("globex")
@@ -396,9 +404,8 @@ const program = Effect.scoped(Effect.gen(function* () {
   yield* Console.log(yield* acme.use(Reader, ({ read }) => read("a-1")))
   yield* Console.log((yield* globex.use(Reader, ({ read }) => read("a-1"))) ?? "nothing")
 
-  // The tenant leaves: first all of its plugins, then the realm
-  yield* acme.removeAll()
-  yield* host.retireRealm("acme")
+  // The tenant leaves, with all of its plugins
+  yield* acme.retire()
   yield* Console.log((yield* host.snapshot).realms.map(({ id }) => id).join())
 }))
 await Effect.runPromise(program.pipe(Effect.provideService(References.MinimumLogLevel, "Warn")))
@@ -412,13 +419,13 @@ default,globex
 database closed
 ```
 
-`removeAll` removes all plugins at the same time, but each only after those that need
-it. When some cannot be removed the call goes on with the others, and fails with `RemoveAllFailed`, which names each and
-why; call it again to go on. The handle ends with its realm: after `retireRealm` every call on it fails with
+`retire` removes all plugins at the same time, but each only after those that need
+it, and then the realm. When some cannot be removed the call goes on with the others, the realm stays, and the call fails with `RealmInUse`, which names each and
+why; call it again to go on. The handle ends with its realm: every later call on it fails with
 `UnknownRealm`, also when another realm has the name since.
 
-**A tenant that comes with its first request** may come twice at the same time. Define its realm, or take the one that is there;
-give it its list, which changes nothing when it fits already; and wait for the service:
+**A tenant that comes with its first request** may come twice at the same time. `open` gives the realm that is there when it has
+the same options, and the list changes nothing when it fits already, so the code is the same for every request:
 
 ```ts product
 // on-demand.ts
@@ -427,10 +434,9 @@ import { Console, Effect, References } from "effect"
 import { Database, database, Reader, store, Writer } from "./plugins.js"
 
 const visit = (host: Bridger.Host, tenant: string) => Effect.gen(function* () {
-  const realm = yield* host.defineRealm(tenant, { isolate: [Database, Reader, Writer] }).pipe(
-    Effect.catchTag("DuplicateRealm", () => host.realm(tenant)))
-  yield* realm.reconcile([{ plugin: database }, { plugin: store }])
-  return yield* realm.use(Reader, ({ read }) => read("a-1"), { waitFor: "10 seconds" })
+  const realm = yield* host.realms.open(tenant, { isolate: [Database, Reader, Writer] })
+  yield* realm.reconcile("app", [{ plugin: database }, { plugin: store }], { timeout: "10 seconds" })
+  return yield* realm.use(Reader, ({ read }) => read("a-1"))
 })
 
 await Effect.runPromise(Effect.scoped(Effect.gen(function* () {
@@ -444,6 +450,9 @@ await Effect.runPromise(Effect.scoped(Effect.gen(function* () {
 nothing,nothing
 database closed
 ```
+
+With other options `open` fails with `RealmMismatch`, which names them. A function, such as `config`, is the same only if it is the
+same object: keep it outside of the code that opens the realm. `host.realms.get(id)` gives a realm to code that does not know its options.
 
 On `host` itself, the operations are about the "default" realm alone. `snapshot`, `changes`, `events` and `shutdown` are about all
 of them, and so is `awaitIdle({ everyRealm: true })`.
@@ -473,10 +482,10 @@ const titles = (menu: ContributionRegistry.RegistryReader<string>) =>
 const program = Effect.scoped(Effect.gen(function* () {
   const menu = yield* Menu.make()
   const host = yield* Bridger.make({ base: Bridger.base({ provides: [Menu], build: Layer.succeed(Menu, menu) }) })
-  const acme = yield* host.defineRealm("acme", { isolate: [] })
-  const globex = yield* host.defineRealm("globex", { isolate: [] })
+  const acme = yield* host.realms.open("acme", { isolate: [] })
+  const globex = yield* host.realms.open("globex", { isolate: [] })
   yield* menu.add("home", "Home")
-  yield* acme.requireApplied(yield* acme.reconcile([{ plugin: page("example/page", "Settings of Acme") }]))
+  yield* acme.reconcile("app", [{ plugin: page("example/page", "Settings of Acme") }])
   yield* globex.install(page("example/page", "Settings of Globex"))
   yield* host.awaitIdle({ everyRealm: true })
 
@@ -500,9 +509,9 @@ default realm has is taken in every tenant. This keeps lists apart; it does not
 protect one tenant from the code of another.
 
 The same goes for a plugin that requires `Bridger.Host`: `host.use(Db)` or
-`host.remove("db")` in a plugin of `acme` is about `acme`, so one definition
+`host.plugin("db").remove()` in a plugin of `acme` is about `acme`, so one definition
 works in an application with tenants and in one without. To act elsewhere, say
-where: `{ id: "db", realm: "default" }`, or the handle that `host.realm("default")` gives.
+where: `host.plugin({ id: "db", realm: "default" })`, or the handle that `host.realms.get("default")` gives.
 
 ## Wrapping a service for every plugin
 
@@ -541,7 +550,7 @@ the others, also when the service is an instance of a class. A getter is read on
 for such a copy: write one of your own if its value changes. The service itself cannot be
 changed: assigning to a member of it throws, as every plugin has the same one.
 
-`defineRealm` takes `interceptions` too, for the plugins of one tenant, and
+`realms.open` takes `interceptions` too, for the plugins of one tenant, and
 `install` for one plugin. One given to `install` that turns out to wrap nothing is
 named in the log. The host's are closest to the service, then
 those of the realm, then those of the installation. The application's own
@@ -554,7 +563,7 @@ reaches `host.use` too.
 - `host.snapshot` has every plugin with its state. A `waiting` one has
   `missingServiceIds`, a `failed` one has `failure`, and a `starting` one a `phase`:
   `queued` waits for one of the places of the builds.
-- `host.inspect(id)` has the details of one plugin: its leases, background
+- `host.plugin(id).inspect` has the details of one plugin: its leases, background
   work, children and listeners, and where its configuration is from.
 - `host.changes` streams snapshots, and `host.events` what happens. The events
   are a diagnostic feed, not an audit trail.
@@ -592,11 +601,11 @@ const web = Plugin.define({
 
 const app = Effect.scoped(Effect.gen(function* () {
   const host = yield* Bridger.make({ timeouts: { shutdown: "20 seconds" } })
-  const report = yield* host.reconcile([
+  // When one of them does not run it ends here, and says why
+  yield* host.reconcile("app", [
     { plugin: mailer, config: { host: "smtp.example", retries: 2 } },
     { plugin: web, config: { port: 8080 } }
   ])
-  yield* host.requireApplied(report) // else it ends here, and says why
   yield* Effect.never
 }))
 
@@ -626,6 +635,12 @@ With an `AuditSink`, the changes yield records in a sequence, so that gaps can
 be detected. With an `OperationGate`, the gate can refuse a change before it
 happens. Both are services that the program provides to `Bridger.make`.
 
+What is recorded has a place of its own, `host.audit`: `controls` says how the host was set up, and `acknowledge` lets changes go on
+after records may have gone missing, once a person has looked.
+
+A plugin that requires `Bridger.Host` can be given less than all of it, by a `CapabilityPolicy`:
+`Grant.of(Bridger.Host, { methods: ["snapshot", "plugin.restart"] })` lets it restart plugins, and neither remove nor replace one.
+
 **Name the ones that you rely on in `requires`.** The host runs without them,
 so a gate that is wired beside the host instead of into it refuses nothing, and
 nobody notices. With `requires` that program does not compile:
@@ -648,4 +663,4 @@ anything, or make a system compliant. Those obligations stay with a companion
 and with you; the [compliance matrix](../../references/core/gxp/02-compliance-matrix.md)
 lists them clause by clause.
 
-Change log: 2026-12-30 — what each call waits for, and an application that stays up (CCR-BR-157). 2026-12-30 — made from the second half of the plugin author guide.
+Change log: 2026-12-31 — one place for each operation: `host.plugin(id)`, `host.realms`, `host.audit`; `reconcile` waits, and fails by default (CCR-BR-167). 2026-12-30 — what each call waits for, and an application that stays up (CCR-BR-157). 2026-12-30 — made from the second half of the plugin author guide.

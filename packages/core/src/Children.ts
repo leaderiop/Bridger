@@ -6,7 +6,8 @@ import type { Builds } from "./Builds.js"
 import { heldHere } from "./CodeContext.js"
 import { ownOf, type Configurations } from "./Configuration.js"
 import { ChildNotAllowed, HostClosed, UnknownPlugin, UnknownRealm, WouldDeadlock, ConfigInvalid, type ChildInstallError } from "./Errors.js"
-import { INSTALL, type ChildHandle, type PluginHandle } from "./Handle.js"
+import { INSTALL, type ChildHandle } from "./Handle.js"
+import type { PluginHandle } from "./PluginHandle.js"
 import { checkNames, type Names } from "./internal/options.js"
 import type { HostLink } from "./HostLink.js"
 import { checkDefinition } from "./internal/definition.js"
@@ -107,7 +108,8 @@ export const makeChildren = ({ access, builds, configurations, handleOf, link, n
         }))
       })
     }))
-    return { ...handle, requireActive: (options) => builds.leave(owner)(handle.requireActive(options)), unmount: unmount(r) }
+    const { replace: _, ...asked } = handle
+    return { ...asked, requireActive: (options) => builds.leave(owner)(asked.requireActive(options)), unmount: unmount(r) }
   }))
   /** The scope that a child was mounted in has closed. */
   const unmounted = (r: Registration) => Effect.gen(function* () {

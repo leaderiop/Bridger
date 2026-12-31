@@ -266,7 +266,7 @@ it.effect("BEH-BR-176: publish, drain by force, remove: nobody meets the plugin'
   let closed = false
   const log: Array<string> = [], { host } = yield* installed([Plugin.fromLayer({ id: "a", requires: [], provides: [A], build: Layer.effect(A, Effect.acquireRelease(Effect.succeed("a"), () => Effect.sync(() => { closed = true }))) })])
   const { generation } = yield* made({ drainTimeout: "1 second" }), user = yield* fork(generation.use(() => Effect.onInterrupt(Effect.never, () => Effect.sync(() => { log.push(closed ? "closed" : "open") }))))
-  const retired = yield* generation.publish("without a"), changing = yield* fork(Effect.andThen(retired.drain({ force: true }), host.remove("a")))
+  const retired = yield* generation.publish("without a"), changing = yield* fork(Effect.andThen(retired.drain({ force: true }), host.plugin("a").remove()))
   yield* pass("1 second")
   yield* Fiber.join(changing)
   yield* Fiber.join(user)

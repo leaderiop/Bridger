@@ -20,7 +20,7 @@ it.effect("awaitIdle names the plugin whose code calls, not one that it uses", (
 
 it.effect("a replace with a rollback waits for a place to build in, which no lease takes", () => Effect.gen(function* () {
   const before = service("b", B, []), { host } = yield* installed([service("a", A, []), before])
-  expect(yield* host.use(A, () => errorOf(host.replace(broken("b"), { config: NextConfig.source, rollback: before })))).toMatchObject({ _tag: "ReplaceRolledBack", rollback: { state: "restored" } })
+  expect(yield* host.use(A, () => errorOf(host.plugin("b").replace(broken("b"), { config: NextConfig.source, rollback: before })))).toMatchObject({ _tag: "ReplaceRolledBack", rollback: { state: "restored" } })
 }))
 
 const configured = (name: string) => Plugin.fromLayer({ id: name, requires: [], provides: [], config: Schema.String, build: Layer.empty })
@@ -38,16 +38,16 @@ const deadlock = (name: string) => ({ _tag: "WouldDeadlock", ...id(name) })
 
 it.effect("BEH-BR-088: a source read for a lease holder's reconfigure cannot remove what that holder uses", () => Effect.gen(function* () {
   const { at, config } = calling(), { host } = yield* installed([service("a", A, []), configured("b")], { config })
-  at.call = host.remove("a", { drain: "10 seconds" })
-  yield* Effect.forkChild(Effect.exit(host.use(A, () => host.reconfigure("b", NextConfig.source))))
+  at.call = host.plugin("a").remove({ drain: "10 seconds" })
+  yield* Effect.forkChild(Effect.exit(host.use(A, () => host.plugin("b").reconfigure(NextConfig.source))))
   yield* pass(0)
   expect(at.seen).toMatchObject([deadlock("a")])
 }))
 
 it.effect("BEH-BR-088: a source read for a build's reconfigure cannot restart the plugin that builds", () => Effect.gen(function* () {
   const { at, config } = calling(), { host } = yield* installed([configured("b")], { config })
-  at.call = host.restart("p")
-  yield* host.install(Plugin.fromLayer({ id: "p", requires: [Bridger.Host], provides: [], build: Layer.effectDiscard(Effect.flatMap(Bridger.Host, (inside) => inside.reconfigure("b", NextConfig.source))) }))
+  at.call = host.plugin("p").restart()
+  yield* host.install(Plugin.fromLayer({ id: "p", requires: [Bridger.Host], provides: [], build: Layer.effectDiscard(Effect.flatMap(Bridger.Host, (inside) => inside.plugin("b").reconfigure(NextConfig.source))) }))
   yield* pass(0)
   expect(at.seen).toMatchObject([deadlock("p")])
 }))
@@ -69,7 +69,7 @@ it.effect("BEH-BR-088: a lease holder does not wait for a plugin whose stop wait
     yield* Effect.sleep("1 second")
     seen.push(yield* errorOf(a.requireActive()), yield* errorOf(user.requireActive()))
   })))
-  yield* fork(host.restart("a", { drain: "30 seconds" }))
+  yield* fork(host.plugin("a").restart({ drain: "30 seconds" }))
   yield* pass("1 second")
   // "user" stops first, which waits for no lease; it comes back only with "a".
   expect(seen).toMatchObject([deadlock("a"), deadlock("user")])
@@ -84,7 +84,7 @@ it.effect("BEH-BR-088: a wait that has begun is refused once it can no longer en
   yield* settle
   // For a service that is still on its way, which the lease does not hold up.
   expect(waiting.pollUnsafe()).toBeUndefined()
-  yield* fork(host.restart("a", { drain: "30 seconds" }))
+  yield* fork(host.plugin("a").restart({ drain: "30 seconds" }))
   yield* settle
   expect(failureOf(yield* Fiber.join(waiting))).toMatchObject(deadlock("user"))
 }))
@@ -121,7 +121,7 @@ it.effect("BEH-BR-088: a finalizer does not wait for a plugin that goes and come
   const ending = Plugin.fromLayer({ id: "app", requires: [], provides: [D], build: Layer.effect(D, Effect.as(Effect.addFinalizer(() => Effect.forEach(handles.splice(0), (handle) => Effect.map(Effect.orDie(errorOf(handle.requireActive({ timeout: "1 second" }))), (error) => { seen.push(error) }))), "app")) })
   handles.push(yield* host.install(ending), yield* host.install(service("user", A, [D])))
   yield* host.awaitIdle()
-  yield* fork(host.restart("app"))
+  yield* fork(host.plugin("app").restart())
   yield* settle
   expect(seen).toMatchObject([deadlock("app"), deadlock("user")])
   expect(states(yield* host.awaitIdle())).toEqual({ app: "active", user: "active" })

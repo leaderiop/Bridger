@@ -32,7 +32,7 @@ it.effect("BEH-BR-282: nobody can change a service for the others, neither who u
 it.effect("BEH-BR-282: a service that somebody has kept is a defect that says so, once its plugin has stopped; work that it had begun too", () => Effect.gen(function* () {
   const { host } = yield* installed([printer]), kept = yield* host.use(Printer, Effect.succeed), begun = kept.print("late")
   expect(yield* kept.print("in time")).toBe("in time")
-  yield* host.remove("printer")
+  yield* host.plugin("printer").remove()
   const ended = { _tag: "ServiceEnded", serviceId: "test/Printer", provider: id("printer") }
   expect(failureOf(yield* Effect.exit(Effect.suspend(() => kept.print("late"))))).toMatchObject(ended)
   expect(failureOf(yield* Effect.exit(begun))).toMatchObject(ended)
@@ -50,7 +50,7 @@ it.effect("BEH-BR-282: so is a stream that somebody has kept, and what stands un
   kept.state.seen = 4
   kept.state.see()
   expect(kept.state.seen).toBe(5)
-  yield* host.remove("feed")
+  yield* host.plugin("feed").remove()
   const ended = { _tag: "ServiceEnded", serviceId: "test/Feed", provider: id("feed") }
   for (const late of [Stream.runDrain(kept.all), Stream.runDrain(begun), Effect.suspend(() => Stream.runDrain(kept.from(1))), kept.orders.count, Effect.suspend(() => kept.orders.get(1))])
     expect(failureOf(yield* Effect.exit(late))).toMatchObject(ended)
@@ -64,7 +64,7 @@ it.effect("BEH-BR-081: a use that answers with work which it did not run is told
     yield* host.use(A, () => Effect.succeed(Stream.empty))
     expect(warnings(lines, "a use of service test/A succeeds with a Stream that it did not run")).toHaveLength(1)
     yield* host.use(A, () => Effect.exit(Effect.void))
-    yield* host.use(A, () => Effect.flip(host.remove("nobody")))
+    yield* host.use(A, () => Effect.flip(host.plugin("nobody").remove()))
     yield* host.use(A, () => Effect.succeed(B))
     expect(yield* told).toBe(2)
   }).pipe(Effect.provide(layer))
@@ -94,7 +94,7 @@ it.effect("BEH-BR-252: a plugin is not idle while work that it has started for a
 }))
 
 it.effect("BEH-BR-023: a realm waits for its own plugins alone, and both waits name what still moves", () => Effect.gen(function* () {
-  const { host } = yield* closable(), gate = yield* Deferred.make<void>(), tenant = yield* host.defineRealm("tenant", { isolate: [A, B] })
+  const { host } = yield* closable(), gate = yield* Deferred.make<void>(), tenant = yield* host.realms.open("tenant", { isolate: [A, B] })
   const slow = (name: string) => Plugin.fromLayer({ id: name, requires: [], provides: [], build: Layer.effectDiscard(Deferred.await(gate)) })
   yield* host.install(slow("slow"))
   yield* tenant.install(service("a", A, []))
@@ -136,11 +136,11 @@ it.effect("BEH-BR-029: a handle can also undo a stop, and clean up again, for it
 it.effect("BEH-BR-154: what a list is refused for is in the log, and so is a replacement that only its missing version asks for", () => Effect.gen(function* () {
   const { layer, lines } = logged(), { host } = yield* installed([service("other", A, [])]), unnamed = () => Plugin.fromLayer({ id: "unnamed", requires: [], provides: [], build: Layer.empty })
   yield* Effect.gen(function* () {
-    yield* host.reconcile([{ plugin: service("a", A, []) }, { plugin: unnamed() }], { prune: false })
+    yield* host.reconcile("default", [{ plugin: service("a", A, []) }, { plugin: unnamed() }], { onFailure: "report", prune: false })
     yield* host.awaitIdle()
     expect(warnings(lines, "is not applied to plugin a: test/A is already provided by plugin other")).toHaveLength(1)
     const before = lines.length
-    yield* host.reconcile([{ plugin: unnamed() }], { prune: false })
+    yield* host.reconcile("default", [{ plugin: unnamed() }], { onFailure: "report", prune: false })
     expect(warnings(lines.slice(before), "unnamed")).toHaveLength(1)
   }).pipe(Effect.provide(layer))
 }))
@@ -148,7 +148,7 @@ it.effect("BEH-BR-154: what a list is refused for is in the log, and so is a rep
 it.effect("BEH-BR-049: a failed build is an error in the log, but a warning where a rollback answers it", () => Effect.gen(function* () {
   const { layer, lines } = logged(), { host } = yield* installed([service("a", A, [])])
   yield* Effect.gen(function* () {
-    expect(yield* errorOf(host.replace({ ...broken("a"), provides: [A] }, { config: NextConfig.source, rollback: service("a", A, []) }))).toMatchObject({ _tag: "ReplaceRolledBack" })
+    expect(yield* errorOf(host.plugin("a").replace({ ...broken("a"), provides: [A] }, { config: NextConfig.source, rollback: service("a", A, []) }))).toMatchObject({ _tag: "ReplaceRolledBack" })
     yield* host.install(broken("b"))
     yield* host.awaitIdle()
   }).pipe(Effect.provide(layer))
@@ -158,7 +158,7 @@ it.effect("BEH-BR-049: a failed build is an error in the log, but a warning wher
 it.effect("BEH-BR-058: a configuration in place of a NextConfig is a defect that says how to write it", () => Effect.gen(function* () {
   const { host } = yield* closable()
   yield* host.install(tuned, { config: { port: 1 } })
-  expect(failureOf(yield* Effect.exit(Effect.suspend(() => host.reconfigure("tuned", untyped({ port: 2 })))))).toMatchObject({ message: containing("NextConfig.value(") })
+  expect(failureOf(yield* Effect.exit(Effect.suspend(() => host.plugin("tuned").reconfigure(untyped({ port: 2 })))))).toMatchObject({ message: containing("NextConfig.value(") })
 }))
 
 it("BEH-BR-160: a change of an entry is compared with the configuration of its plugin, at any depth", () => {
@@ -212,7 +212,7 @@ it.effect("BEH-BR-250: an arrangement and a sleeping plugin that name a registry
     yield* host.install(asleep("ok", [{ registry: "told/there", id: "ok" }]))
     yield* host.install(asleep("lost", [{ registry: "told/thre", id: "lost" }]))
     yield* host.install(asleep("left", [{ registry: "told/thre", id: "left" }]))
-    yield* host.remove("left")
+    yield* host.plugin("left").remove()
     yield* pass("10 seconds")
   }).pipe(Effect.provide(layer))
   expect(warnings(lines, "so far")).toEqual([containing("`arrange` names told/theer, a registry that nobody has made so far"), containing("plugin lost sleeps, and its manifest declares contributions to told/thre")])

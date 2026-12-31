@@ -454,7 +454,7 @@ The prototype is not evidence for any requirement (CCR-BR-004); a citation says 
 | BEH-BR-332 | Specified | — | — |
 | BEH-BR-333 | Prototyped | src/errors.catalog.ts:39 | — |
 | BEH-BR-334 | Prototyped | src/realms.ts:63 | — |
-| BEH-BR-335 | Prototyped | src/host.ts:2625 | — |
+| BEH-BR-335 | Prototyped | src/errors.catalog.ts:85 | — |
 | BEH-BR-336 | Prototyped | src/realms.ts:125 | — |
 | BEH-BR-337 | Prototyped | src/actor.ts:1 | — |
 | BEH-BR-338 | Specified | — | — |

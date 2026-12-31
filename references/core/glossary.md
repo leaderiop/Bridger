@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-GLOSSARY                                             |
-> | Revision       | 0.31                                                         |
+> | Revision       | 0.32                                                         |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification — Glossary                          |
-> | Change History | 0.31 (2026-12-30): Declared contribution: of active plugins too (CCR-BR-149)<br>0.30 (2026-12-30): decisions with `Proposals.decide` in place of hook points (CCR-BR-148)<br>0.29 (2026-12-29): `interceptions`, `mandatoryInterceptions`, `interceptionCatalog`, `mandatoryInterceptionIds` (CCR-BR-136)<br>0.28 (2026-12-29): The facade is gone: `Plugin.define` is core's (CCR-BR-124)<br>0.27 (2026-12-29): Atomic apply: a plugin that does not start (CCR-BR-122)<br>0.26 (2026-12-29): Transition step, Cascade, Parked, Ended intent: a stop drains, then ends; Drain, undo, revocation (was: Drain, force, revocation); Base service: `Bridger.base`; Reconcile: one realm; Listener failure policy: `check`, `ask`, `observe`; onFailure: `background`; Facade: `definePlugin` (CCR-BR-109 to CCR-BR-116)<br>0.25 (2026-12-29): Audit position: `CloseReport.audit` (CCR-BR-081)<br>0.24 (2026-12-29): `unmount` belongs to the handle of a child (CCR-BR-078)<br>0.23 (2026-12-29): onFailure: `{ restart }` (CCR-BR-076)<br>0.22 (2026-12-27): Declared contribution: of any plugin that is not active (CCR-BR-043)<br>0.21 (2026-12-27): Proposal contract, participant (CCR-BR-042)<br>0.20 (2026-11-22): Listener failure policy, `onError` and `onFailure` (improvement report 04, R5)<br>0.19 (2026-11-11): Cascade: the take-over waits only for the stop step, never a build, and a parent's cascade waits for a take-over begun earlier; Parked: "begun" also from a failed activation; Lease: `background` and `whenAvailable` fibers inherit a scoped lease held at the fork (H1, C1, C2, C6, C8); second pass (cleanest design): Leak acknowledgement, system acknowledgement (BEH-BR-047, `leak-acknowledged`) (SPEC-AUDIT-09) (CCR-BR-041)<br>Earlier revisions: [CHANGES.md](CHANGES.md#bridger-glossary) |
+> | Change History | 0.32 (2026-12-31): the operations have their places (ADR-BR-059) (CCR-BR-167)<br>0.31 (2026-12-30): Declared contribution: of active plugins too (CCR-BR-149)<br>0.30 (2026-12-30): decisions with `Proposals.decide` in place of hook points (CCR-BR-148)<br>0.29 (2026-12-29): `interceptions`, `mandatoryInterceptions`, `interceptionCatalog`, `mandatoryInterceptionIds` (CCR-BR-136)<br>0.28 (2026-12-29): The facade is gone: `Plugin.define` is core's (CCR-BR-124)<br>0.27 (2026-12-29): Atomic apply: a plugin that does not start (CCR-BR-122)<br>0.26 (2026-12-29): Transition step, Cascade, Parked, Ended intent: a stop drains, then ends; Drain, undo, revocation (was: Drain, force, revocation); Base service: `Bridger.base`; Reconcile: one realm; Listener failure policy: `check`, `ask`, `observe`; onFailure: `background`; Facade: `definePlugin` (CCR-BR-109 to CCR-BR-116)<br>0.25 (2026-12-29): Audit position: `CloseReport.audit` (CCR-BR-081)<br>0.24 (2026-12-29): `unmount` belongs to the handle of a child (CCR-BR-078)<br>0.23 (2026-12-29): onFailure: `{ restart }` (CCR-BR-076)<br>0.22 (2026-12-27): Declared contribution: of any plugin that is not active (CCR-BR-043)<br>0.21 (2026-12-27): Proposal contract, participant (CCR-BR-042)<br>0.20 (2026-11-22): Listener failure policy, `onError` and `onFailure` (improvement report 04, R5)<br>0.19 (2026-11-11): Cascade: the take-over waits only for the stop step, never a build, and a parent's cascade waits for a take-over begun earlier; Parked: "begun" also from a failed activation; Lease: `background` and `whenAvailable` fibers inherit a scoped lease held at the fork (H1, C1, C2, C6, C8); second pass (cleanest design): Leak acknowledgement, system acknowledgement (BEH-BR-047, `leak-acknowledged`) (SPEC-AUDIT-09) (CCR-BR-041)<br>Earlier revisions: [CHANGES.md](CHANGES.md#bridger-glossary) |
 
 ---
 
@@ -256,7 +256,7 @@ begins to stop. Whoever uses an entry holds its plugin.
 ### Reconcile, desired state, confluence
 
 **Reconcile** makes one realm of the host match a declared list of plugins (the
-**desired state**), as far as lists of the same `scope` own them. **Confluence** is the property that, once the host is idle, the
+**desired state**), as far as lists of the same name own them. **Confluence** is the property that, once the host is idle, the
 state depends on what is installed, not on the history of operations that
 reached it — except that a past failure may differ until that plugin is acted
 on explicitly (BEH-BR-160).
@@ -381,7 +381,7 @@ optional **`CallLog`** port receives one payload-free entry per call through a
 recorded capture; core keeps nothing. **`CurrentCall`** describes the
 intercepted call in progress and is the seam for per-call tokens
 ([29](./behaviors/29-capability-grants-and-call-log.md)). Entries have a kind ("call", "crossing",
-"refusal", "revocation", "dispatch"); companions offer theirs with `Host.offerCallEntry`; a policy may re-resolve live captures
+"refusal", "revocation", "dispatch"); companions offer theirs with `Host.audit.offerCallEntry`; a policy may re-resolve live captures
 through `changes` (BEH-BR-280, BEH-BR-281).
 
 ### Call-log failure policy
@@ -422,13 +422,13 @@ A **gate** answers Allow, Refuse or Defer with a **draft** carrying the
 versions it was planned against; `OperationGate` is its host instance and
 `Gate.all` composes pieces. A **plan** (`ReconcilePlan`) is the read-only
 result of `Host.plan`: what `reconcile` would do, without values;
-`reconcile(desired, { expect: plan })` applies it or nothing (`PlanStale`); it
+`reconcile(list, desired, { expect: plan })` applies it or nothing (`PlanStale`); it
 binds an entry's code only where the definition declares `meta.digest`
 ([32](./behaviors/32-generic-gate-and-plan.md), BEH-BR-319).
 
 ### Atomic apply, undo action, PartialApply
 
-An **atomic apply** is `reconcile(desired, { atomic: true })`: its actions run
+An **atomic apply** is `reconcile(list, desired, { onFailure: "undo" })`: its actions run
 in dependency order, the first that does not complete stops it, a listed plugin
 that does not start counts as such, and every
 completed action is reversed by an **undo action** — the opposite ordinary
@@ -468,7 +468,7 @@ idle, through public operations; an **ephemeral realm** is bound to a scope.
 A member is **ready** when every plugin in it is `active`, `dormant` or
 disabled by an operator. Neither is tenancy or separation. A **narrowed actor** (`Actor.narrow`,
 `parent/segment`) is a label conferring nothing; `Actor.isWithin` recognises
-it. **Retirement** (`Host.retireRealm`) removes only an empty realm
+it. **Retirement** (`retire` of a realm's handle) removes the plugins of a realm and then the realm; a family takes out an empty one only
 ([33](./behaviors/33-realm-families.md)).
 
 ### State handoff
@@ -556,7 +556,7 @@ their order.
 ### Audit position
 
 The highest `auditSeq` the host's sink has accepted (`lastWritten`), reported
-by `Host.controls` when a sink is wired; per host, it never decreases, and it
+by `Host.audit.controls` when a sink is wired; per host, it never decreases, and it
 stays readable after the host closes, so the final high-water mark can be read
 once the writer has flushed (BEH-BR-212). Beside it, `lastNumbered` is the
 highest `auditSeq` the writer has assigned. `HostControls.closed` resolves,
