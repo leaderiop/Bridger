@@ -2,7 +2,7 @@
 import { expect } from "@effect/vitest"
 import { Cause, Context, Deferred, Effect, Exit, Fiber, Layer, Schedule, Scope } from "effect"
 import { Bridger, CurrentTransition, NextConfig, Plugin, type PluginId } from "../src/index.js"
-import { heldIds, A, B, brief, C, chain, closable, entry, failureOf, holding, installed, logged, recorder, service, settle, states, pass, the } from "./support.js"
+import { containing, heldIds, A, B, brief, C, chain, closable, entry, failureOf, holding, installed, logged, recorder, service, settle, states, pass, the, withHealth } from "./support.js"
 import { it, plants } from "./watched.js"
 
 type Run = (runtime: Plugin.RuntimeShape) => Effect.Effect<unknown, unknown, Scope.Scope>
@@ -10,12 +10,12 @@ type Run = (runtime: Plugin.RuntimeShape) => Effect.Effect<unknown, unknown, Sco
 const working = (run: Run, more: Partial<Plugin.PluginDefinition<readonly [], readonly [typeof A], unknown>> = {}): Plugin.Any => Plugin.fromLayer({
   id: "a", requires: [], provides: [A], ...more, build: Layer.effect(A, Effect.flatMap(Plugin.Runtime, (runtime) => Effect.as(run(runtime), "a")))
 })
-const checked = (check: Effect.Effect<void, unknown, A>, failureThreshold = 2, more: Partial<Plugin.HealthCheck<A>> = {}): Plugin.Any =>
-  working(() => Effect.void, { health: { check, every: "10 seconds", timeout: "2 seconds", failureThreshold, ...more } })
+const checked = (check: Effect.Effect<void, unknown>, failureThreshold = 2): Plugin.Any =>
+  working(({ checkHealth }) => checkHealth(check, { every: "10 seconds", timeout: "2 seconds", failureThreshold }))
 /** A plugin whose failure the test releases. */
 const fragile = Effect.gen(function* () {
   const breaks = yield* Deferred.make<never, unknown>()
-  return { breaks, a: working(({ background }) => background("loop", Deferred.await(breaks))) }
+  return { breaks, a: working(({ background }) => background("loop", Deferred.await(breaks), { onFailure: "fail-plugin" })) }
 })
 
 // ---- the failure of a running plugin
@@ -83,7 +83,7 @@ it.effect("BEH-BR-073, 096: a call that meets the failing stop waits for it and 
 
 it.effect("BEH-BR-095: nobody waits for the stop, so at the limit it takes the leases back, those of a dependent too; it never parks", () => Effect.gen(function* () {
   const { a, breaks } = yield* fragile
-  const { host } = yield* installed([a, service("b", B, [A])], { drainTimeout: "5 seconds" })
+  const { host } = yield* installed([a, service("b", B, [A])], { timeouts: { drain: "5 seconds" } })
   const seen = yield* recorder(host)
   const using = [yield* holding(host, A, yield* Deferred.make<void>()), yield* holding(host, B, yield* Deferred.make<void>())]
   yield* settle
@@ -100,7 +100,7 @@ it.effect("BEH-BR-095: nobody waits for the stop, so at the limit it takes the l
 
 it.effect("BEH-BR-095: a host that lets leases run forever waits, visibly, and still closes in time", () => Effect.gen(function* () {
   const { a, breaks } = yield* fragile
-  const { close, host } = yield* installed([a], { drainTimeout: "forever", shutdownTimeout: "10 seconds" })
+  const { close, host } = yield* installed([a], { timeouts: { drain: "forever", shutdown: "10 seconds" } })
   yield* holding(host, A, yield* Deferred.make<void>())
   yield* settle
   yield* Deferred.fail(breaks, "lost")
@@ -116,7 +116,7 @@ it.effect("BEH-BR-095: a host that lets leases run forever waits, visibly, and s
 
 it.effect("BEH-BR-094: the failure takes up a parked stop of a dependent and ends what an operator had asked of it", () => Effect.gen(function* () {
   const { a, breaks } = yield* fragile
-  const { host } = yield* installed([a, service("b", B, [A])], { drainTimeout: "5 seconds" })
+  const { host } = yield* installed([a, service("b", B, [A])], { timeouts: { drain: "5 seconds" } })
   yield* holding(host, B, yield* Deferred.make<void>())
   yield* settle
   const disabling = yield* Effect.forkChild(Effect.flip(host.disable("b", { drain: "1 second", onDrainTimeout: "park" })))
@@ -133,7 +133,7 @@ it.effect("BEH-BR-094: the failure takes up a parked stop of a dependent and end
 it.effect("BEH-BR-091, 074: a failure during another stop does not redirect it; if that is aborted, it is the plugin's failure after all", () => Effect.gen(function* () {
   for (const abort of [true, false]) {
     const { a, breaks } = yield* fragile, gate = yield* Deferred.make<void>()
-    const { host } = yield* installed([a], { drainTimeout: "1 second" })
+    const { host } = yield* installed([a], { timeouts: { drain: "1 second" } })
     yield* holding(host, A, gate)
     yield* settle
     const disabling = yield* Effect.forkChild(Effect.flip(host.disable("a", { onDrainTimeout: "park" })))
@@ -158,7 +158,7 @@ it.effect("BEH-BR-091, 074: a failure during another stop does not redirect it; 
 
 it.effect("BEH-BR-094: a cleanup that fails during the stop is the stricter failure, and says what came first", () => Effect.gen(function* () {
   const breaks = yield* Deferred.make<never, unknown>()
-  const { host } = yield* installed([working(({ background }) => Effect.andThen(Effect.addFinalizer(() => Effect.die("busy")), background("loop", Deferred.await(breaks))))])
+  const { host } = yield* installed([working(({ background }) => Effect.andThen(Effect.addFinalizer(() => Effect.die("busy")), background("loop", Deferred.await(breaks), { onFailure: "fail-plugin" })))])
   yield* Deferred.fail(breaks, "lost")
   yield* settle
   expect(yield* entry(host, "a")).toMatchObject({ state: "failed", failure: { phase: "cleanup", message: "background loop: lost; then its cleanup failed: busy", causes: [{ message: "busy" }] } })
@@ -170,7 +170,7 @@ it.effect("BEH-BR-091: a signal during the build fails the activation, and nothi
   const { host } = yield* closable()
   yield* host.install(working(({ background }) => Effect.gen(function* () {
     yield* Effect.addFinalizer(() => Effect.sync(() => { closed.push("a") }))
-    yield* background("loop", Effect.fail("no route"))
+    yield* background("loop", Effect.fail("no route"), { onFailure: "fail-plugin" })
     yield* Deferred.await(gate)
   })))
   yield* host.install(service("b", B, [A]))
@@ -186,7 +186,7 @@ it.effect("BEH-BR-091: a signal during the build fails the activation, and nothi
 
 it.effect("BEH-BR-049, 091: a replacement that breaks during its build is rolled back like one that does not build", () => Effect.gen(function* () {
   const { host } = yield* installed([service("a", A, [])])
-  expect(yield* Effect.flip(host.replace(working(({ reportFailure }) => reportFailure(Cause.fail("no"))), NextConfig.source, { rollback: service("a", A, []) }))).toMatchObject({ _tag: "ReplaceRolledBack", failure: { phase: "activation", message: "no" }, rollback: { state: "restored" } })
+  expect(yield* Effect.flip(host.replace(working(({ reportFailure }) => reportFailure(Cause.fail("no"))), { config: NextConfig.source, rollback: service("a", A, []) }))).toMatchObject({ _tag: "ReplaceRolledBack", failure: { phase: "activation", message: "no" }, rollback: { state: "restored" } })
 }))
 
 it.effect("BEH-BR-039, 091: a build that is discarded anyway takes its signal with it", () => Effect.gen(function* () {
@@ -280,6 +280,22 @@ it.effect("BEH-BR-046, 090: work that fails to clean up after itself is a failed
   expect(yield* Effect.flip(host.disable("a"))).toMatchObject({ _tag: "CleanupError", causes: [{ message: "background loop: still locked" }] })
 }))
 
+it.effect("BEH-BR-090, 134: a run that has lasted `resetAfter` was a good one, and the restarts begin anew", () => Effect.gen(function* () {
+  const hourly = Effect.andThen(Effect.sleep("1 hour"), Effect.fail("lost"))
+  const poller = (id: string, start: (runtime: Plugin.RuntimeShape, a: Plugin.OptionalService<Context.Service.Shape<typeof A>>) => Effect.Effect<void, never, Scope.Scope | Plugin.Optional<A>>) => Plugin.fromLayer({
+    id, requires: [], optional: [A], provides: [], build: Layer.effectDiscard(Effect.gen(function* () { yield* start(yield* Plugin.Runtime, yield* Plugin.Optional(A)) }))
+  })
+  const { host } = yield* installed([service("a", A, []),
+    poller("background", ({ background }) => background("poll", hourly, { onFailure: "restart" })),
+    poller("reactive", ({ whenAvailable }) => whenAvailable({ a: A }, () => hourly, { onFailure: "restart" })),
+    poller("strict", ({ background }) => background("poll", hourly, { onFailure: "restart", resetAfter: "forever" })),
+    poller("twice", ({ whenAvailable }) => whenAvailable({ a: A }, () => Effect.fail("lost"), { onFailure: "restart", schedule: Schedule.recurs(2) }))])
+  for (let i = 0; i < 8; i++) { yield* pass("1 hour"); yield* pass("16 seconds") }
+  expect(states(yield* host.snapshot)).toMatchObject({ background: "active", reactive: "active", strict: "failed", twice: "failed" })
+  expect(yield* entry(host, "twice")).toMatchObject({ failure: { message: containing("after 2 restarts: lost") } })
+  expect(yield* entry(host, "strict")).toMatchObject({ failure: { message: containing("after 5 restarts: lost") } })
+  expect((yield* host.inspect("background")).background).toMatchObject([{ restarts: 8 }])
+}))
 it.effect("BEH-BR-090: restarts follow the schedule and touch nothing but the work; when it gives up, the plugin fails", () => Effect.gen(function* () {
   for (const [given, delays] of [[{}, [1, 2, 4, 8, 16]], [{ schedule: Schedule.upTo(Schedule.spaced("3 seconds"), { times: 2 }) }, [3, 3]]] as const) {
     let runs = 0
@@ -341,7 +357,7 @@ it.effect("BEH-BR-088: work is no step of the plugin: it may wait for the host, 
     yield* host.awaitIdle()
     yield* Deferred.await(go)
     yield* host.disable("a")
-  }))))
+  }), { onFailure: "fail-plugin" })))
   yield* host.awaitIdle()
   yield* settle
   expect(carried).toMatchObject([{ _tag: "None" }, []])
@@ -354,7 +370,7 @@ it.effect.each(["background", "whenAvailable"] as const)("BEH-BR-083, 088: %s th
   class Starter extends Context.Service<Starter, { readonly start: (work: Effect.Effect<void>) => Effect.Effect<void> }>()("test/Starter") {}
   const starts = Plugin.fromLayer({ id: "starts", requires: [], provides: [Starter], optional: [B], build: Layer.effect(Starter, Effect.gen(function* () {
     const { background, whenAvailable } = yield* Plugin.Runtime, b = yield* Plugin.Optional(B), scope = yield* Effect.scope
-    return { start: (work) => Scope.provide(how === "background" ? background("later", work) : whenAvailable({ b }, () => work), scope) }
+    return { start: (work) => Scope.provide(how === "background" ? background("later", work) : Effect.provideService(whenAvailable({ b: B }, () => work), Plugin.Optional(B), b), scope) }
   })) })
   const { host } = yield* installed([service("a", A, []), service("b", B, []), service("c", C, []), starts])
   const own = how === "background" ? [] : ["b"], held: Array<ReadonlyArray<string>> = [], restarted: Array<unknown> = []
@@ -420,8 +436,8 @@ it.effect("BEH-BR-092: the checks move the health, one good one clears the count
 it.effect("BEH-BR-092: a check uses what the plugin requires and provides, and nothing of whoever caused its start", () => Effect.gen(function* () {
   const used: Array<unknown> = []
   const { host } = yield* installed([service("b", B, [])])
-  yield* host.install(Plugin.fromLayer({ id: "a", requires: [B], provides: [A], build: Layer.succeed(A, "own"), health: {
-    check: Effect.gen(function* () { used.push(yield* A, yield* B, (yield* Effect.serviceOption(C))._tag, yield* heldIds) }), every: "1 second", timeout: "1 second", failureThreshold: 1 } })).pipe(Effect.provideService(C, "caller"))
+  yield* host.install(withHealth(Plugin.fromLayer({ id: "a", requires: [B], provides: [A], build: Layer.succeed(A, "own") }),
+    Effect.gen(function* () { used.push(yield* A, yield* B, (yield* Effect.serviceOption(C))._tag, yield* heldIds) }))).pipe(Effect.provideService(C, "caller"))
   yield* host.awaitIdle()
   yield* settle
   yield* pass("1 second")
@@ -442,8 +458,8 @@ it.effect("BEH-BR-093: a check that takes too long has failed, even one that can
 
 it.effect("BEH-BR-092, 093: a stop ends the check that runs, at once and uncounted, and waits for its finalizers before anything closes", () => Effect.gen(function* () {
   const log: Array<string> = []
-  const { host } = yield* installed([Plugin.fromLayer({ id: "a", requires: [], provides: [A], build: Layer.effect(A, Effect.as(Effect.addFinalizer(() => Effect.sync(() => { log.push("closed") })), "a")), health: {
-    check: Effect.onInterrupt(Effect.never, () => Effect.andThen(Effect.sleep("1 second"), Effect.sync(() => { log.push("check ended") }))), every: "10 seconds", timeout: "1 minute", failureThreshold: 1 } })])
+  const { host } = yield* installed([withHealth(Plugin.fromLayer({ id: "a", requires: [], provides: [A], build: Layer.effect(A, Effect.as(Effect.addFinalizer(() => Effect.sync(() => { log.push("closed") })), "a")) }),
+    Effect.onInterrupt(Effect.never, () => Effect.andThen(Effect.sleep("1 second"), Effect.sync(() => { log.push("check ended") }))), { every: "10 seconds", timeout: "1 minute" })])
   yield* pass("10 seconds")
   yield* host.awaitIdle()
   const disabling = yield* Effect.forkChild(host.disable("a"))
@@ -459,8 +475,8 @@ it.effect("BEH-BR-092, 093: whatever the order within one instant, no check star
   for (let ticks = 0; ticks < 30; ticks++) for (const stopFirst of [true, false]) {
     const wrong: Array<string> = [], some = Effect.gen(function* () { for (let i = 0; i < ticks; i++) yield* Effect.yieldNow })
     let closed = false
-    const { host } = yield* installed([Plugin.fromLayer({ id: "a", requires: [], provides: [A], build: Layer.effect(A, Effect.as(Effect.addFinalizer(() => Effect.sync(() => { closed = true })), "a")), health: {
-      check: Effect.suspend(() => { if (closed) wrong.push("checked while closed"); return stopFirst ? Effect.fail("ill") : Effect.andThen(some, Effect.fail("ill")) }), every: "10 seconds", timeout: "1 second", failureThreshold: 1 } })])
+    const { host } = yield* installed([withHealth(Plugin.fromLayer({ id: "a", requires: [], provides: [A], build: Layer.effect(A, Effect.as(Effect.addFinalizer(() => Effect.sync(() => { closed = true })), "a")) }),
+      Effect.suspend(() => { if (closed) wrong.push("checked while closed"); return stopFirst ? Effect.fail("ill") : Effect.andThen(some, Effect.fail("ill")) }), { every: "10 seconds" })])
     const seen = yield* recorder(host)
     const stopping = yield* Effect.forkChild(Effect.sleep("10 seconds").pipe(Effect.andThen(stopFirst ? some : Effect.void), Effect.andThen(Effect.exit(host.disable("a")))))
     yield* pass("10 seconds")
@@ -512,7 +528,7 @@ it.effect("a plugin knows its own name, as the host shows it: also a child, a me
   const { host } = yield* closable(), tenant = yield* host.defineRealm("tenant", { isolate: [] })
   yield* host.install(who("app", ({ install }) => Effect.andThen(install(who("kid")), install(who("guest"), { realm: "tenant" }))))
   yield* tenant.install(Plugin.group({ id: "suite" }, [{ plugin: who("one", ({ install }) => install(who("deep"))) }]))
-  yield* host.awaitIdle()
+  yield* host.awaitIdle({ everyRealm: true })
   const names = (all: ReadonlyArray<PluginId>) => all.map((x) => `${x.realm} ${x.id}`).toSorted()
   expect(names(told)).toEqual(["default app", "default app/kid", "tenant app/guest", "tenant suite/one", "tenant suite/one/deep"])
   // The same as anywhere else: it finds the plugin, and compares by value.
@@ -523,7 +539,7 @@ it.effect("BEH-BR-090: work that a method starts goes on after the call, until t
   class Jobs extends Context.Service<Jobs, { readonly run: Effect.Effect<void> }>()("test/Jobs") {}
   const seen: Array<string> = [], note = (text: string) => Effect.sync(() => { seen.push(text) })
   const { host } = yield* installed([Plugin.define({ id: "a", provides: { jobs: Jobs } }, () => Effect.map(Plugin.Runtime, ({ start }) => ({
-    jobs: { run: start("job", Effect.andThen(Effect.addFinalizer(() => note("closed")), Effect.andThen(note("began"), Effect.never))) }
+    jobs: { run: start("job", Effect.andThen(Effect.addFinalizer(() => note("closed")), Effect.andThen(note("began"), Effect.never)), { onFailure: "fail-plugin" }) }
   })))])
   yield* host.use(Jobs, (jobs) => jobs.run)
   yield* settle

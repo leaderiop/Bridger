@@ -4,9 +4,9 @@ import { Effect, HashSet, Option } from "effect"
 import { snapshotOf } from "../src/Observation.js"
 import { realmOf } from "../src/Realm.js"
 import { become, pendingOf, runOf, type Lease, type Registration } from "../src/Registration.js"
-import { availableIn, dependentsOf, fateOf, goingWith, heldUpBy, isRequiredBy, lossOf, missing, returnsWith, closesAfter, stopEndsAfter } from "../src/Resolver.js"
+import { available, dependentsOf, fateOf, goingWith, heldUpBy, isRequiredBy, lossOf, missing, returnsWith, closesAfter, stopEndsAfter } from "../src/Resolver.js"
 import { A, B, C, D, id, the } from "./support.js"
-import { ask, drive, everywhere, flight, origin, stop, unlocked, world } from "./world.js"
+import { ask, drive, everywhere, flight, origin, stop, unlimited, unlocked, world } from "./world.js"
 
 const names = (rs: Iterable<Registration>) => Array.from(rs, ({ def }) => def.id)
 const diamond = () => {
@@ -34,7 +34,7 @@ it("a child stays, goes with its parent's drive, with its own removal, or with t
   expect(fateOf(registry, child)).toEqual({ kind: "parent-ends", drive: ending })
   the(child.parent).bond = { state: "leaving", by: "unmount", drive: removal }
   expect(fateOf(registry, child)).toEqual({ kind: "removed", by: "unmount", drive: removal })
-  registry.life = { state: "closing", origin }
+  registry.life = { state: "closing", origin, limits: unlimited }
   expect(fateOf(registry, child)).toEqual({ kind: "host-closes", origin })
 })
 
@@ -47,7 +47,7 @@ it("BEH-BR-027: a stop says what it is for and what follows, whoever drives it n
   }
   stop(b, own, { system: true })
   expect(snapshotOf(registry, b, 3)).toMatchObject({ reason: "dependency-loss", next: "waiting" })
-  registry.life = { state: "closing", origin }
+  registry.life = { state: "closing", origin, limits: unlimited }
   expect(snapshotOf(registry, a, 3)).toMatchObject({ reason: "shutdown", next: "gone" })
 })
 
@@ -112,8 +112,8 @@ it("a realm sees a service only while the provider that it means is active", () 
   const { add, registry } = world(), tenant = realmOf("tenant", { isolate: [A] }), shared = add("a", A), own = add("a", A, [], { realm: tenant }), user = add("b", B, [A], { realm: tenant })
   expect([isRequiredBy(own, user), isRequiredBy(shared, user)]).toEqual([true, false])
   stop(own, drive())
-  expect(availableIn(registry, tenant)).toEqual(["test/B"])
-  expect(availableIn(registry, everywhere)).toEqual(["test/A", "test/B"])
+  expect(available(registry)(tenant)).toEqual(["test/B"])
+  expect(available(registry)(everywhere)).toEqual(["test/A", "test/B"])
   expect(missing(registry, tenant, user.def)).toEqual(["test/A"])
   // It goes on with what it captured.
   expect(snapshotOf(registry, user, 3)).toMatchObject({ state: "active", providerIds: [{ id: "a", realm: "tenant" }] })

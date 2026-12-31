@@ -29,8 +29,8 @@ export const PrincipalRef = Object.assign(Principal, {
     }
   }
 })
-/** A bare string means the plugin of that id in the "default" realm. */
-export type PluginRef = string | PluginId
+/** An id, or whatever has one, such as the definition. Without a `realm` it means the plugin of that id in the realm that is asked: "default" for the host, its own for a `RealmHandle`. */
+export type PluginRef = string | { readonly id: string; readonly realm?: string }
 
 export const PluginState = Schema.Literals(["dormant", "waiting", "starting", "active", "stopping", "failed", "disabled"])
 export type PluginState = typeof PluginState.Type
@@ -116,7 +116,7 @@ export type StopLeft = typeof StopLeft.Type
 export const Mutation = Schema.Literals([...Operation.literals, "install", "retry", "enable", "abort", "retryCleanup", "acknowledgeAuditDegraded", "defineRealm", "retireRealm", "reconcile", "shutdown"])
 export type Mutation = typeof Mutation.Type
 /** What a `reconcile` does to a plugin. */
-export const ListOperation = Schema.Literals(["install", "replace", "reconfigure", "enable", "disable", "remove"])
+export const ListOperation = Schema.Literals(["install", "replace", "reconfigure", "enable", "disable", "remove", "retry"])
 export type ListOperation = typeof ListOperation.Type
 /** Why an activation is being stopped: an operation, a provider that leaves, a failure of its own, that nothing has needed it for long, or the end of the host. */
 export const StopReason = Schema.Literals([...Operation.literals, "dependency-loss", "runtime-failure", "idle", "refused-digest", "shutdown"])
@@ -134,12 +134,12 @@ export const PluginSnapshot = Schema.Union([
   /** Its code is not loaded. It holds the services that it would provide, and any of `triggers` starts it. */
   Schema.Struct({ ...Common, state: Schema.Literal("dormant"), triggers: Schema.Array(LazyTrigger) }),
   Schema.Struct({ ...Common, state: Schema.Literal("waiting"), missingServiceIds: Strings,
-    /** Its builds keep failing while its providers come and go; see `staleFailureLimit`. */
+    /** Its builds keep failing while its providers come and go; see `limits.staleFailureLimit`. */
     flapping: Schema.optionalKey(Schema.Struct({ discardedFailures: Schema.Natural }))
   }),
   Schema.Struct({ ...Common, state: Schema.Literal("starting"), ...Running,
     /** Its build has begun, and still waits for its code. */
-    loading: Schema.Boolean
+    phase: Schema.Literals(["queued", "loading", "building", "clearing"])
   }),
   Schema.Struct({ ...Common, state: Schema.Literal("active"), ...Running, health: Health }),
   Schema.Struct({ ...Common, state: Schema.Literal("stopping"), reason: StopReason, next: StopNext,
@@ -151,8 +151,6 @@ export const PluginSnapshot = Schema.Union([
   Schema.Struct({ ...Common, state: Schema.Literal("disabled"), reason: Schema.optionalKey(Schema.Literal("refused-digest")) })
 ])
 export type PluginSnapshot = typeof PluginSnapshot.Type
-/** What `awaitSettled` tells of a plugin: how the snapshot shows it, or that none of that name is installed. */
-export type SettledPlugin = PluginSnapshot | PluginId & { readonly state: "uninstalled" }
 /** It is on its way to another state. A parked stop waits for a call, and a cleanup that runs again shows as `failed`. */
 export const isMoving = (x: PluginSnapshot) => x.state === "starting" || (x.state === "stopping" && !x.parked)
 
@@ -176,6 +174,14 @@ export const HostSnapshot = Schema.Struct({
   audit: trail({ dropped: Schema.Natural })
 })
 export type HostSnapshot = typeof HostSnapshot.Type
+/** One realm of that: what a page for one tenant needs, and nothing of the others. */
+export const RealmSnapshot = Schema.Struct({ ...HostSnapshot.fields.realms.value.fields, revision: Schema.Natural, plugins: Schema.Array(PluginSnapshot) })
+export type RealmSnapshot = typeof RealmSnapshot.Type
+/** Nothing when the host has no such realm. */
+export const snapshotOfRealm = ({ plugins, realms, revision }: HostSnapshot, id: string): RealmSnapshot | undefined => {
+  const realm = realms.find((x) => x.id === id)
+  return realm && { ...realm, revision, plugins: plugins.filter((x) => x.realm === id) }
+}
 
 /** How the host closed. One plugin can be in more than one list: its callers had to be interrupted, and then it stopped. */
 export const CloseReport = Schema.Struct({
@@ -183,7 +189,7 @@ export const CloseReport = Schema.Struct({
   stopped: Schema.Array(PluginId),
   failed: Schema.Array(Schema.Struct({
     ...Id,
-    /** "cleanup": closing it failed, now or before, and something may have leaked. "drain": it was still in use after the host's `drainTimeout`. */
+    /** "cleanup": closing it failed or took too long, now or before, and something may have leaked. "drain": it was still in use after the host's `timeouts.drain`. */
     cause: Schema.Literals(["cleanup", "drain"]),
     message: Schema.String
   })),
@@ -216,10 +222,18 @@ export const ContractDescriptor = Schema.Struct({
   schemaVersion: Schema.String,
   /** It must not be served to another host, nor provided from one. */
   local: Schema.Boolean,
-  /** Of `Contract.proposal` alone. */
-  proposal: Schema.optionalKey(Schema.Literal(true))
+  /** Of `Contract.proposal` alone: its `participants`. */
+  proposal: Schema.optionalKey(Schema.Literals(["closed", "open"])),
+  /** Of an extension point alone: the versions that a plugin which adds to it may have been built with. */
+  accepts: Schema.optionalKey(Schema.String),
+  /** Of the extension point of a service: who extends a method answers for it, so its schemas have to be the same on both sides. */
+  exact: Schema.optionalKey(Schema.Literal(true))
 })
 export type ContractDescriptor = typeof ContractDescriptor.Type
+
+/** Where the configuration of a plugin comes from: a call gave it, the source has it, or its definition takes none. "unknown": it takes one only if its code says so, which is not loaded, and its manifest names none. */
+export const ConfigOrigin = Schema.Literals(["caller", "source", "none", "unknown"])
+export type ConfigOrigin = typeof ConfigOrigin.Type
 
 /** One plugin's own view: its entry in the snapshot, so also why it does not run, and what it holds now. */
 export const PluginInspection = PluginSnapshot.mapMembers(Tuple.map(Schema.fieldsAssign({
@@ -235,6 +249,8 @@ export const PluginInspection = PluginSnapshot.mapMembers(Tuple.map(Schema.field
   whenAvailable: Schema.Array(Schema.Struct({ name: Schema.String, keys: Schema.Array(Schema.String), running: Schema.Boolean })),
   /** What wraps the services that it requires or lists as optional, the innermost first, and where each was given: with the host, with its realm, its own installation or that of a parent; "mandatory" for those that nothing can leave away. */
   interceptions: Schema.Array(Schema.Struct({ key: Schema.String, source: Schema.Literals(["host", "realm", "install", "inherited", "mandatory"]), id: Schema.optionalKey(Schema.String) })),
+  /** Whether `reconfigure` or `install` gave it a configuration of its own, "caller", or it has that of the source. Never the value. */
+  configFrom: ConfigOrigin,
   /** What it has mounted with `Plugin.Runtime.install` and is still installed. */
   children: Schema.Array(PluginId),
   /** What it listens to on the event bus. `dropped`: the calls it had no room for, ever. */
@@ -242,6 +258,8 @@ export const PluginInspection = PluginSnapshot.mapMembers(Tuple.map(Schema.field
   /** What it has added to registries of the application, by the name of each, while it is there or being removed. */
   /** `policed`: whether its registry was made with an `AccessPolicy`. */
   contributions: Schema.Array(Schema.Struct({ registry: Schema.String, id: Schema.String, policed: Schema.Boolean })),
+  /** The names of the registries that it has made itself, for others to add to. One that the application has made is in none. */
+  registries: Schema.Array(Schema.String),
   /** Of its keys that have a version. `bound`: the version it got, while it runs. */
   contracts: Schema.Struct({
     requires: Schema.Array(Schema.Struct({ serviceId: Schema.String, range: Schema.String, bound: Schema.optionalKey(Schema.String) })),

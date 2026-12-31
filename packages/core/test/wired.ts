@@ -9,7 +9,7 @@ import { makeTransitions, type Transitions } from "../src/Transitions.js"
 import { brief } from "./support.js"
 import { world } from "./world.js"
 
-export const limits = { buildTimeout: Duration.minutes(1), closeTimeout: Duration.seconds(30), drainTimeout: Duration.seconds(30) }
+export const limits = { buildTimeout: Duration.minutes(1), cleanup: { each: Duration.seconds(30), share: Effect.never }, drainTimeout: Duration.seconds(30) }
 /** `log` has every event in short. Without `complete` and `follows` nothing is built; without `fulfil` an operation comes to nothing. */
 export const wired = ({ complete = () => Effect.void, follows = () => {}, fulfil = () => Exit.void }: {
   readonly complete?: (w: Writer) => Effect.Effect<void>

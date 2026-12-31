@@ -19,7 +19,7 @@ import { isClosing, untilClosing, type Registry } from "./Resolver.js"
 import type { Mutation, PluginId, PrincipalRef } from "./Snapshot.js"
 
 /** The attribution of a call; an undefined `correlationId` was not given. */
-type Who = { readonly [K in keyof OperationContext]: OperationContext[K] | undefined } & Pick<OperationContext, "actor"> & { /** Never the caller's to say. */ readonly onBehalfOf: PrincipalRef | undefined }
+type Who = { readonly [K in keyof OperationContext]: OperationContext[K] | undefined } & { readonly actor: Actor } & { /** Never the caller's to say. */ readonly onBehalfOf: PrincipalRef | undefined }
 /** What the gate was told of, so that its approval holds for nothing else (BEH-BR-218). */
 export interface Approval {
   /** Of a call that brings its own definition, that one; else the one that was installed, if there was one. */
@@ -87,7 +87,7 @@ export interface Oversight {
   readonly closing: <A>(change: Changing<A, never>) => Effect.Effect<A>
   /** Waits for every `reconcile` that still owes its outcome, but no longer than this: then that is lost, and must not follow. */
   readonly endLists: (limit: Duration.Duration) => Effect.Effect<void>
-  /** Until no call owes the trail a record any more, or `auditTimeout` has passed. */
+  /** Until no call owes the trail a record any more, or `timeouts.audit` has passed. */
   readonly settledUp: Effect.Effect<void>
 }
 
@@ -116,7 +116,7 @@ export const makeOversight = ({ attribution, audit, controls, fingerprinter, gat
   readonly refusalList: RefusalListShape | undefined
   /** Only whether there is one matters here. */
   readonly fingerprinter: unknown
-  readonly controls: Pick<HostControls, "auditTimeout" | "gateTimeout">
+  readonly controls: Pick<HostControls, "timeouts">
   readonly nextId: Effect.Effect<string>
   /** Makes a text of the plugin's own fit for a record. */
   readonly redacted: (tag: string, message: string) => NonNullable<AuditRecord["error"]>
@@ -146,7 +146,7 @@ export const makeOversight = ({ attribution, audit, controls, fingerprinter, gat
   type Requested = Effect.Success<ReturnType<AuditWriter["add"]>>
   /** The calls that still owe the trail a record, each until its signal is done: the outcome of a shutdown comes after theirs. One whose outcome is lost is no longer among them. */
   const owing = new Map<Deferred.Deferred<void>, Overseeing>()
-  const settledUp = (but?: Deferred.Deferred<void>) => Effect.suspend(() => Effect.timeoutOption(Effect.forEach([...owing.keys()].filter((over) => over !== but), Deferred.await, { discard: true }), controls.auditTimeout))
+  const settledUp = (but?: Deferred.Deferred<void>) => Effect.suspend(() => Effect.timeoutOption(Effect.forEach([...owing.keys()].filter((over) => over !== but), Deferred.await, { discard: true }), controls.timeouts.audit))
   /** Nothing is missing from the trail. */
   const intact = (operation: Mutation) => Effect.suspend(() => {
     const trail = audit?.trail()
@@ -179,7 +179,7 @@ export const makeOversight = ({ attribution, audit, controls, fingerprinter, gat
     const { operation } = o
     // A list is no change in itself: each of its changes is asked about. The application may always close its host, and a plugin may not.
     if (!gate || operation === "reconcile" || (o.closes && !o.forPlugin)) return Effect.undefined
-    return ask(gate, Object.freeze({ ...frozen<Omit<OperationRequest, "annotations">>({ ...o.request, operation, ...presented, ...imposedOn(o), ...only("undo", o.role.as === "undo" ? true : undefined) }), ...manifestsOf(o, presented), annotations: Annotations.filter(o.labels, "gate") }), { closing: untilClosing(registry), timeout: controls.gateTimeout, waits })
+    return ask(gate, Object.freeze({ ...frozen<Omit<OperationRequest, "annotations">>({ ...o.request, operation, ...presented, ...imposedOn(o), ...only("undo", o.role.as === "undo" ? true : undefined) }), ...manifestsOf(o, presented), annotations: Annotations.filter(o.labels, "gate") }), { closing: untilClosing(registry), timeout: controls.timeouts.gate, waits })
   }
   /** Asks whoever can refuse the call. A refusal is on record before the caller hears of it. */
   const approval = (o: Overseeing, found: Found, presented: Presented, waits: Call["waits"]) => Effect.gen(function* () {

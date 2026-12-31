@@ -7,7 +7,7 @@ import { asApplication } from "./internal/principal.js"
 import { onItsOwn } from "./internal/rescued.js"
 import type { Oversight } from "./Oversight.js"
 import { isBusy, nameOf, untilAtRest, type Drive, type Outcome } from "./Registration.js"
-import type { Life, Registry } from "./Resolver.js"
+import type { CloseLimits, Life, Registry } from "./Resolver.js"
 import type { Revisions, Writer } from "./Revisions.js"
 import type { CloseReport } from "./Snapshot.js"
 import type { Stops } from "./Stops.js"
@@ -27,14 +27,13 @@ export interface Close {
 /** Yields how long it has run each time it is asked, which setting the wall clock does not change (BEH-BR-209). */
 const stopwatch = Effect.map(Clock.monotonicTimeNanos, (began) => Effect.map(Clock.monotonicTimeNanos, (now) => Duration.nanos(now - began)))
 
-export const makeClose = ({ audit, drainTimeout, endLists, onClose, registry, revisions, stops: { closeDown, told } }: {
+export const makeClose = ({ audit, endLists, onClose, registry, revisions, stops: { closeDown, told } }: {
   /** Nobody else changes its `life`. */
   readonly registry: Registry & { life: Life }
   readonly revisions: Pick<Revisions, "commit">
   readonly stops: Pick<Stops, "closeDown" | "told">
   readonly audit: Pick<AuditWriter, "trail"> | undefined
   /** What a plugin normally gets, for the report. */
-  readonly drainTimeout: Duration.Duration
   readonly endLists: Oversight["endLists"]
   /** The application's. */
   readonly onClose: (report: CloseReport) => Effect.Effect<void>
@@ -43,14 +42,18 @@ export const makeClose = ({ audit, drainTimeout, endLists, onClose, registry, re
   /** The close that was asked for. It begins only with a change of its own, so the host may still be open. */
   let asked: { readonly origin: Origin; readonly report: Deferred.Deferred<CloseReport>; readonly over: Deferred.Deferred<void> } | undefined
 
-  /** Builds that run are left to end, bounded by `buildTimeout`; everything without a scope is unregistered at once (BEH-BR-105). */
+  /** Builds that run are left to end until half of the time is over; everything without a scope is unregistered at once (BEH-BR-105). */
   const stopAll = (timeout: Duration.Duration, origin: Origin) => Effect.gen(function* () {
     const passed = yield* stopwatch, left = Effect.map(passed, (spent) => Duration.subtract(timeout, spent))
+    /** A clock that fails must not end a wait early. */
+    const sleepHalf = (time: Effect.Effect<Duration.Duration>) => Effect.flatMap(Effect.catchCause(time, () => Effect.succeed(timeout)), (whole) => Effect.sleep(Duration.divideUnsafe(whole, 2)))
+    // Whoever asks for `half` late has that much less of it.
+    const limits: CloseLimits = { half: sleepHalf(Effect.map(passed, (spent) => Duration.subtract(timeout, Duration.times(spent, 2)))), share: sleepHalf(left) }
     // One limit for the whole close, not one per stop; nobody is left to repeat a call, so it takes the leases back.
-    const drive: Drive = { expiry: Effect.flatMap(left, Effect.sleep), over: Deferred.makeUnsafe(), origin, settled: false }
+    const drive: Drive = { expiry: limits.half, over: Deferred.makeUnsafe(), origin, settled: false }
     const live = yield* revisions.commit((w) => Effect.sync(() => {
       const { life } = registry
-      registry.life = { state: "closing", origin }
+      registry.life = { state: "closing", origin, limits }
       if (life.state === "open") Deferred.doneUnsafe(life.over, Exit.void)
       return Array.from(plugins.values()).map((r) => {
         const rest = untilAtRest(r)
@@ -65,7 +68,7 @@ export const makeClose = ({ audit, drainTimeout, endLists, onClose, registry, re
     const report: CloseReport = {
       stopped: told.stopped,
       failed: [
-        ...Array.from(told.overran, ([r, leases]) => ({ ...nameOf(r), cause: "drain" as const, message: `${leases} still in use after ${Duration.toMillis(drainTimeout)} ms` })),
+        ...Array.from(told.overran, ([r, overrun]) => ({ ...nameOf(r), cause: "drain" as const, message: overrun })),
         // Only a leak outlives the close.
         ...Array.from(plugins.values()).flatMap((r) => r.status.state === "failed" ? [{ ...nameOf(r), cause: "cleanup" as const, message: r.status.failure.message }] : [])
       ],

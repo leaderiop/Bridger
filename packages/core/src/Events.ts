@@ -39,7 +39,7 @@ export const HostEvent = Schema.Union([
     /** With a stale failure: how many there were in a row. */
     discardedFailures: Schema.optionalKey(Schema.Natural)
   }),
-  /** `staleFailureLimit` builds in a row failed and were discarded: the plugin itself is likely broken. */
+  /** `limits.staleFailureLimit` builds in a row failed and were discarded: the plugin itself is likely broken. */
   Schema.Struct({ ...OfPlugin, type: Schema.Literal("build-flapping"), discardedFailures: Schema.Natural }),
   Schema.Struct({ ...Change, to: Schema.Literals(["dormant", "waiting", "starting", "active"]) }),
   Schema.Struct({ ...Change, to: Schema.Literal("disabled"), reason: Schema.optionalKey(Schema.Literal("refused-digest")) }),
@@ -47,9 +47,11 @@ export const HostEvent = Schema.Union([
   Schema.Struct({ ...Change, to: Schema.Literal("failed"), failure: Failure }),
   /** The plugin broke: its background work or health check failed, or it said so. Once per activation; one that already stops goes where it was going. */
   Schema.Struct({ ...OfPlugin, type: Schema.Literal("runtime-failure"), message: Schema.String }),
-  /** Once for each time the plugin waits longer than `stallWarning`. */
+  /** Once for each time the plugin waits longer than `limits.stallWarning`. */
   /** `missingServiceIds`: what it requires itself. `waitsFor`: what keeps it waiting in the end, which may be the provider of its provider. */
   Schema.Struct({ ...OfPlugin, type: Schema.Literal("plugin-stalled"), missingServiceIds: Schema.Array(Schema.String), waitsFor: Schema.Array(Blocker) }),
+  /** A plugin has been active for `limits.stallWarning`, and has not added what its manifest says that it contributes: the name of the registry or the id may be another in its code. */
+  Schema.Struct({ ...OfPlugin, type: Schema.Literal("contributions-missing"), contributions: Schema.Array(Schema.Struct({ registry: Schema.String, id: Schema.String })) }),
   /** A call gave up waiting for the leases, or the running build, of `plugin`. `target`: the plugin the call named, when another. */
   Schema.Struct({ ...OfPlugin, type: Schema.Literal("drain-timeout"), leases: Schema.Natural, target: Schema.optionalKey(PluginId), stop: StopLeft }),
   /** One for each stop that call left unfinished. */

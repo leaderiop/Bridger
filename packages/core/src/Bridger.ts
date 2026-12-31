@@ -1,5 +1,6 @@
 // How a host comes into existence (references/core behaviour 02).
 import { Brand, ConfigProvider, Context, Deferred, Duration, Effect, Layer, Option, Struct, type Scope } from "effect"
+import type { Arrangement } from "./Arrangement.js"
 import { AccessPolicy } from "./AccessPolicy.js"
 import { Events as EventsKey } from "./EventBus.js"
 import type { AttributionPolicy } from "./Attribution.js"
@@ -55,7 +56,46 @@ const PORTS = [AccessPolicy, AuditSink, CallLog, CapabilityPolicy, ConfigFingerp
 /** What a host uses when it is there, and runs without when it is not. */
 export type Port = (typeof PORTS)[number]
 
-/** The other options of BEH-BR-011 arrive with the behaviours they bound. */
+/** How long each step may take. */
+export interface Timeouts {
+  /** Per build. Default 60 seconds. */
+  readonly build?: Duration.Input
+  /** How long closing one activation may take. Default 30 seconds. */
+  readonly close?: Duration.Input | "forever"
+  /** How long a stopping plugin waits for its leases, and a `remove` for a dependent that is building. `remove` can say otherwise. Default 30 seconds. */
+  readonly drain?: Duration.Input | "forever"
+  /**
+   * How long the whole close of the host may take. Builds are interrupted at once, and leases taken back after half of it; then each cleanup gets half of
+   * what is left, or `close` if that is less, so that one that hangs leaves time for the others. Default 60 seconds.
+   */
+  readonly shutdown?: Duration.Input
+  /** How long the operation gate may take to decide; after that it has refused. Default 60 seconds. */
+  readonly gate?: Duration.Input | "forever"
+  /** How long a change waits for the audit sink to take the record of its request before it is refused. Default 10 seconds. */
+  readonly audit?: Duration.Input
+  /** How long the configuration fingerprinter may take for one call; after that the call fails. Default 5 seconds. */
+  readonly fingerprint?: Duration.Input
+  /** How long the capability policy may take for one service; after that it has refused. Default 5 seconds. */
+  readonly capability?: Duration.Input
+  /** How long the call log may take for one entry, and a closing host waits for what is left. Default 1 second. */
+  readonly callLog?: Duration.Input
+}
+/** What an application seldom has to change. */
+export interface Limits {
+  /** Concurrent builds; stops are not limited. Default 4. */
+  readonly concurrency?: number | "unbounded"
+  /** How many calls of one listener may be in flight under `emit`, or of one observer, and how many listeners `parallel` runs at once, unless the listener or the event says otherwise. Default 64. */
+  readonly listenerConcurrency?: number
+  /** How deep dispatches from within listeners may nest. Default 16. */
+  readonly emitDepthCap?: number
+  /** How many events `Host.events` keeps, for a subscriber that falls behind and for one that arrives late. Default 1024. */
+  readonly eventBuffer?: number
+  /** After how many failed builds in a row, each discarded because a provider left, `build-flapping` reports the plugin. Default 3. */
+  readonly staleFailureLimit?: number
+  /** How long a plugin may wait for a provider before a `plugin-stalled` event reports it. Default 30 seconds. */
+  readonly stallWarning?: Duration.Input | "never"
+}
+
 export interface BridgerOptions<EBase = never, Requires extends ReadonlyArray<Port> = readonly []> {
   /**
    * The ports that this application relies on: `[OperationGate, AuditSink]`. They become requirements of `make` and `layer`, so the
@@ -85,16 +125,6 @@ export interface BridgerOptions<EBase = never, Requires extends ReadonlyArray<Po
   readonly requireDigest?: boolean
   /** Where plugins' configuration comes from, for every realm that has no source of its own: a provider read under each plugin's id, or a function of the id and the realm. Default: the ambient `ConfigProvider`. */
   readonly config?: ConfigSource
-  /** Concurrent builds; stops are not limited. Default 4. */
-  readonly concurrency?: number | "unbounded"
-  /** Per build. Default 60 seconds. */
-  readonly buildTimeout?: Duration.Input
-  /** How long closing one activation may take. Default 30 seconds. */
-  readonly closeTimeout?: Duration.Input | "forever"
-  /** How long a stopping plugin waits for its leases, and a `remove` for a dependent that is building. `remove` can say otherwise. Default 30 seconds. */
-  readonly drainTimeout?: Duration.Input | "forever"
-  /** How long a closing host waits for leases before it takes them back. Default 60 seconds. */
-  readonly shutdownTimeout?: Duration.Input
   /**
    * Gets the report of the close, once, whether `shutdown` or the end of the host's scope began it. The scope, but not
    * `shutdown`, waits for it; what it throws is logged.
@@ -102,65 +132,48 @@ export interface BridgerOptions<EBase = never, Requires extends ReadonlyArray<Po
   readonly onClose?: (report: CloseReport) => Effect.Effect<void>
   /** What a call must say about who asks for a change, and why. Default: nothing. */
   readonly attribution?: AttributionPolicy
-  /** How long a change waits for the audit sink to take the record of its request before it is refused. Default 10 seconds. */
-  readonly auditTimeout?: Duration.Input
-  /** How long the operation gate may take to decide; after that it has refused. Default 60 seconds. */
-  readonly gateTimeout?: Duration.Input | "forever"
-  /** How long the configuration fingerprinter may take for one call; after that the call fails. Default 5 seconds. */
-  readonly fingerprintTimeout?: Duration.Input
-  /** How long the capability policy may take for one service; after that it has refused. Default 5 seconds. */
-  readonly resolutionTimeout?: Duration.Input
-  /** How long the call log may take for one entry, and a closing host waits for what is left. Default 1 second. */
-  readonly callLogTimeout?: Duration.Input
   /** Rewrites every text that a plugin's own failure puts into an audit record, which may quote a secret. Default: as it is. */
   readonly auditMessage?: (message: string) => string
-  /** After how many failed builds in a row, each discarded because a provider left, `build-flapping` reports the plugin. Default 3. */
-  readonly staleFailureLimit?: number
-  /** How many events `Host.events` keeps, for a subscriber that falls behind and for one that arrives late. Default 1024. */
-  readonly eventBuffer?: number
-  /** How many calls of one listener may be in flight under `emit`, or of one observer, and how many listeners `parallel` runs at once, unless the listener or the event says otherwise. Default 64. */
-  readonly listenerConcurrency?: number
-  /** How deep dispatches from within listeners may nest. Default 16. */
-  readonly emitDepthCap?: number
-  /** How long a plugin may wait for a provider before a `plugin-stalled` event reports it. Default 30 seconds. */
-  readonly stallWarning?: Duration.Input | "never"
+  /** What the application makes of the entries that plugins add to registries, also to one that a plugin has made: `ContributionRegistry.arrangement(name, …)` renames, moves or hides them. Several for one registry follow each other. */
+  readonly arrange?: ReadonlyArray<Arrangement>
+  readonly timeouts?: Timeouts
+  readonly limits?: Limits
 }
 
 const OPTIONS: Names<BridgerOptions> = {
   requires: true, base: true, shared: true, interceptions: true, mandatoryInterceptions: true, interceptionCatalog: true,
-  requireDigest: true, config: true, concurrency: true, buildTimeout: true, closeTimeout: true, drainTimeout: true,
-  shutdownTimeout: true, onClose: true, attribution: true, auditTimeout: true, gateTimeout: true, fingerprintTimeout: true,
-  resolutionTimeout: true, callLogTimeout: true, auditMessage: true, staleFailureLimit: true, eventBuffer: true, listenerConcurrency: true,
-  emitDepthCap: true, stallWarning: true
+  requireDigest: true, config: true, onClose: true, attribution: true, auditMessage: true, arrange: true, timeouts: true, limits: true
 }
 const ATTRIBUTION: Names<AttributionPolicy> = { require: true, requireReason: true }
 
-type Limits = Required<Omit<BridgerOptions, "requires" | "base" | "interceptions" | "mandatoryInterceptions" | "interceptionCatalog" | "shared" | "config" | "onClose" | "attribution" | "auditMessage">>
-const DOMAINS: { readonly [K in keyof Limits]: readonly [accepts: (value: Limits[K]) => boolean, domain: string] } = {
-  concurrency: [(v) => v === "unbounded" || isCount(v), `a positive integer or "unbounded"`],
-  requireDigest: [(v) => typeof v === "boolean", "true or false"],
-  buildTimeout: [isPositiveFinite, "a positive finite duration"],
-  closeTimeout: [(v) => v === "forever" || isPositiveFinite(v), `a positive finite duration or "forever"`],
-  drainTimeout: [(v) => v === "forever" || isPositiveFinite(v), `a positive finite duration or "forever"`],
-  shutdownTimeout: [isPositiveFinite, "a positive finite duration"],
-  auditTimeout: [isPositiveFinite, "a positive finite duration"],
-  gateTimeout: [(v) => v === "forever" || isPositiveFinite(v), `a positive finite duration or "forever"`],
-  fingerprintTimeout: [isPositiveFinite, "a positive finite duration"],
-  resolutionTimeout: [isPositiveFinite, "a positive finite duration"],
-  callLogTimeout: [isPositiveFinite, "a positive finite duration"],
-  staleFailureLimit: [isCount, "a positive integer"],
-  eventBuffer: [isCount, "a positive integer"],
-  listenerConcurrency: [isCount, "a positive integer"],
-  emitDepthCap: [isCount, "a positive integer"],
+type Domains<T> = { readonly [K in keyof Required<T>]: readonly [accepts: (value: NonNullable<T[K]>) => boolean, domain: string] }
+const FINITE = [isPositiveFinite, "a positive finite duration"] as const, orForever = [(v: Duration.Input | "forever") => v === "forever" || isPositiveFinite(v), `a positive finite duration or "forever"`] as const
+const COUNT = [isCount, "a positive integer"] as const
+const TIMEOUTS: Domains<Timeouts> = { build: FINITE, close: orForever, drain: orForever, shutdown: FINITE, gate: orForever, audit: FINITE, fingerprint: FINITE, capability: FINITE, callLog: FINITE }
+const LIMITS: Domains<Limits> = {
+  concurrency: [(v) => v === "unbounded" || isCount(v), `a positive integer or "unbounded"`], listenerConcurrency: COUNT, emitDepthCap: COUNT, eventBuffer: COUNT, staleFailureLimit: COUNT,
   stallWarning: [(v) => v === "never" || isPositiveFinite(v), `a positive finite duration or "never"`]
+}
+const TIMEOUT_NAMES: Names<Timeouts> = { build: true, close: true, drain: true, shutdown: true, gate: true, audit: true, fingerprint: true, capability: true, callLog: true }
+const LIMIT_NAMES: Names<Limits> = { concurrency: true, listenerConcurrency: true, emitDepthCap: true, eventBuffer: true, staleFailureLimit: true, stallWarning: true }
+/** The first value of `given` that its domain does not take, or a name that there is not. */
+const outOf = <T extends object>(what: string, names: Names<T>, domains: Domains<T>, given: T | undefined) => {
+  checkNames(`BridgerOptions.${what}`, names, given)
+  if (!given) return undefined
+  for (const name of Struct.keys(domains)) {
+    const value = given[name]
+    if (value !== undefined && value !== null && !domains[name][0](value)) return `BridgerOptions.${what}.${String(name)} must be ${domains[name][1]}`
+  }
+  return undefined
 }
 
 /** A misconfigured host is a programming error: it dies, and is never clamped to something nobody asked for. */
 const checkOptions = (options: BridgerOptions<unknown, ReadonlyArray<Port>>) => Effect.suspend(() => {
   checkNames("BridgerOptions", OPTIONS, options)
   checkNames("BridgerOptions.attribution", ATTRIBUTION, options.attribution)
-  const isWrong = <K extends keyof Limits>(name: K, { [name]: value }: Partial<Limits>) => value !== undefined && !DOMAINS[name][0](value)
-  for (const name of Struct.keys(DOMAINS)) if (isWrong(name, options)) return Effect.die(new Error(`BridgerOptions.${name} must be ${DOMAINS[name][1]}`))
+  if (options.requireDigest !== undefined && typeof options.requireDigest !== "boolean") return Effect.die(new Error("BridgerOptions.requireDigest must be true or false"))
+  const wrong = outOf("timeouts", TIMEOUT_NAMES, TIMEOUTS, options.timeouts) ?? outOf("limits", LIMIT_NAMES, LIMITS, options.limits)
+  if (wrong !== undefined) return Effect.die(new Error(wrong))
   const broken = options.base && keysProblem("provides", options.base.provides)
   if (broken !== undefined) return Effect.die(new Error(`BridgerOptions.base: ${broken}`))
   const named = new Set<string>()
@@ -188,6 +201,9 @@ const buildBase = <E>({ build, provides }: Base<E>): Effect.Effect<BaseServices,
   return { keys, services }
 })
 
+/** As it was given. */
+const shownLimit = (limit: Duration.Duration): Duration.Duration | "forever" => Duration.isFinite(limit) ? limit : "forever"
+
 /** The host lives as long as the scope. Fails only when a `Layer` base does. */
 export const make = <EBase = never, const Requires extends ReadonlyArray<Port> = readonly []>(options: BridgerOptions<EBase, Requires> = {}): Effect.Effect<Host, EBase, Scope.Scope | IdentifiersOf<Requires>> => Effect.gen(function* () {
   yield* checkOptions(options)
@@ -196,7 +212,9 @@ export const make = <EBase = never, const Requires extends ReadonlyArray<Port> =
   const { next } = Option.getOrElse(generator, () => defaultIdGenerator), hostId = yield* next
   // A step of the host that nobody waits for may need one, and would be lost with it (BEH-BR-210).
   const nextId = Effect.catchCause(next, (cause) => Effect.andThen(Effect.logError("Bridger: the IdGenerator failed; the default gives this identifier", cause), defaultIdGenerator.next))
-  const auditTimeout = Duration.fromInputUnsafe(options.auditTimeout ?? "10 seconds"), gateTimeout = options.gateTimeout === "forever" ? "forever" : Duration.fromInputUnsafe(options.gateTimeout ?? "60 seconds")
+  const { timeouts = {}, limits: { concurrency = 4, emitDepthCap = 16, eventBuffer = 1024, listenerConcurrency = 64, staleFailureLimit = 3, stallWarning = "30 seconds" } = {} } = options
+  const auditTimeout = Duration.fromInputUnsafe(timeouts.audit ?? "10 seconds"), gateTimeout = timeouts.gate === "forever" ? "forever" : Duration.fromInputUnsafe(timeouts.gate ?? "60 seconds")
+  const fingerprintTimeout = Duration.fromInputUnsafe(timeouts.fingerprint ?? "5 seconds"), resolutionTimeout = Duration.fromInputUnsafe(timeouts.capability ?? "5 seconds"), callLogTimeout = Duration.fromInputUnsafe(timeouts.callLog ?? "1 second")
   // Added before all else, so they run last: once the plugins have stopped and the base is released, the sink gets what is left.
   const closed = yield* Deferred.make<CloseTail>()
   let audit: AuditWriter | undefined
@@ -207,25 +225,27 @@ export const make = <EBase = never, const Requires extends ReadonlyArray<Port> =
     const { onFailure = "drop", queue = QUEUE } = callLog.value
     if (onFailure !== "drop" && onFailure !== "refuse") return yield* Effect.die(new Error(`CallLog.onFailure must be "drop" or "refuse"`))
     if (!isCount(queue)) return yield* Effect.die(new Error("CallLog.queue must be a positive integer"))
-    calls = yield* makeCallLogWriter({ log: callLog.value, nextId, timeout: Duration.fromInputUnsafe(options.callLogTimeout ?? "1 second") })
+    calls = yield* makeCallLogWriter({ log: callLog.value, nextId, timeout: callLogTimeout })
   }
+  const lacks = [...(Option.isSome(gate) ? [] : ["OperationGate, so nobody approves a change"]), ...(Option.isSome(sink) ? [] : ["AuditSink, so none is recorded"])]
+  if (lacks.length > 0) yield* Effect.logInfo(`Bridger: this host has no ${lacks.join(", and no ")}. One that you have provided does not reach it: name it in \`requires\`, and the compiler sees that`)
   const own = yield* buildBase(options.base ?? base({ provides: [], build: Layer.empty }))
-  const buildTimeout = Duration.fromInputUnsafe(options.buildTimeout ?? "60 seconds")
-  const staleFailureLimit = options.staleFailureLimit ?? 3
+  const limits = {
+    concurrency: concurrency === "unbounded" ? Infinity : concurrency, buildTimeout: Duration.fromInputUnsafe(timeouts.build ?? "60 seconds"),
+    closeTimeout: limitOf(timeouts.close ?? "30 seconds"), drainTimeout: limitOf(timeouts.drain ?? "30 seconds"), shutdownTimeout: Duration.fromInputUnsafe(timeouts.shutdown ?? "60 seconds")
+  }
   return yield* makeHost({
     hostId,
-    controls: { hostId, wired: { audit: audit !== undefined, gate: Option.isSome(gate), fingerprinter: Option.isSome(fingerprinter), accessPolicy: Option.isSome(access), refusalList: Option.isSome(refusalList), capabilityPolicy: Option.isSome(capabilities), callLog: Option.isSome(callLog) }, attribution: { require: options.attribution?.require ?? false, requireReason: options.attribution?.requireReason ?? [] }, auditTimeout, gateTimeout, fingerprintTimeout: Duration.fromInputUnsafe(options.fingerprintTimeout ?? "5 seconds"), buildTimeout, staleFailureLimit, idGenerator: Option.isSome(generator) ? "provided" : "default", closed: Deferred.await(closed) },
+    controls: { hostId, wired: { audit: audit !== undefined, gate: Option.isSome(gate), fingerprinter: Option.isSome(fingerprinter), accessPolicy: Option.isSome(access), refusalList: Option.isSome(refusalList), capabilityPolicy: Option.isSome(capabilities), callLog: Option.isSome(callLog) }, attribution: { require: options.attribution?.require ?? false, requireReason: options.attribution?.requireReason ?? [] }, 
+      timeouts: { build: limits.buildTimeout, close: shownLimit(limits.closeTimeout), drain: shownLimit(limits.drainTimeout), shutdown: limits.shutdownTimeout, gate: gateTimeout, audit: auditTimeout, fingerprint: fingerprintTimeout, capability: resolutionTimeout, callLog: callLogTimeout },
+      limits: { concurrency, listenerConcurrency, emitDepthCap, eventBuffer, staleFailureLimit, stallWarning: stallWarning === "never" ? stallWarning : Duration.fromInputUnsafe(stallWarning) }, requireDigest: options.requireDigest ?? false, shared: options.shared ? options.shared.map(({ key }) => key).sort() : "anything", idGenerator: Option.isSome(generator) ? "provided" : "default", closed: Deferred.await(closed) },
     base: (host) => withService(own, Host, host),
     interceptions: [...options.interceptions ?? []],
     mandatoryInterceptions: [...options.mandatoryInterceptions ?? []],
     catalog: new Map((options.interceptionCatalog ?? []).map((interception) => [interception.id, interception])),
     shared: options.shared ? new Set(options.shared.map(({ key }) => key)) : "anything",
     config: options.config ?? (yield* ConfigProvider.ConfigProvider),
-    concurrency: options.concurrency === "unbounded" ? Infinity : options.concurrency ?? 4,
-    buildTimeout,
-    closeTimeout: limitOf(options.closeTimeout ?? "30 seconds"),
-    drainTimeout: limitOf(options.drainTimeout ?? "30 seconds"),
-    shutdownTimeout: Duration.fromInputUnsafe(options.shutdownTimeout ?? "60 seconds"),
+    ...limits,
     nextId,
     attribution: options.attribution ?? {},
     audit,
@@ -234,16 +254,17 @@ export const make = <EBase = never, const Requires extends ReadonlyArray<Port> =
     refusalList: Option.getOrUndefined(refusalList),
     capabilities: Option.getOrUndefined(capabilities),
     callLog: calls,
-    resolutionTimeout: Duration.fromInputUnsafe(options.resolutionTimeout ?? "5 seconds"),
+    resolutionTimeout,
     requireDigest: options.requireDigest ?? false,
     fingerprinter: Option.getOrUndefined(fingerprinter),
     auditMessage: options.auditMessage ?? ((message) => message),
     onClose: options.onClose ?? (() => Effect.void),
     staleFailureLimit,
-    eventBuffer: options.eventBuffer ?? 1024,
-    listenerConcurrency: options.listenerConcurrency ?? 64,
-    emitDepthCap: options.emitDepthCap ?? 16,
-    stallWarning: options.stallWarning ?? "30 seconds"
+    eventBuffer,
+    listenerConcurrency,
+    emitDepthCap,
+    stallWarning,
+    arrange: options.arrange ?? []
   })
 })
 

@@ -56,6 +56,11 @@ export const CurrentPlugin: {
   get: Effect.map(callingOwner, (owner) => Option.map(Option.fromUndefinedOr(owner), ({ running }) => running.principal)),
   require: Effect.flatMap(callingOwner, (owner) => owner ? Effect.succeed(owner.running.principal) : Effect.fail(new NoPluginPrincipal()))
 }
+/**
+ * The realm that a call is about: for a service that serves several tenants, the one to keep apart by. It is that of the plugin on whose behalf the fiber runs, or the one
+ * that the application took the service from: "acme" for `acme.use(Orders, …)`. Without realms it is "default".
+ */
+export const CurrentRealm: { readonly get: Effect.Effect<string> } = { get: callingRealm }
 /** Runs `effect` for the plugin itself, whoever has called it. */
 export const actingAs = (owner: Owner) => <A, E, R>(effect: Effect.Effect<A, E, R>): Effect.Effect<A, E, R> =>
   Effect.andThen(acting(owner), Effect.provideService(effect, Carried, Option.some(owner.running.principal)))

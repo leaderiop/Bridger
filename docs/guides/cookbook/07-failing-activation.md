@@ -21,12 +21,11 @@ await Effect.runPromise(Effect.scoped(Effect.gen(function* () {
   yield* Effect.scoped(Effect.gen(function* () {
     yield* host.inject(Fault.buildFails("example/store"))
     yield* host.reconcile([{ plugin: store }, { plugin: orders }])
-    yield* host.runUntilIdle
+    yield* host.awaitIdle()
     yield* show
     yield* Console.log((yield* Effect.flip(host.requireActive(["example/orders"]))).message)
   }))
   yield* host.restart("example/store")
-  yield* host.runUntilIdle
   yield* host.requireActive(["example/orders"])
   yield* show
 })).pipe(Effect.provideService(References.MinimumLogLevel, "None")))
@@ -39,9 +38,11 @@ example/store is active, example/orders is active
 ```
 
 `TestHost` is a host with more to it: `inject` makes the build of one plugin
-fail, without a change to the plugin. Its builds and stops wait until the test
-gives the word, here with `runUntilIdle`. A plugin that depends on it waits, and
+fail, without a change to the plugin. A plugin that depends on it waits, and
 starts by itself once the provider runs again. A failed plugin is not tried again
 until somebody calls `restart`, or replaces it.
+
+When the order of things matters, take `SteppedHost` instead: there nothing goes on until
+the test calls `step`, `stepPlugin` or `runUntilIdle`.
 
 More: [core 21](../../../references/core/behaviors/21-testing-host.md).

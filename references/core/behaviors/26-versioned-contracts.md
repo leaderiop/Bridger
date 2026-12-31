@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-BEH-26                                               |
-> | Revision       | 0.25                                                         |
+> | Revision       | 0.33                                                         |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.25 (2026-12-30): BEH-BR-236: a veto that a running plugin has not added (CCR-BR-149)<br>0.24 (2026-12-30): BEH-BR-237, `Proposals.decide`; BEH-BR-236: `deadline` (CCR-BR-148)<br>0.23 (2026-12-30): BEH-BR-236: a declared veto that does not run is absent (CCR-BR-142)<br>0.22 (2026-12-29): BEH-BR-225, 228 and 230: a later version may add fields; `shapes`, `schemaVersion` (CCR-BR-135)<br>0.21 (2026-12-29): BEH-BR-236: the view of one realm (CCR-BR-134)<br>0.20 (2026-12-29): Examples: `Plugin.fromLayer` (CCR-BR-124)<br>0.19 (2026-12-29): BEH-BR-227 and 228: a base service declares its contract in `Bridger.base` (CCR-BR-113); BEH-BR-233: `implements` is a `ContractClaim` (CCR-BR-116)<br>0.18 (2026-12-29): Contracts, contract registries and proposals exist; `IncompatibleContract` names both sides by `PluginId`; a `replace` in flight counts; what a digest is; `Host.use` with a range; what a participant keeps of its caller (CCR-BR-105)<br>0.17 (2026-12-29): an optional service is reached through `Plugin.Optional` (CCR-BR-080)<br>0.16 (2026-12-27): `Resolver.ts` exists, without contracts (CCR-BR-046)<br>0.15 (2026-12-27): BEH-BR-235 (proposal contracts) and BEH-BR-236 (`Proposals.collect`), check 118 (CCR-BR-042)<br>0.14 (2026-11-22): BEH-BR-225 `Contract.local` is implemented: `descriptor.local`, members without codecs, no schema digests, a repeated member is invalid, an omitted member is a compile error (improvement report 05 follow-up 3)<br>0.13 (2026-11-22): BEH-BR-225 the shape check of `Contract.make` is implemented per method (a method the service lacks, a payload, success or error that does not fit, are compile errors; an erased `Schema.Top` is not compared), and `Contract.makeUnchecked` is the same contract without that check, for tooling that builds a contract from data (improvement report 05 R7, DX-09)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-26) |
+> | Change History | 0.33 (2026-12-30): BEH-BR-225: a local contract says which methods return a `Stream` (CCR-BR-162)<br>0.32 (2026-12-30): BEH-BR-239: the members that an extension changes are compared before anything stops (CCR-BR-160)<br>0.31 (2026-12-30): BEH-BR-227, 228: a method that a provider lacks counts unless `sometimes` lists it; BEH-BR-235: `participants` (CCR-BR-159)<br>0.30 (2026-12-30): BEH-BR-238, 239 added: an extension point is a key with a version (CCR-BR-158)<br>0.29 (2026-12-30): BEH-BR-227: `sometimes` has a key of its own; BEH-BR-233: an earlier version is accepted (CCR-BR-157)<br>0.28 (2026-12-30): BEH-BR-227: `sometimes`; BEH-BR-236, 237: sleeping participants are started first (CCR-BR-156)<br>0.27 (2026-12-30): BEH-BR-237: a refusal has details (CCR-BR-155)<br>0.26 (2026-12-30): `DefinitionError` in place of `InstallError` (CCR-BR-154)<br>0.25 (2026-12-30): BEH-BR-236: a veto that a running plugin has not added (CCR-BR-149)<br>0.24 (2026-12-30): BEH-BR-237, `Proposals.decide`; BEH-BR-236: `deadline` (CCR-BR-148)<br>0.23 (2026-12-30): BEH-BR-236: a declared veto that does not run is absent (CCR-BR-142)<br>0.22 (2026-12-29): BEH-BR-225, 228 and 230: a later version may add fields; `shapes`, `schemaVersion` (CCR-BR-135)<br>0.21 (2026-12-29): BEH-BR-236: the view of one realm (CCR-BR-134)<br>0.20 (2026-12-29): Examples: `Plugin.fromLayer` (CCR-BR-124)<br>0.19 (2026-12-29): BEH-BR-227 and 228: a base service declares its contract in `Bridger.base` (CCR-BR-113); BEH-BR-233: `implements` is a `ContractClaim` (CCR-BR-116)<br>0.18 (2026-12-29): Contracts, contract registries and proposals exist; `IncompatibleContract` names both sides by `PluginId`; a `replace` in flight counts; what a digest is; `Host.use` with a range; what a participant keeps of its caller (CCR-BR-105)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-26) |
 
 ---
 
@@ -31,7 +31,7 @@ The decision is [ADR-BR-040](../decisions/040-versioned-contracts-in-core.md),
 which amends [ADR-BR-027](../decisions/027-core-exclusions.md) ("the core
 does not version") and [ADR-BR-011](../decisions/011-serviceid-is-key-identity.md)
 (object identity between two copies of one key). It has no SPEC.md source
-section. This file owns BEH-BR-225–240 and uses BEH-BR-225–237; 238–240 are
+section. This file owns BEH-BR-225–240 and uses BEH-BR-225–239; 240 is
 reserved.
 
 > **What core does and does not do with versions**
@@ -112,7 +112,7 @@ interface Contract<Self, Shape, M extends Record<string, MethodSpec> | Record<st
   readonly local: boolean                              // true exactly for Contract.local
   readonly descriptor: ContractDescriptor
   readonly invalid?: string                            // the rule it breaks
-  range(range: string): ContractRequirement<Self, Shape>        // BEH-BR-227
+  range(range: string, options?: { readonly sometimes: readonly (keyof Shape)[] }): ContractRequirement<Self, Shape>   // BEH-BR-227; those members are optional in its Shape
 }
 
 interface ContractDescriptor {                         // plain data; JSON-serialisable
@@ -295,6 +295,15 @@ with the other members would present a service missing one. Revision
 `key` is the `ServiceId` string that `Context.add` and `Context.get` read;
 the two cannot both hold (host-core prototype finding G-P1).
 
+```
+REQUIREMENT: `Contract.local` MUST ask, in its type, for `streams` with the methods that return a
+             `Stream`, when the service has any, and MUST NOT take it otherwise
+             (CCR-BR-162).
+```
+
+What `Extensible.pointOf` gives has a type of its own, `Extensible.Point` or `Extensible.ContractPoint`:
+a package that exports one could not emit its declarations before.
+
 ## BEH-BR-226: Versions and ranges
 
 > **See:** [ADR-BR-040](../decisions/040-versioned-contracts-in-core.md)
@@ -444,6 +453,25 @@ of the contract it was compiled against: a proxy whose remote side speaks 2.1
 A contribution to a registry says what it implements in the same way
 (BEH-BR-233).
 
+```
+REQUIREMENT: `range(r, { sometimes })` MUST give a requirement in whose type the
+             members named are optional. A pair in which the provision lacks a
+             method of the dependent's contract MUST be incompatible, also when
+             the provision is of an earlier version, unless `sometimes` names that
+             method. A manifest MUST carry `sometimes` beside `range` (CCR-BR-156,
+             CCR-BR-159).
+```
+
+A consumer built with 2.1 that takes `^2.0` may meet a provider without the methods of 2.1.
+The type said that they are there; now the consumer can say that it knows.
+
+```
+REQUIREMENT: The identifier of a range with `sometimes` MUST be another than that of the
+             contract, so that a build that lists it cannot get the service
+             with the plain key, whose type says that every member is there
+             (CCR-BR-157).
+```
+
 ## BEH-BR-228: Compatibility is checked when a pair is registered
 
 > **Invariant:** [INV-BR-031](../invariants.md#inv-br-031-a-registered-contract-requirement-is-satisfied-by-its-registered-provider), [INV-BR-012](../invariants.md#inv-br-012-a-definition-error-registers-nothing)
@@ -463,7 +491,7 @@ class IncompatibleContract extends Schema.TaggedError<IncompatibleContract>()("I
   mismatchedMethods: Schema.Array(Schema.String)  // sorted; methods both sides name whose schemas do not fit (clause 3b)
 }) {}
 
-type InstallError = DuplicatePlugin | DuplicateProvider | DependencyCycle | InvalidDefinition | UnknownRealm
+type DefinitionError = DuplicatePlugin | DuplicateProvider | DependencyCycle | InvalidDefinition
                   | IncompatibleContract | IncompatibleEngine          // IncompatibleEngine: 27, BEH-BR-242
 ```
 
@@ -948,6 +976,12 @@ that is content with 2.1, without two registries. (3) A `Selector` over a contra
 (31 — Selecting an Implementation, BEH-BR-307) is where several implementations of one
 contract meet and are checked (CCR-BR-029, agent review R1-14).
 
+```
+REQUIREMENT: The type of `add` of a contract registry MUST accept the shape of the
+             version that the contribution names with `Contract.at`, also when
+             the registry has a later one (CCR-BR-157).
+```
+
 ## BEH-BR-234: A contract method may declare a call timeout, which core does not enforce
 
 > **See:** [ADR-BR-040](../decisions/040-versioned-contracts-in-core.md), [ADR-BR-027](../decisions/027-core-exclusions.md)
@@ -1072,6 +1106,15 @@ the activation fails visibly and the other participants are unaffected.
 child it mounts. (3) A plugin whose job is to write business tables is a
 module of the application (ADR-BR-055).
 
+```
+REQUIREMENT: `Contract.proposal(key, { participants })` MUST say whether a plugin that declares a
+             local contract may contribute: "closed", the default, that it may not, and
+             "open" that it may. `withheld` MUST hold for both (CCR-BR-159).
+```
+
+A rule that reads a limit from the database had to be split into a plugin that reads
+and one that judges. The one who writes the contract knows whether its answers lead to writes, so that one says it.
+
 ## BEH-BR-236: Proposals are collected from every participant, or the collection fails
 
 > **See:** [ADR-BR-055](../decisions/055-proposal-contracts.md), [ADR-BR-024](../decisions/024-shared-state-helpers.md)
@@ -1183,8 +1226,10 @@ REQUIREMENT: `collect` MUST read the `HostLink` of its fiber (27 — Manifest
              owner is of the realm of the collection or of the default
              realm, whatever its status, "active" included (CCR-BR-149), and that is not in the view MUST be
              the failure "absent", as one in `required`; the declarations
-             MUST be read before the view. `collect` MUST apply
-             `OnContribution` for it when its owner is not active, and MUST NOT wait for the plugin.
+             MUST be read before the view. Before it reads the view, `collect` MUST start each
+             plugin that sleeps and declares a contribution to the registry,
+             whatever its role, and wait for it, at most `timeout` and never past the
+             deadline (19, BEH-BR-168; CCR-BR-156).
              Without a link it knows of none (CCR-BR-142).
 ```
 
@@ -1220,22 +1265,25 @@ what.
 
 ```ts
 // illustrative — not type-checked
-type Answer<Code extends string> = { readonly _tag: "Allow" } | { readonly _tag: "Refuse"; readonly code: Code }
-declare const Answer: <const Code extends string>(codes: readonly [Code, ...Code[]]) => Schema.Codec<Answer<Code>>
+type Codes = Readonly<Record<string, object>>       // by code, its details
+type Answer<C extends Codes> = { readonly _tag: "Allow" }
+  | { [K in keyof C]: { readonly _tag: "Refuse"; readonly code: K; readonly details: C[K] } }[keyof C]
+// Answer({ closed: {}, "over-limit": { limit: Schema.Number } })
+declare const Answer: <const F extends Record<string, Record<string, Schema.Codec<unknown, unknown>>>>(codes: F) => Schema.Codec<Answer<DetailsOf<F>>, unknown>
 declare const allow: Answer<never>
-declare const refuse: <const Code extends string>(code: Code) => Answer<Code>
+declare const refuse: (code: string, details?: object) => Answer<Codes>   // typed by its arguments
 
-type Verdict<Code extends string> =
+type Verdict<C extends Codes> =
   | { readonly _tag: "Allowed" }
-  | { readonly _tag: "Refused"; readonly refusals: readonly [Refusal<Code>, ...Refusal<Code>[]] }
-type Refusal<Code extends string> =
-  | { readonly _tag: "Refused"; readonly by: string; readonly code: Code }
+  | { readonly _tag: "Refused"; readonly refusals: readonly [Refusal<C>, ...Refusal<C>[]] }
+type Refusal<C extends Codes> =
+  | { [K in keyof C]: { readonly _tag: "Refused"; readonly by: string; readonly code: K; readonly details: C[K] } }[keyof C]
   | { readonly _tag: "NoAnswer"; readonly by: string; readonly reason: ProposalFailure["reason"]; readonly tag?: string }
 
 // `method` is one whose answer is an `Answer`; the options are those of `collect` without `onFailure`
 declare const decide: <A, K extends Judging<A>>(
   registry: ContributionRegistry.Registry<A>, method: K, payload: PayloadOf<A[K]>, options: AskOptions
-) => Effect.Effect<Verdict<CodeOf<A[K]>>>
+) => Effect.Effect<Verdict<CodesOf<A[K]>>>
 ```
 
 ```
@@ -1249,14 +1297,14 @@ REQUIREMENT: `Proposals.decide` MUST ask every contribution of the registry
 REQUIREMENT: The verdict MUST be `Allowed` when every rule answers `Allow`
              and nobody fails to answer, and `Refused` otherwise. `refusals`
              MUST hold first each rule that refuses, in the order of the
-             registry's view, with its code; then as "NoAnswer" each failure
+             registry's view, with its code and details; then as "NoAnswer" each failure
              that `collect` would report, with its reason. `decide` MUST NOT
              fail: a rule that is absent, fails or is late is against it.
 ```
 
 ```
-REQUIREMENT: A code that `Proposals.Answer` was not given MUST be the failure
-             "invalid". A method that does not give an `Answer` MUST NOT
+REQUIREMENT: A code that `Proposals.Answer` was not given, and details that do
+             not fit those of the code, MUST be the failure "invalid". A method that does not give an `Answer` MUST NOT
              compile, and MUST be a defect at run time.
 ```
 
@@ -1275,9 +1323,94 @@ must not block is asked with `collect` and `onFailure: "report"`. (2) Who may ad
 a rule is for the `AccessPolicy` to say (28 — Plugin Principal and Mandatory
 Policy, BEH-BR-264). (3) A rule for some operations answers `Allow` for the
 others; its outage refuses those too. (4) No breaker: a rule that hangs costs
-its `timeout` on each decision. (5) `decide` wakes the plugin of a declared
-veto and does not wait for it, so the first decision is refused with
-"absent".
+its `timeout` on each decision. (5) `decide` starts
+the plugins that sleep and waits for them, so the first decision is as good as the next. Until
+CCR-BR-156 it did not wait, and refused the first with "absent"; and one that was no veto was not asked, without a word.
+
+## BEH-BR-238: An extension point is one key with a version
+
+> **See:** [ADR-BR-058](../decisions/058-an-extension-point-is-a-versioned-key.md), [ADR-BR-040](../decisions/040-versioned-contracts-in-core.md)
+> **Satisfies:** [URS-BR-014](../urs.md#urs-br-014-contribute-to-a-shared-extension-point-safely), [URS-BR-029](../urs.md#urs-br-029-evolve-a-service-contract-without-breaking-its-consumers)
+
+```ts
+// illustrative — not type-checked
+declare const ContributionRegistry: {
+  // a key, for `provides` and `requires`; `make()` gives the registry to provide under it
+  point<Id, A, Target>(id: `${string}@${number}`, options: {
+    version: ContractVersion; entry: Schema.Codec<A, unknown>; target?: Schema.Codec<Target, unknown>; accepts?: ContractRange
+  }): Point<Id, A, Target>
+  // that of the implementations of a contract: "<name>/implementations@<major>"
+  pointOf<Self, S>(contract: Contract<Self, S>, options?: { accepts?: ContractRange }): ImplementationPoint<Self, S>
+}
+declare const Extensible: { pointOf(keyOrContract): Point of its extensions }   // "<key>/extensions" or "<name>/extensions@<major>"
+// each has: arrangement(arrange, { declared }), contribution({ id, target, priority, before, after })
+```
+
+```
+REQUIREMENT: The `ServiceId` of an extension point MUST be the name of its registry, for
+             manifests, arrangements, `inspect` and log lines. A point MUST be a
+             contract as BEH-BR-225 has it, and break the same rules in the same way.
+             Its descriptor MUST hold a digest of `entry`. A value that does not
+             fit `entry` MUST be refused by `add` as BEH-BR-163 says of a
+             `schema`.
+```
+
+```
+REQUIREMENT: `arrangement` and `contribution` of a point MUST give what
+             `BridgerOptions.arrange` and `contributions` of a manifest take, with
+             the id of the point; a `target` is given decoded and is encoded with
+             the schema of the point.
+```
+
+```
+REQUIREMENT: `update(id, value)` of a registry MUST replace the value of an entry in one
+             step, so that no view lacks the entry. Its place, its owner and its scope
+             MUST stay as they are. It MUST check and arrange the value as
+             `add` does, MUST be a defect for whoever did not add the entry, and MUST
+             fail with `ContributionUnavailable` when there is none. A `use` that has
+             begun MUST keep the value that it was given.
+```
+
+## BEH-BR-239: Both sides of an extension point are compared before anything stops
+
+> **Invariant:** [INV-BR-031](../invariants.md#inv-br-031-a-registered-contract-requirement-is-satisfied-by-its-registered-provider)
+> **See:** [ADR-BR-058](../decisions/058-an-extension-point-is-a-versioned-key.md)
+> **Satisfies:** [URS-BR-029](../urs.md#urs-br-029-evolve-a-service-contract-without-breaking-its-consumers)
+
+```
+REQUIREMENT: A plugin that requires an extension point MUST be read as requiring all of
+             its major, or below 1.0.0 all of its minor, whatever version its own
+             copy has. The pair MUST be compared by BEH-BR-228, at `install`,
+             `replace` and `enable`: the digests of `entry` MUST fit.
+```
+
+```
+REQUIREMENT: With `accepts`, a pair MUST be incompatible unless the version of the
+             copy of the plugin that adds is in that range. `IncompatibleContract` MUST then
+             carry `accepts`, and its message MUST say it. `accepts` MUST be a
+             range of the major of the point.
+```
+
+A plugin that adds is not a consumer of the owner: it gives values, and the owner
+reads them. An owner of a later minor version knows every field of an earlier one, and
+one of an earlier version ignores a field that it does not know, so the major alone
+is the right default. A dependent that wanted `^1.4` of a point would be refused by
+an owner of 1.3 for nothing. Which entries it no longer takes only the owner
+knows, so the owner says it.
+
+The manifest of a lazy owner does not carry `accepts`: that is compared once the
+owner is loaded.
+
+```
+REQUIREMENT: The key of the extension point of a service with a contract MUST carry the schemas of the
+             members that `pointOf(contract, { members })` names, all by default. At
+             `install`, `replace` and `enable` a pair MUST be incompatible unless each of
+             these has the same digest on both sides, or, without one, unless both are of
+             one minor version (CCR-BR-160).
+```
+
+An extension both calls a member and answers for it, so what a minor version may add does not
+fit it (ADR-BR-056). That was compared only by `add`, after the old owner had stopped.
 
 ---
 

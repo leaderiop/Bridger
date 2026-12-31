@@ -46,9 +46,9 @@ it.effect("BEH-BR-009: a base that fails to build fails both constructors with i
 it.effect("BEH-BR-212: controls report the setup, defaults applied, and encode to plain JSON", () => Effect.scoped(Effect.gen(function* () {
   const plain = yield* Bridger.make()
   const { hostId } = yield* plain.snapshot
-  expect(yield* plain.controls).toMatchObject({ hostId, buildTimeout: Duration.seconds(60), idGenerator: "default" })
-  const set = yield* Bridger.make({ buildTimeout: "2 minutes", auditTimeout: "5 seconds", attribution: { requireReason: ["remove"] } }).pipe(Effect.provide(counter()))
-  expect(yield* Schema.encodeEffect(HostControlsData)(yield* set.controls)).toEqual({ hostId: "test-1", wired: { audit: false, gate: false, fingerprinter: false, accessPolicy: false, refusalList: false, capabilityPolicy: false, callLog: false }, mandatory: [], callLog: { failed: 0, dropped: 0, refused: 0, onFailure: "drop", queue: 0 }, attribution: { require: false, requireReason: ["remove"] }, auditTimeout: 5_000, gateTimeout: 60_000, fingerprintTimeout: 5_000, buildTimeout: 120_000, staleFailureLimit: 3, idGenerator: "provided" })
+  expect(yield* plain.controls).toMatchObject({ hostId, idGenerator: "default", timeouts: { build: Duration.seconds(60) } })
+  const set = yield* Bridger.make({ attribution: { requireReason: ["remove"] }, timeouts: { build: "2 minutes", close: "forever", audit: "5 seconds" }, limits: { concurrency: "unbounded" } }).pipe(Effect.provide(counter()))
+  expect(yield* Schema.encodeEffect(HostControlsData)(yield* set.controls)).toEqual({ hostId: "test-1", requireDigest: false, shared: "anything", wired: { audit: false, gate: false, fingerprinter: false, accessPolicy: false, refusalList: false, capabilityPolicy: false, callLog: false }, mandatory: [], callLog: { failed: 0, dropped: 0, refused: 0, onFailure: "drop", queue: 0 }, attribution: { require: false, requireReason: ["remove"] }, idGenerator: "provided", timeouts: { audit: 5_000, gate: 60_000, fingerprint: 5_000, build: 120_000, close: "forever", drain: 30_000, shutdown: 60_000, capability: 5_000, callLog: 1_000 }, limits: { concurrency: "unbounded", staleFailureLimit: 3, emitDepthCap: 16, eventBuffer: 1024, listenerConcurrency: 64, stallWarning: 30_000 } })
 })))
 
 it.effect("BEH-BR-011, 038: the base says which services it gives, and under which key objects", () => Effect.gen(function* () {
@@ -83,21 +83,22 @@ it.effect("BEH-BR-212: closed waits for the plugins and the base, and controls s
 }))
 
 it.effect.each<Bridger.BridgerOptions>([
-  {}, { concurrency: 1 }, { concurrency: "unbounded" }, { buildTimeout: "1 second" },
-  { eventBuffer: 1 }, { stallWarning: "never" }, { stallWarning: 5 }, { closeTimeout: "forever" }, { closeTimeout: 5 }, { gateTimeout: "forever" }, { gateTimeout: 5 }
+  {}, { limits: { concurrency: 1 } }, { limits: { concurrency: "unbounded" } }, { timeouts: { build: "1 second" } },
+  { limits: { eventBuffer: 1 } }, { limits: { stallWarning: "never" } }, { limits: { stallWarning: 5 } }, { timeouts: { close: "forever" } }, { timeouts: { close: 5 } }, { timeouts: { gate: "forever" } }, { timeouts: { gate: 5 } }
 ])("BEH-BR-011 accepts %o", (options) => Effect.map(Effect.exit(snapshotOf(options)), (exit) => { expect(Exit.isSuccess(exit)).toBe(true) }))
 
+const LIMITS = { concurrency: true, eventBuffer: true, stallWarning: true }
 it.effect.each<readonly [string, unknown]>([
   ["concurrency", 0], ["concurrency", 1.5], ["concurrency", NaN], ["concurrency", "all"],
-  ["buildTimeout", 0], ["buildTimeout", NaN], ["buildTimeout", "forever"], ["buildTimeout", Infinity],
+  ["build", 0], ["build", NaN], ["build", "forever"], ["build", Infinity],
   ["eventBuffer", 0], ["eventBuffer", 1.5],
   ["stallWarning", -1], ["stallWarning", "Infinity"], ["stallWarning", "forever"],
-  ["closeTimeout", 0], ["closeTimeout", Infinity], ["gateTimeout", 0], ["gateTimeout", "never"], ["fingerprintTimeout", 0], ["fingerprintTimeout", "forever"]
+  ["close", 0], ["close", Infinity], ["gate", 0], ["gate", "never"], ["fingerprint", 0], ["fingerprint", "forever"]
 ])("BEH-BR-011 dies on %s: %s, naming the option, before the base is built", ([name, value]) => Effect.gen(function* () {
   let built = false
   const base = Bridger.base({ provides: [Db], build: Layer.effect(Db, Effect.sync(() => { built = true; return "x" })) })
-  const exit = yield* Effect.exit(snapshotOf({ base, [name]: value }))
-  expect(Exit.isFailure(exit) && Cause.squash(exit.cause)).toMatchObject({ message: containing(`BridgerOptions.${name} `) })
+  const exit = yield* Effect.exit(snapshotOf({ base, [name in LIMITS ? "limits" : "timeouts"]: { [name]: value } }))
+  expect(Exit.isFailure(exit) && Cause.squash(exit.cause)).toMatchObject({ message: containing(`${name} must be`) })
   expect(built).toBe(false)
 }))
 

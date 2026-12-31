@@ -23,6 +23,9 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `kit/README.md`
 
+- 0.18 (2026-12-29): CCR-KT-016 registered (CCR-KT-016)
+- 0.17 (2026-12-28): CCR-KT-015 registered (Effect UI only, browser and native) (CCR-KT-015)
+- 0.16 (2026-12-28): CCR-KT-014 registered (coupling answer to core CCR-BR-047) (CCR-KT-014)
 - 0.15 (2026-12-01): Register row CCR-KT-013 (the UI adapter targets Effect UI; ADR-KT-006; appendix C 0.3) (CCR-KT-013)
 - 0.14 (2026-11-11): Register row CCR-KT-012 (round 9 findings of the specification audit of 2026-11-11: L5, PL7, PL9; `UnknownKillSwitchRun` catalog row for L2) (SPEC-AUDIT-09) (CCR-KT-012)
 - 0.13 (2026-11-11): Register row CCR-KT-011 (round 8 findings of the specification audit of 2026-11-11: PL14, PL17; `UnknownKillSwitchRun` catalog row for L4) (SPEC-AUDIT-08) (CCR-KT-011)
@@ -43,6 +46,7 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `kit/behaviors/04-cli.md`
 
+- 0.10 (2026-11-22): BEH-KT-028 `check` reports `plain-cross-boundary-key` for a plain key not annotated internal (report 02 R2, D-02)
 - 0.9 (2026-11-11): BEH-KT-026: `dev --plan` calls `Host.plan` with the options it passes to `reconcile`, `cold` included (PL14) (SPEC-AUDIT-08) (CCR-KT-011)
 - 0.8 (2026-11-11): BEH-KT-026: `dev --cold` passes `cold: true` on the reload's `reconcile` (core `ReconcileOptions.cold`, applied to every replace it issues) and on any `replace` it issues directly (`ReplaceOptions.cold`) (H9) (SPEC-AUDIT-05) (CCR-KT-008)
 - 0.7 (2026-11-10): Synopsis: `verify-chain` takes `--keyed <module>` and `--expect-keyed [<seriesId>]` (06, BEH-KT-047) (A1) (SPEC-AUDIT-04) (CCR-KT-007)
@@ -64,6 +68,10 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `kit/behaviors/07-error-catalog.md`
 
+- 0.44 (2026-12-29): `WouldDeadlock`: also from `awaitActive` (CCR-KT-023)
+- 0.43 (2026-12-29): `OperationRejected`: also for another configuration (CCR-KT-022)
+- 0.42 (2026-12-29): `ConfigFingerprintFailed`: who raises it (CCR-KT-021)
+- 0.41 (2026-12-29): `UnknownRealm`: who raises it (CCR-KT-020)
 - 0.40 (2026-12-29): `GateRefused`; the fields of `OperationRejected`, `ActivationFailed` and `ReplaceRolledBack` (CCR-KT-019)
 - 0.39 (2026-12-29): `unmount` belongs to the handle of a child (CCR-KT-017)
 - 0.38 (2026-12-29): `ConfigInvalid` and `ConfigFingerprintUnavailable` also from `replace` (CCR-KT-016)

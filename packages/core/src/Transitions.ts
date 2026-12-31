@@ -4,9 +4,11 @@ import { Actor, type Origin } from "./Attribution.js"
 import type { AuditRecord, SystemTransition } from "./Audit.js"
 import { versionOf, type RecordDraft } from "./AuditWriter.js"
 import type { HostEvent } from "./Events.js"
+import type { Plugins } from "./Installed.js"
 import { only } from "./internal/only.js"
 import { reasonOf } from "./Observation.js"
 import type { Subject } from "./Oversight.js"
+import type * as Plugin from "./Plugin.js"
 import { keyOf } from "./Realm.js"
 import { become, leakOf, nameOf, pendingIn, type Activation, type Active, type Built, type Registration, type Status, type Stopping } from "./Registration.js"
 import { logRefusal } from "./RefusalList.js"
@@ -37,6 +39,8 @@ export interface Transitions {
   readonly move: (w: Writer, r: Registration, next: Next, why: Why) => void
   /** Puts it among the plugins of the host, in the state that it has. */
   readonly register: (w: Writer, r: Registration) => void
+  /** The one way to give an installed plugin another definition. */
+  readonly redefine: (w: Writer, r: Registration, def: Plugin.Installable) => void
   /** Puts on record, and in the log, that the refusal list has kept it from starting or from going on; before that shows. `origin` is what the start would have followed from. */
   readonly turnAway: (w: Writer, r: Placed, reason: string, origin: Pick<Origin, "correlationId" | "recordId">, recordId?: string) => void
   /** Takes a plugin that holds nothing out of the host. */
@@ -52,7 +56,7 @@ const TOLD_AS = { "lazy-idle": { before: "active", after: "dormant" }, "start-re
 export const makeTransitions = ({ follows, plugins, redacted, registry, revision }: {
   readonly registry: Registry
   /** Those of the registry, to put one in and to take one out. */
-  readonly plugins: Map<string, Registration>
+  readonly plugins: Plugins
   readonly revision: () => number
   /** Makes a text of the plugin's own fit for a record. */
   readonly redacted: (tag: string, message: string) => NonNullable<AuditRecord["error"]>
@@ -141,5 +145,5 @@ export const makeTransitions = ({ follows, plugins, redacted, registry, revision
     note(w, leak ? "leak-acknowledged" : "system-stop", r, origin, only("error", leak && redacted("CleanupError", leak.message)))
     forget(w, r)
   }
-  return { installedAs, note, letGo, failed, move, turnAway, register, unregister, forget, drop }
+  return { installedAs, note, letGo, failed, move, turnAway, register, redefine: (w, r, def) => plugins.redefine(w, r, def), unregister, forget, drop }
 }

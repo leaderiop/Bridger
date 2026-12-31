@@ -1,4 +1,5 @@
 // Which provider a service means, by where it is asked for (references/core behaviour 17).
+import type { Arrangement } from "./Arrangement.js"
 import type { ConfigSource } from "./ConfigSource.js"
 import type { Interceptions, MandatoryInterceptions } from "./Interception.js"
 import type { Keys } from "./Plugin.js"
@@ -30,8 +31,13 @@ export interface RealmOptions {
    * for all tenants: `ConfigProvider.nested(provider, "acme")`. Default: the host's source.
    */
   readonly config?: ConfigSource
+  /**
+   * What whoever asks a registry for this realm sees of its entries, after the `arrange` of the host: such as a shared page that this tenant does not get. Asked when somebody
+   * looks, and not when an entry is added. One that throws is a defect of whoever looks.
+   */
+  readonly arrange?: ReadonlyArray<Arrangement>
 }
-export const REALM: Names<RealmOptions> = { isolate: true, provideNonIsolated: true, interceptions: true, mandatoryInterceptions: true, config: true }
+export const REALM: Names<RealmOptions> = { isolate: true, provideNonIsolated: true, interceptions: true, mandatoryInterceptions: true, config: true, arrange: true }
 /** Fixed when it is defined. */
 export interface Realm {
   readonly id: string
@@ -41,9 +47,10 @@ export interface Realm {
   readonly mandatoryInterceptions: MandatoryInterceptions
   /** Absent: that of the host. */
   readonly config?: ConfigSource
+  readonly arrange: ReadonlyArray<Arrangement>
 }
 /** Read at once, so that it stays what it was whatever becomes of the caller's object. */
-export const realmOf = (id: string, { config, interceptions = [], isolate, mandatoryInterceptions = [], provideNonIsolated = "refuse" }: RealmOptions): Realm => ({ id, isolated: new Set(isolate.map(({ key }) => key)), provideNonIsolated, interceptions: [...interceptions], mandatoryInterceptions: [...mandatoryInterceptions], ...only("config", config) })
+export const realmOf = (id: string, { arrange = [], config, interceptions = [], isolate, mandatoryInterceptions = [], provideNonIsolated = "refuse" }: RealmOptions): Realm => ({ id, isolated: new Set(isolate.map(({ key }) => key)), provideNonIsolated, interceptions: [...interceptions], mandatoryInterceptions: [...mandatoryInterceptions], arrange: [...arrange], ...only("config", config) })
 /** The one that every host has. All that its plugins provide is for every realm. */
 export const defaultRealm = realmOf(DEFAULT, { isolate: [], provideNonIsolated: "allow" })
 

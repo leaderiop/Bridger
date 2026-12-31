@@ -5,8 +5,8 @@ const Text = Schema.optionalKey(Schema.String), Texts = Schema.optionalKey(Schem
 /** `version` and `methods` stand together, for a service with a contract. `internal`: a plain key that never leaves its package, which the host only passes on. */
 const Reference = { serviceId: Schema.String, internal: Schema.optionalKey(Schema.Boolean), version: Text, methods: Texts }
 const ProvidedRef = Schema.Struct(Reference)
-/** `range` stands with `version`, which is that of the plugin's own copy of the contract. */
-const RequiredRef = Schema.Struct({ ...Reference, range: Text })
+/** `range` stands with `version`, which is that of the plugin's own copy of the contract. `sometimes`: those of `methods` that a provider may lack. */
+const RequiredRef = Schema.Struct({ ...Reference, range: Text, sometimes: Texts })
 
 /** What starts a plugin whose code is not loaded yet. */
 export const LazyTrigger = Schema.Union([
@@ -20,8 +20,8 @@ export const LazyTrigger = Schema.Union([
 export type LazyTrigger = typeof LazyTrigger.Type
 
 /**
- * The host reads `id`, `version`, `digest`, `provides`, `requires`, `optional`, `engines["@bridger/core"]`, `activation` and
- * `contributions`. All else are labels, which it passes on and which mean what the application says they do. A manifest is
+ * The host reads `id`, `version`, `digest`, `provides`, `requires`, `optional`, `engines["@bridger/core"]`, `activation`,
+ * `contributions` and `mounts`. All else are labels, which it passes on and which mean what the application says they do. A manifest is
  * public: it must hold no configuration value.
  */
 export const PluginManifest = Schema.Struct({
@@ -38,14 +38,14 @@ export const PluginManifest = Schema.Struct({
   engines: Schema.optionalKey(Schema.Record(Schema.String, Schema.String)),
   /** What starts it beside a service that it provides and a contribution that it declares. */
   activation: Schema.optionalKey(Schema.Array(LazyTrigger)),
-  /** `target` is for the registry to understand. */
+  /** `target` is for the registry to understand; `priority`, `before` and `after` are those of `add`. */
   contributions: Schema.optionalKey(Schema.Array(Schema.Struct({
-    registry: Schema.String, id: Schema.String, role: Schema.optionalKey(Schema.Literals(["veto", "enrich", "advisory"])), target: Schema.optionalKey(Schema.Unknown)
+    registry: Schema.String, id: Schema.String, role: Schema.optionalKey(Schema.Literal("veto")), target: Schema.optionalKey(Schema.Unknown), priority: Schema.optionalKey(Schema.Finite), before: Texts, after: Texts
   }))),
   /** The ids of the events that it listens to, and of those that it emits. */
   listens: Texts,
   emits: Texts,
-  /** The ids of the children that it mounts. */
+  /** The ids of the children that it mounts: it may mount no other. Without the list nothing is said of them, and it may mount any. */
   mounts: Texts,
   /** What it asks of the host through `Plugin.Runtime`: "install" and "unmount". */
   hostOps: Texts,
@@ -75,13 +75,16 @@ export type Ref = typeof RequiredRef.Type
 export const LISTS = ["provides", "requires", "optional"] as const
 
 // ---- what is wrong with one
+/** The fields that nobody here knows: of a later version, or misspelt. */
+export const unreadIn = (manifest: object): ReadonlyArray<string> => Object.keys(manifest).filter((field) => !Object.hasOwn(PluginManifest.fields, field))
 const issuesOf = SchemaIssue.makeFormatterStandardSchemaV1()
 /** As "provides[1].serviceId". */
 const pathOf = (path: ReadonlyArray<unknown>) => path.reduce<string>((at, name) => typeof name === "number" ? `${at}[${name}]` : at === "" ? String(name) : `${at}.${String(name)}`, "")
 /** The rules between the fields of one reference. */
-const refProblem = ({ internal, methods, range, version }: Ref, isRequired: boolean): string | undefined => {
+const refProblem = ({ internal, methods, range, sometimes, version }: Ref, isRequired: boolean): string | undefined => {
   if (version === undefined) return methods ? "methods: without a version" : range === undefined ? undefined : "range: without a version"
   if (internal !== undefined) return "internal: with a version"
+  if (sometimes?.some((name) => !methods?.includes(name))) return "sometimes: not all of it in methods"
   if (!methods) return "methods: missing beside a version"
   return isRequired && range === undefined ? "range: missing beside a version" : undefined
 }

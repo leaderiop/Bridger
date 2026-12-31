@@ -1,13 +1,15 @@
 // What a helper outside the host, such as `Proposals`, can ask of the host whose code it runs in (references/core BEH-BR-245 and 250).
-import { Context, Effect, Option } from "effect"
+import { Context, Effect, Option, Stream } from "effect"
+import type { Arrangement, DeclaredContribution } from "./Arrangement.js"
+import type { OperationContext } from "./Attribution.js"
 import type { HostClosed, UnknownRealm } from "./Errors.js"
-import type { LazyTrigger, PluginManifest } from "./internal/manifest.js"
+import type { LazyTrigger } from "./internal/manifest.js"
 import type { Names } from "./internal/options.js"
 import type { PluginId } from "./Snapshot.js"
 
 export interface WakeOptions {
-  /** Joins what follows to the request that it is for. Default: a new id. */
-  readonly correlationId?: string
+  /** `correlationId` joins what follows to the request that it is for. Default: a new id. Nobody is asked to approve a wake, so it takes no actor. */
+  readonly context?: Pick<OperationContext, "correlationId">
 }
 /** For a helper, which is no handle of a realm. */
 export interface LinkWakeOptions extends WakeOptions {
@@ -18,40 +20,44 @@ export interface LinkWakeOptions extends WakeOptions {
  * `triggered`: the plugins that it has started, or that wait for a provider now. One that is just going back to `dormant` as it was
  * idle is not among them, though it starts once it is there: an empty list does not say that nothing will start.
  */
-export const WAKE: Names<WakeOptions> = { correlationId: true }
+export const WAKE: Names<WakeOptions> = { context: true }
 export const LINK_WAKE: Names<LinkWakeOptions> = { ...WAKE, realm: true }
+export interface ContributorsOptions extends Pick<LinkWakeOptions, "realm"> {
+  /** Only who declares this entry. Default: everybody. */
+  readonly id?: string
+}
+export const CONTRIBUTORS: Names<ContributorsOptions> = { realm: true, id: true }
 export interface WakeReport { readonly triggered: ReadonlyArray<PluginId> }
 /** Starts the plugins that are `dormant` and that the trigger names in that realm. It does not wait for them. */
 export type Wake = (trigger: LazyTrigger, options?: LinkWakeOptions) => Effect.Effect<WakeReport, UnknownRealm | HostClosed>
-
-type Declared = NonNullable<PluginManifest["contributions"]>[number]
-/** What the manifest of an installed plugin says that it adds to a registry. */
-export interface DeclaredContribution extends Declared {
-  readonly owner: PluginId
-  /**
-   * That of the plugin. "active": it runs, and has added this or not: the view of the registry tells. "waking": it waits or starts.
-   * "idling": it stops because nothing needed it, and is `dormant` next. "inactive": it is disabled, has failed after its code was
-   * loaded, or stops for any other reason.
-   */
-  readonly status: "active" | "dormant" | "waking" | "load-failed" | "idling" | "refused" | "inactive"
-}
 
 export interface HostLink {
   /** Absent on `HostLink.none`. */
   readonly hostId?: string
   /** All of them, in every realm: it loads and starts nothing. What the view of the registry lacks of these is not there, for whatever reason. */
   readonly declaredContributions: (registry: string) => Effect.Effect<ReadonlyArray<DeclaredContribution>, HostClosed>
+  /** The same now, and again after each change of the host, until that closes. */
+  readonly declaredChanges: (registry: string) => Stream.Stream<ReadonlyArray<DeclaredContribution>>
+  /** What the application of the host makes of what its plugins add to registries. */
+  readonly arrangements: ReadonlyArray<Arrangement>
+  /** What that realm makes of them besides, for whoever asks from it. */
+  readonly arrangementsOf: (realm: string) => ReadonlyArray<Arrangement>
   readonly wake: Wake
+  /**
+   * For a helper that is about to ask everybody who contributes to a registry: starts the lazy plugins that sleep and declare something for it, and waits until each
+   * runs, or stays down. It waits for none that comes up only after the code that asks, and for nothing when none sleeps. `realm` as for `wake`.
+   */
+  readonly awaitContributors: (registry: string, options?: ContributorsOptions) => Effect.Effect<void, HostClosed>
 }
 export const HostLink: {
   /**
    * That of the host whose plugin's code, or whose callback, the fiber runs. Other code provides `Option.some(host.link)`. Anybody
-   * can provide another one, which may declare nothing, and whoever reads it cannot tell; it gives no more than its two members do.
+   * can provide another one, which may declare nothing, and whoever reads it cannot tell; it gives no more than its members do.
    */
   readonly reference: Context.Reference<Option.Option<HostLink>>
   /** Of no host: it declares nothing and wakes nobody. For a test of a helper by itself. */
   readonly none: HostLink
 } = {
   reference: Context.Reference<Option.Option<HostLink>>("@bridger/core/HostLink", { defaultValue: Option.none }),
-  none: { declaredContributions: () => Effect.succeed([]), wake: () => Effect.succeed({ triggered: [] }) }
+  none: { arrangements: [], arrangementsOf: () => [], declaredContributions: () => Effect.succeed([]), declaredChanges: () => Stream.make([]), wake: () => Effect.succeed({ triggered: [] }), awaitContributors: () => Effect.void }
 }

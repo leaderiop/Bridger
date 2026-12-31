@@ -14,6 +14,7 @@ import { only } from "./internal/only.js"
 import { present } from "./internal/present.js"
 import { keepFinalizers } from "./internal/keepFinalizers.js"
 import { watchedContext } from "./internal/watchedContext.js"
+import { OptionalLookup, undeclared } from "./internal/optional.js"
 import * as Plugin from "./Plugin.js"
 import { codeOf, isUnderOtherKey, nameOf, type Activation, type Broken, type Building, type Built, type Course, type Leaked, type Leak, type Owner, type Registration, type Woken, type TurnedOff } from "./Registration.js"
 import { accepts } from "./Resolver.js"
@@ -22,9 +23,16 @@ import { identified, traced } from "./Telemetry.js"
 import type { Delivery } from "./Captures.js"
 import { offered } from "./Wrapping.js"
 
+const isText = (x: unknown): x is string => typeof x === "string" && x !== ""
+/** Names the fields of an error that says nothing itself, and not what they hold: that may be a secret. */
+const describe = (error: object): string => {
+  const { constructor: { name: kind = "" } = {} } = error, tag = "_tag" in error && isText(error._tag) ? error._tag : error instanceof Error ? kind : "an error"
+  const fields = Object.keys(error).filter((x) => !["_tag", "name", "message", "stack", "cause"].includes(x))
+  return fields.length === 0 ? tag : `${tag} (fields: ${fields.join(", ")}; give the error a message to see more)`
+}
 const messageOf = (thrown: unknown): string => {
-  const told = [Predicate.hasProperty(thrown, "message") && thrown.message, Predicate.hasProperty(thrown, "_tag") && thrown._tag, thrown]
-  const [line = ""] = (told.find((x): x is string => typeof x === "string" && x !== "") ?? "unknown error").split("\n")
+  const told = Predicate.hasProperty(thrown, "message") ? thrown.message : thrown
+  const [line = ""] = (isText(told) ? told : Predicate.isObject(thrown) ? describe(thrown) : "unknown error").split("\n")
   return line.slice(0, 200)
 }
 /** The message of each failure and defect, in the order they happened. */
@@ -34,11 +42,15 @@ export const messagesOf = (exit: Exit.Exit<unknown, unknown>): ReadonlyArray<str
 /** Bounds the wait, not the fiber: a finalizer cannot be interrupted, so past the limit it is left running and reported. */
 export const awaitWithin = <A, E>(fiber: Fiber.Fiber<A, E>, limit: Duration.Duration): Effect.Effect<Option.Option<Exit.Exit<A, E>>> =>
   Effect.timeoutOption(Fiber.await(fiber), limit)
-const stillRunning = (limit: Duration.Duration) => `a finalizer is still running after ${Duration.toMillis(limit)} ms`
-/** How long a cleanup of the plugin may take: its own limit, or else the host's. */
-const closeLimit = (r: Registration, host: Duration.Duration) => {
-  const own = codeOf(r)?.closeTimeout
-  return own === undefined ? host : limitOf(own)
+/** The limits of the host for a cleanup: `each` for that of a plugin which does not set its own, and `share`, which a shutdown leaves to it. */
+export interface CleanupLimits { readonly each: Duration.Duration; readonly share: Effect.Effect<void> }
+/** How a cleanup of the plugin ended, or why nobody waits for it any more. */
+const endOfCleanup = <A, E>(r: Registration, fiber: Fiber.Fiber<A, E>, { each, share }: CleanupLimits): Effect.Effect<Exit.Exit<A, E> | { readonly late: string }> => {
+  const own = codeOf(r)?.closeTimeout, limit = own === undefined ? each : limitOf(own)
+  return Effect.raceFirst(
+    Effect.map(awaitWithin(fiber, limit), Option.getOrElse(() => ({ late: `a finalizer is still running after ${Duration.toMillis(limit)} ms` }))),
+    Effect.as(share, { late: "a finalizer is still running, and the shutdown has to go on" })
+  )
 }
 
 /** What an activation leaves behind: a plugin that may run again, one that nobody needs, one that may not start, one that has failed, or one that may still hold something. */
@@ -94,25 +106,30 @@ const loadedOf = (def: Plugin.Lazy, load: Plugin.Lazy["load"], limit: Duration.D
   if (Option.isNone(inTime)) return yield* fail("LoadFailed", `the load took longer than ${Duration.toMillis(limit)} ms`)
   if (Exit.isFailure(inTime.value)) {
     const { cause } = inTime.value
-    return yield* fail("LoadFailed", cause.reasons.some(Cause.isFailReason) ? "the load failed" : Cause.hasInterruptsOnly(cause) ? "the load was interrupted" : "the load died", cause)
+    return yield* fail("LoadFailed", cause.reasons.some(Cause.isFailReason) ? "the load failed: the log has the reason" : Cause.hasInterruptsOnly(cause) ? "the load was interrupted" : "the load died: the log has the reason", cause)
   }
   const code = inTime.value.value, wrong = checkLoaded(code, def)
   if (!wrong) return code
   return yield* "breaks" in wrong ? fail("InvalidDefinition", wrong.breaks) : fail("ManifestMismatch", `the loaded definition is not what its manifest says: ${wrong.differsIn}`)
 })
 
+/** Of what was still coming up: nothing is wrong with it. */
+export const HOST_CLOSED = "the host closed before it was done", TAKEN_AWAY = "it was stopped before it was done, as its time to drain had passed"
+const CUT_SHORT = new Set([HOST_CLOSED, TAKEN_AWAY])
 /** Never fails and never publishes: the host decides what the result means. The scope stays open either way. */
 export const build = (
-  registration: Registration, building: Building, runtime: Context.Context<Plugin.Runtime>, options: { readonly config: ConfigSource; readonly injection: Injection; readonly buildTimeout: Duration.Duration; readonly closeTimeout: Duration.Duration; /** Whether the host has a service of this id for the plugin. */ readonly isOffered: (serviceId: string) => boolean; /** Has the code that a lazy plugin has loaded kept, and shown. */ readonly keep: (code: Plugin.Any) => Effect.Effect<void>; readonly delivery: Delivery }
+  registration: Registration, building: Building, runtime: Context.Context<Plugin.Runtime>, options: { readonly config: ConfigSource; readonly injection: Injection; readonly buildTimeout: Duration.Duration; readonly cleanup: CleanupLimits; /** Ends, and says why, when nobody would use what the build makes. */ readonly cutShort: Effect.Effect<string>; /** Whether the host has a service of this id for the plugin. */ readonly isOffered: (serviceId: string) => boolean; /** Has the code that a lazy plugin has loaded kept, and shown. */ readonly keep: (code: Plugin.Any) => Effect.Effect<void>; readonly delivery: Delivery }
 ): Effect.Effect<Exit.Exit<Built, BuildFailure>> => Effect.gen(function* () {
   const { def: installed } = registration, { running } = building, { finalizers, providers, scope } = running
   // The full cause goes to the log alone: a snapshot, an event and an error carry its message (BEH-BR-116).
   const fail = (failure: PluginFailure, end: BuildFailure["end"], cause: Cause.Cause<unknown> = Cause.empty) =>
-    Effect.andThen(Effect.logError(`Bridger: plugin ${installed.id} did not start: ${failure.message}`, cause), Effect.fail<BuildFailure>({ message: failure.message, failure, end }))
+    // Whoever has named a rollback is told of the failure, and has an answer to it.
+    Effect.andThen((CUT_SHORT.has(failure.message) ? Effect.logInfo : registration.fallback ? Effect.logWarning : Effect.logError)(`Bridger: plugin ${installed.id} did not start: ${failure.message}`, cause), Effect.fail<BuildFailure>({ message: failure.message, failure, end }))
   /** Before anything of the plugin has run. */
   const unbegun = (phase: "load" | "activation") => (code: PluginFailure["code"], message: string, cause?: Cause.Cause<unknown>) => fail({ phase, code, message }, (clear) => Effect.as(clear, []), cause)
   const activation = unbegun("activation"), there = codeOf(registration)
-  const def = there ?? (yield* Plugin.isLazy(installed) ? loadedOf(installed, options.injection.loadOf(nameOf(registration), installed), options.buildTimeout, unbegun("load")) : Effect.die(new Error("Bridger: a definition without code")))
+  const orCutShort = <A>(step: Effect.Effect<A, BuildFailure>, phase: "load" | "activation") => Effect.raceFirst(step, Effect.flatMap(options.cutShort, (why) => unbegun(phase)("BuildTimeout", why)))
+  const def = there ?? (yield* Plugin.isLazy(installed) ? orCutShort(loadedOf(installed, options.injection.loadOf(nameOf(registration), installed), options.buildTimeout, unbegun("load")), "load") : Effect.die(new Error("Bridger: a definition without code")))
   if (!there) yield* options.keep(def)
   const wrapped: Array<Context.Context<unknown>> = []
   for (const key of def.requires) {
@@ -128,45 +145,45 @@ export const build = (
     wrapped.push(given.value)
   }
   const required = Context.mergeAll(...wrapped)
-  const config = yield* Effect.catch(readConfig({ def, override: registration.override, realm: registration.realm }, options.config, options.buildTimeout), (message) => activation("ConfigInvalid", message))
+  const config = yield* orCutShort(Effect.catch(readConfig({ def, override: registration.override, realm: registration.realm }, options.config, options.buildTimeout, (fields) =>
+    Effect.logWarning(`Bridger: plugin ${def.id}: its configuration has ${fields.join(", ")}, which it does not know: is the name the right one?`)), (message) => activation("ConfigInvalid", message)), "activation")
   const current = building.config = yield* SubscriptionRef.make(config)
   const captured = required.pipe(Context.merge(runtime),
-    Context.add(Plugin.Config<unknown>(), { value: without(config, def.volatile ?? []), current: SubscriptionRef.get(current), changes: def.config === undefined ? Stream.empty : SubscriptionRef.changes(current) }))
+    Context.add(Plugin.Config<unknown>(), { config: without(config, def.volatile ?? []), current: SubscriptionRef.get(current), changes: def.config === undefined ? Stream.empty : SubscriptionRef.changes(current) }))
   // A memo map shared between activations would hand a restart the closed resources of the previous one (BEH-BR-036).
   const missed = new Set<string>(), optional = new Set(def.optional?.map(({ key }) => key))
   const miss = (id: string) => {
-    if (optional.has(id)) throw new Plugin.OptionalLookup(def.id, id)
+    if (optional.has(id)) throw new OptionalLookup(def.id, id)
     missed.add(id)
   }
   const fiber = yield* Layer.buildWithMemoMap(options.injection.layerOf(nameOf(registration), def), finalizers.memoMap, scope).pipe(
     Effect.updateContext((inherited: Context.Context<never>) => watchedContext(captured, inherited, miss)),
     Effect.forkDetach)
-  const inTime = yield* awaitWithin(fiber, options.buildTimeout)
-  if (Option.isNone(inTime)) {
-    const limit = closeLimit(registration, options.closeTimeout)
-    return yield* fail({ phase: "build", code: "BuildTimeout", message: `the build took longer than ${Duration.toMillis(options.buildTimeout)} ms` }, (clear) => Effect.gen(function* () {
-      yield* Effect.forkDetach(Fiber.interrupt(fiber))
-      yield* clear
-      const end = yield* awaitWithin(fiber, limit)
-      if (Option.isNone(end)) return leaksOf([stillRunning(limit)], running)
-      const messages = messagesOf(end.value)
-      if (Exit.isFailure(end.value) && messages.length > 0) yield* identified(nameOf(registration))(Effect.logError(`Bridger: plugin ${def.id}: a finalizer failed`, end.value.cause))
-      return leaksOf(messages, running)
-    }))
-  }
-  if (Exit.isFailure(inTime.value)) {
-    const { cause } = inTime.value, [first, ...others] = cause.reasons.filter((reason) => !Cause.isInterruptReason(reason))
+  const late = `the build took longer than ${Duration.toMillis(options.buildTimeout)} ms`
+  const built = yield* Effect.raceFirst(Effect.map(awaitWithin(fiber, options.buildTimeout), Option.getOrElse(() => ({ late }))), Effect.map(options.cutShort, (why) => ({ late: why })))
+  if ("late" in built) return yield* fail({ phase: "build", code: "BuildTimeout", message: built.late }, (clear) => Effect.gen(function* () {
+    yield* Effect.forkDetach(Fiber.interrupt(fiber))
+    yield* clear
+    const end = yield* endOfCleanup(registration, fiber, options.cleanup)
+    if ("late" in end) return leaksOf([end.late], running)
+    // What the build itself failed with, once it was interrupted, is no failure of its cleanup: that can only die.
+    const messages = Exit.isFailure(end) ? messagesOf(Exit.failCause(Cause.fromReasons(end.cause.reasons.filter(Cause.isDieReason)))) : []
+    if (Exit.isFailure(end) && messages.length > 0) yield* identified(nameOf(registration))(Effect.logError(`Bridger: plugin ${def.id}: a finalizer failed`, end.cause))
+    return leaksOf(messages, running)
+  }))
+  if (Exit.isFailure(built)) {
+    const { cause } = built, [first, ...others] = cause.reasons.filter((reason) => !Cause.isInterruptReason(reason))
     // Effect closes the scope of a layer that fails inside the build: what its finalizers threw follows the failure itself, as
     // defects. Another typed failure is that of a step which ran beside the first.
     const leaks = leaksOf(others.flatMap((reason) => Cause.isDieReason(reason) ? [messageOf(reason.defect)] : []), running)
     const failed = (code: PluginFailure["code"], message: string) => fail({ phase: "build", code, message }, (clear) => Effect.as(clear, leaks), cause)
     if (first === undefined) return yield* failed("BuildFailed", "the build was interrupted")
     if (Cause.isFailReason(first)) return yield* failed("BuildFailed", messageOf(first.error))
-    if (first.defect instanceof Plugin.OptionalLookup) return yield* failed("UndeclaredAccess", first.defect.message)
+    if (first.defect instanceof OptionalLookup) return yield* failed("UndeclaredAccess", first.defect.message)
     const message = messageOf(first.defect), missing = /^Service not found: (.+)$/.exec(message)?.[1]
-    return yield* missing ? failed("UndeclaredAccess", `plugin ${def.id} ${Plugin.undeclared(missing)}`) : failed("BuildFailed", message)
+    return yield* missing ? failed("UndeclaredAccess", `plugin ${def.id} ${undeclared(missing)}`) : failed("BuildFailed", message)
   }
-  const services = inTime.value.value, recovered = running.failed.splice(0)
+  const services = built.value, recovered = running.failed.splice(0)
   // The plugin itself went on without the layer that failed, so this is no failure of the plugin.
   if (recovered.length > 0) yield* Effect.logWarning(`Bridger: plugin ${def.id} recovered from a part of its build that did not clean up: ${recovered.map(({ message }) => message).join("; ")}`)
   // Only a warning: a library may ask for what it can do without, and another plugin's installation must not break this one.
@@ -180,32 +197,31 @@ export const build = (
 }).pipe(runAs({ kind: "build", owner: { registration, running: building.running } }), identified(nameOf(registration)), traced("build", nameOf(registration), building.running.number), Effect.exit, partOfChange(registration))
 
 /** What failed in `finalizers`, which run as the plugin's own step; one that is still running at the limit cannot be run again beside itself. */
-const finalize = (owner: Owner, finalizers: Effect.Effect<void>, limit: Duration.Duration) => Effect.gen(function* () {
-  const end = yield* awaitWithin(yield* Effect.forkDetach(runAs({ kind: "finalizers", owner })(finalizers)), limit)
-  if (Option.isNone(end)) return undefined
-  if (Exit.isFailure(end.value)) yield* Effect.logError(`Bridger: plugin ${owner.registration.def.id}: a finalizer failed`, end.value.cause)
-  return messagesOf(end.value)
+const finalize = (owner: Owner, finalizers: Effect.Effect<void>, limits: CleanupLimits) => Effect.gen(function* () {
+  const end = yield* endOfCleanup(owner.registration, yield* Effect.forkDetach(runAs({ kind: "finalizers", owner })(finalizers)), limits)
+  if ("late" in end) return end
+  if (Exit.isFailure(end)) yield* Effect.logError(`Bridger: plugin ${owner.registration.def.id}: a finalizer failed`, end.cause)
+  return messagesOf(end)
 }).pipe(identified(nameOf(owner.registration)))
 /** Closes the activation's scope; returns one leak for each finalizer that failed, in the order they ran. */
-export const close = (r: Registration, running: Activation, hostTimeout: Duration.Duration): Effect.Effect<ReadonlyArray<Leak>> => partOfChange(r)(Effect.suspend(() => {
-  const limit = closeLimit(r, hostTimeout)
+export const close = (r: Registration, running: Activation, limits: CleanupLimits): Effect.Effect<ReadonlyArray<Leak>> => partOfChange(r)(Effect.suspend(() => {
   running.finalizers.watch()
-  return Effect.map(finalize({ registration: r, running }, Scope.close(running.scope, Exit.void), limit), (messages) => leaksOf(messages ?? [stillRunning(limit)], running))
+  return Effect.map(finalize({ registration: r, running }, Scope.close(running.scope, Exit.void), limits), (end) => leaksOf("late" in end ? [end.late] : end, running))
 }))
 /** The same for a build that has failed, once what is left of it has ended; `clear` as in `BuildFailure`. */
-export const closeFailed = (r: Registration, running: Activation, { end }: BuildFailure, clear: Effect.Effect<void>, hostTimeout: Duration.Duration): Effect.Effect<ReadonlyArray<Leak>> =>
-  Effect.zipWith(partOfChange(r)(end(clear)), close(r, running, hostTimeout), (early, late) => [...early, ...late])
+export const closeFailed = (r: Registration, running: Activation, { end }: BuildFailure, clear: Effect.Effect<void>, limits: CleanupLimits): Effect.Effect<ReadonlyArray<Leak>> =>
+  Effect.zipWith(partOfChange(r)(end(clear)), close(r, running, limits), (early, late) => [...early, ...late])
 /** Runs the kept finalizers again, each under its own limit; returns what is left. */
-export const closeAgain = (r: Registration, running: Activation, leaks: ReadonlyArray<Leak>, hostTimeout: Duration.Duration): Effect.Effect<ReadonlyArray<Leak>> => partOfChange(r)(Effect.gen(function* () {
-  const limit = closeLimit(r, hostTimeout), left: Array<Leak> = [], tried = new Set<Effect.Effect<void>>()
+export const closeAgain = (r: Registration, running: Activation, leaks: ReadonlyArray<Leak>, limits: CleanupLimits): Effect.Effect<ReadonlyArray<Leak>> => partOfChange(r)(Effect.gen(function* () {
+  const left: Array<Leak> = [], tried = new Set<Effect.Effect<void>>()
   for (const leak of leaks) {
     const { again } = leak
     if (again === undefined) { left.push(leak); continue }
     // One finalizer can fail for several reasons.
     if (tried.has(again)) continue
     tried.add(again)
-    const messages = yield* finalize({ registration: r, running }, again, limit)
-    left.push(...messages ? messages.map((message) => ({ message, again })) : [{ message: stillRunning(limit) }])
+    const end = yield* finalize({ registration: r, running }, again, limits)
+    left.push(..."late" in end ? [{ message: end.late }] : end.map((message) => ({ message, again })))
   }
   return left
 }))

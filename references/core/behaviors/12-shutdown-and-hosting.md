@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-BEH-12                                               |
-> | Revision       | 0.33                                                         |
+> | Revision       | 0.38                                                         |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.33 (2026-12-31): BEH-BR-107: a stop that has died twice waits for every lease, also one that somebody else has taken back (CCR-BR-155)<br>0.32 (2026-12-29): `requireActive` ends with `HostClosed` (CCR-BR-128)<br>0.31 (2026-12-29): BEH-BR-105: no stop is undone once shutdown has begun, and what is not in use closes at once; the base is a build (CCR-BR-113) (CCR-BR-109)<br>0.30 (2026-12-29): Source: `Close.ts` (CCR-BR-097)<br>0.29 (2026-12-29): Source: `Stops.ts` (CCR-BR-092)<br>0.28 (2026-12-29): BEH-BR-106, 108, 110: `audit` is one state with its last number (CCR-BR-081)<br>0.27 (2026-12-29): BEH-BR-107: a child whose repeated cleanup dies still goes (CCR-BR-075)<br>0.26 (2026-12-28): Source: `Oversight.ts`, `Revisions.ts` and `internal/rescued.ts` (CCR-BR-070)<br>0.25 (2026-12-28): Source: BEH-BR-108 a shutdown waits for a running `reconcile` (CCR-BR-069)<br>0.24 (2026-12-28): BEH-BR-107 a shutdown ends although a step of the host dies (CCR-BR-066)<br>0.23 (2026-12-28): `durationMs` and the one limit do not follow a wall clock that is set (CCR-BR-065)<br>0.22 (2026-12-28): Source: a closing host ends what a gate is deciding; BEH-BR-108 its record comes before the last one (CCR-BR-058)<br>0.21 (2026-12-28): Source: attribution, `auditLastSeq` and the audit trail of a shutdown exist; BEH-BR-108 the outcome of a shutdown comes after that of every other call (CCR-BR-057)<br>0.20 (2026-12-28): Source: `shutdown`, the `CloseReport` and `onClose` exist; BEH-BR-105 the first call's limit counts, and a taken-over stop loses its own; BEH-BR-106 what counts as stopped and as a drain failure; BEH-BR-108 who waits for `onClose`, and what is logged (CCR-BR-054)<br>0.19 (2026-12-28): `shutdownTimeout` bounds the close (CCR-BR-049)<br>0.18 (2026-12-28): `controls` is a value (CCR-BR-048)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-12) |
+> | Change History | 0.38 (2026-12-31): BEH-BR-107: a stop that has died twice waits for every lease, also one that somebody else has taken back (CCR-BR-164)<br>0.37 (2026-12-30): BEH-BR-109: `awaitSettled` is gone (CCR-BR-161)<br>0.36 (2026-12-30): BEH-BR-105: what an interrupted build fails with is no failure of a cleanup (CCR-BR-160)<br>0.35 (2026-12-30): BEH-BR-105: a build is interrupted when the shutdown begins (CCR-BR-159)<br>0.34 (2026-12-30): BEH-BR-105, 107: `shutdownTimeout` bounds the whole shutdown (CCR-BR-158)<br>0.33 (2026-12-30): BEH-BR-105: a shutdown by code that holds a plugin says so (CCR-BR-156)<br>0.32 (2026-12-29): `requireActive` ends with `HostClosed` (CCR-BR-128)<br>0.31 (2026-12-29): BEH-BR-105: no stop is undone once shutdown has begun, and what is not in use closes at once; the base is a build (CCR-BR-113) (CCR-BR-109)<br>0.30 (2026-12-29): Source: `Close.ts` (CCR-BR-097)<br>0.29 (2026-12-29): Source: `Stops.ts` (CCR-BR-092)<br>0.28 (2026-12-29): BEH-BR-106, 108, 110: `audit` is one state with its last number (CCR-BR-081)<br>0.27 (2026-12-29): BEH-BR-107: a child whose repeated cleanup dies still goes (CCR-BR-075)<br>0.26 (2026-12-28): Source: `Oversight.ts`, `Revisions.ts` and `internal/rescued.ts` (CCR-BR-070)<br>0.25 (2026-12-28): Source: BEH-BR-108 a shutdown waits for a running `reconcile` (CCR-BR-069)<br>0.24 (2026-12-28): BEH-BR-107 a shutdown ends although a step of the host dies (CCR-BR-066)<br>0.23 (2026-12-28): `durationMs` and the one limit do not follow a wall clock that is set (CCR-BR-065)<br>0.22 (2026-12-28): Source: a closing host ends what a gate is deciding; BEH-BR-108 its record comes before the last one (CCR-BR-058)<br>0.21 (2026-12-28): Source: attribution, `auditLastSeq` and the audit trail of a shutdown exist; BEH-BR-108 the outcome of a shutdown comes after that of every other call (CCR-BR-057)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-12) |
 
 ---
 
@@ -55,8 +55,8 @@ REQUIREMENT: `shutdown` MUST stop every plugin that has a live activation
 ```
 REQUIREMENT: The whole shutdown MUST be bounded by `options.timeout`, default
              `BridgerOptions.shutdownTimeout` (default 60 seconds). Each
-             plugin's drain MUST follow `drainTimeout`; leases MUST be
-             revoked only once the overall limit has passed (BEH-BR-107).
+             plugin's drain MUST follow `drainTimeout`; once half of the limit has
+             passed, leases MUST be revoked (BEH-BR-107; CCR-BR-158).
 ```
 
 ```
@@ -105,9 +105,10 @@ REQUIREMENT: In the revision in which shutdown begins, the host MUST:
 ```
 
 ```
-REQUIREMENT: A build or `load` running when shutdown begins MUST settle,
-             bounded by `buildTimeout` (05 — Activation, BEH-BR-040), and
-             MUST NOT be interrupted for shutdown. Its outcome, success or
+REQUIREMENT: A build, a `load` and a read of the configuration that run when
+             shutdown begins MUST be interrupted at once, and what the build
+             has acquired MUST be released within the limits of a cleanup
+             (CCR-BR-159). Its outcome, success or
              failure, MUST be discarded and never published
              (05 — Activation, BEH-BR-039). After a successful build the
              plugin MUST close what the build opened through `stopping`, with
@@ -115,7 +116,8 @@ REQUIREMENT: A build or `load` running when shutdown begins MUST settle,
              `load` nothing is open: the plugin is unregistered without a stop
              step and with no system record, as for a plugin whose build never
              began. A discarded failure under shutdown emits
-             `build-finished` with `stale: true` but not `build-flapping`.
+             `build-finished` with `stale: true` but not `build-flapping`, and MUST NOT be
+             logged as an error.
 ```
 
 ```
@@ -280,6 +282,17 @@ one caused by the shutdown. A drain that expired before shutdown and expires
 again during it is reported in `CloseReport.failed` with cause "drain" like
 any other.
 
+```
+REQUIREMENT: When code that itself holds a lease of a plugin calls `shutdown`, the
+             host MUST log a warning that names those plugins, as the shutdown then
+             has to wait for that code until its limit (CCR-BR-156).
+```
+
+```
+REQUIREMENT: What the code of a build fails with once it has been interrupted MUST NOT count as a
+             failure of its cleanup; only a defect MAY (CCR-BR-160).
+```
+
 ## BEH-BR-106: CloseReport reports every failure
 
 > **Invariant:** [INV-BR-018](../invariants.md#inv-br-018-shutdown-reports-every-failure)
@@ -393,7 +406,7 @@ as the position when the report is produced, not as the host's last number;
 > **Risk:** [RSK-BR-015](../gxp/03-risk-assessment.md#rsk-br-015)
 
 ```
-REQUIREMENT: When the overall shutdown limit passes, the host MUST revoke the
+REQUIREMENT: When half of the overall shutdown limit has passed, the host MUST revoke the
              leases still held (callbacks fail with `LeaseRevoked`), MUST
              await their finalizers, MUST close the remaining scopes in
              dependency order, and MUST list each affected plugin in
@@ -409,8 +422,10 @@ REQUIREMENT: Each revocation MUST be reported as a `lease-revoked` host event
 
 ```
 REQUIREMENT: The host MUST NOT interrupt a finalizer that is still running in
-             order to meet the overall limit. A scope's close ends only at its
-             own `closeTimeout` (06 — Removal, BEH-BR-046): the plugin is then
+             order to meet the overall limit. It MUST stop waiting for a scope's
+             close at its own `closeTimeout` (06 — Removal, BEH-BR-046) or, if that
+             is sooner, once the close has had half of what was left of the
+             overall limit when it began (CCR-BR-158): the plugin is then
              `failed` with phase "cleanup", listed in `CloseReport.failed`, and
              no resource of that scope is claimed released.
 ```
@@ -442,11 +457,11 @@ not depend on it.
 **Settled here.** Effect cannot interrupt a running finalizer, and pretending
 a resource was released because a deadline passed would be the false claim
 that [RSK-BR-009](../gxp/03-risk-assessment.md#rsk-br-009) warns about. The
-overall limit therefore never abandons a close; the per-scope `closeTimeout`
-does, and only by recording the failure, never a release. A finalizer that
-never completes thus delays the report by at most `closeTimeout` per plugin
-in the stop; `durationMs` then exceeds the overall limit, which is itself the
-signal.
+host therefore only stops waiting, and records the failure, never a release.
+Until CCR-BR-158 a close had its whole `closeTimeout` also in a shutdown, so one
+finalizer that hung in each of several plugins kept the host for longer than the
+platform gives a process to end. No step may now take more than half of what is
+left, so that a cleanup that hangs leaves time for that of its provider.
 
 ## BEH-BR-108: Closing the scope performs the same shutdown
 
@@ -591,8 +606,8 @@ case.
 ```
 REQUIREMENT: Once shutdown has started, every Host operation that has
              `HostClosed` in its error union MUST fail with `HostClosed`,
-             including `awaitIdle`, `awaitSettled`, `requireActive` and `inspect`. An
-             `awaitIdle`, `awaitSettled` or `requireActive` already waiting when shutdown
+             including `awaitIdle`, `requireActive` and `inspect`. An
+             `awaitIdle` or `requireActive` already waiting when shutdown
              begins MUST complete with `HostClosed`.
 ```
 

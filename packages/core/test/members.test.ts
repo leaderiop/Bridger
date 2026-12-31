@@ -43,9 +43,12 @@ it("a copy of a view has all of the service, also what its classes give it, but 
   expect(Object.keys(viewOf(hiding, plain))).toEqual(["f"])
 })
 
-it("what is copied whole as it is stays itself", () => {
-  const literal = { f: () => 1 }, real = stock()
-  for (const same of [literal, "text", new Date(0), () => 1, viewOf(real, plain)]) expect(copyable(same)).toBe(same)
+it("what is no service, or stands in front of one already, stays itself; no copyable one can be changed", () => {
+  const literal = { f: () => 1 }, real = stock(), view = copyable(literal)
+  expect(() => Reflect.set(view, "f", () => 2)).toThrow("f of a service cannot be replaced, as all who use the service would get that: make a copy, { ...service, f }")
+  expect(() => Object.assign(view, { more: 1 })).toThrow(TypeError)
+  expect([literal.f(), { ...view, f: () => 2 }.f()]).toEqual([1, 2])
+  for (const same of ["text", new Date(0), viewOf(real, plain)]) expect(copyable(same)).toBe(same)
   expect(Object.keys(Object.assign({}, copyable(real))).sort()).toEqual([...membersOf(real)].sort())
   expect(copyable(real)).toBeInstanceOf(real.constructor)
 })

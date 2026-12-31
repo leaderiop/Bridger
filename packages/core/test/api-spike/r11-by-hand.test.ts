@@ -56,7 +56,7 @@ it.effect("a build that fails once", () => Effect.gen(function* () {
 }))
 
 it.effect("a slow caller at the drain limit, on the TestClock", () => Effect.gen(function* () {
-  const host = yield* Bridger.make({ base, drainTimeout: "5 seconds" })
+  const host = yield* Bridger.make({ base, timeouts: { drain: "5 seconds" } })
   yield* host.install(invoices)
   yield* host.awaitIdle()
   const caller = yield* Effect.forkChild(host.use(Invoices, () => Effect.sleep("1 minute")))

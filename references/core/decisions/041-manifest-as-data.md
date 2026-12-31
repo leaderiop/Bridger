@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-ADR-041                                              |
-> | Revision       | 0.2                                                          |
+> | Revision       | 0.3                                                          |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Proposed — amends ADR-BR-027                                 |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Architecture Decision Record                                 |
-> | Change History | 0.2 (2026-11-10): Status names the ADRs this one amends (ADR-BR-027), pairing their "amended by" (C22) (CCR-BR-034)<br>0.1 (2026-11-08): Initial draft (CCR-BR-017) |
+> | Change History | 0.3 (2026-12-30): `Manifest.of` is in core (CCR-BR-155)<br>0.2 (2026-11-10): Status names the ADRs this one amends (ADR-BR-027), pairing their "amended by" (C22) (CCR-BR-034)<br>0.1 (2026-11-08): Initial draft (CCR-BR-017) |
 ---
 
 ## Context
@@ -32,7 +32,7 @@ Core needs only a few of those fields, and only for resolution. The others are l
 
 ## Alternatives considered
 
-- **Manifest schema in a companion (`@bridger/manifest`) only.** Rejected: core needs the resolution fields for lazy registration and reconcile, and two schemas for one record would drift. Companions may add helpers (authoring, JSON Schema generation, signing) around the core schema.
+- **Manifest schema in a companion (`@bridger/manifest`) only.** Rejected: core needs the resolution fields for lazy registration and reconcile, and two schemas for one record would drift. Companions may add helpers (JSON Schema generation, signing) around the core schema. `Manifest.of` is in core, as it repeats what the host compares (CCR-BR-155).
 - **Interpret tier, permissions and residency in core.** Rejected: those are policies of an application, and an in-process check of them would suggest isolation that does not exist ([ADR-BR-019](../decisions/019-realms-are-resolution-namespaces.md), [ADR-BR-027](../decisions/027-core-exclusions.md)).
 - **Drop unknown properties on decode.** Rejected: a newer manifest read by an older core would lose fields silently, and `consentDiff` would not see them.
 - **`consentDiff` in the application.** Rejected: it is the same pure computation for every consumer, and a gate, a marketplace and a reviewer must reach the same answer from the same two records.

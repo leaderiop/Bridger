@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-BEH-01                                               |
-> | Revision       | 0.24                                                         |
+> | Revision       | 0.28                                                         |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.24 (2026-12-30): BEH-BR-003 (l): a field that nobody reads (CCR-BR-149)<br>0.23 (2026-12-30): BEH-BR-004: the messages give the reason (CCR-BR-147)<br>0.22 (2026-12-30): BEH-BR-002: services are for the build to get (CCR-BR-138)<br>0.21 (2026-12-29): BEH-BR-004: a `make` that always fails (CCR-BR-132)<br>0.20 (2026-12-29): BEH-BR-001, 002: two functions make a definition, `Plugin.define` and `Plugin.fromLayer`, which is the earlier `define`; BEH-BR-004: `define` takes a function `make`, as `definePlugin` of the kit did; `fromEffect` is withdrawn (CCR-BR-124)<br>0.19 (2026-12-29): BEH-BR-001 and 002: the volatile fields are part of a definition's type and of `Plugin.Config`; BEH-BR-003: the list of `Bridger.base` obeys the same rules; BEH-BR-006: the key object counts for the base and for interceptions too (CCR-BR-110, CCR-BR-113, CCR-BR-115)<br>0.18 (2026-12-29): BEH-BR-003 (k): a key that the host itself gives to an activation cannot be listed (CCR-BR-082)<br>0.17 (2026-12-29): BEH-BR-001 and 002: the build may ask for `Plugin.Optional` of what `optional` lists (CCR-BR-080)<br>0.16 (2026-12-29): BEH-BR-001: a definition carries the encoded form of its configuration in its type (CCR-BR-076)<br>0.15 (2026-12-28): BEH-BR-001 (h) a `failureThreshold` is a positive integer (CCR-BR-064)<br>0.14 (2026-12-28): Source: `Plugin.group` exists (CCR-BR-063)<br>0.13 (2026-12-28): BEH-BR-001 a health check may use what the plugin provides (CCR-BR-053)<br>0.12 (2026-12-28): A plugin is named by one record, `PluginId`; the canonical key only where a companion needs one string (CCR-BR-047)<br>0.11 (2026-12-27): Source exists; `config` alone fixes `C`; `fromEffect` infers from its Effect (CCR-BR-045)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-01) |
+> | Change History | 0.28 (2026-12-30): `meta.tags` is gone; BEH-BR-004: a misspelt optional member (CCR-BR-159)<br>0.27 (2026-12-30): BEH-BR-001: `declares` in place of `manifest`; BEH-BR-002: what the compiler says (CCR-BR-157)<br>0.26 (2026-12-30): BEH-BR-001: `fromLayer` leaves out empty lists; BEH-BR-002: work that gives work (CCR-BR-156)<br>0.25 (2026-12-30): BEH-BR-001, 003: `health` left the definition (CCR-BR-155)<br>0.24 (2026-12-30): BEH-BR-003 (l): a field that nobody reads (CCR-BR-149)<br>0.23 (2026-12-30): BEH-BR-004: the messages give the reason (CCR-BR-147)<br>0.22 (2026-12-30): BEH-BR-002: services are for the build to get (CCR-BR-138)<br>0.21 (2026-12-29): BEH-BR-004: a `make` that always fails (CCR-BR-132)<br>0.20 (2026-12-29): BEH-BR-001, 002: two functions make a definition, `Plugin.define` and `Plugin.fromLayer`, which is the earlier `define`; BEH-BR-004: `define` takes a function `make`, as `definePlugin` of the kit did; `fromEffect` is withdrawn (CCR-BR-124)<br>0.19 (2026-12-29): BEH-BR-001 and 002: the volatile fields are part of a definition's type and of `Plugin.Config`; BEH-BR-003: the list of `Bridger.base` obeys the same rules; BEH-BR-006: the key object counts for the base and for interceptions too (CCR-BR-110, CCR-BR-113, CCR-BR-115)<br>0.18 (2026-12-29): BEH-BR-003 (k): a key that the host itself gives to an activation cannot be listed (CCR-BR-082)<br>0.17 (2026-12-29): BEH-BR-001 and 002: the build may ask for `Plugin.Optional` of what `optional` lists (CCR-BR-080)<br>0.16 (2026-12-29): BEH-BR-001: a definition carries the encoded form of its configuration in its type (CCR-BR-076)<br>0.15 (2026-12-28): BEH-BR-001 (h) a `failureThreshold` is a positive integer (CCR-BR-064)<br>0.14 (2026-12-28): Source: `Plugin.group` exists (CCR-BR-063)<br>0.13 (2026-12-28): BEH-BR-001 a health check may use what the plugin provides (CCR-BR-053)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-01) |
 
 ---
 
@@ -51,14 +51,7 @@ type PluginDefinition<Requires extends Keys, Provides extends Keys, E, C = void,
     readonly version?: string
     readonly digest?: string
     readonly description?: string
-    readonly tags?: readonly string[]
   }                                                    // 11 — Configuration (meta)
-  readonly health?: {                                  // 10 — Runtime Failure and Health
-    readonly check: Effect.Effect<void, unknown, IdentifiersOf<Requires> | IdentifiersOf<Provides>>
-    readonly every: Duration.Input
-    readonly timeout: Duration.Input
-    readonly failureThreshold: number
-  }
   readonly manifest?: PluginManifest                   // 27 — Manifest and Lazy Activation, BEH-BR-242
   readonly handoff?: Handoff<any, any, any>            // 34 — State Handoff, BEH-BR-345
   readonly closeTimeout?: Duration.Input | "forever"   // this plugin's own bound on closing its scope; overrides BridgerOptions.closeTimeout (06, BEH-BR-046)
@@ -93,7 +86,6 @@ interface PluginAny {                       // exported as Plugin.Any
   readonly meta?: PluginDefinition<any, any, any, any>["meta"]
   readonly manifest?: PluginManifest
   readonly handoff?: Handoff<any, any, any>
-  readonly health?: unknown
   readonly closeTimeout?: Duration.Input | "forever"
   readonly group?: true                     // made by Plugin.group (14)
   readonly build: Layer.Layer<never, unknown, any>   // Layer is contravariant in ROut: never is the top
@@ -110,7 +102,7 @@ Activation](./27-manifest-and-lazy-activation.md), BEH-BR-244).
 ```
 REQUIREMENT: A plugin MUST be described by a `PluginDefinition` carrying
              `id`, `requires`, `provides` and `build`. The fields `config`,
-             `volatile`, `optional`, `meta`, `health`, `closeTimeout`,
+             `volatile`, `optional`, `meta`, `closeTimeout`,
              `manifest` and `handoff` are optional and are specified in the behaviour files
              named beside them above.
 ```
@@ -174,6 +166,20 @@ type does not use. A type that erases `build` altogether, as the prototype
 does, also meets the requirement above; the declared type is kept because it
 still rejects a `build` that is not a `Layer`.
 
+```
+REQUIREMENT: `requires` and `provides` of `Plugin.fromLayer` MAY be left out, and
+             are then empty. It MUST give a definition of its own, with both lists,
+             and leave what it was given as it is (CCR-BR-156).
+```
+
+```
+REQUIREMENT: `Plugin.define` and `Plugin.fromLayer` MUST take, as `declares`, what only
+             the author knows of the manifest (its `activation`, `contributions`
+             and the like) and MUST make the `manifest` of the definition from that and
+             from the definition itself. They MUST NOT take a manifest, as the two
+             could disagree (CCR-BR-157).
+```
+
 ## BEH-BR-002: The build Layer is bounded by the declared keys at compile time
 
 > **See:** [ADR-BR-002](../decisions/002-plugin-build-is-a-layer.md)
@@ -233,6 +239,21 @@ the same.
 `Plugin.define` holds `make` to the same bounds, and says what is wrong in one
 line (BEH-BR-004).
 
+```
+REQUIREMENT: A build, a health check and work for `background` or `start` that
+             succeeds with an `Effect` MUST NOT compile, as nobody would run that.
+             When a part of `make` has a type that is not known, the message of the
+             compiler MUST say so in place of a guess (CCR-BR-156).
+```
+
+```
+REQUIREMENT: Work for `start` that can fail MUST NOT compile without `onFailure`, and
+             the message MUST say so. A plain key MUST NOT compile where a range
+             with `sometimes` is required, and the message MUST name the key that
+             the range gives. Where only the type of a member differs, the compiler
+             MUST show its own comparison (CCR-BR-157).
+```
+
 ## BEH-BR-003: Runtime key lists are required and must be well-formed
 
 > **Invariant:** [INV-BR-012](../invariants.md#inv-br-012-a-definition-error-registers-nothing)
@@ -260,9 +281,8 @@ REQUIREMENT: `install` (and `replace`, and `enable` where it re-checks) MUST
              (g) `volatile` is declared without `config`, or names
                  something that is not a top-level field of the `config`
                  schema (11 — Configuration);
-             (h) `health` is declared with a `failureThreshold` that is
-                 not a positive integer, or with an `every` or `timeout` that is not a positive
-                 finite duration (10 — Runtime Failure and Health);
+             (h) (withdrawn: a health check is asked for in the build, 10 —
+                 Runtime Failure and Health, BEH-BR-092) (CCR-BR-155);
              (i) `handoff` breaks a rule of BEH-BR-345 (34 — State
                  Handoff);
              (j) a contract named in `requires`, `provides` or `optional`
@@ -298,9 +318,8 @@ is specified in [03 — Installation](./03-installation.md).
 key listed in both `requires` and `optional`", without defining "malformed".
 This specification defines it as rules (a)–(c) and adds (f): a plugin that
 lists a key it provides as optional would resolve against itself, which is the
-same self-dependency rule (d) forbids for `requires`. Rules (g) and (h) are
-the install-time checks that [11 — Configuration](./11-configuration.md) and
-[10 — Runtime Failure and Health](./10-runtime-failure-and-health.md) settle,
+same self-dependency rule (d) forbids for `requires`. Rule (g) is
+the install-time check that [11 — Configuration](./11-configuration.md) settles,
 listed here, with (i) and (j), so that the causes can be found from one
 place; a definition's `manifest` and a lazy definition's `idle` add the
 causes that 27 — Manifest and Lazy Activation states (BEH-BR-241,
@@ -309,7 +328,7 @@ BEH-BR-242, BEH-BR-244, BEH-BR-252). Rule (k)
 `requires: [Plugin.Optional(Db)]`, where `optional: [Db]` was meant, the
 plugin would be `waiting` for good, and nothing would say why. Rule (l) is
 there because TypeScript looks for unknown fields only in an object that is
-written in place: `require` for `requires`, or `healthcheck` for `health`, in a
+written in place: `require` for `requires`, or `closetimeout` for `closeTimeout`, in a
 definition that a variable holds was passed over in silence (CCR-BR-149). The rules are
 deliberately strict; relaxing one later is compatible, tightening one after
 release would not be.
@@ -440,6 +459,13 @@ each shape, and choose where you install.
 `Plugin.fromEffect` is withdrawn (CCR-BR-124): it was another name for
 `Layer.effectContext`, and an author who prefers an Effect to a Layer now uses
 `Plugin.define`.
+
+```
+REQUIREMENT: When what `make` returns for a service has a member that the service
+             does not, and lacks an optional one of it, it MUST NOT compile, and the
+             message MUST name both. The same MUST hold for an `Effect` that nobody runs
+             in a group of members, one level deep (CCR-BR-159).
+```
 
 ## BEH-BR-005: A plugin's identity is its ID within a realm
 

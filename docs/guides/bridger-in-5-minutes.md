@@ -13,7 +13,10 @@ never closes a provider under a call in flight.
 
 ## Before you start
 
-You need Node.js 22.18 or later, npm, git and pnpm. `@bridger/core` is not on
+You need Node.js 22.18 or later, npm, git and pnpm 10. You also need to have
+seen some Effect: `Effect.gen`, `yield*`, services and scopes. The
+[Effect documentation](https://effect.website/docs) explains them.
+ `@bridger/core` is not on
 npm yet, so build it once from a clone of this repository, in the folder where
 you keep your projects:
 
@@ -34,7 +37,7 @@ mkdir hello-bridger && cd hello-bridger && mkdir src
 npm init -y
 npm pkg set type=module
 npm install effect@4.2.1 ../bridger-core-0.0.0.tgz
-npm install --save-dev typescript@5.9 vitest@5.1.0 @effect/vitest@4.2.1
+npm install --save-dev typescript@5.9 vitest@5.1.0 @effect/vitest@4.2.1 @effect/language-service
 ```
 
 `effect` has to be version 4: Bridger does not work with version 3. Put this in
@@ -47,12 +50,16 @@ npm install --save-dev typescript@5.9 vitest@5.1.0 @effect/vitest@4.2.1
     "module": "NodeNext",
     "strict": true,
     "skipLibCheck": true,
+    "plugins": [{ "name": "@effect/language-service" }],
     "rootDir": "src",
     "outDir": "out"
   },
   "include": ["src"]
 }
 ```
+
+The [Effect language service](https://github.com/Effect-TS/language-service) in `plugins` has your editor show an
+effect that you forgot to run. Without it such a line does nothing, and nobody tells you. Have the editor use the TypeScript of the project.
 
 Each block below begins with the name of its file. All of them go in `src/`.
 
@@ -160,31 +167,34 @@ Hello, Ada!
 greeter is waiting
 ```
 
+`install` returns as soon as the host has the plugin; it does not wait until it
+has started. `awaitIdle` waits until nothing changes any more, and
+`host.requireActive(["example/greeter"])` until that plugin runs, or fails and
+says why it does not.
+
 Order did not matter: `greeter` waited until there was a `Logger`. When the
 `Logger` left, `greeter` stayed installed and waits for another one. At the end
 of the program the scope closes, and with it the host and every plugin.
 
 ## 4. Test one plugin
 
-A plugin needs only a host and something that provides what it requires:
+A plugin needs only a host and what it requires. Give a stand-in for that as a
+service of the application, in `base`:
 
 ```ts product
 // greeter.test.ts
-import { Bridger, Plugin } from "@bridger/core"
+import { Bridger } from "@bridger/core"
 import { expect, it } from "@effect/vitest"
-import { Effect } from "effect"
+import { Effect, Layer } from "effect"
 import { greeter } from "./plugins.js"
 import { Greeter, Logger } from "./services.js"
 
 it.effect("greets with the configured greeting, and logs it", () => Effect.scoped(Effect.gen(function* () {
   const logged: Array<string> = []
-  const host = yield* Bridger.make()
-  yield* host.install(Plugin.define({
-    id: "test/logger",
-    provides: { logger: Logger }
-  }, () => Effect.succeed({
-    logger: { log: (message) => Effect.sync(() => { logged.push(message) }) }
-  })))
+  const log = (message: string) => Effect.sync(() => { logged.push(message) })
+  const host = yield* Bridger.make({
+    base: Bridger.base({ provides: [Logger], build: Layer.succeed(Logger, { log }) })
+  })
   const { requireActive } = yield* host.install(greeter, { config: { greeting: "Good day" } })
   yield* requireActive()
 
@@ -201,8 +211,14 @@ npx vitest run --dir src
 
 Without `--dir src`, vitest also runs the copy that `tsc` has put in `out/`.
 
-For tests, `@bridger/core/testing` has a host that a test steps, and in which it
-can make plugins fail: [core 21](../../references/core/behaviors/21-testing-host.md).
+**Under `it.effect` the clock stands still.** A plugin that sleeps, retries on a
+schedule or has a timeout goes on only when the test moves the time, with `TestClock.adjust("1 minute")`
+of `effect/testing`. `it.live` takes the real clock.
+
+Most tests need no more than this. `TestHost` of `@bridger/core/testing` is for a
+test that [makes a plugin fail](./cookbook/07-failing-activation.md), and `SteppedHost` for one that
+decides itself in which order things happen: there nothing goes on
+until the test calls `step` or `runUntilIdle`: [core 21](../../references/core/behaviors/21-testing-host.md).
 
 ## Where next
 
@@ -210,7 +226,7 @@ can make plugins fail: [core 21](../../references/core/behaviors/21-testing-host
 - Telling other plugins that something happened, or asking them: [which kind of
   event](./plugin-author-guide.md#which-kind-of-event)
 - Replacing a plugin while the application runs: [with a way
-  back](./plugin-author-guide.md#replacing-a-plugin-with-a-way-back)
+  back](./hosting-guide.md#replacing-a-plugin-with-a-way-back)
 - What the specification has and the packages do not yet: [planned](./planned.md)
 
 Change log: 2026-12-29 — rewritten against `packages/core` and `packages/kit`; the page was written for the prototype. `bridger dev` and the kit's test harness moved to [planned](./planned.md). 2026-12-29 — `Plugin.define` in place of the kit's `definePlugin` (CCR-BR-124). 2026-12-30 — what to install, and how to run the program and its test.

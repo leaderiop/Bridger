@@ -3,7 +3,8 @@ import { Clock, Deferred, Duration, Effect, Option } from "effect"
 import { following, origin, type Origin } from "./Attribution.js"
 import type { Builds } from "./Builds.js"
 import { HostClosed, UnknownRealm } from "./Errors.js"
-import type { DeclaredContribution, Wake } from "./HostLink.js"
+import type { DeclaredContribution } from "./Arrangement.js"
+import type { Wake } from "./HostLink.js"
 import { byCodeUnit } from "./internal/byCodeUnit.js"
 import { only } from "./internal/only.js"
 import { onItsOwn } from "./internal/rescued.js"
@@ -43,6 +44,23 @@ const keepFor = (lock: Pick<UnderLock, "assertLocked">, r: Registration, woken: 
   else if (status.state === "stopping") become(lock, r, { ...status, course: { kind: "idle", woken } })
 }
 
+/** Whether it is asleep, or on its way up from there: what it contributes comes once it runs. */
+const isComingUp = (r: Registration): boolean => {
+  if (!Plugin.isLazy(r.def)) return false
+  switch (r.status.state) {
+    case "dormant": case "waiting": case "starting": return true
+    case "stopping": return isIdling(r)
+    case "active": case "failed": case "disabled": return false
+  }
+}
+/** The lazy plugins that do not run yet and declare something for that registry, or this entry of it, for whoever asks it in that realm. */
+export const contributorsToCome = ({ plugins }: Registry, registry: string, realm: string, id?: string): ReadonlyArray<Registration> => Array.from(plugins.values()).filter((r) =>
+  isComingUp(r) && hears(r.realm.id, realm) && (r.def.manifest?.contributions ?? []).some((x) => x.registry === registry && (id === undefined || x.id === id)))
+
+/** The lazy plugins that do not run yet and say that they listen to that event, for a dispatch that concerns `realm`. */
+export const listenersToCome = ({ plugins }: Registry, eventId: string, realm: string | undefined): ReadonlyArray<Registration> =>
+  Array.from(plugins.values()).filter((r) => isComingUp(r) && hears(r.realm.id, realm) && isWokenByEvent(eventId)(r))
+
 const statusOf = (r: Registration): DeclaredContribution["status"] => {
   switch (r.status.state) {
     case "active": return "active"
@@ -64,7 +82,7 @@ export interface Lazies {
   /** Hands a plugin that is active now the event that woke it, and watches for when nothing needs it any more. */
   readonly follows: (w: Writer, r: Registration, status: Status) => void
   readonly wake: Wake
-  /** For every dispatch, which does not wait for what this begins. */
+  /** For an `emit`, which does not wait for what this begins. */
   readonly dispatched: (event: HeldEvent) => Effect.Effect<void>
 }
 /** Of an active plugin with an `idle`: since when nothing has used it, unless something still does. */
@@ -139,11 +157,11 @@ export const makeLazies = ({ builds, clock, deliver, nextId, nextRecordId, regis
     return starting.filter(({ status }) => turnedOffBy(status) === undefined).map(nameOf)
   })
   const correlationOf = (given: string | undefined) => given ? Effect.succeed(given) : nextId
-  const wake: Lazies["wake"] = (trigger, { correlationId, realm: given } = {}) => Effect.flatMap(given === undefined ? callingRealm : Effect.succeed(given), (id) => Effect.flatMap(actingOwner, (owner) => revisions.locked((under) => Effect.gen(function* () {
+  const wake: Lazies["wake"] = (trigger, { context, realm: given } = {}) => Effect.flatMap(given === undefined ? callingRealm : Effect.succeed(given), (id) => Effect.flatMap(actingOwner, (owner) => revisions.locked((under) => Effect.gen(function* () {
     if (isClosing(registry)) return yield* new HostClosed()
     const realm = registry.realms.get(id)
     if (!realm) return yield* new UnknownRealm({ id })
-    return { triggered: yield* applied(under, Array.from(plugins.values()).filter(isNamedBy(trigger, realm)), trigger, yield* correlationOf(correlationId), owner) }
+    return { triggered: yield* applied(under, Array.from(plugins.values()).filter(isNamedBy(trigger, realm)), trigger, yield* correlationOf(context?.correlationId), owner) }
   }))))
   const dispatched: Lazies["dispatched"] = (event) => Effect.suspend(() => {
     const named = () => Array.from(plugins.values()).filter((r) => hears(r.realm.id, event.realm) && isWokenByEvent(event.key.id)(r))
@@ -160,7 +178,7 @@ export const makeLazies = ({ builds, clock, deliver, nextId, nextRecordId, regis
     const rest: Rest = { since: now(), isTiedUp: false }, limit = Duration.toNanosUnsafe(idle), left = () => rest.since + limit - now()
     rests.set(r, rest)
     running.freed = () => { rest.since = now() }
-    const isUsed = () => running.leases.size > 0 || isTied(r)
+    const isUsed = () => running.leases.size > 0 || running.background.some((x) => x.isAsked && x.state !== "over") || isTied(r)
     const returns = Effect.flatMap(nextId, (correlationId) => revisions.locked(({ commit }) => {
       const { status } = r
       // Between the look and the lock somebody may have come.

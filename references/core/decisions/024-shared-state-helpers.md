@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-ADR-024                                              |
-> | Revision       | 0.5                                                          |
+> | Revision       | 0.6                                                          |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Proposed — amended by ADR-BR-052                             |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Architecture Decision Record                                 |
-> | Change History | 0.5 (2026-12-29): `GenerationDrainTimeout`; a contribution in use holds its plugin (CCR-BR-116)<br>0.4 (2026-12-28): The event bus is not built on `ContributionRegistry` (CCR-BR-061)<br>0.3 (2026-11-08): Amended by ADR-BR-052 (CCR-BR-025)<br>0.2 (2026-10-03): A forced Generation drain interrupts `acquire` holders (G26) (consistency pass) (CCR-BR-013)<br>0.1 (2026-10-02): Initial draft (CCR-BR-001)                 |
+> | Change History | 0.6 (2026-12-30): an entry stands next to others by name (CCR-BR-156)<br>0.5 (2026-12-29): `GenerationDrainTimeout`; a contribution in use holds its plugin (CCR-BR-116)<br>0.4 (2026-12-28): The event bus is not built on `ContributionRegistry` (CCR-BR-061)<br>0.3 (2026-11-08): Amended by ADR-BR-052 (CCR-BR-025)<br>0.2 (2026-10-03): A forced Generation drain interrupts `acquire` holders (G26) (consistency pass) (CCR-BR-013)<br>0.1 (2026-10-02): Initial draft (CCR-BR-001)                 |
 
 ---
 
@@ -67,6 +67,7 @@ The event bus is not built on `ContributionRegistry`: its listeners are leases o
 - Registry and generation calls are not host `Operation`s. They are not attributed, gated or audited by the core; an application that switches regulated behaviour through a `Generation` records that switch itself.
 
 **Trade-off accepted**: two more public helpers in core, at the cost of a larger surface, in exchange for one correct implementation of the drain-and-revoke rules that routes and model registries all depend on.
+- Packages that do not know each other's priorities say `before` and `after` with ids. Those come first, and a name that is not there counts for nothing, so the list never depends on who came first (CCR-BR-156).
 
 ## References
 

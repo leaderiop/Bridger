@@ -15,7 +15,7 @@ import { it, plants } from "./watched.js"
 import { origin, PUT, unlocked, world } from "./world.js"
 
 const made = ({ endLists = () => Effect.void, onClose = () => Effect.void }: { readonly endLists?: (limit: Duration.Duration) => Effect.Effect<void>; readonly onClose?: (report: CloseReport) => Effect.Effect<void> } = {}) => Effect.gen(function* () {
-  const { add, plugins, registry } = world(), log: Array<string> = [], limits = { closeTimeout: Duration.seconds(30), drainTimeout: Duration.seconds(5) }
+  const { add, plugins, registry } = world(), log: Array<string> = [], limits = { cleanup: { each: Duration.seconds(30), share: Effect.never }, drainTimeout: Duration.seconds(5) }
   const revisions = yield* makeRevisions({
     hostId: "h", eventBuffer: 16, audit: undefined, complete: (w) => Effect.sync(() => { close.complete(w) }),
     snapshotAt: (revision): HostSnapshot => ({ hostId: "h", revision, plugins: [], availableServiceIds: [], realms: [], audit: { state: "unwired" } }),
@@ -23,7 +23,7 @@ const made = ({ endLists = () => Effect.void, onClose = () => Effect.void }: { r
   })
   const transitions = makeTransitions({ registry, plugins, revision: revisions.current, redacted: (_tag, message) => ({ _tag, message }), follows: () => {} })
   const stops = makeStops({ registry, revisions, scheduler: atOnce, transitions, telemetry: { time: () => () => {} }, nextRecordId: Effect.undefined, ...limits, fulfil: () => Exit.void })
-  const close: Close = makeClose({ registry, revisions, stops, audit: undefined, drainTimeout: limits.drainTimeout, endLists, onClose })
+  const close: Close = makeClose({ registry, revisions, stops, audit: undefined, endLists, onClose })
   return { add, close, log, plugins, registry }
 })
 /** Holds a lease on the run of `r` until `gate` opens. */
@@ -49,12 +49,12 @@ it.effect("BEH-BR-105: all that the close does at once is one revision, the firs
 it.effect("BEH-BR-105, 107: the stops and what the lists still owe share one limit, which a call that joins does not change", () => Effect.gen(function* () {
   const left: Array<number> = [], { add, close } = yield* made({ endLists: (limit) => Effect.sync(() => { left.push(Duration.toMillis(limit)) }) }), gate = yield* Deferred.make<void>()
   yield* use(add("a", A), gate)
-  const first = yield* fork(close.shutdown(origin, "10 seconds", false)), second = yield* fork(close.shutdown({ correlationId: "y", recordId: undefined }, "1 second", false))
+  const first = yield* fork(close.shutdown(origin, "20 seconds", false)), second = yield* fork(close.shutdown({ correlationId: "y", recordId: undefined }, "1 second", false))
   yield* pass("6 seconds")
   expect(second.pollUnsafe()).toBeUndefined()
   yield* Deferred.succeed(gate, undefined)
   const { exit } = yield* Effect.flatten(Fiber.join(first))
-  expect(left).toEqual([4000])
+  expect(left).toEqual([14_000])
   expect(exit).toMatchObject({ value: { forced: [], failed: [{ ...id("a"), cause: "drain", message: "1 still in use after 5000 ms" }], durationMs: 6000 } })
   expect(yield* Effect.flatten(Fiber.join(second))).toEqual({ exit, how: { as: "joined", by: origin } })
 }))

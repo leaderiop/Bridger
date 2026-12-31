@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-BEH-14                                               |
-> | Revision       | 0.34                                                         |
+> | Revision       | 0.35                                                         |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.34 (2026-12-30): BEH-BR-127: a wait for a group names every member that does not run (CCR-BR-146)<br>0.33 (2026-12-30): BEH-BR-127: a group has `meta` (CCR-BR-145)<br>0.32 (2026-12-30): BEH-BR-127, 128: a member whose configuration does not fit is not mounted (CCR-BR-144)<br>0.31 (2026-12-29): `interceptions`, `mandatoryInterceptions`, `interceptionCatalog`, `mandatoryInterceptionIds` (CCR-BR-136)<br>0.30 (2026-12-29): BEH-BR-127: a group takes an entry for each member, with what a mount takes, and does not wait for one that is disabled (CCR-BR-123)<br>0.29 (2026-12-29): BEH-BR-121, 125: children are removed only once their parent's stop is final, and come back with a parent whose stop is undone; a stop that only drains for another plugin is taken along at once; a failed build waits for its children to close; `onDrainTimeout` in place of `force` (CCR-BR-109)<br>0.28 (2026-12-29): BEH-BR-121: `pending` when the parent stops for a refused digest; `ChildNotAllowed`, mandatory interceptions and the `RefusalList` exist (CCR-BR-107)<br>0.27 (2026-12-29): A lazy child is refused (CCR-BR-106)<br>0.26 (2026-12-29): BEH-BR-124: a build that waits for a plugin that waits for it is refused; any `awaitActive` gives the place back (CCR-BR-101)<br>0.25 (2026-12-29): Source: `Children.ts` (CCR-BR-096)<br>0.24 (2026-12-29): BEH-BR-121: `realm` is an option of a mount alone (CCR-BR-086)<br>0.23 (2026-12-29): BEH-BR-121 and 126: `unmount` belongs to the handle of the child (CCR-BR-078)<br>0.22 (2026-12-29): the `config` of a child has the type of its schema (CCR-BR-076)<br>0.21 (2026-12-28): Source: `Places.ts` and `Registration.ts` (CCR-BR-070)<br>0.20 (2026-12-28): Source: a child inherits the interceptions (CCR-BR-068)<br>0.19 (2026-12-28): Source: the realm of a child exists (CCR-BR-067)<br>0.18 (2026-12-28): BEH-BR-124 a build that waits for an operation of the host gives its slot back (CCR-BR-064)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-14) |
+> | Change History | 0.35 (2026-12-30): BEH-BR-121: `ChildInstallError` (CCR-BR-154)<br>0.34 (2026-12-30): BEH-BR-127: a wait for a group names every member that does not run (CCR-BR-146)<br>0.33 (2026-12-30): BEH-BR-127: a group has `meta` (CCR-BR-145)<br>0.32 (2026-12-30): BEH-BR-127, 128: a member whose configuration does not fit is not mounted (CCR-BR-144)<br>0.31 (2026-12-29): `interceptions`, `mandatoryInterceptions`, `interceptionCatalog`, `mandatoryInterceptionIds` (CCR-BR-136)<br>0.30 (2026-12-29): BEH-BR-127: a group takes an entry for each member, with what a mount takes, and does not wait for one that is disabled (CCR-BR-123)<br>0.29 (2026-12-29): BEH-BR-121, 125: children are removed only once their parent's stop is final, and come back with a parent whose stop is undone; a stop that only drains for another plugin is taken along at once; a failed build waits for its children to close; `onDrainTimeout` in place of `force` (CCR-BR-109)<br>0.28 (2026-12-29): BEH-BR-121: `pending` when the parent stops for a refused digest; `ChildNotAllowed`, mandatory interceptions and the `RefusalList` exist (CCR-BR-107)<br>0.27 (2026-12-29): A lazy child is refused (CCR-BR-106)<br>0.26 (2026-12-29): BEH-BR-124: a build that waits for a plugin that waits for it is refused; any `awaitActive` gives the place back (CCR-BR-101)<br>0.25 (2026-12-29): Source: `Children.ts` (CCR-BR-096)<br>0.24 (2026-12-29): BEH-BR-121: `realm` is an option of a mount alone (CCR-BR-086)<br>0.23 (2026-12-29): BEH-BR-121 and 126: `unmount` belongs to the handle of the child (CCR-BR-078)<br>0.22 (2026-12-29): the `config` of a child has the type of its schema (CCR-BR-076)<br>0.21 (2026-12-28): Source: `Places.ts` and `Registration.ts` (CCR-BR-070)<br>0.20 (2026-12-28): Source: a child inherits the interceptions (CCR-BR-068)<br>0.19 (2026-12-28): Source: the realm of a child exists (CCR-BR-067)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-14) |
 
 ---
 
@@ -44,10 +44,11 @@ they concern does not exist: handoffs (34).
 // Plugin.Runtime member (behaviour 10); the second overload takes any definition (Plugin.Any, 01)
 readonly install: {
   <Raw>(child: Plugin.Configured<Raw>, options?: MountOptions<NoInfer<Raw>>):
-    Effect.Effect<ChildHandle, InstallError | Conflict | HostClosed | ChildNotAllowed, Scope.Scope>
+    Effect.Effect<ChildHandle, ChildInstallError, Scope.Scope>
   (child: Plugin.Any, options?: MountOptions):
-    Effect.Effect<ChildHandle, InstallError | Conflict | HostClosed | ChildNotAllowed, Scope.Scope>
+    Effect.Effect<ChildHandle, ChildInstallError, Scope.Scope>
 }
+type ChildInstallError = DefinitionError | UnknownRealm | ConfigInvalid | Conflict | HostClosed | ChildNotAllowed
 interface MountOptions<Raw = unknown> extends Omit<InstallOptions<Raw>, "context"> {   // nobody asks for a mount (BEH-BR-126)
   readonly realm?: string                                                              // default: the parent's (17, BEH-BR-147)
 }
@@ -335,7 +336,7 @@ REQUIREMENT: While the parent's stop can still be undone (08 — Operation
 
 ```
 REQUIREMENT: A child install that fails its definition checks MUST fail with
-             the `InstallError` and register nothing, exactly as
+             the `DefinitionError` and register nothing, exactly as
              `Host.install` does.
 ```
 
@@ -379,7 +380,7 @@ REQUIREMENT: Once the parent's stop has begun — the parent is `stopping`,
 Tying the child to the activation means there is no separate list of
 children for anyone to keep in step with the parent: whatever ends the
 activation removes its children first, in the dependents-first order every
-stop follows. Whether an `InstallError`
+stop follows. Whether a `DefinitionError`
 from a child — `DependencyCycle` included — fails the parent's `build` is the
 parent author's choice — it propagates like any other failure in the build
 layer, and is caught like one.
@@ -918,7 +919,7 @@ interface Plugin.Member<Raw = unknown> extends MountOptions<NoInfer<Raw>> {   //
 Plugin.group<const Raws extends readonly unknown[]>(
   definition: { readonly id: string; readonly meta?: Plugin.Meta },   // 01, BEH-BR-001
   members: { readonly [I in keyof Raws]: Plugin.Member<Raws[I]> }   // each `config` has the type of its own plugin
-): Plugin<readonly [], readonly [], InstallError | ConfigInvalid | Conflict | HostClosed | ChildNotAllowed, void>
+): Plugin<readonly [], readonly [], ChildInstallError, void>
    // the build's error: a member's mount failing (BEH-BR-121, BEH-BR-128)
 ```
 
@@ -976,7 +977,7 @@ REQUIREMENT: `remove`, `disable`, `enable` and `restart` of a group MUST act on
 REQUIREMENT: If any member fails its install checks, or its entry has a
              `config` that does not decode (03, BEH-BR-022), during the group's
              build, the group's activation MUST fail with phase "build" —
-             the `InstallError` fails the group's build Layer (05 —
+             the `DefinitionError` fails the group's build Layer (05 —
              Activation, BEH-BR-037; BEH-BR-121) — and members already
              mounted in that activation MUST be removed, so that no partial
              group remains mounted.
@@ -988,10 +989,10 @@ It does not mean that every member becomes `active` together — a member may
 still be `waiting` or `failed` as a child may, and `requireActive` is how a
 caller waits for all of them.
 
-**Settled here.** The all-or-none mount on a member's `InstallError`
+**Settled here.** The all-or-none mount on a member's `DefinitionError`
 settles a case SPEC.md does not cover; a group in which some members were
 silently missing would contradict the reason for grouping them. The phase is
-"build", as for any parent whose build lets a child's `InstallError`
+"build", as for any parent whose build lets a child's `DefinitionError`
 propagate: a group is sugar over children, and a separate phase for groups
 would be a second mechanism (URS gap G22, CCR-BR-010).
 

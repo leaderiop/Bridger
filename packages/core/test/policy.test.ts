@@ -2,7 +2,7 @@
 import { describe, expect } from "@effect/vitest"
 import { type Context, Effect, Layer, Schema, Scope } from "effect"
 import { NextConfig, type Consumer, GateRefused, HostSnapshot, Interception, type Manifest, Plugin, PluginInspection, type RealmHandle } from "../src/index.js"
-import { A, audit, B, closable, containing, D, entry, errorOf, failureOf, gate, id, installed, logged, next, recorder, service, states, the } from "./support.js"
+import { A, audit, B, C, closable, containing, D, entry, errorOf, failureOf, gate, id, installed, logged, next, recorder, service, states, the } from "./support.js"
 import { it } from "./watched.js"
 
 const must = (id: string, appliesTo?: "plugins" | "all", key: Context.Key<unknown, string> = A) => Interception.mandatory({ id, key, ...(appliesTo && { appliesTo }), wrap: (inner) => `${id}(${inner})` })
@@ -28,7 +28,7 @@ describe("BEH-BR-260, 261: what is mandatory", () => {
       yield* runtime.install(reader("moved", log), { realm: "s" })
     })), { interceptions: [may("p")], mandatoryInterceptions: [must("P1"), must("P2")] })
     yield* host.install(reader("plain", log))
-    yield* host.awaitIdle()
+    yield* host.awaitIdle({ everyRealm: true })
     expect(log.sort()).toEqual([
       "bare: H2(H1(R2(R1(C(P2(P1(r(a))))))))", "grand: H2(H1(R2(R1(G(C(P2(P1(r(a)))))))))", "moved: H2(H1(S(P2(P1(p(a))))))", "p: H2(H1(R2(R1(P2(P1(p(r(a))))))))", "plain: H2(H1(a))"
     ])
@@ -46,12 +46,12 @@ describe("BEH-BR-260, 261: what is mandatory", () => {
     yield* host.install(service("a", A, []))
     yield* inR.install(reader("p", log), { mandatoryInterceptions: own })
     for (const list of [ofHost, own, ofRealm]) list.length = 0
-    yield* host.awaitIdle()
-    yield* inR.replace(reader("p", log), NextConfig.source)
-    yield* host.awaitIdle()
+    yield* host.awaitIdle({ everyRealm: true })
+    yield* inR.replace(reader("p", log), { config: NextConfig.source })
+    yield* host.awaitIdle({ everyRealm: true })
     yield* inR.disable("p")
     yield* inR.enable("p")
-    yield* host.awaitIdle()
+    yield* host.awaitIdle({ everyRealm: true })
     expect(log).toEqual(["p: H(R(P(a)))", "p: H(R(P(a)))", "p: H(R(P(a)))"])
   }))
 
@@ -84,7 +84,7 @@ describe("BEH-BR-262: for whoever asks the host itself", () => {
     const inR = yield* host.defineRealm("r", { isolate: [], interceptions: [may("r")], mandatoryInterceptions: [must("R"), must("Rp", "plugins")] }), inS = yield* host.defineRealm("s", { isolate: [], mandatoryInterceptions: [must("S", "all")] })
     yield* host.install(service("a", A, []))
     yield* inR.install(open(runtimes), { interceptions: [may("p")], mandatoryInterceptions: [must("P")] })
-    yield* host.awaitIdle()
+    yield* host.awaitIdle({ everyRealm: true })
     const asked = (from: Pick<RealmHandle, "use" | "useAll" | "lease">) => Effect.gen(function* () {
       const one = yield* from.use(A, value)
       expect([(yield* from.useAll({ x: A }, value)).x, (yield* Effect.scoped(from.lease({ x: A }))).x]).toEqual([one, one])
@@ -147,13 +147,14 @@ describe("BEH-BR-263: whether a plugin may mount others", () => {
     expect(yield* entry(host, "all")).toMatchObject({ state: "failed", failure: { phase: "build" } })
   }))
 
-  it.effect("a parent with a manifest mounts those that it names there, and no others", () => Effect.gen(function* () {
+  it.effect("a parent whose manifest names children mounts those and no others; one that says nothing of them mounts any", () => Effect.gen(function* () {
     const runtimes: Array<Plugin.RuntimeShape> = [], manifest = (id: string, more: Partial<Manifest.PluginManifest> = {}): Manifest.PluginManifest => ({ manifestVersion: 1, id, version: "1.0.0", provides: [], requires: [], ...more })
-    const { host } = yield* installed([open(runtimes, "app", { meta: { version: "1.0.0" }, manifest: manifest("app", { mounts: ["a"] }) }), open(runtimes, "none", { meta: { version: "1.0.0" }, manifest: manifest("none") })]), scope = yield* Effect.scope
-    const [app, none] = runtimes, mount = (from: Plugin.RuntimeShape | undefined, child: Plugin.Any) => Effect.provideService(the(from).install(child), Scope.Scope, scope)
+    const { host } = yield* installed([open(runtimes, "app", { meta: { version: "1.0.0" }, manifest: manifest("app", { mounts: ["a"] }) }), open(runtimes, "none", { meta: { version: "1.0.0" }, manifest: manifest("none", { mounts: [] }) }), open(runtimes, "silent", { meta: { version: "1.0.0" }, manifest: manifest("silent") })]), scope = yield* Effect.scope
+    const [app, none, silent] = runtimes, mount = (from: Plugin.RuntimeShape | undefined, child: Plugin.Any) => Effect.provideService(the(from).install(child), Scope.Scope, scope)
     yield* mount(app, service("a", A, []))
     for (const [from, child] of [[app, service("b", B, [])], [none, service("d", D, [])]] as const) expect(yield* errorOf(mount(from, child))).toMatchObject({ _tag: "ChildNotAllowed", reason: "undeclared child" })
-    expect(states(yield* host.snapshot)).toMatchObject({ app: "active", none: "active", "app/a": "starting" })
+    yield* mount(silent, service("c", C, []))
+    expect(states(yield* host.snapshot)).toMatchObject({ app: "active", none: "active", "app/a": "starting", "silent/c": "starting" })
   }))
 })
 
@@ -165,10 +166,10 @@ describe("BEH-BR-219: what the gate is told", () => {
     expect(yield* errorOf(host.install(open(runtimes)))).toMatchObject({ _tag: "OperationRejected" })
     // One that only has the name of one in the catalog is none of the catalog.
     yield* host.install(open(runtimes), { allowChildren: false, mandatoryInterceptions: [listed, must("listed"), must("own", "all", B)] })
-    yield* host.awaitIdle()
+    yield* host.awaitIdle({ everyRealm: true })
     yield* host.restart("app")
-    yield* host.replace(open(runtimes), NextConfig.source)
-    yield* host.awaitIdle()
+    yield* host.replace(open(runtimes), { config: NextConfig.source })
+    yield* host.awaitIdle({ everyRealm: true })
     yield* host.defineRealm("r", { isolate: [] })
     yield* host.remove("app")
     const [refused, ...others] = yield* next(asked)

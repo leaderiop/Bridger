@@ -1,17 +1,18 @@
 // BEH-BR-237: one decision that several plugins take.
 import { expect } from "@effect/vitest"
-import { Context, Deferred, Effect, Fiber, Option, Schema } from "effect"
-import { Annotation, Bridger, Contract, ContributionRegistry, HostLink, Plugin, Proposals } from "../src/index.js"
+import { Context, Deferred, Effect, Fiber, Schema } from "effect"
+import { Annotation, Bridger, Contract, ContributionRegistry, Plugin, Proposals } from "../src/index.js"
 import { closable, failureOf, fork, pass, untyped } from "./support.js"
 import { it } from "./watched.js"
 
-type Code = "too-high" | "below-cost"
-interface RuleShape { readonly judge: (sale: { readonly percent: number }) => Effect.Effect<Proposals.Answer<Code>> }
+const Judgement = Proposals.Answer({ "too-high": { most: Schema.Number }, "below-cost": {} })
+interface RuleShape { readonly judge: (sale: { readonly percent: number }) => Effect.Effect<typeof Judgement.Type> }
 class Rule extends Context.Service<Rule, RuleShape>()("shop/Rule@1") {}
-const judge = Contract.method({ payload: Schema.Struct({ percent: Schema.Number }), success: Proposals.Answer(["too-high", "below-cost"]) })
+const judge = Contract.method({ payload: Schema.Struct({ percent: Schema.Number }), success: Judgement })
 const judging = Contract.proposal(Rule, { version: "1.0.0", methods: { judge } }), yes = { implements: judging }
 const makeRules = ContributionRegistry.make({ name: "rules", contract: judging })
-const allows: RuleShape = { judge: () => Effect.succeed(Proposals.allow) }, refuses = (code: Code): RuleShape => ({ judge: () => Effect.succeed(Proposals.refuse(code)) })
+const allows: RuleShape = { judge: () => Effect.succeed(Proposals.allow) }, refuses = (answer: typeof Judgement.Type): RuleShape => ({ judge: () => Effect.succeed(answer) })
+const tooHigh = Proposals.refuse("too-high", { most: 20 }), belowCost = Proposals.refuse("below-cost")
 const hangs: RuleShape = { judge: () => Effect.never }
 const sale = { percent: 30 }, allowed = { _tag: "Allowed" }
 
@@ -20,14 +21,14 @@ it.effect("BEH-BR-237: it is allowed when each rule allows it, and else the verd
   expect(yield* decide).toEqual(allowed)
   yield* rules.add("fine", allows, yes)
   expect(yield* decide).toEqual(allowed)
-  yield* rules.add("margin", refuses("below-cost"), { ...yes, priority: 2 })
-  yield* rules.add("limit", refuses("too-high"), { ...yes, priority: 1 })
+  yield* rules.add("margin", refuses(belowCost), { ...yes, priority: 2 })
+  yield* rules.add("limit", refuses(tooHigh), { ...yes, priority: 1 })
   yield* rules.add("broken", { judge: () => Effect.die(new TypeError("secret")) }, yes)
   yield* rules.add("slow", hangs, yes)
   const deciding = yield* fork(Proposals.decide(rules, "judge", sale, { timeout: "1 second", required: ["budget"] }))
   yield* pass("1 second")
   expect(yield* Fiber.join(deciding)).toMatchObject({ value: { _tag: "Refused", refusals: [
-    { _tag: "Refused", by: "limit", code: "too-high" }, { _tag: "Refused", by: "margin", code: "below-cost" },
+    { _tag: "Refused", by: "limit", code: "too-high", details: { most: 20 } }, { _tag: "Refused", by: "margin", code: "below-cost", details: {} },
     { _tag: "NoAnswer", by: "budget", reason: "absent" }, { _tag: "NoAnswer", by: "broken", reason: "defect" }, { _tag: "NoAnswer", by: "slow", reason: "timeout" }
   ] } })
 }))
@@ -35,8 +36,9 @@ it.effect("BEH-BR-237: it is allowed when each rule allows it, and else the verd
 it.effect("BEH-BR-237: a code that the contract does not list, or no answer at all, allows nothing", () => Effect.gen(function* () {
   const rules = yield* makeRules
   yield* rules.add("other", { judge: () => Effect.succeed(untyped<never>({ _tag: "Refuse", code: "because I say so" })) }, yes)
+  yield* rules.add("partial", { judge: () => Effect.succeed(untyped<never>(Proposals.refuse("too-high"))) }, yes)
   yield* rules.add("silent", { judge: () => Effect.succeed(untyped<never>(undefined)) }, yes)
-  expect(yield* Proposals.decide(rules, "judge", sale, { timeout: "1 second" })).toEqual({ _tag: "Refused", refusals: [{ _tag: "NoAnswer", by: "other", reason: "invalid" }, { _tag: "NoAnswer", by: "silent", reason: "invalid" }] })
+  expect(yield* Proposals.decide(rules, "judge", sale, { timeout: "1 second" })).toEqual({ _tag: "Refused", refusals: [{ _tag: "NoAnswer", by: "other", reason: "invalid" }, { _tag: "NoAnswer", by: "partial", reason: "invalid" }, { _tag: "NoAnswer", by: "silent", reason: "invalid" }] })
 }))
 
 it.effect("BEH-BR-237: a method without an Answer is the caller's mistake, never a yes", () => Effect.gen(function* () {
@@ -82,23 +84,21 @@ it.effect("BEH-BR-236: one that does not let go keeps the caller for a second af
   yield* Deferred.succeed(open, undefined)
 }))
 
-it.effect("INV-BR-046: the veto of a plugin that sleeps refuses, and has its say once the plugin is awake", () => Effect.gen(function* () {
+it.effect("INV-BR-046: the veto of a plugin that sleeps has its say: the plugin is started first", () => Effect.gen(function* () {
   const rules = yield* makeRules, { host } = yield* closable()
   yield* host.install(Plugin.lazy({
     manifest: { manifestVersion: 1, id: "limit", version: "1.0.0", provides: [], requires: [], contributions: [{ registry: "rules", id: "limit", role: "veto" }] },
-    load: Effect.succeed(Plugin.define({ id: "limit", meta: { version: "1.0.0" } }, () => rules.add("limit", refuses("too-high"), yes)))
+    load: Effect.succeed(Plugin.define({ id: "limit", meta: { version: "1.0.0" } }, () => rules.add("limit", refuses(tooHigh), yes)))
   }))
   const decide = Proposals.decide(rules, "judge", sale, { timeout: "1 second" })
-  expect(yield* host.use(Bridger.Events, () => decide)).toEqual({ _tag: "Refused", refusals: [{ _tag: "NoAnswer", by: "limit", reason: "absent" }] })
-  yield* host.awaitIdle()
-  expect(yield* decide.pipe(Effect.provideService(HostLink.reference, Option.some(host.link)))).toEqual({ _tag: "Refused", refusals: [{ _tag: "Refused", by: "limit", code: "too-high" }] })
+  expect(yield* host.use(Bridger.Events, () => decide)).toEqual({ _tag: "Refused", refusals: [{ _tag: "Refused", by: "limit", code: "too-high", details: { most: 20 } }] })
 }))
 
 it.effect("INV-BR-046: a veto that its running plugin has not added refuses, and is there once it is added", () => Effect.gen(function* () {
   const rules = yield* makeRules, { host } = yield* closable()
   const limit = (added: string) => Plugin.define({
     id: "limit", meta: { version: "1.0.0" },
-    manifest: { manifestVersion: 1, id: "limit", version: "1.0.0", provides: [], requires: [], contributions: [{ registry: "rules", id: "limit", role: "veto" }, { registry: "rules", id: "hint", role: "advisory" }] }
+    declares: { contributions: [{ registry: "rules", id: "limit", role: "veto" }, { registry: "rules", id: "hint" }] }
   }, () => rules.add(added, allows, yes))
   const decided = Effect.andThen(host.awaitIdle(), host.use(Bridger.Events, () => Proposals.decide(rules, "judge", sale, { timeout: "1 second" })))
   yield* host.install(limit("limt"))
@@ -106,3 +106,7 @@ it.effect("INV-BR-046: a veto that its running plugin has not added refuses, and
   yield* host.replace(limit("limit"))
   expect(yield* decided).toEqual(allowed)
 }))
+
+it("BEH-BR-237: a rule needs a code to refuse with", () => {
+  expect(() => Proposals.Answer({})).toThrow("Proposals.Answer: a rule that has no code can never refuse")
+})
