@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-ADR-059                                              |
-> | Revision       | 0.3                                                          |
+> | Revision       | 0.4                                                          |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Proposed — amends ADR-BR-019, ADR-BR-023, ADR-BR-044 and ADR-BR-048 |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Architecture Decision Record                                 |
-> | Change History | 0.3 (2026-12-31): The single calls are as strict as the list (CCR-BR-170)<br>0.2 (2026-12-30): one error for a list that is not applied (CCR-BR-168)<br>0.1 (2026-12-31): Initial draft (CCR-BR-167)                 |
+> | Change History | 0.4 (2026-12-31): `install` waits too, and tells (CCR-BR-171)<br>0.3 (2026-12-31): The single calls are as strict as the list (CCR-BR-170)<br>0.2 (2026-12-30): one error for a list that is not applied (CCR-BR-168)<br>0.1 (2026-12-31): Initial draft (CCR-BR-167)                 |
 
 ---
 
@@ -62,7 +62,13 @@ The names of the operations in approvals, records, the policy of attribution and
 
 **Amendments (2026-12-31, CCR-BR-170)**:
 
-- That the short call is the safe one now holds for the calls about one plugin as well: `replace`, `restart`, `reconfigure`, `enable` and `retry` fail when the plugin does not run afterwards, and take the same `onFailure: "report"` as a list ([08 — Operation legality](../behaviors/08-operation-legality.md), BEH-BR-068). `install` does not, since plugins are installed in any order.
+- That the short call is the safe one now holds for the calls about one plugin as well: `replace`, `restart`, `reconfigure`, `enable` and `retry` fail when the plugin does not run afterwards, and take the same `onFailure: "report"` as a list ([08 — Operation legality](../behaviors/08-operation-legality.md), BEH-BR-068). `install` followed with CCR-BR-171.
+
+**Amendments (2026-12-31, CCR-BR-171)**:
+
+- `install` waits and fails with `NotActive` as the others do. The order of installation still does not matter: for `install` and `enable` a plugin that waits for a service is no failure. **Tried first:** that a missing provider fails the call, as for `restart`. It broke three of the six situations that were tried, among them two plugins installed in the wrong order. **Measured:** of 300 random sets of plugins, installed in random order and one by one or at once, some plugin did not run yet after the last call in all 300 before, and in none now.
+- A program that installs a plugin under a test clock, and whose build sleeps, has to say "report" or move the clock meanwhile.
+- That `install` succeeded does not say that the plugin runs. The handle, `requireActive` and a list do.
 
 ## References
 

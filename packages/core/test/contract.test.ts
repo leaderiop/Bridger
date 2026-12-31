@@ -1,7 +1,7 @@
 // Services with a version, and which of them fit together (references/core behaviour 26).
 import { expect } from "@effect/vitest"
 import { Context, Effect, Exit, Layer, Option, Schema, Scope, Stream } from "effect"
-import { NextConfig, Bridger, Contract, Interception, Plugin } from "../src/index.js"
+import { Bridger, Contract, Interception, Plugin } from "../src/index.js"
 import { mismatchOf, providedBy, requiredBy } from "../src/Contract.js"
 import { closable, containing, entry, errorOf, failureOf, id, loaded, matching, problemOf, settle, the, untyped } from "./support.js"
 import { it } from "./watched.js"
@@ -203,8 +203,8 @@ it.effect("BEH-BR-228: the first bad pair is named: as the one that requires, in
   const { host } = yield* closable(), B = Context.Service<string, string>("test/B@1"), C = Context.Service<string, string>("test/C@1")
   const one = (key: Context.Key<string, string>, version: string) => Contract.makeUnchecked(key, { version, methods: { get: text } })
   const plugin = (name: string, requires: Plugin.Keys, provides: Plugin.Keys) => loaded({ id: name, requires, provides })
-  yield* host.install(plugin("b", [], [one(B, "1.0.0")]))
-  yield* host.install(plugin("c", [], [one(C, "1.0.0")]))
+  yield* host.install(plugin("b", [], [one(B, "1.0.0")]), { onFailure: "report" })
+  yield* host.install(plugin("c", [], [one(C, "1.0.0")]), { onFailure: "report" })
   for (const name of ["z", "y"]) yield* host.install(consumer(audit("2.5.0"), name))
   yield* (yield* host.realms.open("a-realm", { isolate: [] })).install(consumer(audit("2.6.0"), "y"))
   // Another service, to one that has a provider of its own there.
@@ -219,7 +219,7 @@ it.effect("BEH-BR-228: a definition that a replace may still go back to counts t
   const { host } = yield* closable(), never = Plugin.fromLayer({ ...provider(audit("2.5.0")) }, () => Layer.effect(Audit, Effect.never))
   yield* host.install(provider(audit("2.1.0")))
   yield* host.awaitIdle()
-  yield* Effect.forkChild(Effect.exit(host.plugin(never).replace(never, { config: NextConfig.source, rollback: provider(audit("2.1.0")) })))
+  yield* Effect.forkChild(Effect.exit(host.plugin(never).replace(never, { configFrom: "source", rollback: provider(audit("2.1.0")) })))
   yield* settle
   expect(yield* refused(host.install(consumer(audit("2.3.0"))))).toMatchObject({ _tag: "IncompatibleContract", provided: "2.1.0" })
   expect((yield* refused(host.install(consumer(audit("2.6.0").range("^2.6")))))).toMatchObject({ _tag: "IncompatibleContract", provided: "2.5.0" })
@@ -231,7 +231,7 @@ it.effect("BEH-BR-229: two copies of a contract fit by version; a plain key stil
   for (const [offered, asked, state] of [[audit("2.1.0"), theirs, "active"], [audit("2.1.0"), Audit, "active"], [theirs, Audit, "failed"], [Audit, Audit, "active"]] as const) {
     const { host, close } = yield* closable()
     yield* host.install(provider(offered))
-    yield* host.install(consumer(asked))
+    yield* host.install(consumer(asked), { onFailure: "report" })
     yield* host.awaitIdle()
     expect(yield* entry(host, "consumer")).toMatchObject(state === "active" ? { state } : { state, failure: { code: "KeyMismatch" } })
     yield* close

@@ -5,7 +5,7 @@ import { Cause, Deferred, Effect, Exit, Fiber, Layer, type Duration, Stream } fr
 import { TestClock } from "effect/testing"
 import { contributor, menu, Menu, shell, unseen, type MenuItem } from "./shell.js"
 
-const installed = (host: Bridger.Host, plugins: ReadonlyArray<Plugin.Any>) => Effect.andThen(Effect.forEach(plugins, (x) => host.install(x), { discard: true }), host.awaitIdle())
+const installed = (host: Bridger.Host, plugins: ReadonlyArray<Plugin.Any>) => Effect.andThen(Effect.forEach(plugins, (x) => host.install(x, { onFailure: "report" }), { discard: true }), host.awaitIdle())
 const states = (host: Bridger.Host) => Effect.map(host.snapshot, ({ plugins }) => Object.fromEntries(plugins.map((x) => [x.realm === "default" ? x.id : `${x.realm}:${x.id}`, x.state])))
 /** Runs an entry, as a click does. */
 const click = (host: Bridger.Host, id: string) => host.use(Menu, (items) => items.use(id, (item) => item.run))

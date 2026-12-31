@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-BEH-03                                               |
-> | Revision       | 0.33                                                         |
+> | Revision       | 0.34                                                         |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.33 (2026-12-31): BEH-BR-024: a handle belongs to its host; the calls that start a plugin fail with `NotActive` (CCR-BR-170)<br>0.32 (2026-12-31): BEH-BR-024: `host.plugin(ref)`; every operation on one plugin is a member of the handle (CCR-BR-167)<br>0.31 (2026-12-30): BEH-BR-024: a handle has `id` and `realm`, and means its installation wherever it is given (CCR-BR-161)<br>0.30 (2026-12-30): BEH-BR-024: `requireActive` of a handle takes `dependents` (CCR-BR-158)<br>0.29 (2026-12-30): BEH-BR-024: a handle disables, enables, retries and inspects (CCR-BR-156)<br>0.28 (2026-12-30): BEH-BR-017: a handle reconfigures its installation (CCR-BR-155)<br>0.27 (2026-12-30): BEH-BR-018: `DefinitionError`, and `InstallError` for all that `install` fails with (CCR-BR-154)<br>0.26 (2026-12-30): BEH-BR-024: `requireActive` of a handle (CCR-BR-146)<br>0.25 (2026-12-30): BEH-BR-022: `install` checks `config` (CCR-BR-144)<br>0.24 (2026-12-29): `interceptions`, `mandatoryInterceptions`, `interceptionCatalog`, `mandatoryInterceptionIds` (CCR-BR-136)<br>0.23 (2026-12-29): BEH-BR-020: names `requireActive` (CCR-BR-128)<br>0.22 (2026-12-29): BEH-BR-024: `WaitTimeout.inactive` (CCR-BR-127)<br>0.21 (2026-12-29): Names of the functions that make a definition (CCR-BR-124)<br>0.20 (2026-12-29): BEH-BR-022 and 024: `NextConfig.value`, `StopOptions`; BEH-BR-021: `awaitSettled` for several plugins (CCR-BR-110)<br>0.19 (2026-12-29): BEH-BR-024: `awaitActive` fails with `WouldDeadlock` (CCR-BR-101)<br>0.18 (2026-12-29): Source: `Transitions.ts` (CCR-BR-100)<br>0.17 (2026-12-29): BEH-BR-017, 019, 022: the realm is that of the `RealmHandle`, not an option (CCR-BR-086)<br>0.16 (2026-12-29): BEH-BR-022: `ActivationFailed` carries the `failure` (CCR-BR-081)<br>0.15 (2026-12-29): BEH-BR-022: `config` has the type of the plugin's schema (CCR-BR-076)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-03) |
+> | Change History | 0.34 (2026-12-31): BEH-BR-017, 021 and 068: `install` waits until the plugin runs, or waits for a service itself, and fails with `NotActive` when it does not start; BEH-BR-022: `onFailure`; `config` and `configFrom` (CCR-BR-171)<br>0.33 (2026-12-31): BEH-BR-024: a handle belongs to its host; the calls that start a plugin fail with `NotActive` (CCR-BR-170)<br>0.32 (2026-12-31): BEH-BR-024: `host.plugin(ref)`; every operation on one plugin is a member of the handle (CCR-BR-167)<br>0.31 (2026-12-30): BEH-BR-024: a handle has `id` and `realm`, and means its installation wherever it is given (CCR-BR-161)<br>0.30 (2026-12-30): BEH-BR-024: `requireActive` of a handle takes `dependents` (CCR-BR-158)<br>0.29 (2026-12-30): BEH-BR-024: a handle disables, enables, retries and inspects (CCR-BR-156)<br>0.28 (2026-12-30): BEH-BR-017: a handle reconfigures its installation (CCR-BR-155)<br>0.27 (2026-12-30): BEH-BR-018: `DefinitionError`, and `InstallError` for all that `install` fails with (CCR-BR-154)<br>0.26 (2026-12-30): BEH-BR-024: `requireActive` of a handle (CCR-BR-146)<br>0.25 (2026-12-30): BEH-BR-022: `install` checks `config` (CCR-BR-144)<br>0.24 (2026-12-29): `interceptions`, `mandatoryInterceptions`, `interceptionCatalog`, `mandatoryInterceptionIds` (CCR-BR-136)<br>0.23 (2026-12-29): BEH-BR-020: names `requireActive` (CCR-BR-128)<br>0.22 (2026-12-29): BEH-BR-024: `WaitTimeout.inactive` (CCR-BR-127)<br>0.21 (2026-12-29): Names of the functions that make a definition (CCR-BR-124)<br>0.20 (2026-12-29): BEH-BR-022 and 024: `NextConfig.value`, `StopOptions`; BEH-BR-021: `awaitSettled` for several plugins (CCR-BR-110)<br>0.19 (2026-12-29): BEH-BR-024: `awaitActive` fails with `WouldDeadlock` (CCR-BR-101)<br>0.18 (2026-12-29): Source: `Transitions.ts` (CCR-BR-100)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-03) |
 
 ---
 
@@ -81,7 +81,9 @@ REQUIREMENT: `install` MUST record the definition when it is called and MUST
 ```
 REQUIREMENT: `install` MUST complete, returning a `PluginHandle`, once the
              snapshot revision that contains the new plugin has been
-             published. It MUST NOT wait for the plugin's `build`.
+             published and the plugin has come as far as BEH-BR-068
+             (08 — Operation Legality) says; with `onFailure: "report"` it MUST NOT
+             wait for the plugin's `build` (CCR-BR-171).
 ```
 
 ```
@@ -91,10 +93,9 @@ REQUIREMENT: The host MUST emit a `plugin-installed` event for every
 
 The caller does not order providers. Installing `audit` before `logger`
 records `audit` as `waiting`; installing `logger` then starts both, provider
-first ([05 — Activation](./05-activation.md)). Completing on publication of
-the snapshot rather than on build means a caller who reads `snapshot` right
-after `install` returns always sees the plugin, and a caller who wants the
-build outcome asks the handle (BEH-BR-024).
+first ([05 — Activation](./05-activation.md)). Both calls succeed: the first ends
+while `audit` waits, and the second when both run. Whoever has to know that a
+plugin runs, and does not only wait, asks the handle (BEH-BR-024).
 
 **Settled here.** SPEC.md's state diagram enters every plugin through
 `waiting`, while the settled `PluginSnapshot` of
@@ -274,7 +275,7 @@ waits for it. Rejecting it at install turns a silent permanent `waiting` into
 an error naming the loop. Optional keys are excluded because they never gate
 activation, so a loop through one cannot deadlock.
 
-## BEH-BR-021: Activation outcomes are state, never errors of install
+## BEH-BR-021: Activation outcomes are state, and install tells of a failed one
 
 > **Invariant:** [INV-BR-007](../invariants.md#inv-br-007-failure-is-sticky)
 > **Satisfies:** [URS-BR-004](../urs.md#urs-br-004-know-why-a-plugin-is-not-running)
@@ -283,28 +284,32 @@ activation, so a loop through one cannot deadlock.
 ```
 REQUIREMENT: Missing requirements MUST leave the plugin `waiting`, and a
              failed activation MUST record it as `failed` with phase "build"
-             or "activation". Neither MUST be reported as an error of
-             `install`.
+             or "activation". The first MUST NOT be reported as an error of
+             `install`. The second MUST be, as `NotActive`, unless the call asks
+             for `onFailure: "report"`; the plugin MUST stay installed
+             (CCR-BR-171).
 ```
 
 ```
-REQUIREMENT: The core MUST NOT offer a mode in which `install` fails because
-             its plugin failed to activate. An adapter MAY apply a stricter
-             policy to its initial plugin set; later failures MUST remain
-             visible in snapshots.
+REQUIREMENT: When plugins that need each other are installed in any order, one after the
+             other or at once, each of them that can run MUST run when all of the
+             calls have ended. Failures after that MUST be visible in snapshots
+             (CCR-BR-171).
 ```
 
-Activation happens later, depends on other plugins, and can succeed after the
-call has returned, so there is no single moment at which `install` could
-report it honestly. Keeping it in state means one place to look — the snapshot
-and the handle — whatever triggered the activation. A caller that has to know
+State is the one place to look, whatever triggered the activation: the snapshot
+and the handle. Until CCR-BR-171 `install` told nothing of it, as an activation
+may depend on plugins that come later. That holds only for a plugin that waits: one that
+has failed does not get better by what is installed next, unless somebody asks for a `retry`. A caller that did not
+know went on, and found a service that was not there. A plugin that waits is no failure of the call, also when its
+provider has failed: which of the two is installed first must not decide whether a program works. A caller that has to know
 how several plugins came out, after a `reconcile` or a `replace`, asks
 `awaitIdle` with `plugins` ([05 — Activation](./05-activation.md), BEH-BR-040): it answers
 with the snapshot once none of them changes by itself any more, and a plugin
 that has failed is an answer and not an error of the call. One that cannot go
 on without them asks `requireActive`, which fails. The UI adapter
 (`docs/EFFECT-UI-API.md`) fails startup after cleanup when an initial
-plugin fails; that policy is theirs, built on `changes` and `requireActive`.
+plugin fails; that policy is theirs.
 
 ## BEH-BR-022: InstallOptions
 
@@ -312,7 +317,7 @@ plugin fails; that policy is theirs, built on `changes` and `requireActive`.
 
 ```ts
 // illustrative — not type-checked
-interface InstallOptions<Raw = unknown> extends OperationOptions {   // Raw: the encoded form of the plugin's configuration
+interface InstallOptions<Raw = unknown> extends OperationOptions, StartOptions {   // StartOptions: 08, BEH-BR-068; Raw: the encoded form of the plugin's configuration
   readonly config?: Raw                               // initial override, as reconfigure would set (11)
   readonly disabled?: boolean                         // register without activating (BEH-BR-023)
   readonly interceptions?: readonly Interception<any>[]   // (17)
@@ -323,8 +328,8 @@ interface InstallOptions<Raw = unknown> extends OperationOptions {   // Raw: the
 
 ```
 REQUIREMENT: `options.config`, when given, MUST be stored as the plugin's
-             configuration override, exactly as `reconfigure(ref,
-             NextConfig.value(config))` would store it, and decoded at each activation
+             configuration override, exactly as `reconfigure({ config })`
+             would store it, and decoded at each activation
              (11 — Configuration).
 ```
 
@@ -425,11 +430,11 @@ interface PluginHandle<Raw = unknown> {                         // Raw: the enco
   readonly remove: (options?: StopOptions) => Effect.Effect<void,
     | UnknownPlugin | CleanupError | DrainTimeout | WouldDeadlock | HostClosed
     | Unattributed | ReasonRequired | AuditUnavailable | OperationRejected>
-  reconfigure(next: NextConfig<Raw>, options?: StopOptions & StartOptions): Effect.Effect<void,           // 11; StartOptions: 08, BEH-BR-068
+  reconfigure(options: ReconfigureOptions<Raw>): Effect.Effect<void,           // 11; StartOptions: 08, BEH-BR-068
     | NotActive | UnknownPlugin | Conflict | Superseded | CleanupError | DrainTimeout | WouldDeadlock | HostClosed
     | ConfigInvalid | ConfigFingerprintUnavailable
     | Unattributed | ReasonRequired | AuditUnavailable | OperationRejected>
-  replace<Raw>(plugin: Plugin.Configured<Raw>, options: ReplaceOptions & { readonly config: NextConfig<NoInfer<Raw>> | typeof NextConfig.current }):
+  replace<Raw>(plugin: Plugin.Configured<Raw>, options: ReplaceOptions & (OwnConfig<NoInfer<Raw>> | ConfigFrom<"source" | "current">)):
     Effect.Effect<PluginHandle<Raw>, NotActive | DefinitionError | ConfigInvalid | ConfigFingerprintUnavailable | UnknownPlugin | Conflict
       | Superseded | CleanupError | DrainTimeout | WouldDeadlock | HostClosed                                    // 07, BEH-BR-049; `ReplaceRolledBack` only with `rollback`;
       | Unattributed | ReasonRequired | AuditUnavailable | OperationRejected | ReplaceRolledBack>                // `options` may be absent for a plugin without a schema

@@ -20,6 +20,8 @@ describe("children", () => {
   })
   it("are mounted in nobody's name, and unmounted in somebody's", () => {
     expect(runtime.install).type.not.toBeCallableWith(kid, { context: { actor: { id: "ada", kind: "user" } } })
+    // A mount does not wait for the child, so there is nothing to choose.
+    expect(runtime.install).type.not.toBeCallableWith(kid, { onFailure: "report" })
     expect(child.unmount({ context: { actor: { id: "ada", kind: "user" } } })).type.toBe<Effect.Effect<void, UnknownPlugin | HostClosed | WouldDeadlock | CleanupError>>()
     expect(child.unmount).type.not.toBeCallableWith()
     expect(host.install(kid)).type.not.toBeAssignableTo<Effect.Effect<ChildHandle, unknown>>()

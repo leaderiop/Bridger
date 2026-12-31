@@ -10,21 +10,31 @@ import { detached } from "./internal/detached.js"
 import { only } from "./internal/only.js"
 import type { Asked, Given } from "./Legality.js"
 import * as Plugin from "./Plugin.js"
-import type { NextConfig } from "./NextConfig.js"
 import { codeOf, isHostStop, isSameConfig, nameOf, runConfigOf, runOf, type Override, type Own, type Registration, type Request, type RunConfig } from "./Registration.js"
 import type { ConfigOrigin } from "./Snapshot.js"
 import { identified } from "./Telemetry.js"
 
 /** What a call brings that may leave the value out: then the source counts. A copy, so that it stays what is checked, approved and recorded. */
 export const ownOf = (config: unknown): Own => ({ override: config === undefined ? undefined : { raw: copied(config) } })
-/** What `replace` and `reconfigure` are given: here an `undefined` is a value like any other. */
-export const ownFrom = (next: NextConfig): Own => {
-  switch (next.from) {
-    case "value": return { override: { raw: copied(next.value) } }
+/** As a call has it that `GivenConfig.ts` types more closely. */
+export interface ToldConfig { readonly config?: unknown; readonly configFrom?: "source" | "current" }
+/** What `replace` and `reconfigure` are told: nothing when that is neither. Here an `undefined` that is given is a value like any other. */
+export const toldOf = (given: ToldConfig): Own | "current" | undefined => {
+  const { config, configFrom } = given
+  if (config !== undefined && configFrom !== undefined) throw new Error("`config` and `configFrom` are both given, and only one can count")
+  switch (configFrom) {
     case "source": return { override: undefined }
+    case "current": return "current"
+    case undefined: return "config" in given ? { override: { raw: copied(config) } } : undefined
   }
-  // Untyped code may give the configuration itself.
-  throw new Error("this is no NextConfig: give the configuration as NextConfig.value(...), or NextConfig.source")
+  // Untyped code may give any word.
+  throw new Error("`configFrom` must be \"source\", or for `replace` also \"current\"")
+}
+/** What `reconfigure` is told: it has to be something, and "current" would change nothing. */
+export const nextOf = (given: ToldConfig): Own => {
+  const told = toldOf(given)
+  if (told === undefined || told === "current") throw new Error("reconfigure: say which configuration, `{ config: … }` with all of the new one, or `{ configFrom: \"source\" }`")
+  return told
 }
 /** Gives it to the plugin for its own. */
 export const keep = (r: Registration, { override }: Own) => {
@@ -96,7 +106,7 @@ export const readConfig = ({ def, override, realm }: Pick<Registration, "realm">
   return Effect.flatten(detached(read)).pipe(
     Effect.catchCause((cause) => {
       const error = Cause.squash(cause)
-      if (error === NOT_GIVEN) return Effect.fail(`no configuration was given: give one with \`install\` or \`NextConfig.value\`, or in the host's \`config\` source`)
+      if (error === NOT_GIVEN) return Effect.fail(`no configuration was given: give one as \`config\`, or in the host's \`config\` source`)
       return Effect.fail(Schema.isSchemaError(error)
         ? [...new Set(issuesOf(error.issue).issues.map(({ path = [], message }) => `${path.length > 0 ? path.map(String).join(".") : "the value"}: ${message}`))].join("; ")
         : "the source failed")

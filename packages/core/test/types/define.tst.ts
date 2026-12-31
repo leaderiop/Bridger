@@ -1,5 +1,5 @@
 // BEH-BR-004: what `Plugin.define` accepts and infers. What it refuses, and in which words, is in define-errors.test.ts.
-import { NextConfig, Plugin, type Host } from "../../src/index.js"
+import { Plugin, type Host } from "../../src/index.js"
 import { Context, Effect, Layer, Schema, type Stream } from "effect"
 import { expect, test } from "tstyche"
 
@@ -72,8 +72,8 @@ test("a plugin goes wherever plugins go, with a configuration of its own type, w
     expect(host.install).type.not.toBeCallableWith(plugin, { config: wrong })
     expect(runtime.install).type.toBeCallableWith(plugin, { config: given })
     expect(runtime.install).type.not.toBeCallableWith(plugin, { config: wrong })
-    expect(host.plugin("a").replace).type.toBeCallableWith(plugin, { config: NextConfig.value(given) })
-    expect(host.plugin("a").replace).type.not.toBeCallableWith(plugin, { config: NextConfig.value(wrong) })
+    expect(host.plugin("a").replace).type.toBeCallableWith(plugin, { config: given })
+    expect(host.plugin("a").replace).type.not.toBeCallableWith(plugin, { config: wrong })
     expect(host.reconcile).type.toBeCallableWith("shop", [{ plugin, config: given }, { plugin: bare }])
     expect(host.reconcile).type.not.toBeCallableWith("shop", [{ plugin, config: wrong }])
     expect(Plugin.group).type.toBeCallableWith({ id: "suite" }, [{ plugin, config: given }, { plugin: bare }])

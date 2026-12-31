@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-BEH-22                                               |
-> | Revision       | 0.44                                                         |
+> | Revision       | 0.45                                                         |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.44 (2026-12-31): the operations have their places (ADR-BR-059) (CCR-BR-167)<br>0.43 (2026-12-30): `awaitSettled` is gone (CCR-BR-161)<br>0.42 (2026-12-30): BEH-BR-185, 187: `actor` of a context may be left out (CCR-BR-157)<br>0.41 (2026-12-30): decisions with `Proposals.decide` in place of hook points (CCR-BR-148)<br>0.40 (2026-12-30): `install` checks `config` (CCR-BR-144)<br>0.39 (2026-12-29): `interceptions`, `mandatoryInterceptions`, `interceptionCatalog`, `mandatoryInterceptionIds` (CCR-BR-136)<br>0.38 (2026-12-29): `requireActive` is read-only (CCR-BR-128)<br>0.37 (2026-12-29): BEH-BR-186: `StopOptions`, `ReplaceOptions.rollback` and `NextConfig`; BEH-BR-188: what the source has is decoded at step 4 too, and a clear by `replace` asks no port (CCR-BR-110, CCR-BR-114); BEH-BR-190: the cause of an `intent-ended` record of an undone operation (CCR-BR-109)<br>0.36 (2026-12-29): Source: `Operations.ts` (CCR-BR-094)<br>0.35 (2026-12-29): Source: `Configuration.ts` (CCR-BR-093)<br>0.34 (2026-12-29): BEH-BR-188: the port has one method, `forChange` (CCR-BR-088)<br>0.33 (2026-12-29): BEH-BR-186: no `realm` in the options (CCR-BR-086)<br>0.32 (2026-12-29): BEH-BR-186: the type of `acknowledgeAuditDegraded` asks for a `reason` (CCR-BR-084)<br>0.31 (2026-12-29): BEH-BR-191: `CloseReport.audit` (CCR-BR-081)<br>0.30 (2026-12-29): `unmount` belongs to the handle of a child (CCR-BR-078)<br>0.29 (2026-12-29): BEH-BR-188: steps 4 and 4a cover `replace` with `config` (CCR-BR-076)<br>0.28 (2026-12-28): Source: `Oversight.ts` and `CodeContext.ts` (CCR-BR-070)<br>0.27 (2026-12-28): Source: the actions of a `reconcile` are attributed to its call (CCR-BR-069)<br>0.26 (2026-12-28): Source: child mounts and unmounts are recorded (CCR-BR-063)<br>0.25 (2026-12-28): Source: `annotations` exists; `background` work that a service starts for a caller sees no actor (CCR-BR-060)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-22) |
+> | Change History | 0.45 (2026-12-31): BEH-BR-188: `configFrom` in place of `NextConfig` (CCR-BR-171)<br>0.44 (2026-12-31): the operations have their places (ADR-BR-059) (CCR-BR-167)<br>0.43 (2026-12-30): `awaitSettled` is gone (CCR-BR-161)<br>0.42 (2026-12-30): BEH-BR-185, 187: `actor` of a context may be left out (CCR-BR-157)<br>0.41 (2026-12-30): decisions with `Proposals.decide` in place of hook points (CCR-BR-148)<br>0.40 (2026-12-30): `install` checks `config` (CCR-BR-144)<br>0.39 (2026-12-29): `interceptions`, `mandatoryInterceptions`, `interceptionCatalog`, `mandatoryInterceptionIds` (CCR-BR-136)<br>0.38 (2026-12-29): `requireActive` is read-only (CCR-BR-128)<br>0.37 (2026-12-29): BEH-BR-186: `StopOptions`, `ReplaceOptions.rollback` and `NextConfig`; BEH-BR-188: what the source has is decoded at step 4 too, and a clear by `replace` asks no port (CCR-BR-110, CCR-BR-114); BEH-BR-190: the cause of an `intent-ended` record of an undone operation (CCR-BR-109)<br>0.36 (2026-12-29): Source: `Operations.ts` (CCR-BR-094)<br>0.35 (2026-12-29): Source: `Configuration.ts` (CCR-BR-093)<br>0.34 (2026-12-29): BEH-BR-188: the port has one method, `forChange` (CCR-BR-088)<br>0.33 (2026-12-29): BEH-BR-186: no `realm` in the options (CCR-BR-086)<br>0.32 (2026-12-29): BEH-BR-186: the type of `acknowledgeAuditDegraded` asks for a `reason` (CCR-BR-084)<br>0.31 (2026-12-29): BEH-BR-191: `CloseReport.audit` (CCR-BR-081)<br>0.30 (2026-12-29): `unmount` belongs to the handle of a child (CCR-BR-078)<br>0.29 (2026-12-29): BEH-BR-188: steps 4 and 4a cover `replace` with `config` (CCR-BR-076)<br>0.28 (2026-12-28): Source: `Oversight.ts` and `CodeContext.ts` (CCR-BR-070)<br>0.27 (2026-12-28): Source: the actions of a `reconcile` are attributed to its call (CCR-BR-069)<br>0.26 (2026-12-28): Source: child mounts and unmounts are recorded (CCR-BR-063)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-22) |
 
 ---
 
@@ -596,11 +596,11 @@ receive an error.
 
 ```
 REQUIREMENT: The configuration that a `reconfigure` or a `replace` brings
-             (`NextConfig`, 11 — Configuration, BEH-BR-101) MUST be decoded
+             (11 — Configuration, BEH-BR-101) MUST be decoded
              at step 4: for `reconfigure` with the installed definition's
              schema, for `replace` with that of the new definition (07 —
              Replacement and Reactivation, BEH-BR-050; CCR-BR-076).
-             `NextConfig.source` MUST be read from the source and decoded
+             With `configFrom: "source"` it MUST be read from the source and decoded
              in the same way, except by a `replace` of a plugin that has no
              run which the call would cost it: then the source is read at
              the next start (CCR-BR-110). A registration not yet loaded is
@@ -664,7 +664,7 @@ REQUIREMENT: Step 4a MUST run only when a `ConfigFingerprinter` is wired
 
 ```
 REQUIREMENT: Core MUST NOT call the `ConfigFingerprinter` for a
-             `reconfigure` or a `replace` with `NextConfig.source` (a
+             `reconfigure` or a `replace` with `configFrom: "source"` (a
              clear), for the way back of a failed `replace`, for the revert of an
              override when an intent ends (`intent-ended`), for a call that
              resumes a parked operation, at activation, for values read

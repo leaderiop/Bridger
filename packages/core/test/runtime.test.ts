@@ -1,7 +1,7 @@
 // What a running plugin does beside answering calls, and how it fails (references/core behaviour 10).
 import { expect } from "@effect/vitest"
 import { Cause, Context, Deferred, Effect, Exit, Fiber, Layer, Schedule, Scope } from "effect"
-import { Bridger, CurrentTransition, NextConfig, Plugin, type PluginId } from "../src/index.js"
+import { Bridger, CurrentTransition, Plugin, type PluginId } from "../src/index.js"
 import { containing, heldIds, A, B, brief, C, chain, closable, entry, failureOf, holding, installed, logged, recorder, service, settle, states, pass, the, withHealth } from "./support.js"
 import { it, plants } from "./watched.js"
 
@@ -172,8 +172,8 @@ it.effect("BEH-BR-091: a signal during the build fails the activation, and nothi
     yield* Effect.addFinalizer(() => Effect.sync(() => { closed.push("a") }))
     yield* background("loop", Effect.fail("no route"), { onFailure: "fail-plugin" })
     yield* Deferred.await(gate)
-  })))
-  yield* host.install(service("b", B, [A]))
+  })), { onFailure: "report" })
+  yield* host.install(service("b", B, [A]), { onFailure: "report" })
   const seen = yield* recorder(host)
   expect(states(yield* host.snapshot)).toEqual({ a: "starting", b: "waiting" })
   yield* Deferred.succeed(gate, undefined)
@@ -186,7 +186,7 @@ it.effect("BEH-BR-091: a signal during the build fails the activation, and nothi
 
 it.effect("BEH-BR-049, 091: a replacement that breaks during its build is rolled back like one that does not build", () => Effect.gen(function* () {
   const { host } = yield* installed([service("a", A, [])])
-  expect(yield* Effect.flip(host.plugin("a").replace(working(({ reportFailure }) => reportFailure(Cause.fail("no"))), { config: NextConfig.source, rollback: service("a", A, []) }))).toMatchObject({ _tag: "ReplaceRolledBack", failure: { phase: "activation", message: "no" }, rollback: { state: "restored" } })
+  expect(yield* Effect.flip(host.plugin("a").replace(working(({ reportFailure }) => reportFailure(Cause.fail("no"))), { configFrom: "source", rollback: service("a", A, []) }))).toMatchObject({ _tag: "ReplaceRolledBack", failure: { phase: "activation", message: "no" }, rollback: { state: "restored" } })
 }))
 
 it.effect("BEH-BR-039, 091: a build that is discarded anyway takes its signal with it", () => Effect.gen(function* () {
@@ -195,7 +195,7 @@ it.effect("BEH-BR-039, 091: a build that is discarded anyway takes its signal wi
   yield* host.install(Plugin.fromLayer({ id: "c", requires: [B], provides: [] }, () => Layer.effectDiscard(Effect.gen(function* () {
     yield* (yield* Plugin.Runtime).reportFailure(Cause.fail("early"))
     yield* Deferred.await(gate)
-  }))))
+  }))), { onFailure: "report" })
   yield* settle
   const removing = yield* Effect.forkChild(host.plugin("b").remove())
   yield* settle
@@ -264,7 +264,7 @@ it.effect("BEH-BR-089, 090: when the build fails, work ends before what that bui
       yield* background("loop", Effect.andThen(note("loop opened"), Effect.andThen(Effect.addFinalizer(() => Effect.andThen(Effect.sleep("1 second"), note("loop closed"))), Effect.never)))
       yield* before
       return yield* Effect.fail("late")
-    })))
+    })), { onFailure: "report" })
     yield* settle
     yield* settle
     yield* pass("1 second")

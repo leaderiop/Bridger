@@ -1,7 +1,7 @@
 // A call that waits for its service while that is on its way (references/core behaviour 09, BEH-BR-081).
 import { describe, expect } from "@effect/vitest"
 import { Deferred, Effect, Fiber, Layer, type Exit } from "effect"
-import { Annotation, NextConfig, Plugin, type Bridger } from "../src/index.js"
+import { Annotation, Plugin, type Bridger } from "../src/index.js"
 import { A, B, errorOf, fork, installed, pass, service, settle } from "./support.js"
 import { it } from "./watched.js"
 
@@ -13,7 +13,7 @@ const ask = (host: Bridger.Host, waitFor: "5 seconds" | "500 millis" = "5 second
 describe("BEH-BR-081: waitFor", () => {
   it.effect("a call sees nothing of a replacement but its time", () => Effect.gen(function* () {
     const { host } = yield* installed([])
-    yield* host.install(slow("old"))
+    yield* host.install(slow("old"), { onFailure: "report" })
     const first = yield* fork(ask(host))
     yield* pass("1 second")
     expect(yield* joined(first)).toBe("old")
@@ -53,7 +53,7 @@ describe("BEH-BR-081: waitFor", () => {
   it.effect("fails at once when nobody brings it by itself, or the caller is in its way", () => Effect.gen(function* () {
     const broken = Plugin.fromLayer({ id: "a", requires: [], provides: [A] }, () => Layer.effect(A, Effect.fail("no"))), { host } = yield* installed([broken])
     expect(yield* errorOf(ask(host))).toMatchObject({ provider: { state: "failed" } })
-    yield* host.plugin("a").replace(service("a", A, [B]), { config: NextConfig.source, onFailure: "report" })
+    yield* host.plugin("a").replace(service("a", A, [B]), { configFrom: "source", onFailure: "report" })
     yield* host.awaitIdle()
     expect(yield* errorOf(ask(host))).toMatchObject({ provider: { state: "waiting" } })
     yield* host.install(service("b", B, []))

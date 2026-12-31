@@ -1,7 +1,7 @@
 // BEH-BR-241, 244, 246: what the compiler says of a plugin that is installed by its manifest.
 import { Effect } from "effect"
 import { expect, test } from "tstyche"
-import { NextConfig, type Bridger, type Manifest, Plugin } from "../../src/index.js"
+import { type Bridger, type Manifest, Plugin } from "../../src/index.js"
 
 declare const host: Bridger.Host
 declare const runtime: Plugin.RuntimeShape
@@ -22,7 +22,7 @@ test("load gives a definition", () => {
 
 test("the host installs and replaces it, and a plugin does not mount it", () => {
   expect(host.install).type.toBeCallableWith(lazy, { config: { any: "thing" } })
-  expect(host.plugin("a").replace).type.toBeCallableWith(lazy, { config: NextConfig.source, rollback: lazy })
+  expect(host.plugin("a").replace).type.toBeCallableWith(lazy, { configFrom: "source", rollback: lazy })
   expect(runtime.install).type.not.toBeCallableWith(lazy)
 })
 

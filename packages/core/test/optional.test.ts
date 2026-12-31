@@ -1,7 +1,7 @@
 // Using a service when it is there, without requiring it (references/core behaviour 15).
 import { expect } from "@effect/vitest"
 import { Context, Deferred, Effect, Exit, Fiber, Layer, Logger, Option, References, Schema, Scope } from "effect"
-import { NextConfig, Actor, Bridger, CurrentActor, CurrentTransition, Event, Plugin, PluginInspection, ServiceUnavailable } from "../src/index.js"
+import { Actor, Bridger, CurrentActor, CurrentTransition, Event, Plugin, PluginInspection, ServiceUnavailable } from "../src/index.js"
 import { heldIds, A, B, brief, C, D, entry, failureOf, holding, id, installed, logged, recorder, service, settle, states, pass, containing, matching, including, based, loaded, listed } from "./support.js"
 import { it, plants } from "./watched.js"
 
@@ -80,7 +80,7 @@ it.effect("BEH-BR-036, 130: a build that looks for an optional service in its co
   for (const [place, build] of Object.entries(places)) for (const there of [false, true]) {
     if (there) yield* host.install(service("a", A, []))
     yield* host.awaitIdle()
-    yield* host.install(loaded({ id: "ui", optional: [A], build }))
+    yield* host.install(loaded({ id: "ui", optional: [A], build }), { onFailure: "report" })
     yield* host.awaitIdle()
     expect(yield* entry(host, "ui"), place).toMatchObject({ state: "failed", failure: { ...failure, message: "plugin ui looks for test/A in its context, where an optional service never is: use `yield* Plugin.Optional(key)`" } })
     yield* host.plugin("ui").remove()
@@ -119,7 +119,7 @@ it.effect("BEH-BR-132: whenAvailable takes only what the definition lists as opt
   const { host } = yield* running([service("a", A, [])])
   let ran = false
   class Other extends Context.Service<Other, string>()("test/Other") {}
-  yield* host.plugin("ui").replace(feature(({ whenAvailable }) => listed(Other, whenAvailable({ other: Other }, () => Effect.sync(() => { ran = true })))), { config: NextConfig.source, onFailure: "report" })
+  yield* host.plugin("ui").replace(feature(({ whenAvailable }) => listed(Other, whenAvailable({ other: Other }, () => Effect.sync(() => { ran = true })))), { configFrom: "source", onFailure: "report" })
   yield* host.awaitIdle()
   expect(yield* entry(host, "ui")).toMatchObject({ state: "failed", failure: { code: "BuildFailed", message: "plugin ui: whenAvailable was given test/Other, which optional does not list" } })
   expect(ran).toBe(false)
@@ -209,7 +209,7 @@ it.effect("BEH-BR-133: a provider may be exchanged under a run, which then uses 
   const log: Array<string> = []
   const { host } = yield* installed([service("a", A, [], log), feature(({ whenAvailable }) => whenAvailable({ a: A }, (x) => lit(log)(x.a)))])
   yield* settle
-  yield* host.plugin("a").replace({ ...service("a2", A, [], log), id: "a" }, { config: NextConfig.source })
+  yield* host.plugin("a").replace({ ...service("a2", A, [], log), id: "a" }, { configFrom: "source" })
   yield* host.awaitIdle()
   yield* settle
   expect(log.filter((line) => /lit|dim/.test(line))).toEqual(["lit a", "dim a", "lit a2"])
@@ -229,7 +229,7 @@ it.effect("BEH-BR-134: a run that fails is the plugin's failure, unless it says 
     expect(yield* entry(host, "ui")).toMatchObject({ state: "failed", failure: { phase: "runtime", message: "whenAvailable whenAvailable#1: no 1" } })
 
     runs = 0
-    yield* host.plugin("ui").replace(failing("ignore"), { config: NextConfig.source })
+    yield* host.plugin("ui").replace(failing("ignore"), { configFrom: "source" })
     yield* settle
     yield* pass("1 hour")
     expect([runs, states(yield* host.snapshot)]).toEqual([1, { a: "active", ui: "active" }])
@@ -241,7 +241,7 @@ it.effect("BEH-BR-134: a run that fails is the plugin's failure, unless it says 
     expect(runs).toBe(2)
 
     runs = 0
-    yield* host.plugin("ui").replace(failing("restart"), { config: NextConfig.source })
+    yield* host.plugin("ui").replace(failing("restart"), { configFrom: "source" })
     yield* settle
     for (const [seconds, total] of [[1, 2], [2, 3], [4, 4], [8, 5]] as const) {
       yield* pass(`${seconds * 1000 - 1} millis`)
@@ -263,7 +263,7 @@ it.effect("INV-BR-015, BEH-BR-130, 131: an optional service under another key ob
   expect(yield* a.isThere).toBe(true)
   expect(yield* Effect.flip(a.use(() => Effect.die("ran")))).toMatchObject({ _tag: "KeyMismatch", serviceId: "test/A" })
   expect(states(yield* host.snapshot)).toEqual({ a: "active", ui: "active" })
-  yield* host.plugin("a").replace(service("a", A, []), { config: NextConfig.source })
+  yield* host.plugin("a").replace(service("a", A, []), { configFrom: "source" })
   yield* host.awaitIdle()
   expect(yield* a.use(Effect.succeed)).toEqual(Option.some("a"))
 }))
@@ -279,20 +279,20 @@ it.effect("INV-BR-015, BEH-BR-134: whenAvailable treats another key object as a 
     yield* host.awaitIdle()
     expect(yield* entry(host, "ui")).toMatchObject({ state: "failed", failure: { phase: "runtime", message: matching(/^whenAvailable whenAvailable#1: test\/A: .*key object/) } })
 
-    yield* host.plugin("ui").replace(lighting("restart"), { config: NextConfig.source })
+    yield* host.plugin("ui").replace(lighting("restart"), { configFrom: "source" })
     yield* settle
     expect(states(yield* host.snapshot)).toEqual({ a: "active", ui: "active" })
     yield* pass("31 seconds")
     yield* host.awaitIdle()
     expect(yield* entry(host, "ui")).toMatchObject({ state: "failed", failure: { message: containing("after 5 restarts: test/A") } })
 
-    yield* host.plugin("ui").replace(lighting("ignore"), { config: NextConfig.source })
+    yield* host.plugin("ui").replace(lighting("ignore"), { configFrom: "source" })
     yield* settle
     yield* pass("1 hour")
     expect(yield* host.plugin("ui").inspect).toMatchObject({ state: "active", whenAvailable: [{ running: false }] })
     expect(lines.filter((line) => /ui: whenAvailable whenAvailable#1 failed: test\/A/.test(line) && line.startsWith("Error"))).toHaveLength(1)
     // It lights up once the right one is there.
-    yield* host.plugin("a").replace(service("a", A, []), { config: NextConfig.source })
+    yield* host.plugin("a").replace(service("a", A, []), { configFrom: "source" })
     yield* settle
     expect(log).toEqual(["lit a"])
   }).pipe(Effect.provide(layer))
@@ -315,7 +315,7 @@ it.effect("BEH-BR-134: being ended by the host is no failure, but losing another
     expect([runs, states(yield* host.snapshot)]).toEqual([2, { a: "active", b: "active", ui: "active" }])
 
     inside = host
-    yield* host.plugin("ui").replace(feature(({ whenAvailable }) => whenAvailable({ a: A }, () => Effect.orDie(Effect.andThen(inside.lease({ B }), Effect.never)))), { config: NextConfig.source })
+    yield* host.plugin("ui").replace(feature(({ whenAvailable }) => whenAvailable({ a: A }, () => Effect.orDie(Effect.andThen(inside.lease({ B }), Effect.never)))), { configFrom: "source" })
     yield* settle
     const other = yield* Effect.forkChild(host.plugin("b").remove({ onDrainTimeout: "revoke" }))
     yield* pass("1 second")
@@ -355,7 +355,7 @@ it.effect("BEH-BR-132: a registration ends with the scope it was made in, and wi
   yield* Scope.close(scope, Exit.void)
   expect([log, (yield* host.plugin("ui").inspect).whenAvailable]).toEqual([["lit a", "dim a"], []])
   log.length = 0
-  yield* host.plugin("ui").replace(feature(({ whenAvailable }) => Effect.andThen(Effect.andThen(whenAvailable({ a: A }, (x) => lit(log)(x.a)), settle), Effect.die("broken"))), { config: NextConfig.source }).pipe(Effect.exit)
+  yield* host.plugin("ui").replace(feature(({ whenAvailable }) => Effect.andThen(Effect.andThen(whenAvailable({ a: A }, (x) => lit(log)(x.a)), settle), Effect.die("broken"))), { configFrom: "source" }).pipe(Effect.exit)
   yield* host.awaitIdle()
   expect(log).toEqual(["lit a", "dim a"])
   expect(yield* host.plugin("a").inspect).toMatchObject({ leases: 0 })

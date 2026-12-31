@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-BEH-34                                               |
-> | Revision       | 0.21                                                         |
+> | Revision       | 0.22                                                         |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.21 (2026-12-31): Examples: `fromLayer` with a function (CCR-BR-170)<br>0.20 (2026-12-29): Examples: `Plugin.fromLayer` (CCR-BR-124)<br>0.19 (2026-12-29): BEH-BR-347 and 353: `StopOptions`, `NextConfig` and `rollback`; a stop out of time is undone and exports nothing (CCR-BR-109, CCR-BR-110)<br>0.18 (2026-12-29): `ReplaceOptions` has no `realm` (CCR-BR-086)<br>0.17 (2026-12-29): `unmount` belongs to the handle of a child (CCR-BR-078)<br>0.16 (2026-12-29): signature of `reconfigure` (CCR-BR-076)<br>0.15 (2026-12-28): `CurrentTransition` holds a `PluginId` (CCR-BR-047)<br>0.14 (2026-12-27): `Lifecycle.ts` exists, without handoffs (CCR-BR-046)<br>0.14 (2026-11-22): `abort` of a parked stop causes no export and no handoff record; `replace` rollback is opt-in and carries no state (improvement report 01)<br>0.13 (2026-11-11): BEH-BR-349 a sub-scope close or `unmount` removal meeting the import steps waits for the build step as a cascade does, and a take-over waits only for the owning operation's stop step and its export, so no build or import runs and the held value is abandoned; REQ-BR-088 row (C10) (SPEC-AUDIT-09) (CCR-BR-041)<br>0.12 (2026-11-11): BEH-BR-351 the rule abandoning a handoff when the plugin is replaced again, and the rule keeping a held value across a superseding `restart` or `reconfigure`, both except a superseding call with `cold: true` (C6); BEH-BR-353 the `cold` mismatch fails `Conflict` with `reason` "cold-mismatch" and `inspect().pending.cold` shows the operation's `cold` (CL1); REQ-BR-088 and REQ-BR-103 rows (SPEC-AUDIT-08) (CCR-BR-040)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-34) |
+> | Change History | 0.22 (2026-12-31): `configFrom` in place of `NextConfig` (CCR-BR-171)<br>0.21 (2026-12-31): Examples: `fromLayer` with a function (CCR-BR-170)<br>0.20 (2026-12-29): Examples: `Plugin.fromLayer` (CCR-BR-124)<br>0.19 (2026-12-29): BEH-BR-347 and 353: `StopOptions`, `NextConfig` and `rollback`; a stop out of time is undone and exports nothing (CCR-BR-109, CCR-BR-110)<br>0.18 (2026-12-29): `ReplaceOptions` has no `realm` (CCR-BR-086)<br>0.17 (2026-12-29): `unmount` belongs to the handle of a child (CCR-BR-078)<br>0.16 (2026-12-29): signature of `reconfigure` (CCR-BR-076)<br>0.15 (2026-12-28): `CurrentTransition` holds a `PluginId` (CCR-BR-047)<br>0.14 (2026-12-27): `Lifecycle.ts` exists, without handoffs (CCR-BR-046)<br>0.14 (2026-11-22): `abort` of a parked stop causes no export and no handoff record; `replace` rollback is opt-in and carries no state (improvement report 01)<br>0.13 (2026-11-11): BEH-BR-349 a sub-scope close or `unmount` removal meeting the import steps waits for the build step as a cascade does, and a take-over waits only for the owning operation's stop step and its export, so no build or import runs and the held value is abandoned; REQ-BR-088 row (C10) (SPEC-AUDIT-09) (CCR-BR-041)<br>0.12 (2026-11-11): BEH-BR-351 the rule abandoning a handoff when the plugin is replaced again, and the rule keeping a held value across a superseding `restart` or `reconfigure`, both except a superseding call with `cold: true` (C6); BEH-BR-353 the `cold` mismatch fails `Conflict` with `reason` "cold-mismatch" and `inspect().pending.cold` shows the operation's `cold` (CL1); REQ-BR-088 and REQ-BR-103 rows (SPEC-AUDIT-08) (CCR-BR-040)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-34) |
 
 ---
 
@@ -613,7 +613,7 @@ interface ReconcileOptions extends StopOptions { /* scope, prune, ... */ readonl
 // restart(ref, options?: StopOptions & HandoffCallOptions)              (07, BEH-BR-058)
 // PluginHandle.restart(options?: StopOptions & HandoffCallOptions)      (07, BEH-BR-059)
 // every signature: 02 — Host Construction, BEH-BR-013
-// reconfigure(ref, next: NextConfig, options?: StopOptions & HandoffCallOptions)   (11, BEH-BR-101)
+// reconfigure(ref, options: ReconfigureOptions & HandoffCallOptions)   (11, BEH-BR-101)
 
 const sessions = Plugin.fromLayer({
   id: "pos/sessions",

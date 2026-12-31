@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-BEH-11                                               |
-> | Revision       | 0.35                                                         |
+> | Revision       | 0.36                                                         |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.35 (2026-12-31): `reconfigure` waits for the plugin (CCR-BR-170)<br>0.34 (2026-12-30): BEH-BR-100: to read a volatile field of `config` fails (CCR-BR-169)<br>0.33 (2026-12-30): BEH-BR-098: a source of a realm is made once (CCR-BR-168)<br>0.32 (2026-12-30): BEH-BR-097: a field that the plugin does not know is told (CCR-BR-162)<br>0.31 (2026-12-30): `Plugin.Config` gives `config`, as `make` is given it (CCR-BR-159)<br>0.30 (2026-12-30): BEH-BR-101: a plain value is a defect that says what to give (CCR-BR-157)<br>0.29 (2026-12-30): BEH-BR-103: `ConfigInvalid` has a `reason`; BEH-BR-097: the message names the plugin once (CCR-BR-156)<br>0.28 (2026-12-30): BEH-BR-097: what a missing configuration is told with (CCR-BR-153)<br>0.27 (2026-12-30): BEH-BR-099: any rollback brings the override back (CCR-BR-150)<br>0.26 (2026-12-30): BEH-BR-097: settings that may all be left out (CCR-BR-144)<br>0.25 (2026-12-29): BEH-BR-102: the rule holds for both functions that make a definition (CCR-BR-124)<br>0.24 (2026-12-29): BEH-BR-098: a function is told the realm, and a realm can have a source of its own (CCR-BR-117)<br>0.23 (2026-12-29): BEH-BR-097 and 100: `value` lacks the volatile fields, and a build names them; BEH-BR-099 and 101: `NextConfig` for `replace` and `reconfigure`, unknown fields of a value are refused; BEH-BR-101: `reconfigure` takes `StopOptions`, and its change is dropped when the stop is undone (CCR-BR-110)<br>0.22 (2026-12-29): Lazy registrations exist (CCR-BR-106)<br>0.21 (2026-12-29): Source: `Operations.ts` (CCR-BR-094)<br>0.20 (2026-12-29): Source: `Configuration.ts` (CCR-BR-093)<br>0.19 (2026-12-29): Source: `ConfigFingerprinter.ts` (CCR-BR-091)<br>0.18 (2026-12-29): `unmount` belongs to the handle of a child (CCR-BR-078)<br>0.17 (2026-12-29): BEH-BR-099 and BEH-BR-101: `reconfigure(ref, { config } | "source")`; `replace` can bring an override (CCR-BR-076)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-11) |
+> | Change History | 0.36 (2026-12-31): BEH-BR-099, 101: `config` is always the value, and `configFrom` says where it comes from without one (CCR-BR-171)<br>0.35 (2026-12-31): `reconfigure` waits for the plugin (CCR-BR-170)<br>0.34 (2026-12-30): BEH-BR-100: to read a volatile field of `config` fails (CCR-BR-169)<br>0.33 (2026-12-30): BEH-BR-098: a source of a realm is made once (CCR-BR-168)<br>0.32 (2026-12-30): BEH-BR-097: a field that the plugin does not know is told (CCR-BR-162)<br>0.31 (2026-12-30): `Plugin.Config` gives `config`, as `make` is given it (CCR-BR-159)<br>0.30 (2026-12-30): BEH-BR-101: a plain value is a defect that says what to give (CCR-BR-157)<br>0.29 (2026-12-30): BEH-BR-103: `ConfigInvalid` has a `reason`; BEH-BR-097: the message names the plugin once (CCR-BR-156)<br>0.28 (2026-12-30): BEH-BR-097: what a missing configuration is told with (CCR-BR-153)<br>0.27 (2026-12-30): BEH-BR-099: any rollback brings the override back (CCR-BR-150)<br>0.26 (2026-12-30): BEH-BR-097: settings that may all be left out (CCR-BR-144)<br>0.25 (2026-12-29): BEH-BR-102: the rule holds for both functions that make a definition (CCR-BR-124)<br>0.24 (2026-12-29): BEH-BR-098: a function is told the realm, and a realm can have a source of its own (CCR-BR-117)<br>0.23 (2026-12-29): BEH-BR-097 and 100: `value` lacks the volatile fields, and a build names them; BEH-BR-099 and 101: `NextConfig` for `replace` and `reconfigure`, unknown fields of a value are refused; BEH-BR-101: `reconfigure` takes `StopOptions`, and its change is dropped when the stop is undone (CCR-BR-110)<br>0.22 (2026-12-29): Lazy registrations exist (CCR-BR-106)<br>0.21 (2026-12-29): Source: `Operations.ts` (CCR-BR-094)<br>0.20 (2026-12-29): Source: `Configuration.ts` (CCR-BR-093)<br>0.19 (2026-12-29): Source: `ConfigFingerprinter.ts` (CCR-BR-091)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-11) |
 
 ---
 
@@ -209,8 +209,8 @@ REQUIREMENT: When the host holds an override for the plugin, the override
 ```
 REQUIREMENT: An override MUST be set by `InstallOptions.config` (initial
              override) and by a `replace` or `reconfigure` with
-             `NextConfig.value(raw)`; MUST be cleared by one with
-             `NextConfig.source`; MUST be dropped by `remove`; MUST be
+             a `config`; MUST be cleared by one with
+             `configFrom: "source"`; MUST be dropped by `remove`; MUST be
              brought back by a rollback (07, BEH-BR-049, 054); MUST be kept by `retry`, `restart`,
              `disable` and `enable`; and, when a parked operator intent under
              which it was changed is ended, MUST revert to the override in
@@ -298,11 +298,8 @@ REQUIREMENT: To read a volatile field of `config` all the same, as a getter of a
 > **Satisfies:** [URS-BR-007](../urs.md#urs-br-007-configure-plugins-safely-including-secrets-and-live-changes)
 
 ```ts
-type NextConfig<Raw = unknown> =
-  | { readonly from: "value"; readonly value: Raw }     // NextConfig.value(raw): one of its own, in the encoded form
-  | { readonly from: "source" }                         // NextConfig.source: what the ConfigSource has
-
-reconfigure(ref: PluginRef, next: NextConfig, options?: StopOptions & StartOptions & HandoffCallOptions):   // 02, BEH-BR-013; StartOptions: 08, BEH-BR-068; HandoffCallOptions: 34, BEH-BR-353
+// { config }: one of its own, in the encoded form; { configFrom: "source" }: what the ConfigSource has. Never both
+reconfigure(ref: PluginRef, options: ReconfigureOptions & HandoffCallOptions):   // 02, BEH-BR-013; StartOptions: 08, BEH-BR-068; HandoffCallOptions: 34, BEH-BR-353
   Effect.Effect<void,
     | NotActive | UnknownPlugin | ConfigInvalid | ConfigFingerprintUnavailable | Conflict | Superseded | DrainTimeout
     | WouldDeadlock | CleanupError | HostClosed
@@ -333,12 +330,12 @@ REQUIREMENT: With the source, `reconfigure` MUST clear any override and
 ```
 
 ```
-REQUIREMENT: `replace` MUST take the same `NextConfig` for the new
+REQUIREMENT: `replace` MUST take the same two options for the new
              definition and check it in the same way before anything stops:
              always for a value, and for the source while the plugin has a
              run that the call would cost it. Without such a run the source
              is read at the next start, by when what the source itself needs
-             may be there. The argument MAY be left out, and then means the
+             may be there. Both MAY be left out, and then means the
              source, only where the type of the definition says that it has
              no schema (07 — Replacement and Reactivation, BEH-BR-054).
 ```
@@ -417,9 +414,11 @@ change keeps the activation and hands off nothing.
 is named by the call. As an optional value, `reconfigure(ref, { context })`
 compiled: it took the options for the configuration, and an unset variable
 cleared the override. The specification says "with a value" for
-`NextConfig.value(raw)` and "with the source" for `NextConfig.source`.
-`NextConfig.value(undefined)` is a value, which a schema may accept, and never
-the same as the source.
+`config` and "with the source" for `configFrom: "source"`.
+`config: undefined` is a value, which a schema may accept, and never
+the same as the source. Until CCR-BR-171 the option took a wrapped value, a
+`NextConfig`, in two of the four places where a configuration is given; now `config` is
+the plain value in all of them.
 
 **Settled here.** SPEC.md's `reconfigure` signature omitted `DrainTimeout`
 and `WouldDeadlock`, although a non-volatile `reconfigure` drains leases like
@@ -458,9 +457,8 @@ value earlier: only an activation reads it, and none begins before the
 landing.
 
 ```
-REQUIREMENT: Where a `NextConfig` is asked for and another value is given, in code that
-             is not typed, the call MUST be a defect that says to give
-             `NextConfig.value(...)` or `NextConfig.source` (CCR-BR-157).
+REQUIREMENT: In code that is not typed, a `reconfigure` with neither `config` nor `configFrom`, a call with both,
+             and a `configFrom` of another word MUST each be a defect that says what to give (CCR-BR-157, CCR-BR-171).
 ```
 
 ## BEH-BR-102: A volatile-only change does not restart

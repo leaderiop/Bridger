@@ -22,7 +22,6 @@ await Effect.runPromise(Effect.scoped(Effect.gen(function* () {
   const host = yield* Bridger.make({ base: Bridger.base({ provides: [Pages], build: Layer.effect(Pages, Pages.make()) }) })
   const show = host.use(Pages, (pages) => Effect.flatMap(pages.view, ({ entries }) => Console.log(entries.map(({ value }) => value.title).join() || "no pages")))
   yield* host.install(settings)
-  yield* host.requireActive(["billing/settings"])
   yield* show
   yield* host.plugin("billing/settings").remove()
   yield* show

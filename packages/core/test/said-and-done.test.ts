@@ -1,7 +1,7 @@
 // What a call says it has done, it has: a handle of another host, a list that would only take away, a change after which the plugin does not run, a stop that nobody ends (references/core CCR-BR-170).
 import { expect } from "@effect/vitest"
 import { Cause, Context, Deferred, Effect, Exit, Fiber, Layer, Option, Schema } from "effect"
-import { NextConfig, NotActive, Plugin, RefusalList, RemovalHeldBack } from "../src/index.js"
+import { NotActive, Plugin, RefusalList, RemovalHeldBack } from "../src/index.js"
 import { A, B, broken, C, closable, D, entry, errorOf, fork, holding, id, including, installed, pass, service, settle, states } from "./support.js"
 import { it } from "./watched.js"
 
@@ -64,25 +64,25 @@ it.effect("BEH-BR-068: a call after which the plugin is to run fails when that d
   const a = yield* host.install(failsAt(2), { config: { port: 1 } })
   yield* a.requireActive()
   const down = { _tag: "NotActive", waited: "settled", plugins: [{ ...id("a"), state: "failed" }] }
-  expect(yield* errorOf(a.reconfigure(NextConfig.value({ port: 2 })))).toMatchObject(down)
+  expect(yield* errorOf(a.reconfigure({ config: { port: 2 } }))).toMatchObject(down)
   expect(yield* entry(host, "a")).toMatchObject({ state: "failed" })
-  for (const call of [a.retry(), a.restart(), host.plugin("a").replace(broken("a"), { config: NextConfig.source })]) expect(yield* Effect.flip<unknown, unknown, never>(call)).toMatchObject(down)
+  for (const call of [a.retry(), a.restart(), host.plugin("a").replace(broken("a"), { configFrom: "source" })]) expect(yield* Effect.flip<unknown, unknown, never>(call)).toMatchObject(down)
   yield* a.disable()
   expect(yield* errorOf(a.enable())).toMatchObject(down)
   yield* a.retry({ onFailure: "report" })
-  yield* host.plugin("a").replace(service("a", A, []), { config: NextConfig.source })
+  yield* host.plugin("a").replace(service("a", A, []), { configFrom: "source" })
   // It has waited: the plugin runs when the call ends.
   expect(yield* a.state).toBe("active")
-  expect(yield* errorOf(host.plugin("a").replace(service("a", A, [B]), { config: NextConfig.source }))).toMatchObject({ _tag: "NotActive", message: "plugin a waits for test/B, which nobody provides" })
+  expect(yield* errorOf(host.plugin("a").replace(service("a", A, [B]), { configFrom: "source" }))).toMatchObject({ _tag: "NotActive", message: "plugin a waits for test/B, which nobody provides" })
   // One that is off stays as it should be.
   yield* a.disable()
-  yield* a.reconfigure(NextConfig.source)
+  yield* a.reconfigure({ configFrom: "source" })
   expect(yield* a.state).toBe("disabled")
 }))
 it.effect("BEH-BR-068: a caller that the plugin waits for is told so instead of waiting for ever, and a close ends the wait", () => Effect.gen(function* () {
   const { close, host } = yield* installed([service("a", A, []), service("b", B, [])]), never = Plugin.fromLayer({ id: "a", requires: [B], provides: [A] }, () => Layer.effect(A, Effect.never))
   // What it needs comes back only once the caller lets it go.
-  const until = yield* Deferred.make<void>(), inside = yield* fork(host.use(B, () => Effect.andThen(Deferred.await(until), errorOf(host.plugin("a").replace(service("a", A, [B]), { config: NextConfig.source })))))
+  const until = yield* Deferred.make<void>(), inside = yield* fork(host.use(B, () => Effect.andThen(Deferred.await(until), errorOf(host.plugin("a").replace(service("a", A, [B]), { configFrom: "source" })))))
   yield* settle
   const restarts = yield* fork(host.plugin("b").restart({ drain: "forever" }))
   yield* settle
@@ -90,7 +90,7 @@ it.effect("BEH-BR-068: a caller that the plugin waits for is told so instead of 
   expect(yield* Fiber.join(inside)).toMatchObject(Exit.succeed({ _tag: "NotActive", waited: "deadlock" }))
   yield* Fiber.join(restarts)
   yield* host.awaitIdle()
-  const waits = yield* fork(errorOf(host.plugin("a").replace(never, { config: NextConfig.source })))
+  const waits = yield* fork(errorOf(host.plugin("a").replace(never, { configFrom: "source" })))
   yield* settle
   expect(waits.pollUnsafe()).toBeUndefined()
   const closing = yield* fork(close)
@@ -143,7 +143,7 @@ it.effect("BEH-BR-001, 008: `fromLayer` gives the layer its configuration, and w
   const { host } = yield* closable(), a = yield* host.install(layered, { config: { name: "one" } }), b = yield* host.install(made)
   yield* host.requireActive([a, b])
   expect([yield* host.useAll({ a: A, b: B }, (x) => Effect.succeed([x.a, x.b])), log]).toEqual([["one", "inner"], []])
-  yield* a.reconfigure(NextConfig.value({ name: "two" }))
+  yield* a.reconfigure({ config: { name: "two" } })
   expect([yield* host.use(A, Effect.succeed), log]).toEqual(["two", ["one closed"]])
   yield* b.remove()
   expect(log).toEqual(["one closed", "inner closed"])

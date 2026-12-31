@@ -1,7 +1,7 @@
 // A plugin that is installed by its manifest: what starts it, how its code comes, and when it goes back (references/core behaviour 27).
 import { describe, expect } from "@effect/vitest"
 import { Context, Deferred, Effect, Fiber, Layer, Option, References, Schema, Stream, type Scope } from "effect"
-import { NextConfig, IdGenerator, Annotation, Bridger, Broker, Contract, ContributionRegistry, Event, Extensible, HostLink, Plugin, type EventBus, type Host, type HostEvent, type Manifest } from "../src/index.js"
+import { IdGenerator, Annotation, Bridger, Broker, Contract, ContributionRegistry, Event, Extensible, HostLink, Plugin, type EventBus, type Host, type HostEvent, type Manifest } from "../src/index.js"
 import { closable, logged, problemOf, heldIds, A, B, C, D, audit, brief, by, entry, errorOf, fingerprints, fork, gate, holding, id, installed, next, pass, recorder, service, settle, states, the, untyped } from "./support.js"
 import { it } from "./watched.js"
 
@@ -246,12 +246,12 @@ describe("BEH-BR-247: operations on one that is dormant", () => {
     expect(yield* at).toBe("disabled")
     yield* host.plugin("a").enable()
     expect(yield* at).toBe("dormant")
-    yield* host.plugin(lazily(service("a", B, [])).plugin).replace(lazily(service("a", B, [])).plugin, { config: NextConfig.source })
+    yield* host.plugin(lazily(service("a", B, [])).plugin).replace(lazily(service("a", B, [])).plugin, { configFrom: "source" })
     expect([yield* at, the(yield* entry(host, "a")).provides]).toEqual(["dormant", ["test/B"]])
-    yield* host.plugin("a").replace(service("a", A, []), { config: NextConfig.source })
+    yield* host.plugin("a").replace(service("a", A, []), { configFrom: "source" })
     yield* host.awaitIdle()
     expect(yield* at).toBe("active")
-    yield* host.plugin(a.plugin).replace(a.plugin, { config: NextConfig.source })
+    yield* host.plugin(a.plugin).replace(a.plugin, { configFrom: "source" })
     yield* host.awaitIdle()
     expect(yield* entry(host, "a")).toMatchObject({ state: "dormant", lazy: { loaded: false } })
     yield* host.plugin("a").remove()
@@ -259,7 +259,7 @@ describe("BEH-BR-247: operations on one that is dormant", () => {
   }))
   it.effect("one that runs says that it will be dormant when it is replaced by one", () => Effect.gen(function* () {
     const slow = yield* Deferred.make<void>(), { host } = yield* installed([service("a", A, [], [], Deferred.await(slow))])
-    const replacing = yield* fork(host.plugin(lazily(service("a", A, [])).plugin).replace(lazily(service("a", A, [])).plugin, { config: NextConfig.source }))
+    const replacing = yield* fork(host.plugin(lazily(service("a", A, [])).plugin).replace(lazily(service("a", A, [])).plugin, { configFrom: "source" }))
     expect(yield* entry(host, "a")).toMatchObject({ state: "stopping", reason: "replace", next: "dormant" })
     yield* Deferred.succeed(slow, undefined)
     yield* Fiber.join(replacing)
@@ -269,14 +269,14 @@ describe("BEH-BR-247: operations on one that is dormant", () => {
     const { records, wired } = audit(), { selected, stamped } = fingerprints(), seen: Array<unknown> = [], a = lazily(sized(seen), { manifest: { config: { schema: {} } } })
     const { host } = yield* installed([]).pipe(wired, stamped)
     yield* host.install(a.plugin)
-    yield* host.plugin("a").reconfigure(NextConfig.value({ size: "many", more: 1 }))
+    yield* host.plugin("a").reconfigure({ config: { size: "many", more: 1 } })
     expect([selected.at(-1)?.form, selected.at(-1)?.paths, records.at(-1)?.configChange?.paths]).toEqual(["raw", ["size", "more"], ["size", "more"]])
     yield* host.wake(forA)
     yield* host.awaitIdle()
     expect(yield* entry(host, "a")).toMatchObject({ state: "failed", failure: { phase: "activation", code: "ConfigInvalid" }, lazy: { loaded: true } })
     // Now that the schema is known, what does not fit is refused at once.
-    expect(yield* errorOf(host.plugin("a").reconfigure(NextConfig.value({ size: "many" })))).toMatchObject({ _tag: "ConfigInvalid" })
-    yield* host.plugin("a").reconfigure(NextConfig.value({ size: "3" }))
+    expect(yield* errorOf(host.plugin("a").reconfigure({ config: { size: "many" } }))).toMatchObject({ _tag: "ConfigInvalid" })
+    yield* host.plugin("a").reconfigure({ config: { size: "3" } })
     yield* host.awaitIdle()
     expect([seen, a.loads]).toEqual([[{ size: 3 }], 1])
   }))
@@ -293,7 +293,7 @@ describe("BEH-BR-248: reconcile, gate and records", () => {
   it.effect("the gate sees the manifests, and no record has them", () => Effect.gen(function* () {
     const { asked, guarded } = gate(), { records, wired } = audit(), { host } = yield* installed([]).pipe(guarded, wired), a = lazily(service("a", A, [])).plugin, b = lazily(service("a", A, []), { manifest: { description: "new" } }).plugin
     yield* host.install(a)
-    yield* host.plugin(b).replace(b, { config: NextConfig.source })
+    yield* host.plugin(b).replace(b, { configFrom: "source" })
     yield* host.plugin("a").disable()
     expect(asked.map((x) => [x.operation, x.definition?.manifest === (x.operation === "install" ? a : b).manifest, x.previousManifest])).toEqual([["install", true, undefined], ["replace", true, a.manifest], ["disable", true, undefined]])
     expect(asked[0]).not.toHaveProperty("previousManifest")
@@ -510,11 +510,11 @@ describe("BEH-BR-251: the event that wakes a plugin", () => {
   it.effect("is dropped when what waits for a provider is removed or replaced", () => Effect.gen(function* () {
     for (const end of ["remove", "disable", "replace"] as const) {
       const heard: Array<unknown> = [], ear: Plugin.Any = { ...listening(heard), requires: [Bridger.Events, A] }, { events, emit, host } = yield* hearing({ load: () => Effect.succeed(ear) })
-      yield* host.plugin(lazily(ear, { manifest: { activation: [PING] } }).plugin).replace(lazily(ear, { manifest: { activation: [PING] } }).plugin, { config: NextConfig.source })
+      yield* host.plugin(lazily(ear, { manifest: { activation: [PING] } }).plugin).replace(lazily(ear, { manifest: { activation: [PING] } }).plugin, { configFrom: "source" })
       yield* emit(1)
       yield* settle
       expect(yield* entry(host, "ear")).toMatchObject({ state: "waiting" })
-      yield* end === "remove" ? host.plugin("ear").remove() : end === "disable" ? host.plugin("ear").disable() : host.plugin(lazily(ear, { manifest: { activation: [PING] } }).plugin).replace(lazily(ear, { manifest: { activation: [PING] } }).plugin, { config: NextConfig.source })
+      yield* end === "remove" ? host.plugin("ear").remove() : end === "disable" ? host.plugin("ear").disable() : host.plugin(lazily(ear, { manifest: { activation: [PING] } }).plugin).replace(lazily(ear, { manifest: { activation: [PING] } }).plugin, { configFrom: "source" })
       expect((yield* told(events)).filter((x) => x.startsWith("dropped"))).toEqual(["dropped ear test/ping ended"])
       if (end === "replace") expect(yield* entry(host, "ear")).toMatchObject({ state: "dormant" })
     }
@@ -608,7 +608,7 @@ describe("BEH-BR-252: an idle return", () => {
     expect(yield* host.link.declaredContributions("menu")).toMatchObject([{ status: "idling" }])
     expect(yield* errorOf(host.install(service("x", A, [])))).toMatchObject({ _tag: "DuplicateProvider" })
     expect(yield* host.wake(forA, { context: { correlationId: "w" } })).toEqual({ triggered: [] })
-    yield* host.install(service("b", B, [A]))
+    yield* host.install(service("b", B, [A]), { onFailure: "report" })
     yield* Deferred.succeed(slow, undefined)
     yield* host.awaitIdle()
     yield* settle
@@ -619,7 +619,7 @@ describe("BEH-BR-252: an idle return", () => {
   it.effect("that ends as something requires the plugin is followed by a start which names that as its cause", () => Effect.gen(function* () {
     const slow = yield* Deferred.make<void>(), { host, records } = yield* idle([], {}, Deferred.await(slow))
     yield* pass("10 seconds")
-    yield* host.install(service("b", B, [A]))
+    yield* host.install(service("b", B, [A]), { onFailure: "report" })
     yield* Deferred.succeed(slow, undefined)
     yield* host.awaitIdle()
     yield* settle

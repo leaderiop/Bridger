@@ -25,39 +25,39 @@ Which call do you need?
 `host.plugin(id)` looks nothing up: it stands for whatever has the id when you use it. The handle that `install` gives
 has the same calls, and stands for that installation alone, never for a later plugin of the same id.
 
-**`install` does not wait for the plugin to start.** It fails when the plugin cannot be
-installed, as when its id is taken. Whether it starts is told by `requireActive`, of
-the host or of the handle that `install` gives. `requireActive` also waits for the plugins that stopped with it and come back after it.
+**`install` waits until the plugin runs, and the order of several does not matter.** It fails when the plugin cannot be
+installed, as when its id is taken, and with `NotActive` when it does not start. One that needs a service that nobody provides yet
+waits for it, and `install` ends: **that it has succeeded does not say that the plugin runs.** Once all calls of `install` have ended, every
+plugin that can run does. Whether one does is told by `requireActive`, of the host or of the handle that `install` gives. For plugins that belong together, `reconcile` checks that all of them run.
 `host.plugin(mailer)`, with the definition in place of the id, lets the compiler check the configuration of a `reconfigure`; of an id it knows nothing.
 
 ### What each call waits for
 
 | Call | Ends when |
 | ---- | --------- |
-| `install` | the plugin is registered; its build goes on. What it needs may be installed later |
+| `install`, `enable` | the plugin runs, or waits for a service that nobody provides yet |
 | `reconcile` | the listed plugins run |
-| `replace`, `restart`, `reconfigure`, `enable`, `retry` | the plugin runs, and those that need it have started again, or cannot |
+| `replace`, `restart`, `reconfigure`, `retry` | the plugin runs, and those that need it have started again, or cannot |
 | `remove`, `disable` | the plugin has stopped, and those that need it |
 
-Each of these but `install` stops a plugin that ran, and what that had in memory is gone.
+Each of these but `install`, `enable` and `retry` stops a plugin that ran, and what that had in memory is gone.
 
 **When the plugin does not run afterwards, the call fails**: a list with `ListNotApplied`, the others with `NotActive`, which
 names the plugin and says why. The change stays made. With `onFailure: "report"` the call ends as soon as the change is made
-and says nothing of the builds: for code that the plugin itself waits for, or that looks later. After an `install`, wait with `requireActive`:
+and says nothing of the builds: for code that the plugin itself waits for, or that looks later.
 
 ```ts product
 // waiting.ts
-import { Bridger, NextConfig } from "@bridger/core"
+import { Bridger } from "@bridger/core"
 import { Console, Effect, References } from "effect"
 import { Mailer, mailer } from "./plugins.js"
 
 await Effect.runPromise(Effect.scoped(Effect.gen(function* () {
   const host = yield* Bridger.make()
-  const { reconfigure, requireActive } = yield* host.install(mailer, { config: { host: "old.example", retries: 1 } })
-  yield* requireActive()
+  const { reconfigure } = yield* host.install(mailer, { config: { host: "old.example", retries: 1 } })
 
   // `host` is not volatile, so this stops the plugin and starts it again
-  yield* reconfigure(NextConfig.value({ host: "new.example", retries: 1 }))
+  yield* reconfigure({ config: { host: "new.example", retries: 1 } })
   yield* Console.log(yield* host.use(Mailer, ({ send }) => send("ada")))
 })).pipe(Effect.provideService(References.MinimumLogLevel, "Warn")))
 ```
@@ -66,7 +66,7 @@ await Effect.runPromise(Effect.scoped(Effect.gen(function* () {
 to ada by new.example, 1 tries
 ```
 
-Without the `requireActive()`, or with `onFailure: "report"`, what follows may come before the service does, and `use` fails with `ServiceUnavailable`.
+With `onFailure: "report"`, what follows may come before the service does, and `use` fails with `ServiceUnavailable`.
 
 **A request that must not see a replacement waits for the service itself:**
 `host.use(Mailer, ({ send }) => send("ada"), { waitFor: "5 seconds" })`. It waits while the plugin is on its way, for so long at
@@ -134,7 +134,7 @@ export const notifier = Plugin.define({ id: "example/notifier", optional: [Maile
 
 ```ts product
 // main.ts
-import { Bridger, CurrentCorrelation, NextConfig, type Actor } from "@bridger/core"
+import { Bridger, CurrentCorrelation, type Actor } from "@bridger/core"
 import { Console, Effect, References } from "effect"
 import { audit, database, logger, Mailer, mailer, notifier, OrderPlaced, Reader, store, Writer } from "./plugins.js"
 
@@ -159,7 +159,7 @@ const program = Effect.scoped(Effect.gen(function* () {
   yield* Console.log(yield* host.use(Reader, ({ read }) => read("a-1")))
   yield* host.use(Bridger.Events, (events) => events.parallel(OrderPlaced, { id: "a-1" }))
 
-  yield* host.plugin(mailer).reconfigure(NextConfig.value({ host: "smtp.example", retries: 5 }), { context })
+  yield* host.plugin(mailer).reconfigure({ config: { host: "smtp.example", retries: 5 }, context })
   yield* Console.log(yield* host.use(Mailer, ({ send }) => send("bob")))
 
   yield* host.plugin("example/logger").remove({ context })
@@ -192,10 +192,10 @@ database closed
 
 `install` takes the configuration itself, and refuses one that does not fit.
 Without one the plugin gets what the configuration source has, or its defaults
-if it can do without any setting. `reconfigure`, and `config` of `replace`, take a `NextConfig`,
-because there the plugin may already have a configuration of its own, and must
-not lose it unnoticed: `NextConfig.value({ … })` gives it a new one, and
-`NextConfig.source` goes back to the source. For `replace`, `NextConfig.current` keeps
+if it can do without any setting. `reconfigure` and `replace` take `config` too, with all of the new
+configuration. There the plugin may already have one of its own, and must
+not lose it unnoticed, so without `config` the call has to say where it comes from:
+`configFrom: "source"` goes back to the source. For `replace`, `configFrom: "current"` keeps
 what the plugin has; when that does not fit the new version the call fails before
 anything stops. `configFrom` of `inspect` says whether a plugin has one of its own.
 
@@ -217,7 +217,6 @@ import { mailer, Mailer } from "./plugins.js"
 const send = (config: ConfigSource) => Effect.scoped(Effect.gen(function* () {
   const host = yield* Bridger.make({ config })
   yield* host.install(mailer)
-  yield* host.requireActive([mailer])
   yield* Console.log(yield* host.use(Mailer, ({ send }) => send("ada")))
 }))
 
@@ -278,7 +277,7 @@ the call fails with `NotActive`, the plugin is `failed` and the old version stay
 
 ```ts product
 // replacing.ts
-import { Bridger, NextConfig, Plugin } from "@bridger/core"
+import { Bridger, Plugin } from "@bridger/core"
 import { Console, Effect, References, Schema } from "effect"
 import { Database, Mailer } from "./plugins.js"
 
@@ -302,20 +301,19 @@ await Effect.runPromise(Effect.scoped(Effect.gen(function* () {
   const host = yield* Bridger.make()
   const state = Effect.map(host.plugin("example/mailer").inspect, (mailer) => `the mailer is ${mailer.state}`)
   yield* host.install(old, { config: { host: "smtp.example" } })
-  yield* host.requireActive(["example/mailer"])
 
   // The new version keeps the configuration. Waits for it, and puts the old one back when it fails
-  yield* host.plugin("example/mailer").replace(broken, { config: NextConfig.current, rollback: old }).pipe(
+  yield* host.plugin("example/mailer").replace(broken, { configFrom: "current", rollback: old }).pipe(
     Effect.catchTag("ReplaceRolledBack", ({ message, rollback }) => Console.log(`${rollback.state}: ${message}`)))
   yield* Console.log(yield* host.use(Mailer, ({ send }) => send("ada")))
 
   // Without rollback the call fails too, and the plugin stays as it is
-  yield* host.plugin("example/mailer").replace(broken, { config: NextConfig.current }).pipe(
+  yield* host.plugin("example/mailer").replace(broken, { configFrom: "current" }).pipe(
     Effect.catchTag("NotActive", ({ message }) => Console.log(message)))
   yield* Console.log(yield* state)
 
   // A version that needs what nobody provides does not start either
-  yield* host.plugin("example/mailer").replace(old, { config: NextConfig.current })
+  yield* host.plugin("example/mailer").replace(old, { configFrom: "current" })
   yield* host.plugin("example/mailer").replace(unmet, { rollback: old }).pipe(
     Effect.catchTag("ReplaceRolledBack", ({ message }) => Console.log(message)))
   yield* Console.log(yield* state)
@@ -487,7 +485,7 @@ application makes one, and each tenant sees its own entries with the shared ones
 ```ts product
 // menu.ts
 import { Bridger, ContributionRegistry, Plugin } from "@bridger/core"
-import { Effect, Layer, References, Schema } from "effect"
+import { Effect, References, Schema } from "effect"
 
 const Menu = ContributionRegistry.point("example/menu@1", { version: "1.0.0", entry: Schema.String })
 
@@ -498,7 +496,7 @@ const titles = (menu: ContributionRegistry.RegistryReader<string>) =>
 
 const program = Effect.scoped(Effect.gen(function* () {
   const menu = yield* Menu.make()
-  const host = yield* Bridger.make({ base: Bridger.base({ provides: [Menu], build: Layer.succeed(Menu, menu) }) })
+  const host = yield* Bridger.make({ base: Bridger.baseOf([Menu, menu]) })
   const acme = yield* host.realms.open("acme", { isolate: [] })
   const globex = yield* host.realms.open("globex", { isolate: [] })
   yield* menu.add("home", "Home")
@@ -553,7 +551,6 @@ const program = Effect.scoped(Effect.gen(function* () {
   const host = yield* Bridger.make({ interceptions: [labelled] })
   yield* host.install(logger)
   yield* host.install(hello)
-  yield* host.awaitIdle()
 }))
 await Effect.runPromise(program.pipe(Effect.provideService(References.MinimumLogLevel, "Warn")))
 ```
@@ -681,4 +678,4 @@ anything, or make a system compliant. Those obligations stay with a companion
 and with you; the [compliance matrix](../../references/core/gxp/02-compliance-matrix.md)
 lists them clause by clause.
 
-Change log: 2026-12-31 — one place for each operation: `host.plugin(id)`, `host.realms`, `host.audit`; `reconcile` waits, and fails by default (CCR-BR-167). 2026-12-30 — what each call waits for, and an application that stays up (CCR-BR-157). 2026-12-30 — made from the second half of the plugin author guide.
+Change log: 2026-12-31 — `install` waits; `config` and `configFrom` for `NextConfig`; `Bridger.baseOf` (CCR-BR-171). 2026-12-31 — one place for each operation: `host.plugin(id)`, `host.realms`, `host.audit`; `reconcile` waits, and fails by default (CCR-BR-167). 2026-12-30 — what each call waits for, and an application that stays up (CCR-BR-157). 2026-12-30 — made from the second half of the plugin author guide.

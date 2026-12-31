@@ -50,7 +50,7 @@ it.effect("INV-BR-049, BEH-BR-233: a registry with a contract takes only what sa
 
 it.effect("BEH-BR-233: a plugin is named with its realm, and its build fails", () => Effect.gen(function* () {
   const registry = yield* ContributionRegistry.make({ contract: ordering, range: "^2.1" }), { host } = yield* closable()
-  yield* host.install(Plugin.fromLayer({ id: "old", requires: [], provides: [] }, () => Layer.effectDiscard(Effect.flip(registry.add("x", shop("x"), has("2.0.0"))).pipe(Effect.flatMap((error) => Effect.fail(JSON.stringify("provider" in error && error.provider)))))))
+  yield* host.install(Plugin.fromLayer({ id: "old", requires: [], provides: [] }, () => Layer.effectDiscard(Effect.flip(registry.add("x", shop("x"), has("2.0.0"))).pipe(Effect.flatMap((error) => Effect.fail(JSON.stringify("provider" in error && error.provider)))))), { onFailure: "report" })
   yield* host.awaitIdle()
   expect(yield* entry(host, "old")).toMatchObject({ state: "failed", failure: { message: JSON.stringify(id("old")) } })
 }))
@@ -208,7 +208,7 @@ it.effect("BEH-BR-235: whoever declares a way to write may not propose, nor may 
   const adding = (name: string) => Layer.effectDiscard(registry.add(name, says(name), yes))
   const proposer = (name: string, requires: Plugin.Keys, optional: Plugin.Keys = []): Plugin.Any => ({ ...Plugin.fromLayer({ id: name, requires: [], provides: [] }, () => adding(name)), requires, optional })
   for (const [name, requires, optional, barred] of [["db", [Db], [], "test/Db"], ["maybe", [], [Db], "test/Db"], ["tx", [transactions], [], "test/Tx@1"], ["range", [transactions.range("^1")], [], "test/Tx@1"], ["bare", [Tx], [], "test/Tx@1"]] as const) {
-    yield* host.install(proposer(name, requires, optional))
+    yield* host.install(proposer(name, requires, optional), { onFailure: "report" })
     yield* host.awaitIdle()
     expect(yield* entry(host, name)).toMatchObject({ state: "failed", failure: { message: `plugin ${name} may not contribute reviews/${name}: whoever proposes must not declare ${barred}: put this in a plugin of its own, or have the contract say \`participants: "open"\`` } })
   }

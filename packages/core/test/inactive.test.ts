@@ -18,7 +18,7 @@ it.effect("BEH-BR-024: a wait that fails says what the plugin waits for in the e
   yield* host.install(service("b", B, [A]))
   yield* host.install(service("c", C, [A]))
   yield* late("waits for test/A, which nobody provides")
-  yield* host.install({ ...broken("a", "no disk"), provides: [A] })
+  yield* host.install({ ...broken("a", "no disk"), provides: [A] }, { onFailure: "report" })
   yield* host.awaitIdle()
   yield* late("waits for test/A, whose provider plugin a failed: no disk")
   yield* host.plugin("a").disable()
@@ -55,13 +55,13 @@ it.effect("BEH-BR-040: requireActive succeeds only when all of them run, and say
   const error = yield* Effect.flip(host.requireActive(["a", "bad", "c", "d", "nobody"]))
   expect(error).toMatchObject({ _tag: "NotActive", plugins: [{ ...id("bad"), state: "failed" }, { ...id("c"), state: "waiting" }, { ...id("d"), state: "disabled" }, { ...id("nobody"), state: "uninstalled" }] })
   expect(error.message).toBe("plugin bad failed: no disk; plugin c waits for test/B, which nobody provides; plugin d is disabled; plugin nobody is not installed")
-  yield* acme.install(broken("a", "no tenant"))
+  yield* acme.install(broken("a", "no tenant"), { onFailure: "report" })
   expect((yield* Effect.flip(acme.requireActive(["a"]))).message).toBe("plugin a of realm acme failed: no tenant")
 }))
 
 it.effect("BEH-BR-040: it waits for what is on its way, for members too, and with a timeout says what was still missing", () => Effect.gen(function* () {
   const host = yield* Bridger.make(), slow = Plugin.fromLayer({ id: "slow", requires: [], provides: [] }, () => Layer.effectDiscard(Effect.sleep("5 seconds")))
-  yield* host.install(Plugin.group({ id: "g" }, [{ plugin: slow }, { plugin: broken("off"), disabled: true }]))
+  yield* host.install(Plugin.group({ id: "g" }, [{ plugin: slow }, { plugin: broken("off"), disabled: true }]), { onFailure: "report" })
   const limited = yield* Effect.forkChild(Effect.flip(host.requireActive(["g"], { timeout: "1 second" }))), open = yield* Effect.forkChild(host.requireActive(["g"]))
   yield* settle
   yield* TestClock.adjust("1 second")

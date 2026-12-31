@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-BEH-25                                               |
-> | Revision       | 0.25                                                         |
+> | Revision       | 0.26                                                         |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.25 (2026-12-31): the operations have their places (ADR-BR-059) (CCR-BR-167)<br>0.24 (2026-12-29): `requires` can name `OperationGate` (CCR-BR-130)<br>0.23 (2026-12-29): BEH-BR-218: an approval of a `replace` or `reconfigure` with the source holds for one configuration too; BEH-BR-219: `configFrom` (CCR-BR-114)<br>0.22 (2026-12-29): `manifest`, `onBehalfOf`, `allowChildren` and `mandatoryInterceptions` exist (CCR-BR-107)<br>0.21 (2026-12-29): BEH-BR-217, 218: an approval holds for one configuration (CCR-BR-089)<br>0.20 (2026-12-29): BEH-BR-217, 220: the record tells who refused, as the error does (CCR-BR-083)<br>0.19 (2026-12-29): BEH-BR-217, 220, 221: a gate refuses with `GateRefused`; `OperationRejected.refusal` tells who refused (CCR-BR-081)<br>0.18 (2026-12-29): BEH-BR-219: `configChange` on a `replace` with `config` (CCR-BR-076)<br>0.17 (2026-12-28): Source: `Oversight.ts` (CCR-BR-070)<br>0.16 (2026-12-28): Source: BEH-BR-222 the gate is asked about each action of a `reconcile` (CCR-BR-069)<br>0.15 (2026-12-28): BEH-BR-218 an approval given while nothing was installed (CCR-BR-064)<br>0.14 (2026-12-28): Source: `annotations` exists (CCR-BR-060)<br>0.13 (2026-12-28): Source: `configChange.fingerprints` exists (CCR-BR-059)<br>0.12 (2026-12-28): Source: the port, the request and the refusals exist; BEH-BR-218 an approval holds for the definition the request named; BEH-BR-219 `undo` marks the fallback of a `replace` too; BEH-BR-221 a host that closes while the gate decides (CCR-BR-058)<br>0.11 (2026-11-22): `OperationRequest.reversibility`, set by core for a `remove` or `replace` of a plugin holding an irreversible resource (32, BEH-BR-327) (improvement report 06, R4)<br>0.10 (2026-11-11): BEH-BR-219 `OperationRequest.cold`, present on a call that passes `cold: true` and on the actions a cold `reconcile` issues (core 34, BEH-BR-353) (C7) (SPEC-AUDIT-06) (CCR-BR-038)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-25) |
+> | Change History | 0.26 (2026-12-31): `configFrom` in place of `NextConfig` (CCR-BR-171)<br>0.25 (2026-12-31): the operations have their places (ADR-BR-059) (CCR-BR-167)<br>0.24 (2026-12-29): `requires` can name `OperationGate` (CCR-BR-130)<br>0.23 (2026-12-29): BEH-BR-218: an approval of a `replace` or `reconfigure` with the source holds for one configuration too; BEH-BR-219: `configFrom` (CCR-BR-114)<br>0.22 (2026-12-29): `manifest`, `onBehalfOf`, `allowChildren` and `mandatoryInterceptions` exist (CCR-BR-107)<br>0.21 (2026-12-29): BEH-BR-217, 218: an approval holds for one configuration (CCR-BR-089)<br>0.20 (2026-12-29): BEH-BR-217, 220: the record tells who refused, as the error does (CCR-BR-083)<br>0.19 (2026-12-29): BEH-BR-217, 220, 221: a gate refuses with `GateRefused`; `OperationRejected.refusal` tells who refused (CCR-BR-081)<br>0.18 (2026-12-29): BEH-BR-219: `configChange` on a `replace` with `config` (CCR-BR-076)<br>0.17 (2026-12-28): Source: `Oversight.ts` (CCR-BR-070)<br>0.16 (2026-12-28): Source: BEH-BR-222 the gate is asked about each action of a `reconcile` (CCR-BR-069)<br>0.15 (2026-12-28): BEH-BR-218 an approval given while nothing was installed (CCR-BR-064)<br>0.14 (2026-12-28): Source: `annotations` exists (CCR-BR-060)<br>0.13 (2026-12-28): Source: `configChange.fingerprints` exists (CCR-BR-059)<br>0.12 (2026-12-28): Source: the port, the request and the refusals exist; BEH-BR-218 an approval holds for the definition the request named; BEH-BR-219 `undo` marks the fallback of a `replace` too; BEH-BR-221 a host that closes while the gate decides (CCR-BR-058)<br>0.11 (2026-11-22): `OperationRequest.reversibility`, set by core for a `remove` or `replace` of a plugin holding an irreversible resource (32, BEH-BR-327) (improvement report 06, R4)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-25) |
 
 ---
 
@@ -165,7 +165,7 @@ REQUIREMENT: An approval holds for the definition the request named. When an
 ```
 REQUIREMENT: An approval holds for the configuration that the change was
              described against. When a `replace` or a `reconfigure`, one
-             with `NextConfig.source` among them (CCR-BR-114),
+             with `configFrom: "source"` among them (CCR-BR-114),
              reaches the plugin (step 7 of BEH-BR-188) and finds that another
              override has been stored since its step 4, or that the plugin's
              run now has another decoded value than the run it had then, it
@@ -304,7 +304,7 @@ REQUIREMENT: `allowChildren` and `mandatoryInterceptions` MUST be present
 REQUIREMENT: `configChange` MUST follow the rule of BEH-BR-197 and MUST equal
              the `configChange` of the call's records: for `reconfigure` and
              `replace` with a value, the paths of the fields the decoded
-             value changes; with `NextConfig.source`, the paths that dropping
+             value changes; with `configFrom: "source"`, the paths that dropping
              the override gives back, if there is one; for `install`,
              the top-level keys of the raw override, which is not decoded at
              the call (03 — Installation, BEH-BR-022) — never a value.

@@ -4,7 +4,7 @@ Use this when: a setting should change without a restart of the plugin, such as 
 
 ```ts product
 // mailer.ts
-import { Bridger, NextConfig, Plugin } from "@bridger/core"
+import { Bridger, Plugin } from "@bridger/core"
 import { Console, Context, Effect, References, Schema } from "effect"
 
 class Mailer extends Context.Service<Mailer, { readonly describe: Effect.Effect<string> }>()("example/Mailer") {}
@@ -22,9 +22,8 @@ const mailer = Plugin.define({
 await Effect.runPromise(Effect.scoped(Effect.gen(function* () {
   const host = yield* Bridger.make()
   const show = Effect.flatMap(host.use(Mailer, ({ describe }) => describe), Console.log)
-  const change = (config: { readonly host: string; readonly retries: number }) => host.plugin("example/mailer").reconfigure(NextConfig.value(config))
+  const change = (config: { readonly host: string; readonly retries: number }) => host.plugin("example/mailer").reconfigure({ config })
   yield* host.install(mailer, { config: { host: "a.example", retries: 2 } })
-  yield* host.requireActive(["example/mailer"])
   yield* show
   yield* change({ host: "a.example", retries: 5 })
   yield* show

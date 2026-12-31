@@ -56,7 +56,7 @@ it.effect("BEH-BR-011, 038: the base says which services it gives, and under whi
   class Cache extends Context.Service<Cache, string>()("test/Cache") {}
   const build = Layer.merge(Layer.succeed(Db, "x"), Layer.succeed(Cache, "y")), host = yield* Bridger.make({ base: Bridger.base({ provides: [Db], build }) })
   const needs = (id: string, ...requires: Plugin.Keys): Plugin.Any => Plugin.fromLayer({ id, requires, provides: [] }, () => Layer.effectDiscard(Effect.void))
-  for (const plugin of [needs("fits", Db), needs("other", Copy), needs("unlisted", Cache)]) yield* host.install(plugin)
+  for (const plugin of [needs("fits", Db), needs("other", Copy), needs("unlisted", Cache)]) yield* host.install(plugin, { onFailure: "report" })
   expect((yield* host.awaitIdle()).plugins).toMatchObject([{ state: "active" }, { state: "failed", failure: { code: "KeyMismatch" } }, { state: "waiting", missingServiceIds: ["test/Cache"] }])
   // As an untyped caller would hand it over.
   const given = (provides: ReadonlyArray<unknown>) => Effect.map(Effect.exit(Bridger.make({ base: untyped<Bridger.Base>({ provides, build: Layer.succeed(Db, "x") }) })), failureOf)

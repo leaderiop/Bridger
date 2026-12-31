@@ -259,7 +259,7 @@ it.effect("BEH-BR-119, 164: a plugin can take back one thing while it runs, and 
 it.effect("BEH-BR-163, 164: a build that fails takes back what it added", () => Effect.gen(function* () {
   const menu = yield* ContributionRegistry.make<string>({ name: "registry" }), { host } = yield* closable({ base: based(Menu, menu) })
   yield* menu.add("orders", "taken")
-  yield* host.install(contributor("sales", ["quotes", "orders"]))
+  yield* host.install(contributor("sales", ["quotes", "orders"]), { onFailure: "report" })
   expect(states(yield* host.awaitIdle())).toEqual({ sales: "failed" })
   expect(yield* ids(menu)).toEqual(["orders"])
 }))

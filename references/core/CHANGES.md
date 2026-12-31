@@ -23,6 +23,8 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/README.md`
 
+- 0.127 (2026-12-30): CCR-BR-139 registered (CCR-BR-139)
+- 0.126 (2026-12-30): CCR-BR-138 registered (CCR-BR-138)
 - 0.125 (2026-12-29): CCR-BR-137 registered (CCR-BR-137)
 - 0.124 (2026-12-29): CCR-BR-136 registered (CCR-BR-136)
 - 0.123 (2026-12-29): CCR-BR-135 registered (CCR-BR-135)
@@ -534,6 +536,9 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/behaviors/02-host-construction.md`
 
+- 0.41 (2026-12-29): BEH-BR-009, BEH-BR-011: `requires` (CCR-BR-130)
+- 0.40 (2026-12-29): `requireActive` (CCR-BR-128)
+- 0.39 (2026-12-29): BEH-BR-011: `interceptors` (CCR-BR-126)
 - 0.38 (2026-12-29): BEH-BR-011: `ConfigSource` is told the realm (CCR-BR-117)
 - 0.37 (2026-12-29): BEH-BR-011 and 012: `Bridger.base({ provides, build })` in place of a context or layer and of `baseContracts`; BEH-BR-013: `StopOptions`, `NextConfig`, `rollback`, `awaitSettled`, `abort` and `retryCleanup`, `KeyMismatch` on `use`, `useAll` and `lease`; `reconcile` and `awaitSettled` on a realm (CCR-BR-110, CCR-BR-112, CCR-BR-113)
 - 0.36 (2026-12-29): `resolutionTimeout`, `callLogTimeout` and `offerCallEntry` exist (CCR-BR-108)
@@ -675,6 +680,8 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/behaviors/08-operation-legality.md`
 
+- 0.24 (2026-12-28): Source; BEH-BR-073 `retryCleanup` on a parked system stop; BEH-BR-074 `abort` never waits, which finalizers `retryCleanup` can reach, and what waits for it (CCR-BR-051)
+- 0.23 (2026-12-28): Source; BEH-BR-072 a superseding call brings its own limits (CCR-BR-050)
 - 0.22 (2026-12-28): Source; BEH-BR-074 a stop whose scope has begun to close does not park (CCR-BR-049)
 - 0.21 (2026-12-28): Events name their plugin by `plugin` (CCR-BR-047)
 - 0.29 (2026-11-22): BEH-BR-074 nested scopes made with `Scope.fork` are retried; only a `Scope.make` scope is the undetectable case (improvement report 03, R8)
@@ -768,6 +775,8 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/behaviors/11-configuration.md`
 
+- 0.18 (2026-12-29): `unmount` belongs to the handle of a child (CCR-BR-078)
+- 0.17 (2026-12-29): BEH-BR-099 and BEH-BR-101: `reconfigure(ref, { config } | "source")`; `replace` can bring an override (CCR-BR-076)
 - 0.16 (2026-12-28): Source: the gate, the fingerprints and the audit trail apply to `reconfigure`; an override is a copy of what the call gave (CCR-BR-059)
 - 0.15 (2026-12-28): Source: `reconfigure` exists; BEH-BR-099, 101 an override takes effect with its operation, and is dropped with it (CCR-BR-052)
 - 0.14 (2026-12-28): "ConfigInvalid" is the code of an activation failure; `config-updated` names its plugin by `plugin` (CCR-BR-047)
@@ -855,6 +864,8 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/behaviors/14-children-and-groups.md`
 
+- 0.20 (2026-12-28): Source: a child inherits the interceptions (CCR-BR-068)
+- 0.19 (2026-12-28): Source: the realm of a child exists (CCR-BR-067)
 - 0.18 (2026-12-28): BEH-BR-124 a build that waits for an operation of the host gives its slot back (CCR-BR-064)
 - 0.17 (2026-12-28): Source exists; BEH-BR-121 mount options without a context, `pending` "activation-over", what a failed layer closes; BEH-BR-124 the place of a build that waits several times or for a removal; BEH-BR-126 the records of a take-over and of a child that does not run (CCR-BR-063)
 - 0.18 (2026-11-22): `CleanupError.causes` (improvement report 03, R2)
@@ -1041,6 +1052,7 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/behaviors/22-attributable-operations.md`
 
+- 0.25 (2026-12-28): Source: `annotations` exists; `background` work that a service starts for a caller sees no actor (CCR-BR-060)
 - 0.24 (2026-12-28): Source: step 4a exists; `select` may fail as `fingerprint` does; a failure that is not the port's own is a "defect"; "ambiguous paths" and "definition changed"; the port gets copies (CCR-BR-059)
 - 0.23 (2026-12-28): Source: step 5 of BEH-BR-188 exists; a host that closes during step 5; step 7 may find another definition than the approved one (CCR-BR-058)
 - 0.22 (2026-12-28): Source: with a sink, attribution is recorded; steps 3 and 6 of BEH-BR-188 and BEH-BR-190 exist (CCR-BR-057)
@@ -1070,6 +1082,8 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/behaviors/23-audit-sink-and-record.md`
 
+- 0.29 (2026-12-28): Source: `annotations` and `annotationsOmitted` exist (CCR-BR-060)
+- 0.28 (2026-12-28): Source: `configChange.fingerprints` exists (CCR-BR-059)
 - 0.27 (2026-12-28): Source: the phase "rejected" and `undoes` exist; `undoes` on the records of a fallback; BEH-BR-200 only the records of an action the host takes for a call keep its `causationId` (CCR-BR-058)
 - 0.26 (2026-12-28): Source: the sink, the record and the writer exist, for the operations that do; BEH-BR-200 a `completed` or `failed` record carries no `causationId`; BEH-BR-199 a build that failed and did not clean up is a `system-start`; BEH-BR-202 what a stub keeps; BEH-BR-203 the `failed` record is queued at once (CCR-BR-057)
 - 0.25 (2026-12-28): `controls` is a value (CCR-BR-048)
@@ -1118,6 +1132,7 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/behaviors/25-operation-gate.md`
 
+- 0.10 (2026-11-11): BEH-BR-219 `OperationRequest.cold`, present on a call that passes `cold: true` and on the actions a cold `reconcile` issues (core 34, BEH-BR-353) (C7) (SPEC-AUDIT-06) (CCR-BR-038)
 - 0.9 (2026-11-10): BEH-BR-222 a refused entry stops an atomic `reconcile` (C1); BEH-BR-217 unwired equivalence covers files 02–21 and 26–34 (audit round 2, Low); the GxP companion is cited as a Draft (C20) (CCR-BR-034)
 - 0.8 (2026-11-08): BEH-BR-223 lists every `SystemTransition`, `lazy-idle` and `unmount-requested` included (agent review R1-15) (CCR-BR-029)
 - 0.7 (2026-11-08): BEH-BR-219 `allowChildren` and `mandatoryInterceptions` on the request of plugin-addressed operations (G41), revocation paragraph points to the `RefusalList`; BEH-BR-218 and BEH-BR-220 the refusal list at step 4b, before the gate; BEH-BR-223 "start-refused" among system transitions, and the list consulted on system starts without gating them (CCR-BR-026); `OperationRequest.undo` (CCR-BR-025)
@@ -1353,6 +1368,9 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/behaviors/03-installation.md`
 
+- 0.17 (2026-12-29): BEH-BR-017, 019, 022: the realm is that of the `RealmHandle`, not an option (CCR-BR-086)
+- 0.16 (2026-12-29): BEH-BR-022: `ActivationFailed` carries the `failure` (CCR-BR-081)
+- 0.15 (2026-12-29): BEH-BR-022: `config` has the type of the plugin's schema (CCR-BR-076)
 - 0.14 (2026-12-28): Source: `install` takes `realm` (CCR-BR-067)
 - 0.13 (2026-12-28): Source names `Handle.ts` (CCR-BR-063)
 - 0.12 (2026-12-28): The handle has `restart` (CCR-BR-050)

@@ -1,7 +1,7 @@
 // What looked as if it were in force, and was not: a rule, a policy, a dependent, a list beside a lease, a job of a failing build, a field (references/core CCR-BR-169).
 import { expect } from "@effect/vitest"
 import { Deferred, Effect, Exit, Fiber, Layer, Option, Schema, Context } from "effect"
-import { Bridger, Contract, ContributionRegistry, NextConfig, Plugin, Proposals, RefusalList } from "../src/index.js"
+import { Bridger, Contract, ContributionRegistry, Plugin, Proposals, RefusalList } from "../src/index.js"
 import { A, B, C, closable, failureOf, fork, id, pass, service, settle, states } from "./support.js"
 import { it } from "./watched.js"
 
@@ -19,7 +19,7 @@ it.effect("BEH-BR-236: a rule that a manifest declares is missed also when anoth
   expect(yield* decide({ required: ["limit"], requiredFrom: ["a/lax"] })).toEqual({ _tag: "Allowed" })
   // One that is not even installed is only missed by who names its plugin: anybody can take the id.
   expect(yield* decide({ required: ["limit"], requiredFrom: ["b/strict"] })).toMatchObject({ _tag: "Refused", refusals: [{ _tag: "NoAnswer", reason: "absent" }] })
-  yield* host.install(veto("b/strict", 10))
+  yield* host.install(veto("b/strict", 10), { onFailure: "report" })
   expect(states(yield* host.awaitIdle())).toEqual({ "a/lax": "active", "b/strict": "failed" })
   expect(yield* decide()).toEqual({ _tag: "Refused", refusals: [{ _tag: "NoAnswer", by: "limit", plugin: id("b/strict"), reason: "absent" }] })
   const missed = host.use(Rules, (rules) => Proposals.collect(rules, "judge", 500, { timeout: "1 second", required: ["limit"], requiredFrom: ["b/strict"] }))
@@ -48,7 +48,7 @@ it.effect("BEH-BR-040: a dependent that a replacement has left without its servi
   yield* host.install(service("next", Context.Service<string, string>("test/Next"), [C]))
   yield* host.awaitIdle()
   yield* n.requireActive({ dependents: true })
-  yield* n.replace(provider(A), { config: NextConfig.source })
+  yield* n.replace(provider(A), { configFrom: "source" })
   expect(yield* Effect.flip(n.requireActive({ dependents: true }))).toMatchObject({ _tag: "NotActive", plugins: [{ id: "user", state: "waiting" }, { id: "next", state: "waiting" }] })
   yield* n.requireActive()
   // Another plugin takes over what it had: then it depends on that one.
@@ -126,7 +126,7 @@ it.effect("BEH-BR-090: what a method of the plugin began while it built ends bef
       yield* Effect.addFinalizer(() => Effect.sync(() => { log.push("released later") }))
       yield* settle
       return yield* how === "fails" ? Effect.die("boom") : Effect.never
-    })))
+    })), { onFailure: "report" })
     if (how === "is late") yield* pass("1 second")
     yield* host.awaitIdle()
     expect(log.slice(0, 2).sort()).toEqual(["inner", "outer"])

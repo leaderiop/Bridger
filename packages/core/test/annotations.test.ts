@@ -2,7 +2,7 @@
 import { expect } from "@effect/vitest"
 import { Cause, Clock, Deferred, Effect, Exit, Fiber, Layer, Option, Redacted, Schema, type Duration } from "effect"
 import { TestClock } from "effect/testing"
-import { NextConfig, GateRefused, Actor, Annotation, AnnotationEntry, Annotations, AuditWriteFailed, CallerContext, ConfigFingerprinter, CurrentActor, CurrentAnnotations, CurrentCorrelation, Plugin, type AnnotationKey, type Flow, type OperationOptions } from "../src/index.js"
+import { GateRefused, Actor, Annotation, AnnotationEntry, Annotations, AuditWriteFailed, CallerContext, ConfigFingerprinter, CurrentActor, CurrentAnnotations, CurrentCorrelation, Plugin, type AnnotationKey, type Flow, type OperationOptions } from "../src/index.js"
 import { A, B, audit, closable, failureOf, gate, holding, installed, logged, service, settle, stamp, ann, pass, next, the, field, including } from "./support.js"
 import { it } from "./watched.js"
 
@@ -183,7 +183,7 @@ it.effect("BEH-BR-187, 292: a plugin's service sees its caller's labels; whateve
   yield* Deferred.succeed(late, undefined)
   yield* TestClock.adjust("1 second")
   expect(yield* next(seen)).toEqual([`fork: none, ${none}`, `check: none, ${none}`])
-  yield* around(host.plugin("a").reconfigure(NextConfig.value({ n: 2 })))
+  yield* around(host.plugin("a").reconfigure({ config: { n: 2 } }))
   expect((yield* next(seen)).sort()).toEqual(["background", "build", "choose", "close", "fingerprint", "fork"].map((where) => `${where}: none, ${none}`))
   yield* around(host.use(A, () => Effect.andThen(probe("service"), work)))
   expect((yield* next(seen)).sort()).toEqual([`later: none, ${none}`, "service: bridger:taint, u-1"])
@@ -239,7 +239,7 @@ it.effect("BEH-BR-291: a deadline ends neither a drain, nor the wait for the tra
   const now = yield* Clock.currentTimeMillis, held = yield* Deferred.make<void>()
   yield* holding(host, A, held)
   const broken = Plugin.fromLayer({ id: "a", requires: [], provides: [A] }, () => Layer.effect(A, Effect.andThen(Effect.sleep("1 second"), Effect.fail("no luck"))))
-  const call = yield* Effect.forkChild(Effect.exit(host.plugin(broken).replace(broken, { config: NextConfig.source, rollback: service("a", A, []), ...labelled(labels) }).pipe(until(now + 1000))))
+  const call = yield* Effect.forkChild(Effect.exit(host.plugin(broken).replace(broken, { configFrom: "source", rollback: service("a", A, []), ...labelled(labels) }).pipe(until(now + 1000))))
   yield* pass("5 seconds")
   expect(call.pollUnsafe()).toBeUndefined()
   yield* Deferred.succeed(held, undefined)

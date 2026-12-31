@@ -1,7 +1,7 @@
 // What a call can name a plugin by, what it can wait for, and how its errors go together (references/core BEH-BR-013, 040, 157; ADR-BR-008).
 import { expect } from "@effect/vitest"
 import { Deferred, Effect, Exit, Fiber, Layer } from "effect"
-import { isDefinitionError, isRefusal, NextConfig, Plugin, ReasonRequired, UnknownPlugin } from "../src/index.js"
+import { isDefinitionError, isRefusal, Plugin, ReasonRequired, UnknownPlugin } from "../src/index.js"
 import { A, B, C, D, errorOf, fork, id, installed, pass, service, states } from "./support.js"
 import { it } from "./watched.js"
 
@@ -34,7 +34,7 @@ it.effect("BEH-BR-013: `plugin` with a name is whatever has it at each call, and
 
 it.effect("BEH-BR-013, 060: a plugin is not replaced by one with another id", () => Effect.gen(function* () {
   const { host } = yield* installed([service("a", A, [])])
-  expect(yield* errorOf(host.plugin("a").replace(service("b", B, []), { config: NextConfig.source }))).toMatchObject({ _tag: "InvalidDefinition", id: "b", reason: "it is to replace plugin a, and has another id" })
+  expect(yield* errorOf(host.plugin("a").replace(service("b", B, []), { configFrom: "source" }))).toMatchObject({ _tag: "InvalidDefinition", id: "b", reason: "it is to replace plugin a, and has another id" })
   expect(states(yield* host.snapshot)).toEqual({ a: "active" })
 }))
 
@@ -44,7 +44,7 @@ it.effect("BEH-BR-040: with `dependents` it is up only when all that needs it is
   const { host } = yield* installed([service("a", A, []), b, service("c", C, [B]), service("off", D, [A])]), open = yield* Deferred.make<void>()
   yield* host.plugin("off").disable()
   gate = Deferred.await(open)
-  const a = yield* host.plugin("a").replace(service("a", A, []), { config: NextConfig.current, onFailure: "report" })
+  const a = yield* host.plugin("a").replace(service("a", A, []), { configFrom: "current", onFailure: "report" })
   // Without it the others are waited for all the same, but for no longer than the call may take, and none of them fails it.
   const alone = yield* fork(a.requireActive({ timeout: "500 millis" }))
   yield* pass("499 millis")
@@ -65,7 +65,7 @@ it.effect("BEH-BR-040: with `dependents` it is up only when all that needs it is
 it.effect("ADR-BR-008: the errors of a call go together in groups that can be asked for", () => Effect.gen(function* () {
   const { host } = yield* installed([service("a", A, [])]), refused = new ReasonRequired({ operation: "remove" })
   const kindOf = (error: unknown) => isDefinitionError(error) ? `definition: ${error._tag}` : isRefusal(error) ? `refusal: ${error._tag}` : "other"
-  const calls: ReadonlyArray<Effect.Effect<unknown, unknown>> = [host.install(service("a", A, [])), host.plugin("a").replace(service("a", A, [A]), { config: NextConfig.source }), host.plugin("b").remove(), Effect.fail(refused), Effect.fail("text")]
+  const calls: ReadonlyArray<Effect.Effect<unknown, unknown>> = [host.install(service("a", A, [])), host.plugin("a").replace(service("a", A, [A]), { configFrom: "source" }), host.plugin("b").remove(), Effect.fail(refused), Effect.fail("text")]
   expect(yield* Effect.forEach(calls, (call) => Effect.map(Effect.flip(call), kindOf)))
     .toEqual(["definition: DuplicatePlugin", "definition: InvalidDefinition", "other", "refusal: ReasonRequired", "other"])
 }))

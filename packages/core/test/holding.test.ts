@@ -31,7 +31,7 @@ describe("BEH-BR-141: a rule of a plugin that is on its way back", () => {
 describe("BEH-BR-081: waitFor", () => {
   it.effect("fails with what is so in the end, and not with what was so at first", () => Effect.gen(function* () {
     const { host } = yield* installed([]), slow = Plugin.fromLayer({ id: "a", requires: [], provides: [A] }, () => Layer.effect(A, Effect.delay(Effect.fail("no route"), "1 second")))
-    yield* host.install(slow)
+    yield* host.install(slow, { onFailure: "report" })
     const call = yield* fork(errorOf(host.use(A, Effect.succeed, { waitFor: "5 seconds" })))
     yield* pass("1 second")
     expect(yield* joined(call)).toMatchObject({ provider: { state: "failed" }, message: containing("no route") })

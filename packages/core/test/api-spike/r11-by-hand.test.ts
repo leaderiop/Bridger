@@ -46,7 +46,7 @@ it.effect("a gate that wants a reason, and the trail of both answers", () => Eff
 it.effect("a build that fails once", () => Effect.gen(function* () {
   let isBroken = true
   const host = yield* Bridger.make({ base })
-  yield* host.install(Plugin.fromLayer({ ...invoices }, () => Layer.unwrap(Effect.suspend(() => isBroken ? Effect.fail(new Error("broken")) : Effect.succeed(invoices.build)))))
+  yield* host.install(Plugin.fromLayer({ ...invoices }, () => Layer.unwrap(Effect.suspend(() => isBroken ? Effect.fail(new Error("broken")) : Effect.succeed(invoices.build)))), { onFailure: "report" })
   yield* host.awaitIdle()
   expect((yield* host.snapshot).plugins).toMatchObject([{ id: "invoices", state: "failed", failure: { message: "broken" } }])
   isBroken = false

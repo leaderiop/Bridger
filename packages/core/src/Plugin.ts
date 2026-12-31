@@ -41,8 +41,8 @@ export interface HealthOptions {
   /** So many failures in a row stop the plugin, and it is `failed`. Until then it is "degraded". Default: 3. */
   readonly failureThreshold?: number
 }
-/** A mount is part of the parent's own start, so it names nobody. */
-export interface MountOptions<Raw = unknown> extends Omit<InstallOptions<Raw>, "context"> {
+/** A mount is part of the parent's own start: it names nobody, and does not wait for the child, which may need what the parent provides. */
+export interface MountOptions<Raw = unknown> extends Omit<InstallOptions<Raw>, "context" | "onFailure"> {
   /** The realm to install it into, which `Host.realms.open` has defined. Default: that of the parent. */
   readonly realm?: string
 }

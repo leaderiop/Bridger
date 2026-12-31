@@ -1,7 +1,7 @@
 import { describe, expect } from "@effect/vitest"
 import { Cause, Context, Deferred, Effect, Exit, Fiber, Layer, Logger, Option, References, Schema, Scope } from "effect"
 import { TestClock } from "effect/testing"
-import { Annotation, Bridger, CurrentActor, CurrentCorrelation, CurrentTransition, Event, type EventBus, HostEvent, NextConfig, type OrderOptions, Plugin } from "../src/index.js"
+import { Annotation, Bridger, CurrentActor, CurrentCorrelation, CurrentTransition, Event, type EventBus, HostEvent, type OrderOptions, Plugin } from "../src/index.js"
 import { heldIds, A, B, brief, closable, entry, failureOf, id, installed, logged, recorder, service, settle, states, the, loaded } from "./support.js"
 import { it, plants } from "./watched.js"
 
@@ -110,7 +110,7 @@ it.effect("BEH-BR-138: a plugin can be replaced by one that brings its own copy 
   }
   const { host } = yield* bus({}, [version(1)])
   yield* settle
-  yield* host.plugin("p").replace(version(2), { config: NextConfig.source })
+  yield* host.plugin("p").replace(version(2), { configFrom: "source" })
   yield* host.awaitIdle()
   yield* settle
   expect(heard).toEqual(["v1: 1", "v2: 2"])
@@ -183,7 +183,7 @@ it.effect("BEH-BR-140: among equals the application goes first, then plugins by 
     yield* host.awaitIdle({ everyRealm: true })
     expect(yield* events.parallel(Asked, 1), `after a restart of ${name}`).toEqual(order)
   }
-  yield* host.plugin("a").replace(plugin("a"), { config: NextConfig.source })
+  yield* host.plugin("a").replace(plugin("a"), { configFrom: "source" })
   yield* host.plugin("c").remove()
   yield* host.install(plugin("c"))
   yield* host.awaitIdle({ everyRealm: true })
@@ -198,7 +198,7 @@ it.effect("BEH-BR-140, 141: a plugin hears events from its build on; its stop wa
     yield* events.on(Told, (n) => n === 0 ? Effect.sync(() => { log.push("heard while building") }) : Effect.andThen(Deferred.await(gate), Effect.sync(() => { log.push(`heard ${n}`) })))
     yield* events.on(Asked, () => Effect.succeed("p"))
     yield* Deferred.await(built)
-  }), [A]))
+  }), [A]), { onFailure: "report" })
   yield* settle
   yield* events.emit(Told, 0)
   yield* Deferred.succeed(built, undefined)
@@ -264,7 +264,7 @@ it.effect("BEH-BR-140: a listener may end itself, and a build that fails does no
   expect(heard).toEqual([1])
   const build = yield* Deferred.make<void>()
   for (const [name, end] of [["fails", () => Effect.andThen(Deferred.await(build), Effect.fail("no"))], ["breaks", () => Effect.andThen(Deferred.await(build), Effect.flatMap(Plugin.Runtime, (runtime) => runtime.reportFailure(Cause.fail("no"))))]] as const)
-    yield* host.install(listening(name, (events) => Effect.andThen(events.on(Told, () => Effect.never), end())))
+    yield* host.install(listening(name, (events) => Effect.andThen(events.on(Told, () => Effect.never), end())), { onFailure: "report" })
   yield* settle
   yield* events.emit(Told, 1)
   yield* settle
@@ -283,7 +283,7 @@ it.effect("BEH-BR-140: a build that fails while its listener is already being in
     yield* events.on(Told, () => Effect.onInterrupt(Effect.never, () => Effect.andThen(Effect.sleep("1 second"), Effect.sync(() => { log.push("listener ended") }))))
     yield* Deferred.await(build)
     return yield* Effect.fail("no")
-  }), [A]))
+  }), [A]), { onFailure: "report" })
   yield* settle
   yield* events.emit(Told, 1)
   yield* settle
@@ -304,7 +304,7 @@ it.effect("BEH-BR-140, 123: a listener is not called any more once its build has
   yield* host.install(loaded({ id: "app", requires: [Bridger.Events], provides: [A], build: Layer.effectDiscard(Effect.gen(function* () {
     yield* (yield* Bridger.Events).on(Told, (n) => Effect.sync(() => { heard.push(n) }))
     yield* (yield* (yield* Plugin.Runtime).install(service("kid", B, [], [], Deferred.await(until)))).requireActive()
-  })) }))
+  })) }), { onFailure: "report" })
   yield* settle
   expect(states(yield* host.snapshot)).toEqual({ app: "starting", "app/kid": "stopping" })
   yield* events.emit(Told, 1)
@@ -322,7 +322,7 @@ it.effect("BEH-BR-140: a listener is not called any more once its plugin has rep
     yield* events.emit(Told, 1)
     yield* (yield* Plugin.Runtime).reportFailure(Cause.fail("no"))
     yield* Deferred.await(until)
-  })))
+  })), { onFailure: "report" })
   yield* settle
   yield* events.emit(Told, 2)
   yield* settle
@@ -369,7 +369,7 @@ it.effect("BEH-BR-139, 119: whatever part of a plugin registers a listener, it i
 
 it.effect("BEH-BR-140: a listener that the build itself ends is waited for", () => Effect.gen(function* () {
   const { events, host } = yield* bus(), gate = yield* Deferred.make<void>(), ends: Array<string> = []
-  yield* host.install(listening("p", (events) => Effect.scoped(Effect.andThen(events.on(Told, () => Effect.onExit(Effect.sleep("1 second"), (exit) => Effect.sync(() => { ends.push(exit._tag) }))), Deferred.await(gate)))))
+  yield* host.install(listening("p", (events) => Effect.scoped(Effect.andThen(events.on(Told, () => Effect.onExit(Effect.sleep("1 second"), (exit) => Effect.sync(() => { ends.push(exit._tag) }))), Deferred.await(gate)))), { onFailure: "report" })
   yield* settle
   yield* events.emit(Told, 1)
   yield* Deferred.succeed(gate, undefined)

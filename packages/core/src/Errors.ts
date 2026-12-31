@@ -326,7 +326,7 @@ export type RemoveError = Refusal | UnknownPlugin | CleanupError | DrainTimeout 
 /** Of `restart` and `disable`. */
 export type StopError = RemoveError | Conflict | Superseded
 /** Of `install`. That of a `RealmHandle` can fail with `UnknownRealm` besides. `RealmRetiring` also of a `Host`: the one that a plugin of a tenant has speaks for that realm. */
-export type InstallError = Refusal | DefinitionError | ConfigInvalid | ConfigFingerprintUnavailable | RealmRetiring | HostClosed
+export type InstallError = NotActive | Refusal | DefinitionError | ConfigInvalid | ConfigFingerprintUnavailable | RealmRetiring | HostClosed
 /** Of a plugin that mounts a child, itself or as a group. */
 export type ChildInstallError = DefinitionError | UnknownRealm | RealmRetiring | ConfigInvalid | Conflict | HostClosed | ChildNotAllowed
 /** Of any operation. Which of them one can fail with follows from its row in the tables of behaviour 08. */

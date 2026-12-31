@@ -36,7 +36,7 @@ it.effect("today: an older provider is taken, and the call dies", () => Effect.g
 it.effect("today: with two copies of the key the consumer fails, whatever the versions are", () => Effect.gen(function* () {
   const host = yield* Bridger.make()
   yield* host.install(Plugin.fromLayer({ id: "pay", requires: [], provides: [PayOld] }, () => Layer.succeed(PayOld, { charge })))
-  yield* host.install(Plugin.fromLayer({ id: "checkout", requires: [PayNew], provides: [] }, () => Layer.empty))
+  yield* host.install(Plugin.fromLayer({ id: "checkout", requires: [PayNew], provides: [] }, () => Layer.empty), { onFailure: "report" })
   yield* host.awaitIdle()
   expect((yield* host.snapshot).plugins.find((x) => x.id === "checkout")).toMatchObject({ state: "failed", failure: { code: "KeyMismatch" } })
 }))

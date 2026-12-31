@@ -1,7 +1,7 @@
 // An extension point has one identity and a version, which both sides are held to before anything stops (references/core BEH-BR-238, 239).
 import { expect } from "@effect/vitest"
 import { Context, Effect, Layer, Option, Schema, Stream } from "effect"
-import { Bridger, Broker, Contract, ContributionRegistry, Extensible, NextConfig, Plugin } from "../src/index.js"
+import { Bridger, Broker, Contract, ContributionRegistry, Extensible, Plugin } from "../src/index.js"
 import { closable, containing, errorOf, failureOf, installed, logged, states, untyped } from "./support.js"
 import { it } from "./watched.js"
 
@@ -33,10 +33,10 @@ it.effect("BEH-BR-238: an entry that does not fit is a defect, and a point that 
 
 it.effect("BEH-BR-239: who was built with any version of the major may add; an owner that takes fewer is refused before anything stops", () => Effect.gen(function* () {
   const at = (version: string, more: { readonly accepts?: string; readonly entry?: typeof Item } = {}) => ContributionRegistry.point("test/menu@1", { version, entry: Item, target: Schema.Struct({ title: Schema.String }), ...more })
-  const { host } = yield* installed([shell(at("1.2.0")), sales(at("1.1.0"))]), refused = (point: typeof Menu) => errorOf(host.plugin("shell").replace(shell(point, "1.1.0"), { config: NextConfig.source }))
+  const { host } = yield* installed([shell(at("1.2.0")), sales(at("1.1.0"))]), refused = (point: typeof Menu) => errorOf(host.plugin("shell").replace(shell(point, "1.1.0"), { configFrom: "source" }))
   expect(states(yield* host.awaitIdle())).toEqual({ shell: "active", sales: "active" })
   // An earlier and a later owner will do.
-  for (const [i, version] of ["1.0.0", "1.9.0"].entries()) yield* host.plugin("shell").replace(shell(at(version), `2.${i}.0`), { config: NextConfig.source })
+  for (const [i, version] of ["1.0.0", "1.9.0"].entries()) yield* host.plugin("shell").replace(shell(at(version), `2.${i}.0`), { configFrom: "source" })
   yield* host.requireActive(["shell", "sales"])
   const error = yield* refused(at("1.9.0", { accepts: "^1.2" }))
   expect(error).toMatchObject({ _tag: "IncompatibleContract", dependent: { id: "sales" }, provider: { id: "shell" }, required: "^1", provided: "1.9.0", accepts: "^1.2" })
@@ -66,7 +66,7 @@ it.effect("BEH-BR-239: so are those that implement a contract, and what none of 
     yield* host.requireActive(["pay", "bank"])
     expect(yield* host.use(Pay, (pay) => pay.pay(1))).toBe("paid 1")
     for (let i = 0; i < 2; i++) expect(failureOf(yield* Effect.exit(host.use(Pay, (pay) => pay.refund(1))))).toMatchObject({ _tag: "ContributionUnavailable" })
-    expect(yield* errorOf(host.plugin("pay").replace(paying("^2.1", "2.0.0"), { config: NextConfig.source }))).toMatchObject({ _tag: "IncompatibleContract", serviceId: "test/Pay/implementations@2", accepts: "^2.1" })
+    expect(yield* errorOf(host.plugin("pay").replace(paying("^2.1", "2.0.0"), { configFrom: "source" }))).toMatchObject({ _tag: "IncompatibleContract", serviceId: "test/Pay/implementations@2", accepts: "^2.1" })
     expect(states(yield* host.snapshot)).toEqual({ pay: "active", bank: "active" })
   }).pipe(Effect.provide(layer))
   expect(lines.filter((line) => line.includes("broker test/Pay@2: no implementation has refund: bank is of 2.0.0"))).toHaveLength(1)

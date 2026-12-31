@@ -74,7 +74,7 @@ describe("BEH-BR-264: what the policy is asked", () => {
 
   it.effect("in a build it fails the build, and an emit that is denied wakes nobody", () => Effect.gen(function* () {
     const { made: { host } } = yield* policed(({ kind, principal }) => principal || kind === "emit" ? { deny: "no" } : "allow", installed([]))
-    yield* host.install(Plugin.fromLayer({ id: "ear", requires: [Bridger.Events], provides: [] }, () => Layer.effectDiscard(Effect.flatMap(Bridger.Events, (events) => events.on(PING, () => Effect.void)))))
+    yield* host.install(Plugin.fromLayer({ id: "ear", requires: [Bridger.Events], provides: [] }, () => Layer.effectDiscard(Effect.flatMap(Bridger.Events, (events) => events.on(PING, () => Effect.void)))), { onFailure: "report" })
     const { manifest: said, meta } = manifest("late", { activation: [{ _tag: "OnEvent", eventId: "t/ping" }] })
     yield* host.install(Plugin.lazy({ manifest: the(said), ...(meta?.digest !== undefined && { digest: meta.digest }), load: Effect.never }))
     yield* host.awaitIdle()
