@@ -1,6 +1,6 @@
 // What somebody gets in place of a service that they use (references/core behaviours 17 and 28).
 import { Brand, type Context } from "effect"
-import type { NoOther, Runs } from "./internal/work.js"
+import type { ByMember, NoOther, Runs } from "./internal/work.js"
 import type { PluginId, PrincipalRef } from "./Snapshot.js"
 
 interface Made extends Brand.Brand<"@bridger/core/Interception"> {}
@@ -19,7 +19,7 @@ export interface Wrapper<S, For> {
   wrap(service: S, consumer: For): S
 }
 /** What the compiler checks where one is made: that `wrap` takes and gives the service of `key`, which a list of several could not. */
-interface Fitting<S, For, W extends S = S> { readonly id?: string; readonly key: Context.Key<unknown, S>; readonly wrap: (...args: Parameters<Wrapper<NoInfer<S>, For>["wrap"]>) => W & Runs<W, NoInfer<S>> & NoOther<W, NoInfer<S>> }
+interface Fitting<S, For, W extends S = S> { readonly id?: string; readonly key: Context.Key<unknown, S>; readonly wrap: (...args: Parameters<Wrapper<NoInfer<S>, For>["wrap"]>) => W & ByMember<NoInfer<S>> & Runs<W, NoInfer<S>> & NoOther<W, NoInfer<S>> }
 const fitted = <S, For>(given: Pick<Wrapper<S, For>, "id" | "key" | "wrap">): Wrapper<S, For> => ({ ...(given.id !== undefined && { id: given.id }), key: given.key, wrap: (service, consumer) => given.wrap(service, consumer) })
 
 /**

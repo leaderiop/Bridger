@@ -13,7 +13,7 @@ const Pages = ContributionRegistry.point("example/pages@1", {
   entry: Schema.Struct({ title: Schema.String, path: Schema.String })
 })
 
-const settings = Plugin.define({ id: "billing/settings", requires: [Pages] }, () => Effect.gen(function* () {
+const settings = Plugin.define({ id: "billing/settings", requires: [Pages] }, Effect.fnUntraced(function* () {
   const pages = yield* Pages
   yield* pages.add("billing/settings", { title: "Billing", path: "/settings/billing" }, { priority: 10 })
 }))

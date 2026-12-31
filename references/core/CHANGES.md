@@ -23,6 +23,8 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/README.md`
 
+- 0.129 (2026-12-30): CCR-BR-141 registered (CCR-BR-141)
+- 0.128 (2026-12-30): CCR-BR-140 registered (CCR-BR-140)
 - 0.127 (2026-12-30): CCR-BR-139 registered (CCR-BR-139)
 - 0.126 (2026-12-30): CCR-BR-138 registered (CCR-BR-138)
 - 0.125 (2026-12-29): CCR-BR-137 registered (CCR-BR-137)
@@ -521,6 +523,7 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/behaviors/01-plugin-definition.md`
 
+- 0.18 (2026-12-29): BEH-BR-003 (k): a key that the host itself gives to an activation cannot be listed (CCR-BR-082)
 - 0.17 (2026-12-29): BEH-BR-001 and 002: the build may ask for `Plugin.Optional` of what `optional` lists (CCR-BR-080)
 - 0.16 (2026-12-29): BEH-BR-001: a definition carries the encoded form of its configuration in its type (CCR-BR-076)
 - 0.15 (2026-12-28): BEH-BR-001 (h) a `failureThreshold` is a positive integer (CCR-BR-064)

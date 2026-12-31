@@ -54,7 +54,11 @@ export interface Contract<out Self, out Shape, out M extends Members = Members> 
    * For `requires` and `optional`: any version of that range will do. List in `sometimes` what its lowest version does not have, or a provider without that is refused: those
    * members are then optional, so that the compiler has you look whether they are there. Ask for the service with what this gives.
    */
-  readonly range: <const Sometimes extends ReadonlyArray<keyof Shape & string> = readonly []>(range: ContractRange, options?: { readonly sometimes: Sometimes }) => ContractRequirement<[Sometimes[number]] extends [never] ? Self : Partly<Self, Sometimes[number]>, WithSome<Shape, Sometimes[number]>>
+  readonly range: {
+    // Not generic: beside a generic call in `requires`, the parameters of a method that `Effect.fn` makes in `make` would be `any`. See `Unprompted` in Plugin.ts.
+    (range: ContractRange): ContractRequirement<Self, Shape>
+    <const Sometimes extends ReadonlyArray<keyof Shape & string>>(range: ContractRange, options: { readonly sometimes: Sometimes }): ContractRequirement<[Sometimes[number]] extends [never] ? Self : Partly<Self, Sometimes[number]>, WithSome<Shape, Sometimes[number]>>
+  }
 }
 declare const PartlyTypeId: unique symbol
 /** The identifier of a service `I` that may lack these members: another one than `I`, so that nobody gets it by the plain key, whose type has them all. */

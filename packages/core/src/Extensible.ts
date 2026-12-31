@@ -14,7 +14,7 @@ import { isPositiveFinite } from "./internal/duration.js"
 import { isEndless, nested } from "./internal/nested.js"
 import { ownTime } from "./internal/ownTime.js"
 import { extensionsOf } from "./internal/pointName.js"
-import type { Runs } from "./internal/work.js"
+import type { ByMember, Runs } from "./internal/work.js"
 
 /** What stands in front of a member. `next` comes first, as a caller can leave optional arguments out. */
 type Step<M> = M extends (...args: infer Args) => infer Made ? [Made] extends [Work | AnyStream] ? (next: M, ...args: Args) => Made : never
@@ -235,13 +235,13 @@ const opened = Effect.fnUntraced(function*<I, S>(key: Context.Key<I, S>, { requi
  * The service as its owner has it. A method of it that calls another as `extended().priceOf(item)` gets what the extensions make of that; called directly, it is the
  * owner's own: `(extended) => ({ priceOf, total: (items) => sum(items, extended().priceOf) })`.
  */
-export type Own<S> = (extended: () => S) => S
+export type Own<S> = (extended: () => S) => S & ByMember<S>
 /**
  * Lives as long as the scope, as the registry does. A method is called once to see what it returns, and does its work only when that runs, as any
  * that returns an `Effect` should. With a contract in place of the key, whoever extends the service says for which version, and that is checked.
  */
-export function make<Self, S, M extends Members>(contract: Contract<Self, S, M>, own: Own<NoInfer<S>>, options?: ExtensibleOptions): Effect.Effect<Extensible<S, ContractExtensions<S>>, never, Scope.Scope>
-export function make<I, S>(key: Context.Key<I, S>, own: Own<NoInfer<S>>, options?: ExtensibleOptions): Effect.Effect<Extensible<S>, never, Scope.Scope>
+// One signature for both: with one for each, the parameters of a method that `Effect.fn` makes would be `any`, as the compiler takes them from the first that it tries.
+export function make<I, S, K extends Context.Key<I, S>>(key: K & Context.Key<I, S>, own: Own<NoInfer<S>>, options?: ExtensibleOptions): Effect.Effect<Extensible<S, K extends Contract<I, S> ? ContractExtensions<S> : Extensions<S>>, never, Scope.Scope>
 export function make<I, S>(key: Context.Key<I, S>, own: Own<S>, options: ExtensibleOptions = {}): Effect.Effect<Extensible<S, Extensions<S> | ContractExtensions<S>>, never, Scope.Scope> {
   return Effect.map(opened(key, options), ({ extend, registry }) => {
     let extended: { readonly service: S } | undefined

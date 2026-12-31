@@ -40,7 +40,7 @@ export const reports = Plugin.define({
   id: "example/reports",
   provides: { reports: Reports },
   meta: { version: "1.0.0" }
-}, () => Effect.gen(function* () {
+}, Effect.fnUntraced(function* () {
   yield* Effect.acquireRelease(Console.log("reports: started"), () => Console.log("reports: stopped"))
   return {
     reports: { monthly: (month) => Effect.succeed(`report for ${month}`) }
@@ -58,7 +58,7 @@ export const receipts = Plugin.define({
   id: "example/receipts",
   requires: [Bridger.Events],
   meta: { version: "1.0.0" }
-}, () => Effect.gen(function* () {
+}, Effect.fnUntraced(function* () {
   const events = yield* Bridger.Events
   yield* events.on(OrderPlaced, ({ id }) => Console.log(`receipt for ${id}`))
 }))

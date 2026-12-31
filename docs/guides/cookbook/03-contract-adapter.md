@@ -27,7 +27,7 @@ const flatPricing = Plugin.define({
 const checkout = Plugin.define({
   id: "shop/checkout",
   requires: [PricingV1.range("^1.0")]
-}, () => Effect.gen(function* () {
+}, Effect.fnUntraced(function* () {
   const { quote } = yield* Pricing
   yield* Console.log(`A-1 costs ${yield* quote("A-1")}`)
 }))
