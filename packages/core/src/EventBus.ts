@@ -389,13 +389,13 @@ export const makeBus = ({ dispatched, drainTimeout, emitDepthCap, isRealm, link,
       owner?.running.listeners.delete(listener)
     }))
   }))
-  const drained = (listener: Listener) => Effect.gen(function* () {
+  const drained = Effect.fnUntraced(function* (listener: Listener) {
     if (Option.isSome(yield* Effect.timeoutOption(noLeases(listener), drainTimeout))) return true
     yield* Effect.logWarning(`Bridger: a listener of ${listener.key.id} is interrupted: it was removed, and still runs once the host's drain time has passed`)
     return false
   })
 
-  const begin = <Args extends EventArgs>(key: Declared & OfRealm<Args>, mode: EventMode, args: Args) => Effect.gen(function* () {
+  const begin = Effect.fnUntraced(function*<Args extends EventArgs>(key: Declared & OfRealm<Args>, mode: EventMode, args: Args) {
     const outer = (yield* CurrentDispatchChain).events, chain = [...outer, key.id]
     if (outer.length >= emitDepthCap) throw new Error(`events nest deeper than emitDepthCap, ${emitDepthCap}: ${chain.join(" -> ")}`)
     claim(key, `\`${mode}\``, [mode])

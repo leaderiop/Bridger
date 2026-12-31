@@ -197,7 +197,7 @@ export const makeBuilds = ({ activationScopes, buildTimeout, cleanup, concurrenc
   const rouse: Builds["rouse"] = (w, r, from) => Effect.map(contextAfter(from), (after) => {
     move(w, r, missing(registry, r.realm, r.def).length > 0 ? { state: "waiting", since: from } : queued(after), { trigger: "system" })
   })
-  const startReady: Builds["startReady"] = (w) => Effect.gen(function* () {
+  const startReady: Builds["startReady"] = Effect.fnUntraced(function* (w) {
     /** The last of its providers to become active in this change. */
     const causeOf = (r: Registration) => w.events.findLast((draft) => {
       const provider = draft.type === "state-changed" && draft.to === "active" ? find(registry, draft.plugin) : undefined
@@ -259,7 +259,7 @@ export const makeBuilds = ({ activationScopes, buildTimeout, cleanup, concurrenc
     return { message, failure: { phase: "activation", code: "RuntimeFailed", message }, end: (clear) => Effect.as(clear, []) }
   }
   /** Says that the build has failed, and has what it leaves cleared. */
-  const clearFailed = (r: Registration, { config, running }: Building, broken: BuildFailure, durationMs: number, mine: Origin) => Effect.gen(function* () {
+  const clearFailed = Effect.fnUntraced(function* (r: Registration, { config, running }: Building, broken: BuildFailure, durationMs: number, mine: Origin) {
     const { failure } = broken
     let unwanted: Unwanted | undefined, drive = alone(mine)
     yield* revisions.report((w) => {
@@ -275,7 +275,7 @@ export const makeBuilds = ({ activationScopes, buildTimeout, cleanup, concurrenc
     yield* places.refill
     yield* endUnborn(r, running, { kind: "failed", drive, broken, unwanted })
   })
-  const buildOnce = (r: Registration, building: Building): Effect.Effect<void> => Effect.gen(function* () {
+  const buildOnce = Effect.fnUntraced(function* (r: Registration, building: Building): Effect.fn.Return<void> {
     const { running } = building, mine = yield* origin, owner: Owner = { registration: r, running }
     const [took, result] = yield* Effect.timed(build(r, building, runtimeOf(owner, mine, { fail: signal(r, running), mayRunAgain: mayRunAgain(r, running) }), { config, injection, buildTimeout, cleanup, cutShort: Effect.raceFirst(Effect.as(untilClosing(registry), HOST_CLOSED), Effect.as(Deferred.await(building.unwanted), TAKEN_AWAY)), delivery: deliveryTo(owner), isOffered: (id) => isOffered(registry, r.realm, id), keep: (code) => revisions.commit((w) => Effect.sync(() => { load(w, r, code) })) }))
     const durationMs = wholeMillis(took)
@@ -294,7 +294,7 @@ export const makeBuilds = ({ activationScopes, buildTimeout, cleanup, concurrenc
 
   // ---- a plugin that breaks while it runs (behaviour 10)
   /** Stops a plugin for what has become of its own run, dependents first, unless another stop came before. `begun` puts that on record, as part of the change: as `root`, which all else follows from. */
-  const stopItself = ({ commit }: UnderLock, r: Registration, running: Activation, begun: (w: Writer, root: Origin) => readonly [Why, Course]): Effect.Effect<void> => Effect.gen(function* () {
+  const stopItself = Effect.fnUntraced(function* ({ commit }: UnderLock, r: Registration, running: Activation, begun: (w: Writer, root: Origin) => readonly [Why, Course]): Effect.fn.Return<void> {
     const { status } = r
     if (status.state !== "active" || status.running !== running) return
     const root: Origin = { correlationId: yield* correlation, recordId: yield* nextRecordId }

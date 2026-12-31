@@ -54,7 +54,7 @@ const membersIn = (grant: unknown, serviceId: string): Members | undefined => {
   return Array.isArray(members) && members.every((name) => typeof name === "string") ? [...members] : undefined
 }
 /** Asks once. `bag` is where a deadline comes from. */
-const ask = (policy: CapabilityPolicyShape, request: ResolutionRequest, bag: Annotations, timeout: Duration.Duration): Effect.Effect<Members, ResolutionRefused> => Effect.gen(function* () {
+const ask = Effect.fnUntraced(function* (policy: CapabilityPolicyShape, request: ResolutionRequest, bag: Annotations, timeout: Duration.Duration): Effect.fn.Return<Members, ResolutionRefused> {
   const { annotations, serviceId } = request, limit = yield* withinDeadline(bag, timeout)
   if (limit === "past") return yield* refusalOf(request, "policy-timeout")
   const answer = yield* detached(() => policy.resolve(request)).pipe(
@@ -108,7 +108,7 @@ export const makeCaptures = ({ log, nextId, policy, resolutionTimeout, tell }: {
     const { consumer, keysFor, wrap } = recipient
     const serviceIn = <S>(key: Context.Key<unknown, S>, from: Provider) => Context.getUnsafe(from.services, key)
     /** The members that the policy grants, which `service` has. */
-    const granted = (policy: CapabilityPolicyShape, capture: Capture, service: () => unknown) => Effect.gen(function* () {
+    const granted = Effect.fnUntraced(function* (policy: CapabilityPolicyShape, capture: Capture, service: () => unknown) {
       const started = yield* Clock.currentTimeMillis, bag = yield* CurrentAnnotations, { request } = capture
       return yield* Effect.gen(function* () {
         let members: Members, asking: Asking
@@ -119,7 +119,7 @@ export const makeCaptures = ({ log, nextId, policy, resolutionTimeout, tell }: {
         return yield* Effect.suspend(() => fitting(request, members, service()))
       }).pipe(Effect.tapError(refused(request, started)))
     })
-    const captured = <S>(key: Context.Key<unknown, S>, service: S, capture: Capture, members: Members, scope: Scope.Scope) => Effect.gen(function* () {
+    const captured = Effect.fnUntraced(function*<S>(key: Context.Key<unknown, S>, service: S, capture: Capture, members: Members, scope: Scope.Scope) {
       const { provider, route, serviceId } = capture.request, granted: Granted = { consumer, serviceId, provider, members }
       if (changes) {
         capture.at = { state: "held", granted, service }
@@ -128,7 +128,7 @@ export const makeCaptures = ({ log, nextId, policy, resolutionTimeout, tell }: {
       const recorded = log && (yield* log.selected({ consumer, serviceId, provider, route }))
       return members === "all" && !changes && !recorded ? service : guarded(service, key, granted, nextId, log && recorded && { writer: log, policy: recorded })
     })
-    const deliver = <S>(key: Context.Key<unknown, S>, from: Provider, route: Route, scope: Scope.Scope): Effect.Effect<S, ResolutionRefused> => Effect.gen(function* () {
+    const deliver = Effect.fnUntraced(function*<S>(key: Context.Key<unknown, S>, from: Provider, route: Route, scope: Scope.Scope): Effect.fn.Return<S, ResolutionRefused> {
       const capture: Capture = { request: yield* requestFor(recipient, key.key, from, route), at: { state: "asking", isOutdated: false } }
       let made: { readonly service: S } | undefined
       const service = () => (made ??= { service: wrap(key, serviceIn(key, from)) }).service

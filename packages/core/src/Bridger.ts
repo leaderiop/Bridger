@@ -203,7 +203,7 @@ const checkPorts = (requires: ReadonlyArray<Port>) => Effect.forEach(requires, (
   if (Option.isNone(yield* Effect.serviceOption(Context.Service<unknown>(port.key)))) return yield* Effect.die(new Error(`BridgerOptions.requires names ${port.key}, which nobody provides to the host`))
 }), { discard: true })
 
-const buildBase = <E>({ build, provides }: Base<E>): Effect.Effect<BaseServices, E, Scope.Scope> => Effect.gen(function* () {
+const buildBase = Effect.fnUntraced(function*<E>({ build, provides }: Base<E>): Effect.fn.Return<BaseServices, E, Scope.Scope> {
   const services = yield* Layer.build(build), keys = new Map(provides.map((key) => [key.key, key]))
   const absent = [...keys.keys()].filter((id) => !services.mapUnsafe.has(id)), unlisted = [...services.mapUnsafe.keys()].filter((id) => id !== Layer.CurrentMemoMap.key && !keys.has(id))
   if (absent.length > 0) return yield* Effect.die(new Error(`BridgerOptions.base did not build ${absent.join(", ")}`))

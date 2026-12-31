@@ -1,4 +1,4 @@
-import { Clock, Effect, Exit, PubSub, Semaphore, Stream, type Take } from "effect"
+import { DateTime, Effect, Exit, PubSub, Semaphore, Stream, type Take } from "effect"
 
 /** One at a time, in order: a `publish` that has to drop something for a slow subscriber takes more than one step. */
 const publisher = <A>(options: { readonly capacity: number; readonly replay?: number }) => Effect.map(Effect.all([PubSub.sliding<Take.Take<A>>(options), Semaphore.make(1)]), ([pubsub, lock]) => ({
@@ -40,5 +40,5 @@ export interface Notices<A> {
 }
 export const makeNotices = <A extends object>(): Effect.Effect<Notices<A>> => Effect.map(publisher<A & Numbered>({ capacity: 256 }), ({ end, publish, stream }) => {
   let seq = 0
-  return { end, stream, tell: (notice) => publish(Effect.map(Clock.currentTimeMillis, (now) => ({ ...notice, at: new Date(now).toISOString(), seq: ++seq }))) }
+  return { end, stream, tell: (notice) => publish(Effect.map(DateTime.now, (now) => ({ ...notice, at: DateTime.formatIso(now), seq: ++seq }))) }
 })

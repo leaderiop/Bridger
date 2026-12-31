@@ -69,7 +69,7 @@ export const makeRuntime = (registration: Registration, running: Activation, { f
   /** The same, but what a build began ends before that lets go of what it has acquired, as when it fails. */
   const besideCalls = <E>(work: Effect.Effect<void, E>) => Effect.flatMap(layerWork, (layer) => Effect.tap(besideUntilStop(work), (fiber) => Effect.sync(() => { joinsLayer(layer, fiber) })))
   /** The same, until this scope ends. */
-  const beside = <E>(work: Effect.Effect<void, E>, onCutShort: Effect.Effect<void> = Effect.void) => Effect.gen(function* () {
+  const beside = Effect.fnUntraced(function*<E>(work: Effect.Effect<void, E>, onCutShort: Effect.Effect<void> = Effect.void) {
     const fiber = yield* besideUntilStop(work)
     // Effect closes what a failing layer holds before the host closes the activation: the work must have ended by then too.
     yield* Effect.forkScoped(Effect.onInterrupt(Fiber.await(fiber), () => Effect.andThen(fiber.pollUnsafe() ? Effect.void : onCutShort, Fiber.interrupt(fiber))), { startImmediately: true })

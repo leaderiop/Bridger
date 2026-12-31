@@ -1,5 +1,5 @@
 // Seeing the members of a service, and standing in front of them, whatever kind of object it is (references/core BEH-BR-275, 276 and 282).
-import { Effect, Exit, Stream } from "effect"
+import { Effect, Exit, Predicate, Stream } from "effect"
 
 /** An effect of which nothing more is known. What it needs is for whoever runs it. */
 export type Work = Effect.Effect<unknown, unknown, unknown>
@@ -10,7 +10,6 @@ const isMethod = (value: unknown): value is Method => typeof value === "function
 const isWork = (value: unknown): value is Work => typeof value === "object" && Effect.isEffect(value)
 /** A method, and no key of `Context`, which is a function too. */
 const isCallable = (value: unknown): value is Method => isMethod(value) && !Effect.isEffect(value)
-const isObject = (value: unknown): value is object => typeof value === "object" && value !== null
 /** A member that cannot be read has no value yet. */
 export const read = (from: object, name: PropertyKey): unknown => { try { return Reflect.get(from, name) } catch { return undefined } }
 
@@ -20,9 +19,9 @@ const chainOf = (service: object): ReadonlyArray<object> => {
   return chain
 }
 /** What a service has, by name: its own and what its classes give it, private to nobody but a symbol. A service that is a function, or no object at all, has none. */
-export const membersOf = (service: unknown): ReadonlySet<string> => new Set(!isObject(service) ? [] : chainOf(service).flatMap((x) => Object.getOwnPropertyNames(x)).filter((name) => name !== "constructor"))
+export const membersOf = (service: unknown): ReadonlySet<string> => new Set(!Predicate.isObjectOrArray(service) ? [] : chainOf(service).flatMap((x) => Object.getOwnPropertyNames(x)).filter((name) => name !== "constructor"))
 /** Several members under one name, as in `{ orders: { list, get } }`: an object literal of which each part does something. One that also holds a value is that value's, and may be written to. */
-export const isGroup = (value: unknown): value is object => isObject(value) && Reflect.getPrototypeOf(value) === Object.prototype
+export const isGroup = (value: unknown): value is object => Predicate.isObjectOrArray(value) && Reflect.getPrototypeOf(value) === Object.prototype
   && Object.keys(value).length > 0 && Object.keys(value).every((name) => { const part = read(value, name); return isMethod(part) || isWork(part) || Stream.isStream(part) })
 const GIVES = Symbol("@bridger/core/gives")
 /** Marks a method that does nothing itself, and gives something of which the members with these names count as the service's own. */
@@ -35,9 +34,9 @@ const partsOf = (member: unknown): ReadonlyArray<string> => {
   return Array.isArray(names) ? names.filter((name) => typeof name === "string") : []
 }
 /** What a grant of the service can name: its members, and "orders.list" for a part of one. */
-export const grantableOf = (service: unknown): ReadonlySet<string> => new Set(!isObject(service) ? [] : [...membersOf(service)].flatMap((name) => [name, ...partsOf(read(service, name)).map((part) => `${name}.${part}`)]))
+export const grantableOf = (service: unknown): ReadonlySet<string> => new Set(!Predicate.isObjectOrArray(service) ? [] : [...membersOf(service)].flatMap((name) => [name, ...partsOf(read(service, name)).map((part) => `${name}.${part}`)]))
 /** Whether anything of it can be called or run. What the language itself has, such as a list or a map, is a value and no service: some of it would not work through a view. */
-export const isService = (value: unknown): boolean => isMethod(value) || (isObject(value) && !Effect.isEffect(value) && Object.prototype.toString.call(value) === "[object Object]"
+export const isService = (value: unknown): boolean => isMethod(value) || (Predicate.isObjectOrArray(value) && !Effect.isEffect(value) && Object.prototype.toString.call(value) === "[object Object]"
   && [...membersOf(value)].some((name) => { const member = read(value, name); return isMethod(member) || isWork(member) || Stream.isStream(member) || isGroup(member) }))
 /** Those of them that can be called. */
 export const methodsOf = (service: object): ReadonlyMap<string, Method> => new Map([...membersOf(service)].flatMap((name) => {
@@ -45,7 +44,7 @@ export const methodsOf = (service: object): ReadonlyMap<string, Method> => new M
   return isCallable(member) ? [[name, member] as const] : []
 }))
 /** Those that do work: a method, or a member that is itself an effect. */
-export const extendableOf = (service: unknown): ReadonlySet<string> => new Set(!isObject(service) ? [] : [...membersOf(service)].filter((name) => { const member = read(service, name); return isCallable(member) || isWork(member) }))
+export const extendableOf = (service: unknown): ReadonlySet<string> => new Set(!Predicate.isObjectOrArray(service) ? [] : [...membersOf(service)].filter((name) => { const member = read(service, name); return isCallable(member) || isWork(member) }))
 
 /** `method` in every respect, but that a call goes through `call`. */
 const calledBy = (method: Method, call: (args: ReadonlyArray<unknown>) => unknown): Method => new Proxy(method, { apply: (_method, _self, args: ReadonlyArray<unknown>) => call(args) })
@@ -91,7 +90,7 @@ export const viewOf = <S>(service: S, { group, method: around, stream, work }: A
     const view = calledBy(service, around("", service))
     return isLike(service, view) ? view : service
   }
-  if (!isObject(service)) return service
+  if (!Predicate.isObjectOrArray(service)) return service
   const seen = new WeakMap<object, Map<PropertyKey, unknown>>(), target: object = service
   /** The same for the same, or `x.f === x.f` would be false. By name too: two members can be one function, or one effect. */
   const once = (name: PropertyKey, value: object, make: () => unknown) => {
@@ -121,5 +120,5 @@ export const viewOf = <S>(service: S, { group, method: around, stream, work }: A
 }
 /** `service` for somebody who wraps it: a copy has everything, and the service itself cannot be changed. */
 export const copyable = <S>(service: S): S =>
-  !isObject(service) || !isService(service) || views.has(service) ? service
+  !Predicate.isObjectOrArray(service) || !isService(service) || views.has(service) ? service
     : viewOf(service, { method: (_name, method) => (args) => Reflect.apply(method, service, args) })

@@ -213,7 +213,7 @@ const forbidden = ({ def, parent }: Registration, withheld: ReadonlySet<string>,
 /** The names that are taken now, by host. */
 const namesIn = new WeakMap<HostLink, Set<string>>()
 /** What a registry is, whatever its entries say of themselves. */
-const opened = <A, Entry extends RegistryEntry<A>>({ arrange, drainTimeout = "30 seconds", name, revokeTimeout = "30 seconds", schema }: AnyOptions<A>) => Effect.gen(function* () {
+const opened = Effect.fnUntraced(function*<A, Entry extends RegistryEntry<A>>({ arrange, drainTimeout = "30 seconds", name, revokeTimeout = "30 seconds", schema }: AnyOptions<A>) {
   const wrongName = name === undefined ? "id is missing" : idProblem(name)
   if (name === undefined || wrongName !== undefined) throw new Error(`a registry has no name: its ${wrongName}`)
   checkLimits(`registry ${name}`, { drainTimeout, revokeTimeout })
@@ -247,7 +247,7 @@ const opened = <A, Entry extends RegistryEntry<A>>({ arrange, drainTimeout = "30
     return latest
   }
   const refresh = Effect.suspend(() => views.set(upToDate()))
-  const withdraw = (contribution: Contribution<Entry>) => Effect.gen(function* () {
+  const withdraw = Effect.fnUntraced(function* (contribution: Contribution<Entry>) {
     const { entry: { id, owner } } = contribution
     contribution.state = "leaving"
     yield* refresh
@@ -357,7 +357,7 @@ const opened = <A, Entry extends RegistryEntry<A>>({ arrange, drainTimeout = "30
     if (circle.length > 0) yield* Effect.logWarning(`Bridger: registry ${name}: with ${id}, the \`before\` and \`after\` of ${circle.join(", ")} make a circle, so they count for nothing between these`)
     yield* Effect.addFinalizer(() => Effect.andThen(withdraw(contribution), Effect.sync(() => { plugin?.running.contributions.delete(listed) })))
   }))
-  const update = (id: string, value: A) => Effect.gen(function* () {
+  const update = Effect.fnUntraced(function* (id: string, value: A) {
     const caller = Option.getOrUndefined(yield* ActivePlugin), realm = caller?.registration.realm.id ?? DEFAULT, contribution = contributions.get(id)?.get(realm)
     if (!contribution || contribution.state === "leaving") return yield* new ContributionUnavailable({ id })
     if (contribution.plugin?.running !== caller?.running) throw new Error(`registry ${name}: ${id} is not of whoever updates it, but of ${contribution.plugin ? `plugin ${contribution.plugin.registration.def.id}` : "the application"}`)
@@ -552,7 +552,7 @@ export const listing = <A, Target>(from: RegistryReader<A>, target: Schema.Codec
   const realm = readers.get(from)?.realm ?? (yield* callingRealm), link = yield* HostLink.reference, warned = new Set<string>()
   const declared = Option.match(link, { onNone: () => Stream.make<[ReadonlyArray<DeclaredContribution>]>([]), onSome: ({ declaredChanges }) => declaredChanges(from.name) })
   const arrangements = Option.match(link, { onNone: () => [], onSome: ({ arrangements, arrangementsOf }) => [...arrangements, ...arrangementsOf(realm)] }).filter(({ registry }) => registry === from.name)
-  const read = (one: DeclaredContribution) => Effect.gen(function* () {
+  const read = Effect.fnUntraced(function* (one: DeclaredContribution) {
     const { id, owner } = one, found = Schema.decodeUnknownOption(target)(one.target), place = `${owner.realm}/${owner.id}/${id}`
     if (Option.isSome(found)) return Option.toArray(Option.map(shownDeclared(one, arrangements), ({ after, before, priority }) =>
       ({ _tag: "Declared" as const, id, priority, ...(before && { before }), ...(after && { after }), owner, target: found.value })))

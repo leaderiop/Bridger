@@ -69,7 +69,7 @@ export const make = <Of, Shape>(point: ContributionRegistry.ImplementationPoint<
     return Effect.logWarning(`Bridger: broker ${name}: no implementation has ${method}: ${all.map(({ id, version }) => `${id} is of ${version}`).join(", ")}`)
   })
   /** Does `use` with the one that the call goes to. If that is not there any more, one is chosen once more. */
-  const reaching = <A, R>(call: Call, use: (id: string) => Effect.Effect<A, Unavailable, R>, isLast = false): Effect.Effect<A, Unavailable, R> => Effect.gen(function* () {
+  const reaching = Effect.fnUntraced(function*<A, R>(call: Call, use: (id: string) => Effect.Effect<A, Unavailable, R>, isLast = false): Effect.fn.Return<A, Unavailable, R> {
     const { entries: all, revision } = yield* registry.view
     // One of an earlier minor version may lack the method.
     const entries = all.filter(({ methods }) => methods.includes(call.method)), id = Option.getOrUndefined(yield* select({ entries, revision }, call))

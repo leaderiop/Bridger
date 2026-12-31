@@ -1,5 +1,5 @@
 // What the configuration of a plugin comes to when a call brings one: read, compared, told, and then kept, taken over or a reason to start afresh (references/core behaviours 11 and 22; ADR-BR-018, 033 and 039). The host waits, publishes and stops.
-import { Cause, Config, Duration, Effect, Equal, Exit, Option, Schema, SchemaIssue, SubscriptionRef } from "effect"
+import { Cause, Config, Duration, Effect, Equal, Exit, Option, Predicate, Schema, SchemaIssue, SubscriptionRef } from "effect"
 import type { ConfigChange, ConfigMove } from "./Audit.js"
 import { runAs } from "./CodeContext.js"
 import { describeChange, type ConfigFingerprinter, type Entry } from "./ConfigFingerprinter.js"
@@ -121,9 +121,8 @@ export const changesBetween = (before: unknown, after: unknown, at = ""): Readon
   const changes = hasFields(before) && hasFields(after) ? [...new Set([...Object.keys(before), ...Object.keys(after)])].flatMap((name) => changesBetween(before[name], after[name], at === "" ? name : `${at}.${name}`)) : []
   return changes.length > 0 ? changes : [{ path: at, value: after }]
 }
-const isPlain = (x: unknown): x is Readonly<Record<string, unknown>> => typeof x === "object" && x !== null && !Array.isArray(x)
 /** The fields of a configuration as the caller gave it, which nobody has decoded: the top ones, and none of what is no object. */
-export const fieldsOf = (raw: unknown): ReadonlyArray<Entry> => isPlain(raw) ? Object.entries(raw).map(([path, value]) => ({ path, value })) : []
+export const fieldsOf = (raw: unknown): ReadonlyArray<Entry> => Predicate.isReadonlyObject(raw) ? Object.entries(raw).map(([path, value]) => ({ path, value })) : []
 /** What a record says of a change that is dropped: its fields go back to what they were, so the fingerprints are those of the one that `stays`. */
 export const takenBack = (dropped: ConfigChange | undefined, stays: ConfigChange | undefined): ConfigChange | undefined => {
   const paths = dropped?.paths, fingerprints = stays?.fingerprints?.filter(({ path }) => paths?.includes(path))

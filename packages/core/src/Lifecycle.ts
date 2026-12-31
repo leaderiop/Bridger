@@ -103,7 +103,7 @@ const partOfChange = (r: Registration) => <A>(step: Effect.Effect<A>): Effect.Ef
 })
 
 /** The code of a lazy plugin, once it is what the manifest says (BEH-BR-246). What `load` failed with is for the log alone: it may quote anything. */
-const loadedOf = (def: Plugin.Lazy, load: Plugin.Lazy["load"], limit: Duration.Duration, fail: (code: PluginFailure["code"], message: string, cause?: Cause.Cause<unknown>) => Effect.Effect<never, BuildFailure>) => Effect.gen(function* () {
+const loadedOf = Effect.fnUntraced(function* (def: Plugin.Lazy, load: Plugin.Lazy["load"], limit: Duration.Duration, fail: (code: PluginFailure["code"], message: string, cause?: Cause.Cause<unknown>) => Effect.Effect<never, BuildFailure>) {
   const inTime = yield* Effect.timeoutOption(detached(() => load), limit)
   if (Option.isNone(inTime)) return yield* fail("LoadFailed", `the load took longer than ${Duration.toMillis(limit)} ms`)
   if (Exit.isFailure(inTime.value)) {

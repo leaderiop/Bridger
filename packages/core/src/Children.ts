@@ -61,7 +61,7 @@ export const makeChildren = ({ access, builds, configurations, handleOf, link, n
     const definition = { ...only("version", child.meta?.version), ...only("digest", child.meta?.digest) }
     return Effect.map(decidedChild(access, owner, { childId: child.id, childRealm, definition }), (decision) => decision === "allow" ? undefined : decision.deny)
   }
-  const refused = ({ report }: UnderLock, parentId: PluginId, childId: PluginId, reason: string, told: (w: Writer) => void = () => {}) => Effect.gen(function* () {
+  const refused = Effect.fnUntraced(function* ({ report }: UnderLock, parentId: PluginId, childId: PluginId, reason: string, told: (w: Writer) => void = () => {}) {
     yield* Effect.logWarning(`Bridger: plugin ${parentId.id} may not mount ${childId.id}`).pipe(identified(parentId))
     yield* report((w) => {
       told(w)
@@ -114,7 +114,7 @@ export const makeChildren = ({ access, builds, configurations, handleOf, link, n
     return { ...asked, requireActive: (options) => builds.leave(owner)(asked.requireActive(options)), unmount: unmount(r) }
   }))
   /** The scope that a child was mounted in has closed. */
-  const unmounted = (r: Registration) => Effect.gen(function* () {
+  const unmounted = Effect.fnUntraced(function* (r: Registration) {
     if (!isInstalled(registry, r)) return
     if (!closesAfter(registry, yield* heldHere)(r)) return yield* dismiss(r, "sub-scope")
     yield* Effect.logWarning(`Bridger: the scope of plugin ${r.def.id} has closed, in code that itself keeps the plugin from stopping: it is removed later`).pipe(identified(nameOf(r)))
@@ -136,7 +136,7 @@ export const makeChildren = ({ access, builds, configurations, handleOf, link, n
     // What it changed stands when it dies, so the second time it only waits. At last it waits for the run alone, which ends whatever can be told.
     return rescued(once, rescued(once, Effect.suspend(() => untilAtRest(r))))
   }
-  const dismissOnce = (r: Registration, by: "sub-scope" | "unmount", asked?: OperationContext): Effect.Effect<void> => Effect.gen(function* () {
+  const dismissOnce = Effect.fnUntraced(function* (r: Registration, by: "sub-scope" | "unmount", asked?: OperationContext): Effect.fn.Return<void> {
     const stays = () => isInstalled(registry, r) && fateOf(registry, r).kind === "stays"
     /** It is gone; or the closing host is through with it, leaked as it may be; or it stays after all, as its parent's stop was taken back. */
     const isDecided = () => {

@@ -173,7 +173,7 @@ export const makeOversight = ({ attribution, audit, controls, fingerprinter, gat
   /** It has a record of its own, which the `reconcile` that it is part of counts. */
   const counted = ({ role }: Overseeing) => { if (role.as === "entry" || role.as === "undo") role.tally.children++ }
   /** The refusal list comes first: the gate is not to approve a start that cannot be. */
-  const listed = ({ starts }: Overseeing, found: Found) => Effect.gen(function* () {
+  const listed = Effect.fnUntraced(function* ({ starts }: Overseeing, found: Found) {
     const subject = refusalList && starts(found), reason = subject && refusalOf(refusalList, subject)
     if (!subject || reason === undefined) return undefined
     yield* logRefusal(subject, reason)
@@ -186,7 +186,7 @@ export const makeOversight = ({ attribution, audit, controls, fingerprinter, gat
     return ask(gate, Object.freeze({ ...frozen<Omit<OperationRequest, "annotations">>({ ...o.request, operation, ...presented, ...imposedOn(o), ...only("undo", o.role.as === "undo" ? true : undefined) }), ...manifestsOf(o, presented), annotations: Annotations.filter(o.labels, "gate") }), { closing: untilClosing(registry), timeout: controls.timeouts.gate, waits })
   }
   /** Asks whoever can refuse the call. A refusal is on record before the caller hears of it. */
-  const approval = (o: Overseeing, found: Found, presented: Presented, waits: Call["waits"]) => Effect.gen(function* () {
+  const approval = Effect.fnUntraced(function* (o: Overseeing, found: Found, presented: Presented, waits: Call["waits"]) {
     const { operation, target } = o
     const refused = (yield* listed(o, found)) ?? (yield* byGate(o, presented, waits))
     // It closes already, which is what a shutdown asks for.
@@ -196,13 +196,13 @@ export const makeOversight = ({ attribution, audit, controls, fingerprinter, gat
     return yield* refused === "host-closed" ? new HostClosed() : new OperationRejected({ operation, ...only("target", target), refusal: refused })
   })
   /** Until the request is written. A shutdown goes on without its record; nothing else does. */
-  const onRecord = ({ closes, operation }: Overseeing, requested: Requested, waits: Call["waits"]) => Effect.gen(function* () {
+  const onRecord = Effect.fnUntraced(function* ({ closes, operation }: Overseeing, requested: Requested, waits: Call["waits"]) {
     if (!audit) return
     const inTime = requested ? yield* waits(requested.written) : false
     if (!inTime && !closes) return yield* new AuditUnavailable({ operation, message: requested ? "the audit sink did not take the record of the request in time" : "too many records wait for the audit sink" })
   })
   /** The one record of how a call ended. */
-  const recordOutcome = (audit: AuditWriter, { common, installed, role }: Overseeing, { configChange, configFrom, exit, how, resumes }: Outcome<unknown, unknown>) => Effect.gen(function* () {
+  const recordOutcome = Effect.fnUntraced(function* (audit: AuditWriter, { common, installed, role }: Overseeing, { configChange, configFrom, exit, how, resumes }: Outcome<unknown, unknown>) {
     const error = Exit.isFailure(exit) ? errorOf(exit.cause) : undefined, children = role.as === "list" ? role.tally.children : undefined
     const ending = (): Pick<RecordDraft, "phase" | "noop" | "causationId"> & { readonly correlationId?: string } => {
       switch (how?.as) {
@@ -218,10 +218,10 @@ export const makeOversight = ({ attribution, audit, controls, fingerprinter, gat
    * No change before it is approved and its request is written, and one record of how it ended, whatever becomes of the caller
    * (BEH-BR-188, 198, 203, 221). So the call runs in a fiber of the host, which an interruption reaches only in its `waits`.
    */
-  const overseen = <A, E>(operation: Mutation, who: Who, subject: Subject<E>, change: Changing<A, E>, role: Role): Overseen<A, E> => Effect.gen(function* () {
+  const overseen = Effect.fnUntraced(function*<A, E>(operation: Mutation, who: Who, subject: Subject<E>, change: Changing<A, E>, role: Role) {
     const o = overseeing(operation, who, subject, yield* correlation, role), { check = Effect.void } = subject
     if (!o.closes && !o.acknowledges && role.as !== "undo") yield* intact(operation)
-    const answered = (found: Found, over: Deferred.Deferred<void>, waits: Call["waits"]) => Effect.gen(function* () {
+    const answered = Effect.fnUntraced(function* (found: Found, over: Deferred.Deferred<void>, waits: Call["waits"]) {
       // As the gate is told of it: the definition that is installed now, the configuration as it was at the check.
       const approved: Approval | undefined = gate && { def: o.def ? { from: "call" } : { from: "plugin", installed: o.installed()?.def }, against: found.against }, presented = presenting(o, found)
       yield* approval(o, found, presented, waits)

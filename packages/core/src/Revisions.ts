@@ -1,5 +1,5 @@
 // How a change of the host becomes visible: one at a time, as one revision, in one order (references/core behaviours 04 and 13).
-import { Clock, type Context, Effect, PubSub, Semaphore, Stream, SubscriptionRef, Fiber } from "effect"
+import { type Context, DateTime, Effect, Fiber, PubSub, Semaphore, Stream, SubscriptionRef } from "effect"
 import { originIn, type Origin } from "./Attribution.js"
 import type { AuditWriter, RecordDraft } from "./AuditWriter.js"
 import type { HostEvent } from "./Events.js"
@@ -97,7 +97,7 @@ export const makeRevisions = ({ audit, complete, eventBuffer, hostId, observe, s
   })
   const publish = Effect.gen(function* () {
     if (last !== undefined && !isClosed()) { events.length = 0; return }
-    const common = { hostId, timestamp: new Date(yield* Clock.currentTimeMillis).toISOString(), revision }
+    const common = { hostId, timestamp: DateTime.formatIso(yield* DateTime.now), revision }
     const told = events.splice(0).map((event): HostEvent => ({ ...event, ...common }))
     yield* PubSub.publishAll(pubsub, told)
     yield* Effect.forEach(told, observe, { discard: true })
