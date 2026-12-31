@@ -24,13 +24,13 @@ describe("define", () => {
     const both = Effect.map(reader, (made) => ({ reader: made, writer: { write: Effect.succeed } }))
     const pairs: ReadonlyArray<readonly [Plugin.Any, Plugin.Any]> = [
       [Plugin.define({ id: "p", requires: [Db], provides: { reader: Reader } }, () => Effect.map(reader, (made) => ({ reader: made }))),
-        Plugin.fromLayer({ id: "p", requires: [Db], provides: [Reader], build: Layer.effect(Reader, reader) })],
+        Plugin.fromLayer({ id: "p", requires: [Db], provides: [Reader] }, () => Layer.effect(Reader, reader))],
       [Plugin.define({ id: "p", requires: [Db], provides: { reader: Reader, writer: Writer } }, () => both),
-        Plugin.fromLayer({ id: "p", requires: [Db], provides: [Reader, Writer], build: Layer.effectContext(Effect.map(both, (made) => Context.add(Context.make(Reader, made.reader), Writer, made.writer))) })],
+        Plugin.fromLayer({ id: "p", requires: [Db], provides: [Reader, Writer] }, () => Layer.effectContext(Effect.map(both, (made) => Context.add(Context.make(Reader, made.reader), Writer, made.writer))))],
       [Plugin.define({ id: "p", requires: [Db] }, () => Effect.asVoid(Db)),
-        Plugin.fromLayer({ id: "p", requires: [Db], provides: [], build: Layer.effectDiscard(Db) })],
+        Plugin.fromLayer({ id: "p", requires: [Db], provides: [] }, () => Layer.effectDiscard(Db))],
       [Plugin.define({ id: "p", provides: {} }, () => Effect.fail("disk on fire")),
-        Plugin.fromLayer({ id: "p", requires: [], provides: [], build: Layer.effectDiscard(Effect.fail("disk on fire")) })]
+        Plugin.fromLayer({ id: "p", requires: [], provides: [] }, () => Layer.effectDiscard(Effect.fail("disk on fire")))]
     ]
     for (const [short, long] of pairs) {
       const { build: _short, ...mine } = short, { build: _long, ...theirs } = long

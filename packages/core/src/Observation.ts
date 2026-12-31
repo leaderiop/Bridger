@@ -5,7 +5,7 @@ import { present } from "./internal/present.js"
 import { triggersOf } from "./internal/manifest.js"
 import { originOf } from "./Configuration.js"
 import * as Plugin from "./Plugin.js"
-import { codeOf, incoming, isOver, isParked, isBuilding, nameOf, pendingIn, pendingOf, runOf, turnedOffBy, type Provider, type Registration, type Stopping } from "./Registration.js"
+import { codeOf, holdersOf, incoming, isOver, isParked, isBuilding, nameOf, pendingIn, pendingOf, runOf, turnedOffBy, type Provider, type Registration, type Stopping } from "./Registration.js"
 import { childrenOf, fateOf, holderOf, inactiveOf, isRequiredBy, missing, resolve, stopEndsAfter, type Registry } from "./Resolver.js"
 import { keyOf } from "./Realm.js"
 import type { InactivePlugin, PluginId, PluginInspection, PluginSnapshot, ProviderId, StopNext, StopReason } from "./Snapshot.js"
@@ -94,7 +94,7 @@ const contractsOf = (r: Registration, captured: ReadonlyMap<string, Provider> | 
 /** One plugin's own view, as `PluginHandle.inspect` gives it. */
 export const inspectionOf = (registry: Registry, r: Registration, revision: number, staleFailureLimit: number): PluginInspection => {
   const { status } = r, pending = pendingOf(r), running = runOf(r), used = new Set([...r.def.requires, ...r.def.optional ?? []].map(({ key }) => key))
-  return { ...snapshotOf(registry, r, staleFailureLimit), revision, contracts: contractsOf(r, running?.providers), leases: running?.leases.size ?? 0,
+  return { ...snapshotOf(registry, r, staleFailureLimit), revision, contracts: contractsOf(r, running?.providers), leases: running?.leases.size ?? 0, holders: running ? holdersOf(running, running.leases) : [],
     parked: isParked(status), background: running?.background.map(({ name, policy, restarts, state }) => ({ name, policy, restarts, running: state === "running" })) ?? [],
     configFrom: originOf(r), interceptions: interceptionsOf(registry, r).flatMap(({ interception: { id, key: { key } }, source }) => used.has(key) ? [{ key, source, ...(id !== undefined && { id }) }] : []),
     children: childrenOf(registry, r).map(nameOf), whenAvailable: running?.reactive.map((x) => ({ ...x })) ?? [],

@@ -108,15 +108,16 @@ export const makeRevisions = ({ audit, complete, eventBuffer, hostId, observe, s
   const held = <A, E>(step: Effect.Effect<A, E>) => Effect.withFiber<A, E>((fiber) => fiber === holder ? step : Effect.die(notLocked()))
   const under: UnderLock = {
     assertLocked,
-    commit: (change) => held(Effect.tap(written(change), () => thenWork(Effect.gen(function* () {
-      yield* written(complete)
-      revision++
-      if (isClosed()) last ??= revision
-      // Before the snapshot that shows the change: whoever waits for that may add the next record.
-      yield* handOver
-      yield* SubscriptionRef.set(feed, snapshotAt(revision))
-      yield* publish
-    })))),
+    // Each step also when the one before it dies: the change is made, and who waits for it, or for the last one of a closing host, hears of it.
+    commit: (change) => held(Effect.tap(written(change), () => thenWork(written(complete).pipe(
+      Effect.ensuring(Effect.suspend(() => {
+        revision++
+        if (isClosed()) last ??= revision
+        // Before the snapshot that shows the change: whoever waits for that may add the next record.
+        return handOver
+      })),
+      Effect.ensuring(Effect.suspend(() => SubscriptionRef.set(feed, snapshotAt(revision)))),
+      Effect.andThen(publish))))),
     report: (write) => held(Effect.andThen(written((w) => Effect.sync(() => write(w))), thenWork(Effect.andThen(handOver, publish))))
   }
   const alone = <A, E>(step: () => Effect.Effect<A, E>) => Effect.withFiber<A, E>((fiber) => fiber === holder

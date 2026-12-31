@@ -2,7 +2,7 @@
 import { Deferred, Duration, Effect, Exit, Option, Stream } from "effect"
 import { following, type Origin } from "./Attribution.js"
 import { hasLeaked, answerAfterCleanup, lostTo, verdictOnCleanup, verdictOnEnd, type AfterRun, type Unwanted } from "./Ending.js"
-import { DrainTimeout, HostClosed, Superseded, UnknownPlugin, type CleanupError, type OperationError } from "./Errors.js"
+import { DrainTimeout, heldBy, HostClosed, Superseded, UnknownPlugin, type CleanupError, type OperationError } from "./Errors.js"
 import { takenBack } from "./Configuration.js"
 import { only } from "./internal/only.js"
 import { present } from "./internal/present.js"
@@ -11,7 +11,7 @@ import { noLeases, revoke, untilReleased } from "./Lease.js"
 import { reasonOf } from "./Observation.js"
 import { verdictOnReturn, type AtRest } from "./Legality.js"
 import { close, closeAgain, closeFailed, HOST_DIED, leakedWith, remainsOf, type BuildFailure, type CleanupLimits, type Remains } from "./Lifecycle.js"
-import { awaitBuild, become, buildOf, canReturn, cleanupError, configOf, define, driveOf, isAtRest, isCleaning, isFlight, isParked, isQueued, nameOf, OFF, pendingOf, runOf, stopOf, untilAtRest, verdictOnClose, verdictOnRemoval, type Activation, type Active, type Course, type Drive, type Flight, type Lease, type Leak, type Leaked, type Outcome, type Registration, type Request, type Returnable, type Stopping } from "./Registration.js"
+import { awaitBuild, become, buildOf, canReturn, cleanupError, configOf, define, driveOf, holdersOf, isAtRest, isCleaning, isFlight, isParked, isQueued, nameOf, OFF, pendingOf, runOf, stopOf, untilAtRest, verdictOnClose, verdictOnRemoval, type Activation, type Active, type Course, type Drive, type Flight, type Lease, type Leak, type Leaked, type Outcome, type Registration, type Request, type Returnable, type Stopping } from "./Registration.js"
 import { childrenOf, dependentsOf, fateOf, goingWith, heldUpBy, isClosing, isGoing, isInstalled, isRequiredBy, untilClosing, untilLimit, type HeldUp, type Loss, type Registry } from "./Resolver.js"
 import type { Revisions, UnderLock, Why, Writer } from "./Revisions.js"
 import type { Scheduler, StepOwner } from "./Scheduler.js"
@@ -313,8 +313,9 @@ export const makeStops = ({ cleanup, drainTimeout, fulfil, nextRecordId, registr
   const drain = (flight: Flight): Effect.Effect<void> => {
     const once = Effect.gen(function* () {
       if (yield* Effect.raceFirst(Effect.as(drained(flight, false), true), Effect.as(flight.expiry, false))) return
-      if (flight.onDrainTimeout !== "revoke") return yield* giveUp(flight)
-      yield* drained(flight, true)
+      // Whoever is interrupted has as long to end as a cleanup: one that cannot be would keep the call for ever.
+      if (flight.onDrainTimeout === "revoke" && (yield* Effect.raceFirst(Effect.as(drained(flight, true), true), Effect.as(Effect.sleep(cleanup.each), false)))) return
+      yield* giveUp(flight)
     }).pipe(Effect.raceFirst(Deferred.await(flight.over)), Effect.ensuring(Effect.sync(telemetry.time("wait"))))
     // Nothing has closed when it dies, so it can begin again. At last every stop waits for its own leases, and comes to its end by itself.
     return rescued(once, rescued(once, onItsOwn(revisions.locked((under) => endAll(under, flight)))))
@@ -350,18 +351,26 @@ export const makeStops = ({ cleanup, drainTimeout, fulfil, nextRecordId, registr
   }
   const otherThan = (r: Registration, { target }: Drive) => target === undefined || r === target ? {} : { target: nameOf(target) }
   const tellParked = (w: Writer, r: Registration, { leases }: Activation, drive: Drive) => { w.event({ type: "stop-parked", ...about(r), leases: leases.size, ...otherThan(r, drive) }) }
+  /** What becomes of the stop of a call that has run out of time. */
+  const afterDrain = ({ onDrainTimeout, target }: Flight): ReturnType<typeof verdictOnReturn> | { readonly kind: "stays"; readonly because: "asked" | "still-in-use" } => {
+    switch (onDrainTimeout) {
+      case "abort": return verdictOnReturn(registry, target, present(stopOf(target), "the stop of a call that gives up"))
+      case "park": return { kind: "stays", because: "asked" }
+      case "revoke": return { kind: "stays", because: "still-in-use" }
+    }
+  }
   /** The call fails, unless all has drained by now. In the same change every stop of its own is undone, or stays where it is (BEH-BR-074). */
   const giveUp = (flight: Flight) => revisions.locked((under) => {
     const held = isDraining(flight) ? heldUpBy(registry, flight.target) : undefined
     if (!held) return endAll(under, flight)
     return under.commit((w) => {
-      const { onDrainTimeout, origin, target } = flight, { r: who, running } = held, leases = held.by === "leases" ? held.leases.length : running.leases.size, parked = park(w, flight)
-      const verdict = onDrainTimeout === "abort" ? verdictOnReturn(registry, target, present(stopOf(target), "the stop of a call that gives up")) : { kind: "stays", because: "asked" } as const
+      const { origin } = flight, { r: who, running } = held, waited = held.by === "leases" ? held.leases : [...running.leases], leases = waited.length, parked = park(w, flight)
+      const verdict = afterDrain(flight)
       const stop: StopLeft = verdict.kind === "returns" ? { state: "undone" } : { state: "parked", because: verdict.because }, back: ReadonlyMap<Registration, Stopping> = verdict.kind === "returns" ? verdict.back : new Map()
       w.event({ type: "drain-timeout", ...about(who), leases, ...otherThan(who, flight), stop })
       for (const [r, running] of parked) if (!back.has(r)) tellParked(w, r, running, flight)
       undo(w, back, origin)
-      settle(w, flight, Exit.fail(new DrainTimeout({ ...nameOf(who), leases, ...otherThan(who, flight), stop })))
+      settle(w, flight, Exit.fail(new DrainTimeout({ ...nameOf(who), leases, holders: holdersOf(running, waited), ...otherThan(who, flight), stop })))
       return Effect.void
     })
   })
@@ -425,13 +434,13 @@ export const makeStops = ({ cleanup, drainTimeout, fulfil, nextRecordId, registr
   const orClosing = (wait: Effect.Effect<void>) => Effect.raceFirst(wait, untilClosing(registry))
 
   /** Ends when a closing host has waited long enough for those that it has interrupted: a call that cannot be would keep it open for ever. An open host waits. */
-  const stuck = (r: Registration, running: Activation) => untilLimit(registry, "half").pipe(Effect.andThen(untilLimit(registry, "share")), Effect.andThen(Effect.sync(() => { overran.set(r, `${running.leases.size} still in use, though interrupted`) })))
+  const stuck = (r: Registration, running: Activation) => untilLimit(registry, "half").pipe(Effect.andThen(untilLimit(registry, "share")), Effect.andThen(Effect.sync(() => { overran.set(r, `${running.leases.size} still in use, though interrupted${heldBy(holdersOf(running, running.leases))}`) })))
   /** One stop under one drive: dependents first, then the leases, then the scope, so a finalizer can still use its providers. */
   const stopOnce = (r: Registration, running: Activation, drive: Drive, closes: () => void): Effect.Effect<void> => Effect.gen(function* () {
     // A close gives every plugin until its one limit, but reports who needed more than a plugin normally gets.
     const unused = !isClosing(registry) ? noLeases(running) : Effect.flatMap(Effect.timeoutOption(noLeases(running), drainTimeout), (inTime) => {
       if (Option.isSome(inTime)) return Effect.void
-      overran.set(r, `${running.leases.size} still in use after ${Duration.toMillis(drainTimeout)} ms`)
+      overran.set(r, `${running.leases.size} still in use after ${Duration.toMillis(drainTimeout)} ms${heldBy(holdersOf(running, running.leases))}`)
       return noLeases(running)
     })
     const ready = scheduler.begins("stop", nameOf(r), ownerOf(r)).pipe(

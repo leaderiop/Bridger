@@ -1,12 +1,12 @@
 // Keeping a provider open while something calls it (references/core behaviour 09).
-import { Cause, Context, Deferred, type Duration, Effect, Exit, Fiber, HashSet, Option, Scope, Stream } from "effect"
+import { Cause, Context, Deferred, type Duration, Effect, Exit, Fiber, HashSet, Option, Scope } from "effect"
 import { Annotation, withinDeadline } from "./Annotations.js"
 import type { Route } from "./Capability.js"
 import type { Delivery } from "./Captures.js"
 import { only } from "./internal/only.js"
 import { present } from "./internal/present.js"
 import type { Get } from "./internal/servicesOf.js"
-import { isWork, toldIfKept } from "./internal/work.js"
+import { isRun, toldIfKept } from "./internal/work.js"
 import { HostClosed, KeyMismatch, LeaseRevoked, LeaseTimeout, ServiceUnavailable, type Leased, type LeaseError, type ResolutionRefused, type UseError } from "./Errors.js"
 import { HostLink } from "./HostLink.js"
 import { CalledIn } from "./internal/calledIn.js"
@@ -226,9 +226,7 @@ export const runWithin = <A, E, R>(run: RunLeased, work: Effect.Effect<A, E, R>,
     limit === undefined ? Effect.as(Fiber.await(child), true) : Effect.map(Effect.timeoutOption(Fiber.await(child), limit), Option.isSome))
   if (limit !== undefined && !inTime) return yield* expired(limit, end.state === "ended" ? ownFailure(end.exit) : undefined)
   if (end.state === "taken back") return yield* new LeaseRevoked({ of: end.of })
-  // The types cannot refuse it without refusing the wrappers that others write around `use`.
-  if (Exit.isSuccess(end.exit) && (isWork(end.exit.value) || Stream.isStream(end.exit.value))) yield* Effect.logWarning(`Bridger: a use of ${first ? `${first.kind} ${first.id}` : "no service"} succeeds with ${Stream.isStream(end.exit.value) ? "a Stream" : "an Effect"} that it did not run: whoever gets that has to run it, and by then what it uses may be gone`)
-  return yield* end.exit
+  return yield* isRun(`a use of ${first ? `${first.kind} ${first.id}` : "no service"}`)(yield* end.exit)
 })
 
 /** What a call for services was granted. */

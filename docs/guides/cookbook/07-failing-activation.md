@@ -24,8 +24,7 @@ await Effect.runPromise(Effect.scoped(Effect.gen(function* () {
     yield* show
     yield* Console.log(failure.message)
   }))
-  yield* host.plugin("example/store").restart()
-  yield* host.requireActive(["example/orders"])
+  yield* host.plugin("example/store").restart() // waits also for those that need it
   yield* show
 })).pipe(Effect.provideService(References.MinimumLogLevel, "None")))
 ```

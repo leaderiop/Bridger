@@ -6,7 +6,7 @@ import { HostEvent, HostSnapshot, Plugin } from "../src/index.js"
 import { A, B, C, D, closable, settle, the } from "./support.js"
 
 /** One that takes a while to build, so that the next call finds it under way. */
-const slow = <I>(id: string, key: Context.Key<I, string>, requires: Plugin.Keys): Plugin.Any => Plugin.fromLayer({ id, requires, provides: [key], build: Layer.effect(key, Effect.as(settle, id)) })
+const slow = <I>(id: string, key: Context.Key<I, string>, requires: Plugin.Keys): Plugin.Any => Plugin.fromLayer({ id, requires, provides: [key] }, () => Layer.effect(key, Effect.as(settle, id)))
 /** The same by its manifest, with code that comes and goes. */
 const lazily = (def: Plugin.Any): Plugin.Installable => {
   const ids = (keys: Plugin.Keys) => keys.map(({ key }) => ({ serviceId: key }))
@@ -37,7 +37,7 @@ it.effect.prop("BEH-BR-160: whatever was done to it, a host rests in the states 
   for (const { at, op, realm, wait } of [...(["a", "b", "c", "d"] as const).map((at) => ({ at, op: "install", realm: start[at], wait: false } as const)), ...steps]) {
     const name = `${at}@${realm}`
     const exit = yield* Effect.exit<unknown, unknown, never>(op === "install" ? (yield* host.realms.get(realm)).install(lazies[at] ? lazily(defs[at]) : defs[at])
-      : op === "wake" ? (yield* host.realms.get(realm)).wake({ _tag: "OnService", serviceId: the(defs[at].provides[0]).key }) : host.plugin({ id: at, realm })[op]())
+      : op === "wake" ? (yield* host.realms.get(realm)).wake({ _tag: "OnService", serviceId: the(defs[at].provides[0]).key }) : op === "restart" || op === "enable" ? host.plugin({ id: at, realm })[op]({ onFailure: "report" }) : host.plugin({ id: at, realm })[op]())
     if (Exit.isSuccess(exit)) switch (op) {
       case "install": case "enable": enabled.set(name, { at, realm, on: true }); break
       case "disable": enabled.set(name, { at, realm, on: false }); break

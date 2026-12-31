@@ -4,7 +4,7 @@ import type { Origin } from "./Attribution.js"
 import { heldHere } from "./CodeContext.js"
 import { ownOf } from "./Configuration.js"
 import { ENTRY, idOf, type DesiredPlugin } from "./Desired.js"
-import { ActivationFailed, ApplyRolledBack, ChangedSinceApply, Conflict, InvalidDefinition, ListNotApplied, NotActive, NotOwned, OperationRejected, PartialApply, PolicyMismatch, UnknownRealm, HostClosed, type AuditUnavailable, type DefinitionError, type OperationError, type ReasonRequired, type ReplaceRolledBack, type Superseded, type Unattributed, WouldDeadlock } from "./Errors.js"
+import { ActivationFailed, ApplyRolledBack, ChangedSinceApply, Conflict, InvalidDefinition, ListNotApplied, NotActive, NotOwned, OperationRejected, PartialApply, PolicyMismatch, RemovalHeldBack, UnknownRealm, HostClosed, type AuditUnavailable, type ConfigInvalid, type DefinitionError, type OperationError, type RealmRetiring, type ReasonRequired, type ReplaceRolledBack, type Superseded, type Unattributed, WouldDeadlock } from "./Errors.js"
 import { STOP, type InstallOptions, type StopOptions } from "./Handle.js"
 import { HostLink } from "./HostLink.js"
 import { Plugins } from "./Installed.js"
@@ -22,7 +22,7 @@ import * as Plugin from "./Plugin.js"
 import { policyWithin, UNBOUND, type Policy } from "./Policy.js"
 import { keyOf, type Realm } from "./Realm.js"
 import { configOf, isSameConfig, nameOf, OFF, pendingOf, turnedOffBy, type Own, type Registration } from "./Registration.js"
-import { checkAgain, checkInstall, childrenOf, closesAfter, find, inactiveOf, isClosing, isRequiredBy, type Defined, type Registry, standing } from "./Resolver.js"
+import { checkAgain, checkInstall, childrenOf, closesAfter, find, inactiveOf, isClosing, isRequiredBy, type Defined, type Registry, admitting } from "./Resolver.js"
 import type { Revisions } from "./Revisions.js"
 import type { PluginId } from "./Snapshot.js"
 import { identified } from "./Telemetry.js"
@@ -30,7 +30,8 @@ import { identified } from "./Telemetry.js"
 /**
  * What a call does about a plugin that is not as the list wants it.
  * "fail": it makes all the other changes, waits until the listed plugins run, and fails with `ListNotApplied` when a change was not possible, or a plugin has failed or
- * waits for a service that nobody is about to bring. The error says all of that, and what was changed.
+ * waits for a service that nobody is about to bring. The error says all of that, and what was changed. A plugin that the list no longer names stays (`RemovalHeldBack`)
+ * when the one that was to provide its service instead is known to be refused: else the call would only take something away. "report" does the same.
  * "report": the same changes, but it does not wait and does not fail: `rejected` of the report says what was not possible, and nothing tells of a build that then fails.
  * "undo": all of the list or nothing. It waits as "fail" does, and when a change is not possible, or a listed plugin does not run,
  * every change is taken back, the last one first, and the call fails:
@@ -56,7 +57,7 @@ export const RECONCILE = {
   waiting: { ...STOP, onFailure: true, prune: true, retryFailed: true, timeout: true }
 } satisfies { readonly waiting: Names<ReconcileOptions>; readonly report: Names<Omit<ReconcileOptions, "timeout">> }
 /** What the call as a whole fails with; what goes wrong with one plugin is in the report. */
-export type ReconcileError = Unattributed | ReasonRequired | AuditUnavailable | HostClosed
+export type ReconcileError = Unattributed | ReasonRequired | AuditUnavailable | RealmRetiring | HostClosed
 /** What a call with "undo" fails with besides. */
 export type ApplyError = ApplyRolledBack | PartialApply
 type AnyFailure = ReconcileError | WouldDeadlock | ApplyError | ListNotApplied
@@ -65,7 +66,7 @@ type AnyFailure = ReconcileError | WouldDeadlock | ApplyError | ListNotApplied
  * build or finalizer it is. With "undo" also when the list itself would have to stop such a plugin; else that change is `rejected` with it.
  */
 export type ReconcileFailure<Mode extends OnListFailure> = ReconcileError | WouldDeadlock | (Mode extends "undo" ? ApplyError : Mode extends "fail" ? ListNotApplied : never)
-export type EntryError = Exclude<OperationError, ReconcileError | ReplaceRolledBack | UnknownRealm> | Superseded | PolicyMismatch | NotOwned
+export type EntryError = Exclude<OperationError, ReconcileError | ReplaceRolledBack | UnknownRealm> | Superseded | PolicyMismatch | NotOwned | RemovalHeldBack
 /** Every plugin is in the list of each change that was made to it, in `rejected`, or in `unchanged`. All that tells what was changed, not what runs: `installed` also has a plugin whose build then fails. */
 export interface ReconcileReport {
   readonly installed: ReadonlyArray<PluginId>
@@ -210,10 +211,13 @@ const isPartOf = ({ realm, scope }: Domain) => (r: Registration): boolean => r.r
 const ownerOf = ({ parent, scope }: Registration): NotOwned["owner"] =>
   parent ? { by: "plugin", id: parent.registration.def.id } : scope === undefined ? { by: "install" } : { by: "list", scope }
 
-/** A function of the list and the registrations alone, so that the same two always give the same steps. */
-const diff = (registry: Registry, desired: ReadonlyArray<DesiredPlugin>, domain: Domain, { prune, retryFailed }: { readonly prune: boolean; readonly retryFailed: boolean }): Diff => {
+/** Whether the step brings a plugin that provides what `r`, of the same realm, does: the two cannot both be there. */
+const takesPlaceOf = (r: Registration, { leaves }: Step): boolean => leaves !== "nothing" && !leaves.disabled && r.def.provides.some(({ key }) => leaves.def.provides.some((x) => x.key === key))
+interface HowToDiffer { readonly prune: boolean; readonly retryFailed: boolean; /** By id, what is known to be wrong with an entry beside what the registrations tell. */ readonly refused: ReadonlyMap<string, EntryError> }
+/** A function of what it is given alone, so that the same list and registrations always give the same steps. */
+const diff = (registry: Registry, desired: ReadonlyArray<DesiredPlugin>, domain: Domain, { prune, refused, retryFailed }: HowToDiffer): Diff => {
   const { realm } = domain, isOwn = isPartOf(domain)
-  const listed = new Map<string, number>(), rejected: Array<Diff["rejected"][number]> = [], unchanged: Array<PluginId> = [], entries: Array<Change> = []
+  const listed = new Map<string, number>(), rejected: Array<Diff["rejected"][number]> = [], unchanged: Array<PluginId> = [], entries: Array<Change> = [], refusedEntries: Array<Step> = []
   for (const entry of desired) listed.set(idOf(entry), (listed.get(idOf(entry)) ?? 0) + 1)
   const refusalOf = (entry: DesiredPlugin, target: PluginId, r: Registration | undefined): EntryError | undefined => {
     // The types rule it out, but a list may come from a file: taken for one of this realm, it would run for the wrong tenant.
@@ -229,8 +233,12 @@ const diff = (registry: Registry, desired: ReadonlyArray<DesiredPlugin>, domain:
   const withRetry = (r: Registration, actions: ReadonlyArray<Action>): ReadonlyArray<Action> =>
     retryFailed && actions.length === 0 && verdictOn(registry, r, { operation: "retry" }).kind === "starts" ? [{ do: "retry" }] : actions
   for (const entry of desired) {
-    const target = { id: idOf(entry), realm: realm.id }, r = find(registry, target), reason = refusalOf(entry, target, r), { config, disabled = false, plugin: def } = entry
-    if (reason) { rejected.push({ ...target, reason }); continue }
+    const target = { id: idOf(entry), realm: realm.id }, r = find(registry, target), reason = refusalOf(entry, target, r) ?? refused.get(target.id), { config, disabled = false, plugin: def } = entry
+    if (reason) {
+      rejected.push({ ...target, reason })
+      refusedEntries.push({ target, actions: [], leaves: { def, disabled, policy: UNBOUND } })
+      continue
+    }
     const policy = policyWithin(UNBOUND, { ...entry, mandatoryInterceptions: (entry.mandatoryInterceptionIds ?? []).map((id) => present(registry.catalog.get(id), `the interception ${id}`)) })
     const actions: ReadonlyArray<Action> = r ? withRetry(r, actionsFor(r, entry)) : [{ do: "install", def, config: ownOf(config), disabled, policy }]
     if (actions.length === 0) unchanged.push(target)
@@ -248,12 +256,26 @@ const diff = (registry: Registry, desired: ReadonlyArray<DesiredPlugin>, domain:
   // Then what changes, providers before their dependents, as the list describes them.
   const changes = entries.filter((step) => !stopsFirst(step)).map((step) => ({ step, realm, def: step.leaves.def })), providersOf = providersAmong(changes)
 
-  const refuses = rehearsal(registry, realm)
-  const steps = [...ordered(stops, (step) => present(inUseBy.get(step), "a step that stops")), ...ordered(changes, providersOf).map(({ step }) => step)].filter((step) => {
-    const reason = refuses(step)
-    if (reason) rejected.push({ ...step.target, reason })
-    return !reason
-  })
+  const inOrder = [...ordered(stops, (step) => present(inUseBy.get(step), "a step that stops")), ...ordered(changes, providersOf).map(({ step }) => step)]
+  /** The removals that would only take something away: of a plugin in whose place a refused one was to come, and of what that plugin needs. */
+  const pointless = (steps: ReadonlyArray<Step>, refused: ReadonlyArray<Step>): ReadonlyMap<Step, EntryError> => {
+    const removes = steps.filter(({ leaves }) => leaves === "nothing")
+    const stay = new Map(removes.flatMap((step): Array<[Step, EntryError]> => {
+      const instead = refused.find((x) => takesPlaceOf(installed(step), x))
+      return instead ? [[step, new RemovalHeldBack({ ...step.target, because: { is: "refused", plugin: instead.target } })]] : []
+    }))
+    for (const user of stay.keys()) for (const step of removes)
+      if (!stay.has(step) && present(uses.get(user), "a step that stops").has(installed(step))) stay.set(step, new RemovalHeldBack({ ...step.target, because: { is: "still there", plugin: user.target } }))
+    return stay
+  }
+  /** What stays may be in the way of another entry, whose own removal is then pointless too. Each round takes a step away, so the last one comes. */
+  const possible = (steps: ReadonlyArray<Step>, before: ReadonlyArray<Step>): ReadonlyArray<Step> => {
+    const refuses = rehearsal(registry, realm), wrong = new Map(steps.flatMap((step): Array<[Step, EntryError]> => { const reason = refuses(step); return reason ? [[step, reason]] : [] }))
+    const refused = [...before, ...wrong.keys()], left = steps.filter((step) => !wrong.has(step)), stay = pointless(left, refused)
+    for (const [{ target }, reason] of [...wrong, ...stay]) rejected.push({ ...target, reason })
+    return stay.size === 0 ? left : possible(left.filter((step) => !stay.has(step)), refused)
+  }
+  const steps = possible(inOrder, refusedEntries)
   const wanted = new Set(desired.filter(({ disabled = false, plugin }) => !disabled && !Plugin.isLazy(plugin)).map(idOf))
   return { steps, usersOf: (step) => present(inUseBy.get(step), "a step that stops"), unchanged, rejected, expectedActive: Array.from(wanted, (id) => ({ id, realm: realm.id })) }
 }
@@ -308,6 +330,8 @@ export interface Hosting {
   readonly atRest: (ids: ReadonlyArray<PluginId>, timeout: Duration.Input | undefined) => Effect.Effect<Pick<ListNotApplied, "inactive" | "waited">, HostClosed>
   /** Fails once one of those that `ids` gives waits for the caller. Else it does not end. */
   readonly stuckOn: (ids: Stream.Stream<ReadonlyArray<PluginId>>) => Effect.Effect<never, WouldDeadlock>
+  /** Whether the configuration fits a plugin that is not there yet. */
+  readonly fits: (def: Plugin.Installable, realm: Realm, config: Own) => Effect.Effect<void, ConfigInvalid>
   /** What the refusal list has against its start. */
   readonly refusal: (def: Plugin.Installable, realm: Realm) => string | undefined
   readonly tell: (event: { readonly type: "reconcile-partial"; readonly realm: string; readonly scope: string; readonly correlationId: string; readonly notUndone: ReadonlyArray<PluginId & { readonly action: Action["do"] }> }) => Effect.Effect<void>
@@ -319,7 +343,7 @@ const reportOf = ({ expectedActive, rejected, unchanged }: Diff): { readonly [K 
 /** It concerns the whole list, and no plugin of it. */
 export const isOfList = (reason: { readonly _tag: string }): reason is ReconcileError | UnknownRealm => {
   switch (reason._tag) {
-    case "HostClosed": case "AuditUnavailable": case "Unattributed": case "ReasonRequired": case "UnknownRealm": return true
+    case "HostClosed": case "AuditUnavailable": case "Unattributed": case "ReasonRequired": case "UnknownRealm": case "RealmRetiring": return true
     default: return false
   }
 }
@@ -340,7 +364,7 @@ export const wrongWith = (operation: Effect.Effect<unknown, OperationError>) => 
 /** `isLimited`: nobody waits for it any longer, though it may still be on its way. */
 const whyNotIn = (registry: Registry, isLimited: boolean) => (r: Registration): ActivationFailed | NotActive => {
   const x = present(inactiveOf(registry, r), "a plugin that is not active")
-  return x.state === "failed" ? new ActivationFailed(x) : new NotActive({ plugins: [x], timedOut: isLimited && isUnsettled(registry)(r) })
+  return x.state === "failed" ? new ActivationFailed(x) : new NotActive({ plugins: [x], waited: isLimited && isUnsettled(registry)(r) ? "timeout" : "settled" })
 }
 /** The change did not come about, and yet the plugin is not as it was: its stop is parked, or it has failed to close. Somebody has to deal with that. */
 const isHalfDone = (reason: ApplyRolledBack["failed"][number]["reason"]) => reason._tag === "CleanupError" || (reason._tag === "DrainTimeout" && reason.stop.state === "parked")
@@ -352,7 +376,7 @@ interface Turns {
   readonly awaited: SubscriptionRef.SubscriptionRef<ReadonlyArray<PluginId>>
 }
 /** `reconcile` of a realm, but for the place of a build that calls it. */
-export const makeReconcile = ({ atRest, between, byList, install, operate, refusal, registry, settled, settledButHeld, stuckOn, tell }: Hosting) => {
+export const makeReconcile = ({ atRest, between, byList, fits, install, operate, refusal, registry, settled, settledButHeld, stuckOn, tell }: Hosting) => {
   /** One list of a realm at a time: two would each act on what the other is changing. Other realms do not wait for a call, or an approval, that holds this one up. */
   const turns = new WeakMap<Realm, Turns>()
   const turnsOf = (realm: Realm) => Effect.suspend(() => {
@@ -431,9 +455,20 @@ export const makeReconcile = ({ atRest, between, byList, install, operate, refus
     return { undone, notUndone }
   })
   /** What the list gives up for before it changes anything, as far as that can be told. */
-  const refusedStarts = ({ steps }: Diff, realm: Realm) => steps.flatMap(({ actions, leaves, target }): ReadonlyArray<ApplyRolledBack["failed"][number]> => {
+  const refusedStarts = ({ steps }: Diff, realm: Realm) => steps.flatMap(({ actions, leaves, target }): ReadonlyArray<PluginId & { readonly reason: OperationRejected }> => {
     const start = leaves !== "nothing" && !leaves.disabled ? actions.find((x) => x.do !== "reconfigure") : undefined, reason = start && leaves !== "nothing" ? refusal(leaves.def, realm) : undefined
     return start && reason !== undefined ? [{ ...target, reason: new OperationRejected({ operation: start.do, target, refusal: { by: "refusal-list", reason } }) }] : []
+  })
+  /** What is wrong with an entry that is to take the place of a plugin which goes: asked before that one does. What a gate says, or the build comes to, nobody knows until then. */
+  const refusedSuccessors = (found: Diff, realm: Realm) => Effect.gen(function* () {
+    const going = found.steps.filter(({ leaves }) => leaves === "nothing").flatMap(({ target }) => find(registry, target) ?? [])
+    const successors = found.steps.filter((step) => going.some((r) => takesPlaceOf(r, step)))
+    const refused = new Map<string, EntryError>(refusedStarts({ ...found, steps: successors }, realm).map(({ id, reason }) => [id, reason]))
+    for (const { actions, leaves, target } of successors) for (const action of actions) if (leaves !== "nothing" && "config" in action && !refused.has(target.id)) {
+      const wrong = yield* Effect.flip(fits(leaves.def, realm, action.config)).pipe(Effect.option)
+      if (Option.isSome(wrong)) refused.set(target.id, wrong.value)
+    }
+    return refused
   })
   /** The first plugin that the list would stop, and that cannot close before the caller lets go of what it holds: nothing is begun then. */
   const heldAgainst = ({ steps }: Diff) => Effect.flatMap(heldHere, (held) => between(() => Effect.sync(() => {
@@ -487,11 +522,12 @@ export const makeReconcile = ({ atRest, between, byList, install, operate, refus
     const desired = given.map((entry) => ({ ...entry, config: copied(entry.config) })), limits: StopOptions = { ...only("drain", drain), ...only("onDrainTimeout", onDrainTimeout) }
     const operations = ({ steps }: Diff) => steps.flatMap(({ actions }) => actions.map((x) => x.do))
     return (realm: Realm): Effect.Effect<ReconcileReport, UnknownRealm | AnyFailure> => {
-      const domain = { realm, scope }, now = () => diff(registry, desired, domain, { prune, retryFailed })
+      const domain = { realm, scope }, now = (refused: HowToDiffer["refused"] = new Map()) => diff(registry, desired, domain, { prune, retryFailed, refused })
       const applied = (apply: (list: ListCall, found: Diff) => Effect.Effect<ReconcileReport, ReconcileError | UnknownRealm | WouldDeadlock | ApplyError>) => byList<ReconcileReport, ReconcileError | UnknownRealm | WouldDeadlock | ApplyError>(options, { realm: realm.id, scope }, () => operations(now()), (list) => inTurn(realm, list, Effect.gen(function* () {
         if (isClosing(registry)) return yield* new HostClosed()
-        yield* standing(registry, realm) // the wait for its turn may have been long
-        const found = yield* between(() => Effect.sync(now))
+        yield* admitting(registry, realm) // the wait for its turn may have been long
+        const first = yield* between(() => Effect.sync(() => now())), refused = yield* refusedSuccessors(first, realm)
+        const found = refused.size === 0 ? first : yield* between(() => Effect.sync(() => now(refused)))
         yield* list.reasonFor(operations(found))
         for (const { actions, target } of found.steps) for (const action of actions) {
           const r = find(registry, target)

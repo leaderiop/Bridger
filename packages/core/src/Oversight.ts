@@ -278,7 +278,8 @@ export const makeOversight = ({ attribution, audit, controls, fingerprinter, gat
       }), { as: "list", list, tally, ended })
     }),
     undoing: ({ origin, who }) => (operation, subject, change) => who ? overseen(operation, who, subject, change, { as: "undo", of: origin, made: origin, tally: { children: 0 } }) : plain(origin, change),
-    closing: (change) => correlated(undefined, nextId)(audit ? Effect.orDie(overseen("shutdown", { actor: Actor.system, annotations: undefined, correlationId: undefined, onBehalfOf: undefined, reason: undefined }, {}, change, { as: "alone" })) : plainly("shutdown", undefined, change)),
+    // A trail that is broken keeps no host open, nor does a log that is. What had begun is only joined.
+    closing: (change) => correlated(undefined, nextId)(audit ? Effect.catchCause(overseen("shutdown", { actor: Actor.system, annotations: undefined, correlationId: undefined, onBehalfOf: undefined, reason: undefined }, {}, change, { as: "alone" }), (cause) => Effect.andThen(Effect.catchCause(Effect.logError("Bridger: the audit trail lacks how the host closed", cause), () => Effect.void), plainly("shutdown", undefined, change))) : plainly("shutdown", undefined, change)),
     endLists: (limit) => Effect.gen(function* () {
       if (!audit) return
       const lists = () => [...owing].filter(([, { role }]) => role.as === "list")

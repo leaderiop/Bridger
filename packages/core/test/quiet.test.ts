@@ -1,6 +1,6 @@
 // What went wrong without a word, and now has one (references/core BEH-BR-080, 131, 163, 168, 228, 244, 263).
 import { describe, expect } from "@effect/vitest"
-import { Context, Effect, Fiber, Layer, Option, Schema } from "effect"
+import { Cause, Context, Effect, Fiber, Layer, Option, Schema } from "effect"
 import { Bridger, Broker, Contract, ContributionRegistry, Extensible, Manifest, Plugin, Proposals } from "../src/index.js"
 import { containing, entry, errorOf, fork, installed, logged, service, settle, states, A } from "./support.js"
 import { it } from "./watched.js"
@@ -15,7 +15,7 @@ const warned = (lines: ReadonlyArray<string>, text: string) => lines.filter((lin
 
 describe("BEH-BR-228: a provider without a method", () => {
   it.effect("is refused by whoever has not said that it may be missing", () => Effect.gen(function* () {
-    const { host } = yield* installed([old]), user = (key: Context.Key<unknown, unknown>) => Plugin.fromLayer({ id: "user", requires: [key], provides: [], build: Layer.empty })
+    const { host } = yield* installed([old]), user = (key: Context.Key<unknown, unknown>) => Plugin.fromLayer({ id: "user", requires: [key], provides: [] }, () => Layer.empty)
     const error = yield* errorOf(host.install(user(payAt("2.1.0").range("^2.0"))))
     expect(error).toMatchObject({ _tag: "IncompatibleContract", missingMethods: ["refund"], message: containing("list in `sometimes` of its range") })
     const some = user(payAt("2.1.0").range("^2.0", { sometimes: ["refund"] }))
@@ -40,14 +40,16 @@ describe("BEH-BR-228: a provider without a method", () => {
   }))
 })
 
-it.effect("BEH-BR-080, 131, 163: what was lent and is kept, and work that nobody runs, are told", () => Effect.gen(function* () {
+it.effect("BEH-BR-080, 131, 163: what was lent and is kept is told, and work that nobody runs ends the attempt", () => Effect.gen(function* () {
   const { layer, lines } = logged()
   class Db extends Context.Service<Db, { readonly drop: () => Effect.Effect<void> }>()("test/Db") {}
   yield* Effect.gen(function* () {
     const db = Plugin.define({ id: "db", provides: { db: Db } }, () => Effect.succeed({ db: { drop: () => Effect.void } }))
     const user = Plugin.define({ id: "user", optional: [Db], provides: { a: A } }, () => Effect.gen(function* () {
       const optional = yield* Plugin.Optional(Db)
-      yield* optional.attempt((x) => Effect.sync(() => x.drop()))
+      yield* optional.use((x) => Effect.succeed(x.drop))
+      // Work that nobody has run would pass for done.
+      expect(String(Cause.squash(yield* Effect.flip(Effect.sandbox(optional.attempt((x) => Effect.sync(() => x.drop()))))))).toContain("an `attempt` of test/Db succeeds with an Effect that nobody has run")
       return { a: "a" }
     }))
     const { host } = yield* installed([db]), list = yield* ContributionRegistry.make<object>({ name: "list" })
@@ -60,8 +62,8 @@ it.effect("BEH-BR-080, 131, 163: what was lent and is kept, and work that nobody
     yield* list.add("x", {})
     yield* list.use("x", Effect.succeed)
   }).pipe(Effect.provide(layer))
-  expect(lines.filter((line) => line.startsWith("Warn")).map((line) => line.slice(0, 60))).toHaveLength(3)
-  expect([warned(lines, "a use of test/Db succeeds with what it was lent"), warned(lines, "the use of x of registry list"), warned(lines, "an `attempt` of test/Db succeeds with an Effect")]).toEqual([1, 1, 1])
+  expect(lines.filter((line) => line.startsWith("Warn")).map((line) => line.slice(0, 60))).toHaveLength(2)
+  expect([warned(lines, "a use of test/Db succeeds with what it was lent"), warned(lines, "the use of x of registry list")]).toEqual([1, 1])
 }))
 
 it.effect("BEH-BR-244: a field of a manifest that nobody reads is told at the install", () => Effect.gen(function* () {

@@ -27,15 +27,14 @@ const using = (registry: Registry, name: string, open: Deferred.Deferred<void>, 
 // ---- a plugin that contributes
 class Menu extends Context.Service<Menu, Registry>()("test/Menu") {}
 const contributor = (name: string, items: ReadonlyArray<string>, log: Array<string> = []) => Plugin.fromLayer({
-  id: name, requires: [Menu], provides: [],
-  build: Layer.effectDiscard(Effect.gen(function* () {
+  id: name, requires: [Menu], provides: []
+}, () => Layer.effectDiscard(Effect.gen(function* () {
     const menu = yield* Menu
     for (const item of items) {
       yield* Effect.acquireRelease(Effect.void, () => Effect.sync(() => { log.push(`${item} released`) }))
       yield* menu.add(item, `${item} of ${name}`)
     }
-  }))
-})
+  })))
 
 it.effect("BEH-BR-163, 164: what is added stays until its scope closes, the last first, and leaves the rest as it is", () => Effect.gen(function* () {
   const registry = yield* ContributionRegistry.make<string>({ name: "registry" }), scope = yield* Scope.make(), views = yield* collect(registry.changes)
@@ -248,11 +247,11 @@ it.effect("BEH-BR-119, 163, 165, 168: what a plugin adds names it, there and in 
 
 it.effect("BEH-BR-119, 164: a plugin can take back one thing while it runs, and is no longer listed with it", () => Effect.gen(function* () {
   const menu = yield* ContributionRegistry.make<string>({ name: "registry" }), scope = yield* Scope.make()
-  const { host } = yield* installed([Plugin.fromLayer({ id: "sales", requires: [Menu], provides: [], build: Layer.effectDiscard(Effect.gen(function* () {
+  const { host } = yield* installed([Plugin.fromLayer({ id: "sales", requires: [Menu], provides: [] }, () => Layer.effectDiscard(Effect.gen(function* () {
     const items = yield* Menu
     yield* items.add("orders", "1")
     yield* Scope.provide(items.add("offer", "2"), scope)
-  })) })], { base: based(Menu, menu) })
+  })))], { base: based(Menu, menu) })
   yield* Scope.close(scope, Exit.void)
   expect([(yield* host.plugin("sales").inspect).contributions, yield* ids(menu)]).toEqual([[{ registry: "registry", id: "orders", policed: false }], ["orders"]])
 }))

@@ -9,6 +9,7 @@ CONSTANTS
   Uses,      \* [Plugins -> SUBSET Plugins]: what each captures when its build begins. No cycles (INV-BR-002)
   Mounts,    \* [Plugins -> Plugins \cup {None}]: the parent of each child (behaviour 14). No cycles, nor with `Uses`
   Leases,
+  Endless,   \* SUBSET Leases: work that cannot be interrupted, or whose finalizers do not end
   On,        \* [Leases -> SUBSET Plugins]: what each is taken on
   By,        \* [Leases -> Plugins \cup {None}]: whose code holds it
   Calls,
@@ -334,8 +335,9 @@ Back(S, ph) ==
       more == {d \in Plugins \ S : ph[d] = "parked" /\ bond[d] # "leaving" /\ Needs(d) \cap S # {} /\ ~stays(d) /\ \A q \in Needs(d) : ph[q] = "active" \/ q \in S \/ (q = Mounts[d] /\ ph[q] = "building" /\ Mutant # "no-building-parent")}
   IN IF more = {} THEN S ELSE Back(S \cup more, ph)
 
-GiveUp(c) ==                                                            \* giveUp, park, verdictOnReturn, undo
-  /\ call[c] = "expired" /\ ask[c].mode # "revoke"
+GiveUp(c) ==                                                            \* giveUp, afterDrain, park, verdictOnReturn, undo
+  \* With "revoke" once those whose leases were taken back have had their time to end: that may pass at any moment too.
+  /\ call[c] = "expired" /\ (Mutant = "patient-revoke" => ask[c].mode # "revoke")
   /\ LET p == Target(c)
          blind == Mutant = "blind-give-up"
          parked == [x \in Plugins |-> IF drive[x] = c /\ (phase[x] = "draining" \/ (blind /\ Stopping(x))) THEN "parked" ELSE phase[x]]
@@ -499,7 +501,7 @@ Next == HostStep \/ Others \/ Deaths
 
 Spec == Init /\ [][Next]_vars
 
-(* A limit passes, a build and a close end, and so do the finalizers of a lease. Nobody has to release a lease. *)
+(* A limit passes, a build and a close end, and so do the finalizers of a lease that is not `Endless`. Nobody has to release a lease. *)
 Fairness ==
   /\ \A p \in Plugins :
        /\ WF_vars(Built(p) \/ BuildFails(p)) /\ WF_vars(TakeAlong(p)) /\ WF_vars(RevokeDependent(p)) /\ WF_vars(DependentsGone(p))
@@ -507,7 +509,7 @@ Fairness ==
        /\ WF_vars(ClearBegins(p)) /\ WF_vars(ClearEnds(p)) /\ WF_vars(Dismiss(p))
        /\ WF_vars(AtOnceRevokes(p)) /\ WF_vars(AtOnceCloses(p))
   /\ \A c \in Calls : WF_vars(Decide(c)) /\ WF_vars(EndAll(c)) /\ WF_vars(Expire(c)) /\ WF_vars(RevokeFor(c)) /\ WF_vars(GiveUp(c))
-  /\ \A l \in Leases : WF_vars(Finalized(l))
+  /\ \A l \in Leases \ Endless : WF_vars(Finalized(l))
 FairSpec == Spec /\ Fairness
 
 -----------------------------------------------------------------------------
@@ -535,6 +537,9 @@ FinalStaysFinal == [][\A p \in Plugins :
 
 (* Liveness: INV-BR-017 and 030 *)
 CallsEnd == \A c \in Calls : call[c] = "asked" ~> call[c] = "done"
+(* The same with leases that never end: a call ends all the same, unless a stop that was never its own, and that nobody can undo, waits for one *)
+CallsEndUnlessStuck == \A c \in Calls : call[c] = "asked" ~>
+  call[c] = "done" \/ \E p \in Plugins : phase[p] = "ending" /\ drive[p] \notin Calls /\ LeasesOn(p) \cap Endless # {}
 EndingEnds == \A p \in Plugins : phase[p] = "ending" ~> phase[p] = "rest"
 (* BEH-BR-121: whoever removes a child sees it gone, unless the parent is left parked, which only another call ends *)
 RemovalsEnd == \A p \in Plugins :

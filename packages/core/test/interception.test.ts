@@ -9,17 +9,17 @@ const tag = (id: string, key: Context.Key<unknown, string> = A): Interception<st
 const crash = (key: Context.Key<unknown, string> = A): Interception<string> => Interception.make({ key, wrap: () => { throw new Error("no wrapper") } })
 /** Logs what it gets for `A`, then mounts. */
 const reader = (id: string, log: Array<string>, mount: (runtime: Plugin.RuntimeShape) => Effect.Effect<unknown, unknown, Scope.Scope> = () => Effect.void): Plugin.Any => Plugin.fromLayer({
-  id, requires: [A], provides: [], build: Layer.effectDiscard(Effect.gen(function* () {
+  id, requires: [A], provides: []
+}, () => Layer.effectDiscard(Effect.gen(function* () {
     log.push(`${id}: ${yield* A}`)
     yield* mount(yield* Plugin.Runtime)
-  }))
-})
+  })))
 interface Given { readonly runtime: Plugin.RuntimeShape; readonly a: Plugin.OptionalService<string>; readonly b: Plugin.OptionalService<string> }
 /** What its build has, for calls from outside. */
 const optional = (given: Array<Given>): Plugin.Any =>
-  Plugin.fromLayer({ id: "ui", requires: [], provides: [], optional: [A, B], build: Layer.effectDiscard(Effect.gen(function* () {
+  Plugin.fromLayer({ id: "ui", requires: [], provides: [], optional: [A, B] }, () => Layer.effectDiscard(Effect.gen(function* () {
     given.push({ runtime: yield* Plugin.Runtime, a: yield* Plugin.Optional(A), b: yield* Plugin.Optional(B) })
-  })) })
+  })))
 const value = <X>(x: X) => Effect.succeed(x)
 
 it("BEH-BR-151: an interception may be an object of a class", () => {
@@ -45,13 +45,13 @@ it.effect("BEH-BR-151: `{ ...service }` keeps the methods of a class, whoever pr
   }
   const named = (by: string) => Interception.make({ key: Counter, wrap: (inner) => ({ ...inner, name: `${by}(${inner.name})` }) })
   const interceptions = [named("a"), Interception.make({ key: Counter, wrap: (inner) => new Doubling(inner) }), named("b")]
-  const provider = Plugin.fromLayer({ id: "counter", requires: [], provides: [Counter], build: Layer.sync(Counter, () => new Counting()) })
+  const provider = Plugin.fromLayer({ id: "counter", requires: [], provides: [Counter] }, () => Layer.sync(Counter, () => new Counting()))
   for (const [options, plugins] of [[{}, [provider]], [{ base: based(Counter, new Counting()) }, []]] as const) {
     const got: Array<unknown> = [], { host } = yield* closable({ ...options, interceptions })
-    const user = Plugin.fromLayer({ id: "user", requires: [Counter], provides: [], build: Layer.effectDiscard(Effect.gen(function* () {
+    const user = Plugin.fromLayer({ id: "user", requires: [Counter], provides: [] }, () => Layer.effectDiscard(Effect.gen(function* () {
       const counter = yield* Counter
       got.push(counter.name, yield* counter.add(2), yield* counter.total)
-    })) })
+    })))
     yield* Effect.forEach([...plugins, user], (plugin) => host.install(plugin))
     yield* host.requireActive(["user"])
     expect(got).toEqual(["b(twice a(counting))", 4, 4])
@@ -187,14 +187,14 @@ it.effect("BEH-BR-038, 151: one under another key object than the provider's kee
 it.effect("BEH-BR-151, 229: one for a version that the provider does not have: a plugin that requires the service does not start, and to one that may use it none is there", () => Effect.gen(function* () {
   class Audit extends Context.Service<Audit, { readonly append: (x: string) => Effect.Effect<number> }>()("test/Audit@2") {}
   const at = (version: string) => Contract.make(Audit, { version, methods: { append: { payload: Schema.String, success: Schema.Number } } })
-  const audit = Plugin.fromLayer({ id: "audit", requires: [], provides: [at("2.1.0")], build: Layer.succeed(Audit, { append: (x) => Effect.succeed(x.length) }) })
+  const audit = Plugin.fromLayer({ id: "audit", requires: [], provides: [at("2.1.0")] }, () => Layer.succeed(Audit, { append: (x) => Effect.succeed(x.length) }))
   for (const [version, fits] of [["2.0.0", true], ["2.2.0", false]] as const) {
     const { host } = yield* installed([audit]), interceptions = [Interception.make({ key: at(version), wrap: (inner) => inner })], given: Array<Plugin.OptionalService<Audit["Service"]>> = []
-    yield* host.install(Plugin.fromLayer({ id: "p", requires: [at("2.1.0")], provides: [], build: Layer.effectDiscard(Audit) }), { interceptions })
-    yield* host.install(Plugin.fromLayer({ id: "q", requires: [], provides: [], optional: [Audit], build: Layer.effectDiscard(Effect.gen(function* () {
+    yield* host.install(Plugin.fromLayer({ id: "p", requires: [at("2.1.0")], provides: [] }, () => Layer.effectDiscard(Audit)), { interceptions })
+    yield* host.install(Plugin.fromLayer({ id: "q", requires: [], provides: [], optional: [Audit] }, () => Layer.effectDiscard(Effect.gen(function* () {
       given.push(yield* Plugin.Optional(Audit))
       yield* (yield* Plugin.Runtime).whenAvailable({ audit: Audit }, () => Effect.void)
-    })) }), { interceptions })
+    }))), { interceptions })
     yield* host.awaitIdle()
     yield* settle
     expect(yield* entry(host, "p")).toMatchObject(fits ? { state: "active" } : { state: "failed", failure: { code: "InterceptionFailed", message: "an interception of test/Audit@2 is for another version than its provider has" } })

@@ -40,11 +40,11 @@ it.effect("BEH-BR-013, 060: a plugin is not replaced by one with another id", ()
 
 it.effect("BEH-BR-040: with `dependents` it is up only when all that needs it is, but for what somebody turned off", () => Effect.gen(function* () {
   let gate: Effect.Effect<void> = Effect.void
-  const b = Plugin.fromLayer({ id: "b", requires: [A], provides: [B], build: Layer.effect(B, Effect.suspend(() => Effect.as(gate, "b"))) })
+  const b = Plugin.fromLayer({ id: "b", requires: [A], provides: [B] }, () => Layer.effect(B, Effect.suspend(() => Effect.as(gate, "b"))))
   const { host } = yield* installed([service("a", A, []), b, service("c", C, [B]), service("off", D, [A])]), open = yield* Deferred.make<void>()
   yield* host.plugin("off").disable()
   gate = Deferred.await(open)
-  const a = yield* host.plugin("a").replace(service("a", A, []), { config: NextConfig.current })
+  const a = yield* host.plugin("a").replace(service("a", A, []), { config: NextConfig.current, onFailure: "report" })
   // Without it the others are waited for all the same, but for no longer than the call may take, and none of them fails it.
   const alone = yield* fork(a.requireActive({ timeout: "500 millis" }))
   yield* pass("499 millis")

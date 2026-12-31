@@ -14,9 +14,9 @@ const text = Contract.method({ payload: Schema.String, success: Schema.Number })
 const audit = (version: string, more: ReadonlyArray<string> = [], spec: Contract.MethodSpec = text, key: Context.Key<Audit, AuditShape> = Audit) =>
   Contract.makeUnchecked(key, { version, methods: { append: text, ...Object.fromEntries(more.map((name) => [name, spec])) } })
 type Offer = Contract.Contract<Audit, AuditShape> | Contract.ContractProvision<Audit, AuditShape> | typeof Audit
-const provider = (offered: Offer, name = "provider") => Plugin.fromLayer({ id: name, requires: [], provides: [offered], build: Layer.succeed(offered, impl) })
+const provider = (offered: Offer, name = "provider") => Plugin.fromLayer({ id: name, requires: [], provides: [offered] }, () => Layer.succeed(offered, impl))
 type Asked = Contract.Contract<Audit, AuditShape> | Contract.ContractRequirement<Audit, AuditShape> | typeof Audit
-const consumer = (asked: Asked, name = "consumer") => Plugin.fromLayer({ id: name, requires: [asked], provides: [], build: Layer.effectDiscard(Effect.flatMap(asked, ({ append }) => append("hello"))) })
+const consumer = (asked: Asked, name = "consumer") => Plugin.fromLayer({ id: name, requires: [asked], provides: [] }, () => Layer.effectDiscard(Effect.flatMap(asked, ({ append }) => append("hello"))))
 const refused = (call: Effect.Effect<unknown, unknown>) => errorOf(call)
 
 it.effect("BEH-BR-225: a contract is the key it was made for, with what it says as plain data", () => Effect.gen(function* () {
@@ -181,20 +181,20 @@ it.effect("INV-BR-031, BEH-BR-228: whoever comes second is refused, by install, 
   expect(yield* refused(host.install(consumer(audit("2.3.0"))))).toMatchObject(mismatch)
   expect((yield* host.snapshot).revision).toBe(revision)
   yield* host.install(consumer(audit("2.3.0")), { disabled: true })
-  expect(yield* refused(host.plugin("consumer").enable())).toMatchObject(mismatch)
-  yield* host.plugin("provider").replace(provider(audit("2.3.0")))
-  yield* host.plugin("consumer").enable()
+  expect(yield* refused(host.plugin("consumer").enable({ onFailure: "report" }))).toMatchObject(mismatch)
+  yield* host.plugin("provider").replace(provider(audit("2.3.0")), { onFailure: "report" })
+  yield* host.plugin("consumer").enable({ onFailure: "report" })
   yield* host.awaitIdle()
   expect((yield* entry(host, "consumer"))?.state).toBe("active")
-  expect(yield* refused(host.plugin("provider").replace(provider(audit("2.2.0"))))).toMatchObject({ ...mismatch, provided: "2.2.0" })
-  expect(yield* refused(host.plugin("provider").replace(provider(Audit)))).toMatchObject({ _tag: "IncompatibleContract", missingMethods: [] })
-  expect(yield* refused(host.plugin("consumer").replace(consumer(audit("2.4.0"))))).toMatchObject({ required: "^2.4.0", provided: "2.3.0" })
+  expect(yield* refused(host.plugin("provider").replace(provider(audit("2.2.0")), { onFailure: "report" }))).toMatchObject({ ...mismatch, provided: "2.2.0" })
+  expect(yield* refused(host.plugin("provider").replace(provider(Audit), { onFailure: "report" }))).toMatchObject({ _tag: "IncompatibleContract", missingMethods: [] })
+  expect(yield* refused(host.plugin("consumer").replace(consumer(audit("2.4.0")), { onFailure: "report" }))).toMatchObject({ required: "^2.4.0", provided: "2.3.0" })
   // Off, it binds nobody, and is checked when it comes back.
   yield* host.plugin("consumer").disable()
-  yield* host.plugin("provider").replace(provider(audit("2.2.0")))
-  expect(yield* refused(host.plugin("consumer").enable())).toMatchObject({ provided: "2.2.0" })
+  yield* host.plugin("provider").replace(provider(audit("2.2.0")), { onFailure: "report" })
+  expect(yield* refused(host.plugin("consumer").enable({ onFailure: "report" }))).toMatchObject({ provided: "2.2.0" })
   yield* host.plugin("provider").remove()
-  yield* host.plugin("consumer").enable()
+  yield* host.plugin("consumer").enable({ onFailure: "report" })
   expect(yield* refused(host.install(provider(audit("2.2.0"))))).toMatchObject({ ...mismatch, provided: "2.2.0" })
   expect((yield* entry(host, "consumer"))?.state).toBe("waiting")
 }))
@@ -216,7 +216,7 @@ it.effect("BEH-BR-228: the first bad pair is named: as the one that requires, in
 }))
 
 it.effect("BEH-BR-228: a definition that a replace may still go back to counts too", () => Effect.gen(function* () {
-  const { host } = yield* closable(), never = Plugin.fromLayer({ ...provider(audit("2.5.0")), build: Layer.effect(Audit, Effect.never) })
+  const { host } = yield* closable(), never = Plugin.fromLayer({ ...provider(audit("2.5.0")) }, () => Layer.effect(Audit, Effect.never))
   yield* host.install(provider(audit("2.1.0")))
   yield* host.awaitIdle()
   yield* Effect.forkChild(Effect.exit(host.plugin(never).replace(never, { config: NextConfig.source, rollback: provider(audit("2.1.0")) })))
@@ -243,10 +243,10 @@ it.effect("BEH-BR-229: an optional service of the wrong version is as good as ab
   let service!: Plugin.OptionalService<AuditShape>
   const wants = audit("2.3.0")
   yield* host.install(provider(audit("2.1.0")))
-  yield* host.install(Plugin.fromLayer({ id: "consumer", requires: [], optional: [wants], provides: [], build: Layer.effectDiscard(Effect.gen(function* () {
+  yield* host.install(Plugin.fromLayer({ id: "consumer", requires: [], optional: [wants], provides: [] }, () => Layer.effectDiscard(Effect.gen(function* () {
     service = yield* Plugin.Optional(wants)
     yield* (yield* Plugin.Runtime).whenAvailable({ service: wants }, () => Effect.sync(() => { seen.push("there") }))
-  })) }))
+  }))))
   yield* host.awaitIdle()
   expect([yield* service.isThere, yield* service.use(({ append }) => append("four")), seen]).toEqual([false, Option.none(), []])
   yield* host.plugin("provider").replace(provider(audit("2.3.0")))

@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-BEH-02                                               |
-> | Revision       | 0.56                                                         |
+> | Revision       | 0.57                                                         |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.56 (2026-12-30): BEH-BR-013: `reconcile` fails with `ListNotApplied` (CCR-BR-168)<br>0.55 (2026-12-31): BEH-BR-013: `plugin`, `realms` and `audit`; what is done with one plugin is on its handle (CCR-BR-167)<br>0.54 (2026-12-30): BEH-BR-015: a host without a gate or an audit sink says so (CCR-BR-162)<br>0.53 (2026-12-30): BEH-BR-011: `timeouts` and `limits` in groups; BEH-BR-013: `awaitIdle` is of one realm, and `awaitSettled` is gone (CCR-BR-161)<br>0.52 (2026-12-30): BEH-BR-013: `PluginRef` takes a definition; `requireActive` with `dependents`; `declaredContributions` is on `link` alone (CCR-BR-158)<br>0.51 (2026-12-30): BEH-BR-013: `awaitIdle` fails with `SettleTimeout`, and a `RealmHandle` has one (CCR-BR-157)<br>0.50 (2026-12-30): BEH-BR-011: `arrange`; BEH-BR-013: `config` is an option of `replace`, a `RealmHandle` has a snapshot (CCR-BR-156)<br>0.49 (2026-12-30): BEH-BR-013: `removeAll` (CCR-BR-155)<br>0.48 (2026-12-30): BEH-BR-013: `replace` gives a handle; `InstallError` is all that `install` fails with (CCR-BR-154)<br>0.47 (2026-12-30): BEH-BR-010: `HeldPlugins` holds `Hold`s (CCR-BR-152)<br>0.46 (2026-12-30): BEH-BR-013: what `rollback` waits for (CCR-BR-150)<br>0.45 (2026-12-30): BEH-BR-013: `requireApplied`; `wake` acts in one realm (CCR-BR-149)<br>0.44 (2026-12-29): `interceptions`, `mandatoryInterceptions`, `interceptionCatalog`, `mandatoryInterceptionIds` (CCR-BR-136)<br>0.43 (2026-12-29): BEH-BR-013: a `RealmHandle` takes a `PluginRef` (CCR-BR-133)<br>0.42 (2026-12-29): BEH-BR-011, BEH-BR-014: an unknown option is refused (CCR-BR-131)<br>0.41 (2026-12-29): BEH-BR-009, BEH-BR-011: `requires` (CCR-BR-130)<br>0.40 (2026-12-29): `requireActive` (CCR-BR-128)<br>0.39 (2026-12-29): BEH-BR-011: `interceptors` (CCR-BR-126)<br>0.38 (2026-12-29): BEH-BR-011: `ConfigSource` is told the realm (CCR-BR-117)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-02) |
+> | Change History | 0.57 (2026-12-31): `RealmHandle.retire` and `realms.open` say when a realm is on its way out (CCR-BR-170)<br>0.56 (2026-12-30): BEH-BR-013: `reconcile` fails with `ListNotApplied` (CCR-BR-168)<br>0.55 (2026-12-31): BEH-BR-013: `plugin`, `realms` and `audit`; what is done with one plugin is on its handle (CCR-BR-167)<br>0.54 (2026-12-30): BEH-BR-015: a host without a gate or an audit sink says so (CCR-BR-162)<br>0.53 (2026-12-30): BEH-BR-011: `timeouts` and `limits` in groups; BEH-BR-013: `awaitIdle` is of one realm, and `awaitSettled` is gone (CCR-BR-161)<br>0.52 (2026-12-30): BEH-BR-013: `PluginRef` takes a definition; `requireActive` with `dependents`; `declaredContributions` is on `link` alone (CCR-BR-158)<br>0.51 (2026-12-30): BEH-BR-013: `awaitIdle` fails with `SettleTimeout`, and a `RealmHandle` has one (CCR-BR-157)<br>0.50 (2026-12-30): BEH-BR-011: `arrange`; BEH-BR-013: `config` is an option of `replace`, a `RealmHandle` has a snapshot (CCR-BR-156)<br>0.49 (2026-12-30): BEH-BR-013: `removeAll` (CCR-BR-155)<br>0.48 (2026-12-30): BEH-BR-013: `replace` gives a handle; `InstallError` is all that `install` fails with (CCR-BR-154)<br>0.47 (2026-12-30): BEH-BR-010: `HeldPlugins` holds `Hold`s (CCR-BR-152)<br>0.46 (2026-12-30): BEH-BR-013: what `rollback` waits for (CCR-BR-150)<br>0.45 (2026-12-30): BEH-BR-013: `requireApplied`; `wake` acts in one realm (CCR-BR-149)<br>0.44 (2026-12-29): `interceptions`, `mandatoryInterceptions`, `interceptionCatalog`, `mandatoryInterceptionIds` (CCR-BR-136)<br>0.43 (2026-12-29): BEH-BR-013: a `RealmHandle` takes a `PluginRef` (CCR-BR-133)<br>0.42 (2026-12-29): BEH-BR-011, BEH-BR-014: an unknown option is refused (CCR-BR-131)<br>0.41 (2026-12-29): BEH-BR-009, BEH-BR-011: `requires` (CCR-BR-130)<br>0.40 (2026-12-29): `requireActive` (CCR-BR-128)<br>0.39 (2026-12-29): BEH-BR-011: `interceptors` (CCR-BR-126)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-02) |
 
 ---
 
@@ -390,7 +390,7 @@ interface Host {
       | (Mode extends "undo" ? ApplyRolledBack | PartialApply | WouldDeadlock : never)>          // 18, 32; gate refusals are per entry
   readonly realms: {
     open(id: string, options: RealmOptions, operation?: OperationOptions):                       // the operation "defineRealm"
-      Effect.Effect<RealmHandle, InvalidRealm | RealmMismatch | HostClosed | G>                  // 17, BEH-BR-145
+      Effect.Effect<RealmHandle, InvalidRealm | RealmMismatch | RealmRetiring | HostClosed | G>                  // 17, BEH-BR-145
     get(id: string): Effect.Effect<RealmHandle, UnknownRealm>                                    // 17, BEH-BR-147; not mutating
   }
   readonly audit: {
@@ -434,7 +434,7 @@ interface Host {
 
 // One realm of the host (17, BEH-BR-147). Its members are those of Host with the same names, for the plugins and
 // services of that realm: a bare string means that realm, and a PluginId of another one is a defect. Those that need the realm to be there, `install`, `reconcile`,
-// `requireActive`, `use`, `useAll` and `lease`, also fail with UnknownRealm.
+// `requireActive`, `use`, `useAll` and `lease`, also fail with UnknownRealm. `install`, `reconcile` and `realms.open` fail with RealmRetiring once `retire` has begun.
 interface RealmHandle extends Pick<Host, "install" | "plugin" | "reconcile" | "requireActive" | "wake" | "use" | "useAll" | "lease"> {
   readonly id: string
   readonly snapshot: Effect.Effect<RealmSnapshot, UnknownRealm>   // 17, BEH-BR-149
@@ -454,8 +454,8 @@ interface OperationOptions { readonly context?: OperationContext }              
 // What a call does when `drain` has passed and leases are still held (08, BEH-BR-074).
 //   "abort":  the stop is undone, with all that stopped for the call; only where a provider or the parent stops too it is parked
 //   "park":   the plugin stays "stopping" and refuses new callers
-//   "revoke": whoever still holds a lease is interrupted, and the call goes on
-// The first two fail with DrainTimeout, and interrupt nobody.
+//   "revoke": whoever still holds a lease is interrupted, and the call goes on; when one of them does not end in time, the plugin is parked
+// The first two fail with DrainTimeout, and interrupt nobody. The third fails with it only for a holder that does not end.
 type OnDrainTimeout = "abort" | "park" | "revoke"
 
 interface StopOptions extends OperationOptions {
@@ -468,7 +468,10 @@ type NextConfig<Raw = unknown> =
   | { readonly from: "value"; readonly value: Raw }   // NextConfig.value(raw)
   | { readonly from: "source" }                       // NextConfig.source: what the host's ConfigSource has
 
-interface ReplaceOptions extends StopOptions {
+// Of a call after which the plugin is to run: `replace`, `restart`, `reconfigure`, `enable` and `retry` (08, BEH-BR-068).
+interface StartOptions { readonly onFailure?: "fail" | "report" }   // default "fail"
+
+interface ReplaceOptions extends StopOptions, StartOptions {        // `onFailure` not with `rollback`
   readonly rollback?: Plugin.Any                // put in place, once, should the new definition fail to start; the call then waits for the build and for the dependents (07, BEH-BR-049)
   readonly cold?: boolean                       // skip a handoff (34, BEH-BR-353); default false
 }

@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-BEH-01                                               |
-> | Revision       | 0.30                                                         |
+> | Revision       | 0.31                                                         |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.30 (2026-12-30): BEH-BR-004: work of a method that returns nothing (CCR-BR-169)<br>0.29 (2026-12-30): BEH-BR-004: work that is only sometimes there, a list of it, a `Stream` and a `Promise` (CCR-BR-168)<br>0.28 (2026-12-30): `meta.tags` is gone; BEH-BR-004: a misspelt optional member (CCR-BR-159)<br>0.27 (2026-12-30): BEH-BR-001: `declares` in place of `manifest`; BEH-BR-002: what the compiler says (CCR-BR-157)<br>0.26 (2026-12-30): BEH-BR-001: `fromLayer` leaves out empty lists; BEH-BR-002: work that gives work (CCR-BR-156)<br>0.25 (2026-12-30): BEH-BR-001, 003: `health` left the definition (CCR-BR-155)<br>0.24 (2026-12-30): BEH-BR-003 (l): a field that nobody reads (CCR-BR-149)<br>0.23 (2026-12-30): BEH-BR-004: the messages give the reason (CCR-BR-147)<br>0.22 (2026-12-30): BEH-BR-002: services are for the build to get (CCR-BR-138)<br>0.21 (2026-12-29): BEH-BR-004: a `make` that always fails (CCR-BR-132)<br>0.20 (2026-12-29): BEH-BR-001, 002: two functions make a definition, `Plugin.define` and `Plugin.fromLayer`, which is the earlier `define`; BEH-BR-004: `define` takes a function `make`, as `definePlugin` of the kit did; `fromEffect` is withdrawn (CCR-BR-124)<br>0.19 (2026-12-29): BEH-BR-001 and 002: the volatile fields are part of a definition's type and of `Plugin.Config`; BEH-BR-003: the list of `Bridger.base` obeys the same rules; BEH-BR-006: the key object counts for the base and for interceptions too (CCR-BR-110, CCR-BR-113, CCR-BR-115)<br>0.18 (2026-12-29): BEH-BR-003 (k): a key that the host itself gives to an activation cannot be listed (CCR-BR-082)<br>0.17 (2026-12-29): BEH-BR-001 and 002: the build may ask for `Plugin.Optional` of what `optional` lists (CCR-BR-080)<br>0.16 (2026-12-29): BEH-BR-001: a definition carries the encoded form of its configuration in its type (CCR-BR-076)<br>0.15 (2026-12-28): BEH-BR-001 (h) a `failureThreshold` is a positive integer (CCR-BR-064)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-01) |
+> | Change History | 0.31 (2026-12-31): BEH-BR-001: `fromLayer` takes a function that gets the configuration; BEH-BR-004: a layer that closes under its plugin (CCR-BR-170)<br>0.30 (2026-12-30): BEH-BR-004: work of a method that returns nothing (CCR-BR-169)<br>0.29 (2026-12-30): BEH-BR-004: work that is only sometimes there, a list of it, a `Stream` and a `Promise` (CCR-BR-168)<br>0.28 (2026-12-30): `meta.tags` is gone; BEH-BR-004: a misspelt optional member (CCR-BR-159)<br>0.27 (2026-12-30): BEH-BR-001: `declares` in place of `manifest`; BEH-BR-002: what the compiler says (CCR-BR-157)<br>0.26 (2026-12-30): BEH-BR-001: `fromLayer` leaves out empty lists; BEH-BR-002: work that gives work (CCR-BR-156)<br>0.25 (2026-12-30): BEH-BR-001, 003: `health` left the definition (CCR-BR-155)<br>0.24 (2026-12-30): BEH-BR-003 (l): a field that nobody reads (CCR-BR-149)<br>0.23 (2026-12-30): BEH-BR-004: the messages give the reason (CCR-BR-147)<br>0.22 (2026-12-30): BEH-BR-002: services are for the build to get (CCR-BR-138)<br>0.21 (2026-12-29): BEH-BR-004: a `make` that always fails (CCR-BR-132)<br>0.20 (2026-12-29): BEH-BR-001, 002: two functions make a definition, `Plugin.define` and `Plugin.fromLayer`, which is the earlier `define`; BEH-BR-004: `define` takes a function `make`, as `definePlugin` of the kit did; `fromEffect` is withdrawn (CCR-BR-124)<br>0.19 (2026-12-29): BEH-BR-001 and 002: the volatile fields are part of a definition's type and of `Plugin.Config`; BEH-BR-003: the list of `Bridger.base` obeys the same rules; BEH-BR-006: the key object counts for the base and for interceptions too (CCR-BR-110, CCR-BR-113, CCR-BR-115)<br>0.18 (2026-12-29): BEH-BR-003 (k): a key that the host itself gives to an activation cannot be listed (CCR-BR-082)<br>0.17 (2026-12-29): BEH-BR-001 and 002: the build may ask for `Plugin.Optional` of what `optional` lists (CCR-BR-080)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-01) |
 
 ---
 
@@ -72,7 +72,8 @@ type Plugin<Requires extends Keys, Provides extends Keys, E, C, Raw = never, Opt
 
 // from a Layer; `Plugin.define` writes the Layer itself (BEH-BR-004)
 Plugin.fromLayer<const Requires extends Keys, const Provides extends Keys, E, C = void, Raw = never, const Optional extends Keys = readonly [], const Volatile extends string = never>(
-  definition: PluginDefinition<Requires, Provides, E, C, Raw, Optional, Volatile>
+  definition: Omit<PluginDefinition<Requires, Provides, E, C, Raw, Optional, Volatile>, "build">,
+  layer: (context: MakeContext<C, Volatile>) => PluginDefinition<Requires, Provides, E, C, Raw, Optional, Volatile>["build"]   // `config`, `current`, `changes`, as `make` gets them
 ): Plugin<Requires, Provides, E, C, Raw, Optional, Volatile>
 
 interface PluginAny {                       // exported as Plugin.Any
@@ -178,6 +179,13 @@ REQUIREMENT: `Plugin.define` and `Plugin.fromLayer` MUST take, as `declares`, wh
              and the like) and MUST make the `manifest` of the definition from that and
              from the definition itself. They MUST NOT take a manifest, as the two
              could disagree (CCR-BR-157).
+```
+
+```
+REQUIREMENT: `Plugin.fromLayer` MUST take the layer from a function that gets what `make` of
+             `Plugin.define` gets: the `config`, `current` and `changes` of this activation. That
+             function MUST run once for each build, and an error that it throws MUST fail that build
+             (CCR-BR-170).
 ```
 
 ## BEH-BR-002: The build Layer is bounded by the declared keys at compile time
@@ -484,6 +492,10 @@ REQUIREMENT: The same types MUST refuse an `Effect`, a `Stream` or a `Promise` f
              declared type returns nothing, also one level deep in a group of members: TypeScript lets
              a function that returns anything pass for one that returns `void` (CCR-BR-169).
 ```
+
+A `make` that gives a scoped layer to one effect, as with `yield* Pool.pipe(Effect.provide(PoolLive))`, releases the layer as
+soon as that effect has ended. The plugin then runs with a pool that is closed, and no type can tell. The documentation of
+`Plugin.define` names it, with the form that holds: `Context.get(yield* Layer.build(PoolLive), Pool)` (CCR-BR-170).
 
 ## BEH-BR-005: A plugin's identity is its ID within a realm
 

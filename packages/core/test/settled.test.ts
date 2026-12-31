@@ -30,7 +30,7 @@ it.effect("BEH-BR-040: a plugin that waits for one that is on its way has not se
   yield* host.install(service("b", B, [A]))
   yield* host.install(service("c", C, [A, B]))
   // For the D that nobody provides it stays, whatever becomes of a.
-  yield* host.install(Plugin.fromLayer({ id: "stays", requires: [A, D], provides: [], build: Layer.empty }))
+  yield* host.install(Plugin.fromLayer({ id: "stays", requires: [A, D], provides: [] }, () => Layer.empty))
   const waiting = yield* fork(settledIn(host, ["c"]))
   expect(waiting.pollUnsafe()).toBeUndefined()
   expect(shown(yield* settledIn(host, ["stays"]))).toEqual(["stays waiting"])
@@ -100,12 +100,12 @@ it.effect("BEH-BR-040: it ends with its limit, naming what has not settled, and 
 
 it.effect("BEH-BR-040, 088: refused when it could end only after its caller, at once or from when that comes about", () => Effect.gen(function* () {
   const { host } = yield* installed([service("a", A, []), service("user", B, [A])]), seen: Array<unknown> = []
-  const app = Plugin.fromLayer({ id: "app", requires: [Bridger.Host], provides: [D], build: Layer.effect(D, Effect.gen(function* () {
+  const app = Plugin.fromLayer({ id: "app", requires: [Bridger.Host], provides: [D] }, () => Layer.effect(D, Effect.gen(function* () {
     const inside = yield* Bridger.Host
     for (const target of [["app"], ["needs"], ["a", "needs"]]) seen.push(yield* errorOf(settledIn(inside, target)))
     seen.push(shown(yield* Effect.orDie(settledIn(inside, ["a", "nobody"]))))
     return "app"
-  })) })
+  })))
   yield* host.install(service("needs", C, [D]))
   yield* host.reconcile("mine", [{ plugin: app }], { onFailure: "report" })
   expect(shown(yield* settledIn(host, ["app", "needs"]))).toEqual(["app active", "needs active"])
@@ -119,11 +119,11 @@ it.effect("BEH-BR-040, 088: refused when it could end only after its caller, at 
 
 it.effect("BEH-BR-040, 124: a build that waits gives its place back", () => Effect.gen(function* () {
   const { host } = yield* closable({ limits: { concurrency: 1 } })
-  yield* host.install(Plugin.fromLayer({ id: "loader", requires: [Bridger.Host], provides: [], build: Layer.effectDiscard(Effect.gen(function* () {
+  yield* host.install(Plugin.fromLayer({ id: "loader", requires: [Bridger.Host], provides: [] }, () => Layer.effectDiscard(Effect.gen(function* () {
     const inside = yield* Bridger.Host
     yield* inside.install(service("a", A, []))
     expect(shown(yield* settledIn(inside, ["a"]))).toEqual(["a active"])
-  })) }))
+  }))))
   expect(shown(yield* settledIn(host, ["loader"]))).toEqual(["loader active"])
 }))
 
@@ -193,6 +193,6 @@ it.effect("BEH-BR-157, 322: `timeout` limits the wait for the plugins of a list,
   yield* host.plugin("b").remove({ drain: 0, onDrainTimeout: "revoke" })
   const whole = yield* fork(host.reconcile("shop", list, { onFailure: "undo", timeout: "1 second", drain: 0, onDrainTimeout: "revoke" }))
   yield* pass("1 second")
-  expect(failureOf(yield* Fiber.join(whole))).toMatchObject({ _tag: "ApplyRolledBack", failed: [{ ...id("b"), reason: { _tag: "NotActive", timedOut: true } }], undone: [{ ...id("b"), action: "install" }] })
+  expect(failureOf(yield* Fiber.join(whole))).toMatchObject({ _tag: "ApplyRolledBack", failed: [{ ...id("b"), reason: { _tag: "NotActive", waited: "timeout" } }], undone: [{ ...id("b"), action: "install" }] })
   expect(states(yield* host.snapshot)).toEqual({})
 }))

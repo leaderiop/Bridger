@@ -35,9 +35,9 @@ it.effect("BEH-BR-041, 071: a plugin that holds nothing goes at once; an unknown
   const gate = yield* Deferred.make<void>()
   yield* host.install(service("waits", B, [A]))
   yield* host.install(service("off", C, []), { disabled: true })
-  yield* host.install(Plugin.fromLayer({ id: "bad", requires: [], provides: [], build: Layer.effectDiscard(Effect.fail("broken")) }))
+  yield* host.install(Plugin.fromLayer({ id: "bad", requires: [], provides: [] }, () => Layer.effectDiscard(Effect.fail("broken"))))
   yield* host.awaitIdle({ everyRealm: true })
-  yield* host.install(Plugin.fromLayer({ id: "slow", requires: [], provides: [], build: Layer.effectDiscard(Deferred.await(gate)) }))
+  yield* host.install(Plugin.fromLayer({ id: "slow", requires: [], provides: [] }, () => Layer.effectDiscard(Deferred.await(gate))))
   yield* host.install(service("queued", D, []))
   for (const name of ["waits", "off", "bad", "queued"]) yield* host.plugin(name).remove()
   expect(states(yield* host.snapshot)).toEqual({ slow: "starting" })
@@ -64,11 +64,11 @@ it.effect("BEH-BR-046, 047: a failed cleanup keeps the plugin, with every cause;
   const { layer, lines } = logged()
   yield* Effect.gen(function* () {
     let closes = 0
-    const leaky = Plugin.fromLayer({ id: "leaky", requires: [], provides: [A], build: Layer.effect(A, Effect.gen(function* () {
+    const leaky = Plugin.fromLayer({ id: "leaky", requires: [], provides: [A] }, () => Layer.effect(A, Effect.gen(function* () {
       yield* Effect.addFinalizer(() => Effect.suspend(() => { closes++; return Effect.die("disk full") }))
       yield* Effect.addFinalizer(() => Effect.die(new Error("socket stuck")))
       return "x"
-    })) })
+    })))
     const { host } = yield* installed([leaky, service("b", B, [A])])
     const error = yield* Effect.flip(host.plugin("leaky").remove())
     expect(error).toMatchObject({ _tag: "CleanupError", ...id("leaky"), message: "socket stuck", causes: [{ message: "socket stuck" }, { message: "disk full" }] })
@@ -93,7 +93,7 @@ it.effect("BEH-BR-039, 071: a build that runs is left to end and discarded, whet
     const log: Array<string> = []
     const gate = yield* Deferred.make<void, string>()
     const host = yield* Bridger.make()
-    yield* host.install(Plugin.fromLayer({ id: "slow", requires: [], provides: [], build: Layer.effectDiscard(Effect.andThen(Effect.addFinalizer(() => Effect.sync(() => { log.push("closed") })), Deferred.await(gate))) }))
+    yield* host.install(Plugin.fromLayer({ id: "slow", requires: [], provides: [] }, () => Layer.effectDiscard(Effect.andThen(Effect.addFinalizer(() => Effect.sync(() => { log.push("closed") })), Deferred.await(gate)))))
     const seen = yield* recorder(host)
     const first = yield* Effect.forkChild(host.plugin("slow").remove())
     yield* settle
@@ -115,7 +115,7 @@ it.effect("BEH-BR-039, 071: a build that runs is left to end and discarded, whet
 it.effect("BEH-BR-037, 046: removing a plugin whose discarded build leaks reports the leak", () => Effect.gen(function* () {
   const gate = yield* Deferred.make<void, string>()
   const host = yield* Bridger.make()
-  yield* host.install(Plugin.fromLayer({ id: "slow", requires: [], provides: [], build: Layer.effectDiscard(Effect.andThen(Effect.addFinalizer(() => Effect.die("stuck")), Deferred.await(gate))) }))
+  yield* host.install(Plugin.fromLayer({ id: "slow", requires: [], provides: [] }, () => Layer.effectDiscard(Effect.andThen(Effect.addFinalizer(() => Effect.die("stuck")), Deferred.await(gate)))))
   yield* settle
   const removing = yield* Effect.forkChild(Effect.flip(host.plugin("slow").remove()))
   yield* settle
@@ -129,11 +129,11 @@ it.effect("BEH-BR-035, 039, 043: a provider that leaves waits for a dependent's 
   const host = yield* Bridger.make({ limits: { concurrency: 1 } })
   yield* host.install(service("a", A, [], log))
   yield* host.awaitIdle()
-  yield* host.install(Plugin.fromLayer({ id: "slow", requires: [A], provides: [B], build: Layer.effect(B, Effect.gen(function* () {
+  yield* host.install(Plugin.fromLayer({ id: "slow", requires: [A], provides: [B] }, () => Layer.effect(B, Effect.gen(function* () {
     yield* Effect.addFinalizer(() => Effect.sync(() => { log.push("slow closed") }))
     yield* Deferred.await(gate)
     return yield* A
-  })) }))
+  }))))
   yield* host.install(service("queued", C, [A], log))
   const seen = yield* recorder(host)
   const removing = yield* Effect.forkChild(host.plugin("a").remove())
@@ -152,7 +152,7 @@ it.effect("BEH-BR-035, 039, 043: a provider that leaves waits for a dependent's 
 it.effect("BEH-BR-039: a build that keeps failing while its provider comes and goes does not become failed, but is reported", () => Effect.gen(function* () {
   let gate = yield* Deferred.make<void, string>()
   const host = yield* Bridger.make({ limits: { staleFailureLimit: 2 } })
-  yield* host.install(Plugin.fromLayer({ id: "x", requires: [A], provides: [], build: Layer.effectDiscard(Effect.suspend(() => Deferred.await(gate))) }))
+  yield* host.install(Plugin.fromLayer({ id: "x", requires: [A], provides: [] }, () => Layer.effectDiscard(Effect.suspend(() => Deferred.await(gate)))))
   const seen = yield* recorder(host)
   for (const round of [1, 2]) {
     yield* host.install(service("a", A, []))
@@ -398,12 +398,12 @@ it.effect("BEH-BR-088: a wait for a plugin the caller holds, builds or closes fa
   yield* host.use(A, () => host.plugin("b").remove())
   expect(states(yield* host.snapshot)).toEqual({ a: "active" })
   const seen: Array<unknown> = []
-  const self = Plugin.fromLayer({ id: "self", requires: [Bridger.Host], provides: [], build: Layer.effectDiscard(Effect.gen(function* () {
+  const self = Plugin.fromLayer({ id: "self", requires: [Bridger.Host], provides: [] }, () => Layer.effectDiscard(Effect.gen(function* () {
     const inside = yield* Bridger.Host
     seen.push(yield* Effect.flip(inside.plugin("self").remove()))
     expect(yield* heldIds).toEqual([])
     yield* Effect.addFinalizer(() => Effect.map(Effect.flip(inside.plugin("self").remove()), (e) => { seen.push(e) }).pipe(Effect.orDie))
-  })) })
+  })))
   yield* host.use(A, () => host.install(self))
   yield* host.awaitIdle()
   yield* host.plugin("self").remove()
@@ -544,7 +544,7 @@ it.effect("BEH-BR-079: two removals share a dependent's stop; when the one that 
 it.effect("BEH-BR-079: the limit also runs while a dependent builds or drains under another call; force takes its leases, never its build", () => Effect.gen(function* () {
   const gate = yield* Deferred.make<void>()
   const { host } = yield* installed(chain())
-  yield* host.install(Plugin.fromLayer({ id: "slow", requires: [A], provides: [], build: Layer.effectDiscard(Deferred.await(gate)) }))
+  yield* host.install(Plugin.fromLayer({ id: "slow", requires: [A], provides: [] }, () => Layer.effectDiscard(Deferred.await(gate))))
   const using = yield* holding(host, B, yield* Deferred.make<void>())
   yield* settle
   const patient = yield* Effect.forkChild(host.plugin("b").remove({ drain: "forever" }))
@@ -562,7 +562,7 @@ it.effect("BEH-BR-079: the limit also runs while a dependent builds or drains un
 it.effect("BEH-BR-079: a removal gives up on a dependent's build with no leases counted; the build goes on, and its plugin parks with the provider", () => Effect.gen(function* () {
   const gate = yield* Deferred.make<void>()
   const { host } = yield* installed([service("a", A, [])])
-  yield* host.install(Plugin.fromLayer({ id: "slow", requires: [A], provides: [], build: Layer.effectDiscard(Deferred.await(gate)) }))
+  yield* host.install(Plugin.fromLayer({ id: "slow", requires: [A], provides: [] }, () => Layer.effectDiscard(Deferred.await(gate))))
   const removing = yield* Effect.forkChild(Effect.flip(host.plugin("a").remove({ drain: "1 second", onDrainTimeout: "park" })))
   yield* TestClock.adjust("1 second")
   expect(yield* Fiber.join(removing)).toMatchObject({ _tag: "DrainTimeout", ...id("slow"), leases: 0, target: id("a") })
@@ -666,7 +666,7 @@ it.effect("BEH-BR-075: a scope that already closes when the host does is closed 
 it.effect("BEH-BR-039: a build that the close interrupts says nothing about the plugin", () => Effect.gen(function* () {
   const gate = yield* Deferred.make<void, string>()
   const { close, host } = yield* closable({ limits: { staleFailureLimit: 1 } })
-  yield* host.install(Plugin.fromLayer({ id: "slow", requires: [], provides: [], build: Layer.effectDiscard(Deferred.await(gate)) }))
+  yield* host.install(Plugin.fromLayer({ id: "slow", requires: [], provides: [] }, () => Layer.effectDiscard(Deferred.await(gate))))
   const seen = yield* recorder(host)
   yield* close
   yield* settle
@@ -716,11 +716,11 @@ const givingWay = (ops: number) => <X, E, R>(effect: Effect.Effect<X, E, R>) => 
 it.effect("INV-BR-006, BEH-BR-140: a plugin that closes as an event reaches it does not hear it any more", () => Effect.gen(function* () {
   let closed = false, late = 0, heard = 0, calls = 0
   const { host } = yield* installed([]), bus = yield* host.use(Bridger.Events, Effect.succeed)
-  const ear = Plugin.fromLayer({ id: "ear", requires: [Bridger.Events], provides: [], build: Layer.effectDiscard(Effect.gen(function* () {
+  const ear = Plugin.fromLayer({ id: "ear", requires: [Bridger.Events], provides: [] }, () => Layer.effectDiscard(Effect.gen(function* () {
     closed = false
     yield* Effect.addFinalizer(() => Effect.sync(() => { closed = true }))
     yield* (yield* Bridger.Events).on(Asked, () => Effect.sync(() => { heard++; if (closed) late++ }))
-  })) })
+  })))
   for (let ops = 1; ops <= 4; ops++) for (let turns = 0; turns < 60; turns++) {
     yield* host.install(ear)
     yield* host.awaitIdle()
@@ -775,7 +775,7 @@ for (let first = FROM; first < FROM + RUNS; first += PART) it.effect(`INV-BR-005
     const child = (n: number, own: number): Plugin.Any => {
       // Of nobody, of its parent, or of any plugin: one that would close a cycle is refused.
       const uses = pick(3) === 0 ? [] : [pick(2) === 0 ? n : pick(8)].filter((k) => k !== own), name = `p${n}/${own < 8 ? "k" : "s"}`, all = [n, ...uses]
-      return Plugin.fromLayer({ id: own < 8 ? "k" : "s", requires: uses.map((k) => the(keys[k])), provides: [the(keys[own])] as const, build: Layer.effect(the(keys[own]), Effect.gen(function* () {
+      return Plugin.fromLayer({ id: own < 8 ? "k" : "s", requires: uses.map((k) => the(keys[k])), provides: [the(keys[own])] as const }, () => Layer.effect(the(keys[own]), Effect.gen(function* () {
         yield* Effect.addFinalizer(() => Effect.andThen(pause, Effect.sync(() => {
           if (the(users[own]) > 0) wrong.push(`${name} closed under a user`)
           for (const k of all) { if (open[k] !== 1) wrong.push(`${name} outlived ${k}`); count(users, k, -1) }
@@ -788,11 +788,11 @@ for (let first = FROM; first < FROM + RUNS; first += PART) it.effect(`INV-BR-005
         if (pick(8) === 0) return yield* Effect.fail("unlucky")
         if (pick(8) === 0) yield* (yield* Plugin.Runtime).background("ends", Effect.andThen(Effect.sleep(pick(500)), Effect.fail("lost")), { onFailure: "fail-plugin" })
         return name
-      })) })
+      })))
     }
     const plugin = (n: number): Plugin.Any => Plugin.fromLayer({
-      id: `p${n}`, requires: [Bridger.Events, ...the(needs[n]).map((k) => the(keys[k]))], provides: [the(keys[n])] as const, optional: [the(keys[the(likes[n])])], config: Schema.Struct({ a: Schema.Number, b: Schema.Number }), volatile: ["b"],
-      build: Layer.effect(the(keys[n]), Effect.gen(function* () {
+      id: `p${n}`, requires: [Bridger.Events, ...the(needs[n]).map((k) => the(keys[k]))], provides: [the(keys[n])] as const, optional: [the(keys[the(likes[n])])], config: Schema.Struct({ a: Schema.Number, b: Schema.Number }), volatile: ["b"]
+    }, () => Layer.effect(the(keys[n]), Effect.gen(function* () {
         yield* (yield* Plugin.Runtime).checkHealth(Effect.suspend(() => {
           if (open[n] !== 1) wrong.push(`p${n} checked while closed`)
           count(users, n, 1)
@@ -836,8 +836,7 @@ for (let first = FROM; first < FROM + RUNS; first += PART) it.effect(`INV-BR-005
         yield* pause
         if (pick(8) === 0) return yield* Effect.fail("unlucky")
         return `p${n}`
-      }))
-    })
+      })))
     // Every other host has a sink, now and then slow or failing: that changes when things happen, and must change nothing else.
     let busy = false
     const { records, wired } = audit(() => !busy ? Effect.void : Effect.andThen(pause, Effect.suspend(() => pick(12) === 0 ? Effect.fail(new AuditWriteFailed({ message: "busy" })) : Effect.void)))

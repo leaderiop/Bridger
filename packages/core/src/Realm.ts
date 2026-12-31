@@ -39,9 +39,11 @@ export interface RealmOptions {
   readonly arrange?: ReadonlyArray<Arrangement>
 }
 export const REALM: Names<RealmOptions> = { isolate: true, provideNonIsolated: true, interceptions: true, mandatoryInterceptions: true, config: true, arrange: true }
-/** Fixed when it is defined. */
+/** Fixed when it is defined, but for its state. */
 export interface Realm {
   readonly id: string
+  /** "retiring" from the moment that `retire` begins to take it apart: nothing new comes in, and it never opens again. The host alone changes it. One that is gone is in no registry. */
+  state: "open" | "retiring"
   readonly isolated: ReadonlySet<string>
   readonly provideNonIsolated: "allow" | "refuse"
   readonly interceptions: Interceptions
@@ -51,7 +53,7 @@ export interface Realm {
   readonly arrange: ReadonlyArray<Arrangement>
 }
 /** Read at once, so that it stays what it was whatever becomes of the caller's object. */
-export const realmOf = (id: string, { arrange = [], config, interceptions = [], isolate, mandatoryInterceptions = [], provideNonIsolated = "refuse" }: RealmOptions): Realm => ({ id, isolated: new Set(isolate.map(({ key }) => key)), provideNonIsolated, interceptions: [...interceptions], mandatoryInterceptions: [...mandatoryInterceptions], arrange: [...arrange], ...only("config", config) })
+export const realmOf = (id: string, { arrange = [], config, interceptions = [], isolate, mandatoryInterceptions = [], provideNonIsolated = "refuse" }: RealmOptions): Realm => ({ id, state: "open", isolated: new Set(isolate.map(({ key }) => key)), provideNonIsolated, interceptions: [...interceptions], mandatoryInterceptions: [...mandatoryInterceptions], arrange: [...arrange], ...only("config", config) })
 const isAlike = (a: ReadonlyArray<unknown>, b: ReadonlyArray<unknown>) => a.length === b.length && a.every((x, i) => x === b[i])
 /** The options of which `b` says something else than `a`. A function is the same only if it is the same object. */
 export const differingIn = (a: Realm, b: Realm): ReadonlyArray<string> => {

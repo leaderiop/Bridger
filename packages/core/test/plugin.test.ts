@@ -13,12 +13,12 @@ const valid = { id: "p", requires: [A], provides: [B], build: Layer.succeed(B, 1
 /** As an untyped loader would hand it over. */
 const reasonOf = (change: object) => problemOf(loaded({ ...valid, ...change })) ?? "valid"
 
-it("BEH-BR-001: fromLayer keeps what it was given and builds nothing", () => {
-  let builds = 0
-  const definition = { id: "p", requires: [], provides: [A], build: Layer.effect(A, Effect.sync(() => ++builds)) } as const
-  expect(Plugin.fromLayer(definition)).toEqual(definition)
-  expect(Reflect.ownKeys(definition)).toEqual(["id", "requires", "provides", "build"])
-  expect(builds).toBe(0)
+it("BEH-BR-001: fromLayer keeps what it was given and asks for no layer yet", () => {
+  let asked = 0
+  const definition = { id: "p", requires: [], provides: [A] } as const, { build, ...rest } = Plugin.fromLayer(definition, () => { asked++; return Layer.succeed(A, 1) })
+  expect([rest, Layer.isLayer(build)]).toEqual([definition, true])
+  expect(Reflect.ownKeys(definition)).toEqual(["id", "requires", "provides"])
+  expect(asked).toBe(0)
 })
 
 it("BEH-BR-010: the per-activation services have their exact identifiers", () => {

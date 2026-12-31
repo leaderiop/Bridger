@@ -33,7 +33,21 @@ export type Runs<A, S> = [WorkIn<Pick<A, keyof A & keyof S>, Pick<S, keyof A & k
 /** Nothing, unless `A` has a member that `S` does not: a copy of a service with one more changes nothing about it, so its name is most likely misspelt. */
 export type NoOther<A, S> = [Exclude<keyof A, keyof S>] extends [never] ? unknown : `${Exclude<keyof A, keyof S> & string} is no member of the service: it would change nothing`
 /** The same of a value. A key, an error and an `Exit` can be run as well, but whoever answers with one means the value. */
-export const isWork = (value: unknown): boolean => Effect.isEffect(value) && !Exit.isExit(value) && !(value instanceof Error) && !Context.isKey(value)
+const isWork = (value: unknown): boolean => Effect.isEffect(value) && !Exit.isExit(value) && !(value instanceof Error) && !Context.isKey(value)
+/** What kind of work a value is, or lists; nothing for any other value. */
+const workIn = (value: unknown): "an Effect" | "a Stream" | "a list with an Effect" | undefined => {
+  if (isWork(value)) return "an Effect"
+  if (Stream.isStream(value)) return "a Stream"
+  return Array.isArray(value) && value.some(isWork) ? "a list with an Effect" : undefined
+}
+/**
+ * The answer of a callback, unless that is work which nobody has run: a mistake that would pass for work done if it was only logged.
+ * The types cannot refuse it without refusing the wrappers that others write around `use`.
+ */
+export const isRun = (what: string) => <A>(answer: A): Effect.Effect<A> => {
+  const work = workIn(answer)
+  return work === undefined ? Effect.succeed(answer) : Effect.die(new Error(`Bridger: ${what} succeeds with ${work} that nobody has run, and what it uses may be gone by the time that somebody does: return it from the callback itself, as with \`Effect.flatMap\` for \`Effect.map\`, or \`Effect.all\` for a list`))
+}
 /** For whoever hands something out for one callback: that answers with the thing itself, which is then used without a lease. */
 export const toldIfKept = (what: string, lent: ReadonlyArray<unknown>) => (answer: unknown): Effect.Effect<void> => (typeof answer === "object" || typeof answer === "function") && lent.includes(answer)
   ? Effect.logWarning(`Bridger: ${what} succeeds with what it was lent: whoever gets that uses it without holding its plugin, which may stop meanwhile`) : Effect.void

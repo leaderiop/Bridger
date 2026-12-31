@@ -10,6 +10,7 @@ import type { EventIdentity } from "./Contract.js"
 import type { HostLink } from "./HostLink.js"
 import type { Interceptions } from "./Interception.js"
 import type { KeptFinalizers } from "./internal/keepFinalizers.js"
+import { only } from "./internal/only.js"
 import type { LazyTrigger } from "./internal/manifest.js"
 import type { PluginPrincipal } from "./internal/principal.js"
 import type { Placed } from "./Places.js"
@@ -18,7 +19,7 @@ import * as Plugin from "./Plugin.js"
 import type { Policy } from "./Policy.js"
 import type { Realm } from "./Realm.js"
 import type { Locked } from "./Revisions.js"
-import type { CleanupFailure, Health, PluginFailure, PluginId, PrincipalRef } from "./Snapshot.js"
+import type { CleanupFailure, Health, Holder, PluginFailure, PluginId, PrincipalRef } from "./Snapshot.js"
 
 /** What leases can be held on: an activation, a listener of the event bus, a contribution to a registry, or a value of a generation. */
 export interface Held {
@@ -42,6 +43,18 @@ export interface Lease {
   over?: () => void
   /** Done when it ends, if somebody waits for that. */
   ended?: Deferred.Deferred<void>
+}
+
+/** Who has these leases on `held`, by what they use of it. */
+export const holdersOf = (held: Held, leases: Iterable<Lease>): ReadonlyArray<Holder> => {
+  const all = new Map<string, Holder>()
+  for (const { by, on } of leases) {
+    const of = on.get(held)?.of, holder = Option.getOrUndefined(Option.map(by, ({ registration }) => nameOf(registration)))
+    if (!of) continue
+    const key = JSON.stringify([of, holder])
+    all.set(key, { of, ...only("by", holder), leases: (all.get(key)?.leases ?? 0) + 1 })
+  }
+  return [...all.values()]
 }
 
 /** One operation, or the shutdown: under its limits its own stop and those of all dependents run (BEH-BR-079). */

@@ -27,14 +27,14 @@ export const stock = (inside: (item: string) => Effect.Effect<string, Empty> = (
   return new Real()
 }
 export const stocked = (service: StockShape = stock(), id = "stock"): Plugin.Any =>
-  Plugin.fromLayer({ id, requires: [], provides: [Stock], meta: { version: "1.2.0", digest: "sha-1" }, build: Layer.succeed(Stock, service) })
+  Plugin.fromLayer({ id, requires: [], provides: [Stock], meta: { version: "1.2.0", digest: "sha-1" } }, () => Layer.succeed(Stock, service))
 /** Requires `Stock`, and hands it out. */
 export const taker = (got: Array<StockShape>, id = "taker"): Plugin.Any =>
-  Plugin.fromLayer({ id, requires: [Stock], provides: [], build: Layer.effectDiscard(Effect.map(Stock, (service) => { got.push(service) })) })
+  Plugin.fromLayer({ id, requires: [Stock], provides: [] }, () => Layer.effectDiscard(Effect.map(Stock, (service) => { got.push(service) })))
 
 export interface PriceShape { readonly of: (item: string) => Effect.Effect<number>; readonly watch: (item: string) => Stream.Stream<number> }
 export class PriceKey extends Context.Service<PriceKey, PriceShape>()("test/Price@1") {}
 export const Price = Contract.make(PriceKey, { version: "1.4.0", methods: {
   of: { payload: Schema.String, success: Schema.Finite }, watch: { payload: Schema.String, success: Schema.Finite, stream: true }
 } })
-export const priced = Plugin.fromLayer({ id: "price", requires: [], provides: [Contract.at(Price, "1.3.0", { methods: ["of", "watch"] })], build: Layer.succeed(PriceKey, { of: () => Effect.succeed(7), watch: () => Stream.make(1, 2) }) })
+export const priced = Plugin.fromLayer({ id: "price", requires: [], provides: [Contract.at(Price, "1.3.0", { methods: ["of", "watch"] })] }, () => Layer.succeed(PriceKey, { of: () => Effect.succeed(7), watch: () => Stream.make(1, 2) }))

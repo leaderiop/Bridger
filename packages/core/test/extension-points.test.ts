@@ -181,7 +181,7 @@ it.effect("BEH-BR-105: a shutdown by code that uses a plugin says for whom it wa
   expect(lines.filter((line) => line.includes("shutdown is called"))).toEqual([containing("by code that itself uses plugin shell")])
 }))
 it("BEH-BR-241: a manifest made from a definition says what configuration it takes", () => {
-  const plugin = Plugin.fromLayer({ id: "p", meta: { version: "1.0.0" }, config: Schema.Struct({ rate: Schema.Finite }), volatile: ["rate"], build: Layer.empty })
+  const plugin = Plugin.fromLayer({ id: "p", meta: { version: "1.0.0" }, config: Schema.Struct({ rate: Schema.Finite }), volatile: ["rate"] }, () => Layer.empty)
   expect(Manifest.of(plugin).config).toMatchObject({ volatile: ["rate"], schema: { schema: { type: "object", required: ["rate"] } } })
   expect(Manifest.of(plugin, { config: { schema: {}, volatile: [] } }).config).toEqual({ schema: {}, volatile: [] })
 })

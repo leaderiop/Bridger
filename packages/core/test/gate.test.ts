@@ -8,7 +8,7 @@ import { it, plants } from "./watched.js"
 /** What nothing came with. */
 const unbound = { allowChildren: true, mandatoryInterceptions: [] }
 const no = (reason: string) => Effect.fail(new GateRefused({ reason }))
-const tunable = () => Plugin.fromLayer({ id: "a", requires: [], provides: [A], config: Schema.Struct({ n: Schema.Number, secret: Schema.optionalKey(Schema.String) }), build: Layer.succeed(A, "a") })
+const tunable = () => Plugin.fromLayer({ id: "a", requires: [], provides: [A], config: Schema.Struct({ n: Schema.Number, secret: Schema.optionalKey(Schema.String) }) }, () => Layer.succeed(A, "a"))
 /** A host whose gate decides from the end of the installation on, with or without a sink. */
 const guardedHost = (plugins: ReadonlyArray<Plugin.Any>, decide: Parameters<typeof gate>[0], { options, sink = audit() }: { readonly options?: Bridger.BridgerOptions; readonly sink?: ReturnType<typeof audit> | false } = {}) => Effect.gen(function* () {
   let ready = false
@@ -39,7 +39,7 @@ it.effect("BEH-BR-217, 219: the gate is asked once for each change, in the words
   yield* host.plugin("b").enable(by("3"))
   yield* host.plugin("a").restart(by("4"))
   yield* host.awaitIdle()
-  yield* (yield* host.install(Plugin.fromLayer({ id: "z", requires: [], provides: [], build: Layer.empty }), by("5"))).remove(by("6"))
+  yield* (yield* host.install(Plugin.fromLayer({ id: "z", requires: [], provides: [] }, () => Layer.empty), by("5"))).remove(by("6"))
   yield* host.audit.acknowledge(because("7", "checked"))
   yield* host.plugin("a").remove(by("8"))
   expect((yield* next(asked)).map((r) => [r.operation, r.target?.id, r.correlationId, r.definition])).toEqual([
@@ -217,7 +217,7 @@ it.effect.each(["restart", "abort"] as const)("BEH-BR-218: an approval holds for
   yield* Deferred.succeed(lease, undefined)
 }))
 
-const tuned = (version = "1") => Plugin.fromLayer({ id: "a", requires: [], provides: [A], volatile: ["x", "y"], meta: { version }, config: Schema.Struct({ x: Schema.Number, y: Schema.Number }), build: Layer.succeed(A, "a") })
+const tuned = (version = "1") => Plugin.fromLayer({ id: "a", requires: [], provides: [A], volatile: ["x", "y"], meta: { version }, config: Schema.Struct({ x: Schema.Number, y: Schema.Number }) }, () => Layer.succeed(A, "a"))
 type Slow = (host: Bridger.Host, options: ReturnType<typeof by>) => Effect.Effect<unknown, unknown, never>
 /**
  * `slow` waits at the gate while `meanwhile` happens, and the records are those of `slow`; the source says x=0 y=0 at first.

@@ -34,16 +34,16 @@ the host or of the handle that `install` gives. `requireActive` also waits for t
 
 | Call | Ends when |
 | ---- | --------- |
-| `install`, `enable`, `retry` | the plugin is registered; its build goes on |
-| `reconcile` | the listed plugins run. With `onFailure: "report"`, once every change is made; the builds go on |
-| `replace`, `restart` | the old one has stopped; the build of the new one goes on. `replace` with `rollback` waits for the build, and for the plugins that need it |
-| `reconfigure` | the new value has reached the plugin, for `volatile` fields; else as `restart` |
+| `install` | the plugin is registered; its build goes on. What it needs may be installed later |
+| `reconcile` | the listed plugins run |
+| `replace`, `restart`, `reconfigure`, `enable`, `retry` | the plugin runs, and those that need it have started again, or cannot |
 | `remove`, `disable` | the plugin has stopped, and those that need it |
 
 Each of these but `install` stops a plugin that ran, and what that had in memory is gone.
 
-So after a change that starts something again, wait before you use it. `requireActive` of the changed
-plugin also waits for those that need it, which start after it:
+**When the plugin does not run afterwards, the call fails**: a list with `ListNotApplied`, the others with `NotActive`, which
+names the plugin and says why. The change stays made. With `onFailure: "report"` the call ends as soon as the change is made
+and says nothing of the builds: for code that the plugin itself waits for, or that looks later. After an `install`, wait with `requireActive`:
 
 ```ts product
 // waiting.ts
@@ -58,7 +58,6 @@ await Effect.runPromise(Effect.scoped(Effect.gen(function* () {
 
   // `host` is not volatile, so this stops the plugin and starts it again
   yield* reconfigure(NextConfig.value({ host: "new.example", retries: 1 }))
-  yield* requireActive() // of all of them: `host.awaitIdle()`
   yield* Console.log(yield* host.use(Mailer, ({ send }) => send("ada")))
 })).pipe(Effect.provideService(References.MinimumLogLevel, "Warn")))
 ```
@@ -67,7 +66,7 @@ await Effect.runPromise(Effect.scoped(Effect.gen(function* () {
 to ada by new.example, 1 tries
 ```
 
-Without the second `requireActive()`, `use` fails with `ServiceUnavailable`.
+Without the `requireActive()`, or with `onFailure: "report"`, what follows may come before the service does, and `use` fails with `ServiceUnavailable`.
 
 **A request that must not see a replacement waits for the service itself:**
 `host.use(Mailer, ({ send }) => send("ada"), { waitFor: "5 seconds" })`. It waits while the plugin is on its way, for so long at
@@ -274,9 +273,8 @@ the report tells what was changed, not what runs.
 **A replacement starts empty, and so does the old version when it comes back.** What a plugin keeps in memory goes with each stop:
 [keep it in a plugin of its own](./cookbook/06-keep-state.md).
 
-`replace` stops the old version before it starts the new one, and does not wait
-for the new one. Should that fail, the plugin is `failed` and the old version
-stays gone. Name what to go back to in `rollback`:
+`replace` stops the old version before it starts the new one. Should that fail,
+the call fails with `NotActive`, the plugin is `failed` and the old version stays gone. Name what to go back to in `rollback`:
 
 ```ts product
 // replacing.ts
@@ -311,14 +309,13 @@ await Effect.runPromise(Effect.scoped(Effect.gen(function* () {
     Effect.catchTag("ReplaceRolledBack", ({ message, rollback }) => Console.log(`${rollback.state}: ${message}`)))
   yield* Console.log(yield* host.use(Mailer, ({ send }) => send("ada")))
 
-  // Without rollback the call succeeds, and the plugin fails afterwards
-  yield* host.plugin("example/mailer").replace(broken, { config: NextConfig.current })
-  yield* host.awaitIdle()
+  // Without rollback the call fails too, and the plugin stays as it is
+  yield* host.plugin("example/mailer").replace(broken, { config: NextConfig.current }).pipe(
+    Effect.catchTag("NotActive", ({ message }) => Console.log(message)))
   yield* Console.log(yield* state)
 
   // A version that needs what nobody provides does not start either
   yield* host.plugin("example/mailer").replace(old, { config: NextConfig.current })
-  yield* host.requireActive([old])
   yield* host.plugin("example/mailer").replace(unmet, { rollback: old }).pipe(
     Effect.catchTag("ReplaceRolledBack", ({ message }) => Console.log(message)))
   yield* Console.log(yield* state)
@@ -328,6 +325,7 @@ await Effect.runPromise(Effect.scoped(Effect.gen(function* () {
 ```text output of replacing.ts
 restored: plugin example/mailer failed and was rolled back: no route to host
 1.0.0 writes to ada by smtp.example
+plugin example/mailer failed: no route to host
 the mailer is failed
 plugin example/mailer did not start and was rolled back: it waits for example/Database, which nobody provides
 the mailer is active
@@ -348,8 +346,8 @@ the mailer is active
   `ConfigInvalid` and nothing stops.
 - **Plugins that need this one are back too.** The call waits until each of them
   runs again, has failed, or waits for something else, so you can use them right
-  after it. Without `rollback`, wait for them with `requireActive([mailer], { dependents: true })`. That fails
-  for one that is left waiting, also when the new version no longer provides what it needs.
+  after it. That none of them is left behind, also because the new version no longer provides what it
+  needs, only `requireActive([mailer], { dependents: true })` says.
 
 For several plugins that have to change together, use `reconcile` with
 `onFailure: "undo"`, as above.
@@ -378,6 +376,23 @@ needs a `version` and a `digest`, or has to be the same object.
 That `config` holds wherever the group is installed. For settings that differ
 from host to host or between tenants, leave it out: the member then asks the
 configuration source under its own id, here `messaging/example/mailer`.
+
+## When a plugin does not stop
+
+A plugin stops once nobody uses it any more. `remove`, `replace` and the others wait for that, 30 seconds unless
+`timeouts.drain` or their `drain` says otherwise, and then fail with `DrainTimeout`. Its message and its `holders` name who still
+has the plugin: another plugin, the application, or a listener of its own that still runs. `host.plugin(id).inspect` has the same
+`holders` at any time. What becomes of the stop then is for `onDrainTimeout`:
+
+| `onDrainTimeout` | When the time is up |
+| ---------------- | ------------------- |
+| `"abort"` | nothing has happened: the plugin goes on as before. The default |
+| `"park"` | it takes no new calls, and waits for the next `remove`, `replace` or `abort` |
+| `"revoke"` | the calls that still run are interrupted, and the plugin stops |
+
+An interrupted call may take as long to end as a cleanup may, `timeouts.close`. One that does not, because it cannot be
+interrupted, leaves the plugin parked, and the call fails with `DrainTimeout`: call again once that holder has ended.
+The host never closes a plugin under somebody who uses it, except when it closes itself.
 
 ## Tenants
 
@@ -421,8 +436,9 @@ database closed
 ```
 
 `retire` removes all plugins at the same time, but each only after those that need
-it, and then the realm. When some cannot be removed the call goes on with the others, the realm stays, and the call fails with `RealmInUse`, which names each and
-why; call it again to go on. The handle ends with its realm: every later call on it fails with
+it, and then the realm. From when it begins nothing new comes in: `install`, `reconcile` and `realms.open` fail with `RealmRetiring`, and
+the snapshot shows the realm as `retiring`. When some plugins cannot be removed the call goes on with the others and fails with `RealmInUse`, which names each and
+why. The realm stays closed to anything new, as there is no way back: call `retire` again to go on. The handle ends with its realm: every later call on it fails with
 `UnknownRealm`, also when another realm has the name since.
 
 **A tenant that comes with its first request** may come twice at the same time. `open` gives the realm that is there when it has

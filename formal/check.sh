@@ -53,6 +53,7 @@ tlc pair pair.cfg 1 &
   mutant unattended deaths-liveness.cfg
   sed -i.bak 's/^PROPERTIES.*/PROPERTIES RemovalsEnd/' "$out/unattended.cfg"
   tlc unattended "$out/unattended.cfg" 1
+  tlc endless endless.cfg 1; mutant patient-revoke endless.cfg; tlc patient-revoke "$out/patient-revoke.cfg" 1
 ) &
 (
   module=ListTurns; tlc turns turns.cfg 1; tlc turns-two turns-two.cfg 1 -coverage 1
@@ -62,7 +63,7 @@ tlc pair pair.cfg 1 &
 ) &
 wait
 
-for case in pair chain diamond liveness family used nested family-liveness deaths family-deaths deaths-liveness turns turns-two build-work; do passes "$case"; done
+for case in pair chain diamond liveness family used nested family-liveness deaths family-deaths deaths-liveness endless turns turns-two build-work; do passes "$case"; done
 # In neither of the two that count them.
 idle() { grep -E '^<[A-Za-z]+ line .*>: 0:0$' "$out/$1.log" | cut -d' ' -f1 | sort -u; }
 never="$(comm -12 <(idle used) <(idle family-deaths))"
@@ -81,6 +82,7 @@ breaks alone-at-once "Invariant DependentsCloseFirst is violated"
 breaks orphans "Invariant ChildrenGoFirst is violated"
 breaks unattended "Temporal properties were violated"
 breaks no-take-along "Temporal properties were violated"
+breaks patient-revoke "Temporal properties were violated"
 breaks blind-queue "Temporal properties were violated"
 breaks no-refusal "Temporal properties were violated"
 breaks no-look-ahead "Invariant WholeSeesItself is violated"

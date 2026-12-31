@@ -13,8 +13,8 @@ const Wrapped = Event.waterfall<number, string, string>("test/wrapped")
 
 /** A plugin that does `listen` while it builds. */
 const listening = (name: string, listen: (events: EventBus) => Effect.Effect<unknown, unknown, Scope.Scope | Plugin.Runtime>, requires: Plugin.Keys = []) => Plugin.fromLayer({
-  id: name, requires: [Bridger.Events, ...requires], provides: [], build: Layer.effectDiscard(Effect.flatMap(Bridger.Events, listen))
-})
+  id: name, requires: [Bridger.Events, ...requires], provides: []
+}, () => Layer.effectDiscard(Effect.flatMap(Bridger.Events, listen)))
 /** What a plugin gets, for tests that dispatch and listen as the application. */
 const bus = (options?: Bridger.BridgerOptions, plugins: ReadonlyArray<Plugin.Any> = []) => Effect.gen(function* () {
   const { close, host } = yield* installed(plugins, options)
@@ -28,7 +28,7 @@ it.effect("BEH-BR-137: the bus is a base service that no plugin can provide", ()
   // @ts-expect-error it can do nothing that a bus does
   const mine: EventBus = {}
   expect(Bridger.Events.key).toBe("@bridger/core/Events")
-  expect(yield* Effect.flip(host.install(Plugin.fromLayer({ id: "fake", requires: [], provides: [Bridger.Events], build: Layer.succeed(Bridger.Events, mine) })))).toMatchObject({ _tag: "DuplicateProvider", provider: "base" })
+  expect(yield* Effect.flip(host.install(Plugin.fromLayer({ id: "fake", requires: [], provides: [Bridger.Events] }, () => Layer.succeed(Bridger.Events, mine))))).toMatchObject({ _tag: "DuplicateProvider", provider: "base" })
   expect(yield* (yield* bus({ base: Bridger.base({ provides: [Bridger.Events], build: Layer.succeed(Bridger.Events, mine) }) })).host.use(Bridger.Events, Effect.succeed)).not.toBe(mine)
 }))
 
@@ -167,11 +167,11 @@ it.effect("BEH-BR-140: among equals the application goes first, then plugins by 
     yield* add(events, `${name}3`, { prepend: true })
     yield* add(events, `${name}4`, { prepend: true })
   }))
-  const parent = Plugin.fromLayer({ id: "b", requires: [], provides: [], build: Layer.effectDiscard(Effect.gen(function* () {
+  const parent = Plugin.fromLayer({ id: "b", requires: [], provides: [] }, () => Layer.effectDiscard(Effect.gen(function* () {
     const { install } = yield* Plugin.Runtime
     yield* install(plugin("y"))
     yield* install(plugin("x"))
-  })) })
+  })))
   const { events, host } = yield* bus({}, [plugin("c"), parent, plugin("a")])
   yield* (yield* host.realms.open("acme", { isolate: [] })).install(listening("a", (events) => add(events, "a of acme")))
   yield* add(events, "app")
@@ -337,7 +337,8 @@ it.effect("BEH-BR-139, 119: whatever part of a plugin registers a listener, it i
   const Later = (name: string) => Event.emit(`later/${name}`)
   let activation = 0, asked: Effect.Effect<void, never, Scope.Scope> = Effect.void
   yield* host.install(Plugin.fromLayer({
-    id: "p", requires: [Bridger.Events], provides: [], build: Layer.effectDiscard(Effect.gen(function* () {
+    id: "p", requires: [Bridger.Events], provides: []
+  }, () => Layer.effectDiscard(Effect.gen(function* () {
       const events = yield* Bridger.Events, scope = yield* Effect.scope, n = ++activation
       yield* events.on(Told, () => Scope.provide(events.on(Later("listener"), () => Effect.void), scope))
       yield* (yield* Plugin.Runtime).background("work", Effect.andThen(Effect.scoped(Effect.andThen(events.on(Later("work"), () => Effect.void), Deferred.await(again))), Effect.never))
@@ -346,8 +347,7 @@ it.effect("BEH-BR-139, 119: whatever part of a plugin registers a listener, it i
       // One that the plugin leaves behind falls silent with it.
       yield* Scope.provide(events.on(Found, () => Effect.sync(() => { heard.push(`run ${n}`); return Option.none() })), outside)
       yield* runtime.checkHealth(Scope.provide(events.on(Later("health"), () => Effect.void), outside), { every: "1 second", timeout: "1 second", failureThreshold: 1 })
-    }))
-  }))
+    }))))
   yield* host.awaitIdle()
   yield* events.emit(Told, 1)
   yield* Scope.provide(asked, outside)

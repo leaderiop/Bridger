@@ -53,10 +53,10 @@ it.effect("BEH-BR-106, 107: who needed more than the drain limit, whose callers 
   expect(the(using[0]).pollUnsafe()).toBeUndefined()
   yield* pass("1 millis")
   expect(failureOf(yield* Fiber.join(the(using[0])))).toMatchObject({ _tag: "LeaseRevoked" })
-  const report = yield* Fiber.join(closing), late = "1 still in use after 5000 ms"
+  const report = yield* Fiber.join(closing), late = (key: string) => `1 still in use after 5000 ms (the application, which uses test/${key})`
   expect(report).toEqual({
     stopped: [id("slow"), id("a")], forced: [id("a")], durationMs: 20_000, audit: { state: "unwired" },
-    failed: [{ ...id("a"), cause: "drain", message: late }, { ...id("slow"), cause: "drain", message: late }, { ...id("leaks"), cause: "cleanup", message: "busy" }, { ...id("old"), cause: "cleanup", message: "stuck" }]
+    failed: [{ ...id("a"), cause: "drain", message: late("A") }, { ...id("slow"), cause: "drain", message: late("B") }, { ...id("leaks"), cause: "cleanup", message: "busy" }, { ...id("old"), cause: "cleanup", message: "stuck" }]
   })
   // The last snapshot shows exactly the leaks.
   expect((yield* host.snapshot).plugins.map((p) => p.id)).toEqual(["leaks", "old"])
@@ -86,14 +86,14 @@ it.effect("BEH-BR-106: the report is about the close alone", () => Effect.gen(fu
   yield* pass("6 seconds")
   yield* Deferred.succeed(gate, undefined)
   for (const fiber of before) yield* Fiber.join(fiber)
-  yield* host.install(Plugin.fromLayer({ id: "b", requires: [A], provides: [], build: Layer.effectDiscard(Effect.never) }))
+  yield* host.install(Plugin.fromLayer({ id: "b", requires: [A], provides: [] }, () => Layer.effectDiscard(Effect.never)))
   yield* settle
   expect(yield* host.shutdown({ timeout: "6 seconds" })).toEqual({ stopped: [id("c"), id("a")], failed: [], forced: [], durationMs: 0, audit: { state: "unwired" } })
 }))
 
 it.effect("BEH-BR-105, 107: the close takes over the stop of a plugin that broke, and with it the limit", () => Effect.gen(function* () {
   let runtime!: Plugin.RuntimeShape
-  const { host } = yield* installed([Plugin.fromLayer({ id: "a", requires: [], provides: [A], build: Layer.effect(A, Effect.map(Plugin.Runtime, (x) => { runtime = x; return "a" })) })], { timeouts: { drain: "5 seconds" } })
+  const { host } = yield* installed([Plugin.fromLayer({ id: "a", requires: [], provides: [A] }, () => Layer.effect(A, Effect.map(Plugin.Runtime, (x) => { runtime = x; return "a" })))], { timeouts: { drain: "5 seconds" } })
   const using = yield* holding(host, A, yield* Deferred.make<void>())
   yield* settle
   yield* runtime.reportFailure(Cause.fail("lost"))
@@ -108,12 +108,12 @@ it.effect("BEH-BR-105, 107: the close takes over the stop of a plugin that broke
 
 it.effect("BEH-BR-105: a build that runs is interrupted at once, and releases what it has; one that will not be interrupted holds the close up for its limit alone", () => Effect.gen(function* () {
   const { host } = yield* closable(), log: Array<string> = []
-  yield* host.install(Plugin.fromLayer({ id: "slow", requires: [], provides: [], build: Layer.effectDiscard(Effect.andThen(Effect.addFinalizer(() => Effect.sync(() => { log.push("released") })), Effect.sleep("20 seconds"))) }))
+  yield* host.install(Plugin.fromLayer({ id: "slow", requires: [], provides: [] }, () => Layer.effectDiscard(Effect.andThen(Effect.addFinalizer(() => Effect.sync(() => { log.push("released") })), Effect.sleep("20 seconds")))))
   yield* settle
   expect(yield* host.shutdown()).toMatchObject({ stopped: [], failed: [], durationMs: 0 })
   expect(log).toEqual(["released"])
   const other = yield* closable()
-  yield* other.host.install(Plugin.fromLayer({ id: "deaf", requires: [], provides: [], build: Layer.effectDiscard(Effect.uninterruptible(Effect.sleep("20 seconds"))) }))
+  yield* other.host.install(Plugin.fromLayer({ id: "deaf", requires: [], provides: [] }, () => Layer.effectDiscard(Effect.uninterruptible(Effect.sleep("20 seconds")))))
   yield* settle
   const closing = yield* Effect.forkChild(other.host.shutdown({ timeout: "10 seconds" }))
   yield* pass("5 seconds")
@@ -157,7 +157,7 @@ it.effect("BEH-BR-105: a build and a finalizer cannot shut down the host that wa
   const refused: Array<unknown> = [], attempt = Effect.suspend(() => Effect.flatMap(Effect.flip(host.shutdown()), (e) => Effect.sync(() => { refused.push(e) })))
   const { host: made } = yield* closable()
   host = made
-  yield* host.install(Plugin.fromLayer({ id: "a", requires: [], provides: [A], build: Layer.effect(A, Effect.as(Effect.andThen(Effect.orDie(attempt), Effect.addFinalizer(() => Effect.orDie(attempt))), "a")) }))
+  yield* host.install(Plugin.fromLayer({ id: "a", requires: [], provides: [A] }, () => Layer.effect(A, Effect.as(Effect.andThen(Effect.orDie(attempt), Effect.addFinalizer(() => Effect.orDie(attempt))), "a"))))
   yield* host.awaitIdle()
   expect(refused).toMatchObject([{ _tag: "WouldDeadlock", ...id("a") }])
   expect(yield* entry(host, "a")).toMatchObject({ state: "active" })
@@ -232,8 +232,8 @@ it.effect("BEH-BR-105, 107: the time of a shutdown bounds all of it: builds, cal
     // Each cleans up only after those that need it.
     service("a", A, [], [], Effect.never), service("b", B, [A], [], Effect.never), service("c", C, [B], [], Effect.never)
   ], { timeouts: { shutdown: "10 seconds", close: "forever" } })
-  yield* host.install(Plugin.fromLayer({ id: "hangs", build: Layer.effectDiscard(Effect.never) }))
-  yield* host.install(Plugin.fromLayer({ id: "stubborn", build: Layer.effectDiscard(Effect.uninterruptible(Effect.never)) }))
+  yield* host.install(Plugin.fromLayer({ id: "hangs" }, () => Layer.effectDiscard(Effect.never)))
+  yield* host.install(Plugin.fromLayer({ id: "stubborn" }, () => Layer.effectDiscard(Effect.uninterruptible(Effect.never))))
   // It cannot be interrupted either.
   yield* Effect.forkDetach(host.use(C, () => Effect.uninterruptible(Effect.never)))
   yield* settle
@@ -248,7 +248,7 @@ it.effect("BEH-BR-105, 107: the time of a shutdown bounds all of it: builds, cal
   expect(report).toMatchObject({ stopped: [], forced: [id("c")] })
   expect(report.durationMs).toBeGreaterThan(9000)
   expect(report.durationMs).toBeLessThan(10_000)
-  expect(report.failed.map((x) => [x.id, x.cause, x.message])).toEqual([["c", "drain", "1 still in use, though interrupted"], ...["a", "b", "c"].map((name) => [name, "cleanup", message]), ["stubborn", "cleanup", `the host closed before it was done; then its cleanup failed: ${message}`]])
+  expect(report.failed.map((x) => [x.id, x.cause, x.message])).toEqual([["c", "drain", "1 still in use, though interrupted (the application, which uses test/C)"], ...["a", "b", "c"].map((name) => [name, "cleanup", message]), ["stubborn", "cleanup", `the host closed before it was done; then its cleanup failed: ${message}`]])
   yield* close
 }))
 

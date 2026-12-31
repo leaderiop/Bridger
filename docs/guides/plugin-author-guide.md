@@ -74,16 +74,16 @@ export const audit = Plugin.define({
 // 4. You already have a Layer
 export const database = Plugin.fromLayer({
   id: "example/database",
-  provides: [Database],
-  build: Layer.effect(Database, Effect.acquireRelease(
+  provides: [Database]
+}, () => Layer.effect(Database, Effect.acquireRelease(
     Effect.sync(() => ({ rows: new Map<string, string>() })),
     () => Console.log("database closed")
-  ))
-})
+  )))
 ```
 
 The first three are how a plugin is written. `Plugin.fromLayer` is for a layer
-that exists already, from a library or composed of others. Leave out `requires`
+that exists already, from a library or composed of others. The function gets the configuration as `make` does:
+`({ config }) => Pool.layer(config.url)`. Leave out `requires`
 or `provides` when it is empty. It takes a list of
 keys where `define` takes names, because a layer has its services by their
 keys. A host cannot tell the two apart. Rules worth remembering:
@@ -101,6 +101,11 @@ keys. A host cannot tell the two apart. Rules worth remembering:
   write two definitions and install the one you need.
 - **What `make` acquires is released when the plugin stops**, after all that
   depend on it. It may use `Effect.acquireRelease` and `Effect.addFinalizer`.
+- **Do not `Effect.provide` a layer that holds something open.** That closes the layer as soon as the effect it is given to has
+  ended, so a service made from it works on a pool that is closed. Build it into the plugin:
+  `const pool = Context.get(yield* Layer.build(PoolLive), Pool)`.
+- **Return the work, not an effect of it, from `use`.** `use(Db, (db) => Effect.map(db.find(id), save))` succeeds with an effect that
+  nobody has run: the call dies and says so. `Effect.flatMap` is what was meant.
 - **Give a listener a `priority` when its place matters.** The lower runs first.
   Of equal priority, those of the application run first, then those of plugins
   by plugin id, whenever each plugin started.

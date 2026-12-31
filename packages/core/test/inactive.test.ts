@@ -60,7 +60,7 @@ it.effect("BEH-BR-040: requireActive succeeds only when all of them run, and say
 }))
 
 it.effect("BEH-BR-040: it waits for what is on its way, for members too, and with a timeout says what was still missing", () => Effect.gen(function* () {
-  const host = yield* Bridger.make(), slow = Plugin.fromLayer({ id: "slow", requires: [], provides: [], build: Layer.effectDiscard(Effect.sleep("5 seconds")) })
+  const host = yield* Bridger.make(), slow = Plugin.fromLayer({ id: "slow", requires: [], provides: [] }, () => Layer.effectDiscard(Effect.sleep("5 seconds")))
   yield* host.install(Plugin.group({ id: "g" }, [{ plugin: slow }, { plugin: broken("off"), disabled: true }]))
   const limited = yield* Effect.forkChild(Effect.flip(host.requireActive(["g"], { timeout: "1 second" }))), open = yield* Effect.forkChild(host.requireActive(["g"]))
   yield* settle

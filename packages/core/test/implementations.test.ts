@@ -50,7 +50,7 @@ it.effect("INV-BR-049, BEH-BR-233: a registry with a contract takes only what sa
 
 it.effect("BEH-BR-233: a plugin is named with its realm, and its build fails", () => Effect.gen(function* () {
   const registry = yield* ContributionRegistry.make({ contract: ordering, range: "^2.1" }), { host } = yield* closable()
-  yield* host.install(Plugin.fromLayer({ id: "old", requires: [], provides: [], build: Layer.effectDiscard(Effect.flip(registry.add("x", shop("x"), has("2.0.0"))).pipe(Effect.flatMap((error) => Effect.fail(JSON.stringify("provider" in error && error.provider))))) }))
+  yield* host.install(Plugin.fromLayer({ id: "old", requires: [], provides: [] }, () => Layer.effectDiscard(Effect.flip(registry.add("x", shop("x"), has("2.0.0"))).pipe(Effect.flatMap((error) => Effect.fail(JSON.stringify("provider" in error && error.provider)))))))
   yield* host.awaitIdle()
   expect(yield* entry(host, "old")).toMatchObject({ state: "failed", failure: { message: JSON.stringify(id("old")) } })
 }))
@@ -115,7 +115,7 @@ it.effect("BEH-BR-168: a call goes to the one chosen for it, and exchanging one 
   const none = yield* Effect.exit(service.status("1")).pipe(Effect.map(failureOf))
   expect(none).toMatchObject({ _tag: "ContributionUnavailable", id: "test/Order@2" })
   let starts = 0
-  yield* host.install(Plugin.fromLayer({ id: "till", requires: [ordering], provides: [], build: Layer.effectDiscard(Effect.sync(() => { starts++ })) }))
+  yield* host.install(Plugin.fromLayer({ id: "till", requires: [ordering], provides: [] }, () => Layer.effectDiscard(Effect.sync(() => { starts++ }))))
   const close = yield* added(registry.add("a", shop("a"), { ...has("2.3.0"), priority: 2 }))
   expect(yield* service.place({ n: 1 })).toBe("a 1")
   yield* added(registry.add("b", { ...shop("b"), place: () => Effect.fail("sold out") }, { ...has("2.3.0"), priority: 1 }))
@@ -206,13 +206,13 @@ const reviewers = ContributionRegistry.make({ name: "reviews", contract: reviewi
 it.effect("BEH-BR-235: whoever declares a way to write may not propose, nor may what it mounts", () => Effect.gen(function* () {
   const registry = yield* reviewers, { host } = yield* closable({ base: Bridger.base({ provides: [Db, transactions], build: Layer.merge(Layer.succeed(Db, "db"), Layer.succeed(Tx, "tx")) }) })
   const adding = (name: string) => Layer.effectDiscard(registry.add(name, says(name), yes))
-  const proposer = (name: string, requires: Plugin.Keys, optional: Plugin.Keys = []): Plugin.Any => ({ ...Plugin.fromLayer({ id: name, requires: [], provides: [], build: adding(name) }), requires, optional })
+  const proposer = (name: string, requires: Plugin.Keys, optional: Plugin.Keys = []): Plugin.Any => ({ ...Plugin.fromLayer({ id: name, requires: [], provides: [] }, () => adding(name)), requires, optional })
   for (const [name, requires, optional, barred] of [["db", [Db], [], "test/Db"], ["maybe", [], [Db], "test/Db"], ["tx", [transactions], [], "test/Tx@1"], ["range", [transactions.range("^1")], [], "test/Tx@1"], ["bare", [Tx], [], "test/Tx@1"]] as const) {
     yield* host.install(proposer(name, requires, optional))
     yield* host.awaitIdle()
     expect(yield* entry(host, name)).toMatchObject({ state: "failed", failure: { message: `plugin ${name} may not contribute reviews/${name}: whoever proposes must not declare ${barred}: put this in a plugin of its own, or have the contract say \`participants: "open"\`` } })
   }
-  const parent = Plugin.fromLayer({ id: "parent", requires: [Db], provides: [], build: Layer.effectDiscard(Effect.flatMap(Plugin.Runtime, ({ install }) => install(proposer("kid", [])))) })
+  const parent = Plugin.fromLayer({ id: "parent", requires: [Db], provides: [] }, () => Layer.effectDiscard(Effect.flatMap(Plugin.Runtime, ({ install }) => install(proposer("kid", [])))))
   yield* host.install(parent)
   yield* host.install(proposer("fine", []))
   yield* host.awaitIdle()
@@ -326,7 +326,7 @@ it.effect("BEH-BR-236: what passes is data: nobody can change what another gets,
 it.effect("BEH-BR-236: who is asked speaks for no plugin", () => Effect.gen(function* () {
   const { host } = yield* closable(), registry = yield* reviewers, other = yield* ContributionRegistry.make<string>({ name: "registry" }), seen: Array<unknown> = []
   yield* registry.add("a", { review: () => Effect.scoped(Effect.andThen(Effect.orDie(other.add("x", "x")), Effect.map(other.view, ({ entries }) => { seen.push(entries.map(({ owner }) => owner)); return [] }))) }, yes)
-  yield* host.install(Plugin.fromLayer({ id: "asks", requires: [], provides: [], build: Layer.effectDiscard(Proposals.collect(registry, "review", order, { timeout: "1 second" })) }))
+  yield* host.install(Plugin.fromLayer({ id: "asks", requires: [], provides: [] }, () => Layer.effectDiscard(Proposals.collect(registry, "review", order, { timeout: "1 second" }))))
   yield* host.awaitIdle()
   expect(seen).toEqual([[undefined]])
 }))
@@ -337,7 +337,7 @@ it.effect("BEH-BR-236: who is asked keeps what the caller holds, and has the cal
     seen.push(field(failureOf(yield* Effect.exit(host.plugin("db").remove())), "_tag"))
     return yield* Effect.never
   }) }, yes)
-  yield* host.install(Plugin.fromLayer({ id: "db", requires: [], provides: [Db], build: Layer.succeed(Db, "db") }))
+  yield* host.install(Plugin.fromLayer({ id: "db", requires: [], provides: [Db] }, () => Layer.succeed(Db, "db")))
   yield* host.awaitIdle()
   const asking = yield* fork(host.use(Db, () => Proposals.collect(registry, "review", order, { timeout: "20 seconds", onFailure: "report" })).pipe(Annotation.add(Annotation.Deadline, { at: 5000 })))
   yield* pass("5 seconds")
@@ -352,7 +352,7 @@ it.effect("BEH-BR-236: whoever sleeps and declares something for the registry is
   const { host } = yield* closable()
   const rule = (name: string, role?: "veto", build: Effect.Effect<void, string> = Effect.void) => Plugin.lazy({
     manifest: { manifestVersion: 1, id: name, version: "1.0.0", provides: [], requires: [], contributions: [{ registry: "rules", id: name, ...(role && { role }) }] },
-    load: Effect.succeed(Plugin.fromLayer({ id: name, requires: [], provides: [], meta: { version: "1.0.0" }, build: Layer.effectDiscard(Effect.andThen(build, rules.add(name, { judge: (n) => Effect.succeed(`${name} ${n}`) }, { implements: judging }))) }))
+    load: Effect.succeed(Plugin.fromLayer({ id: name, requires: [], provides: [], meta: { version: "1.0.0" } }, () => Layer.effectDiscard(Effect.andThen(build, rules.add(name, { judge: (n) => Effect.succeed(`${name} ${n}`) }, { implements: judging })))))
   })
   const [acme, beta] = [yield* host.realms.open("acme", { isolate: [] }), yield* host.realms.open("beta", { isolate: [] })]
   yield* host.install(rule("limit", "veto"))

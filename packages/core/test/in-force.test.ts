@@ -40,7 +40,7 @@ it.effect("BEH-BR-222: a refusal list that only the caller has stops the call in
   expect(refused).toMatchObject({ _tag: "OperationRejected", refusal: { by: "refusal-list" } })
 }))
 
-const provider = (...keys: ReadonlyArray<typeof A | typeof B>) => Plugin.fromLayer({ id: "n", requires: [], provides: keys, build: Layer.mergeAll(Layer.succeed(A, "n"), Layer.succeed(B, "n")) })
+const provider = (...keys: ReadonlyArray<typeof A | typeof B>) => Plugin.fromLayer({ id: "n", requires: [], provides: keys }, () => Layer.mergeAll(Layer.succeed(A, "n"), Layer.succeed(B, "n")))
 it.effect("BEH-BR-040: a dependent that a replacement has left without its service counts until it runs again, or is gone", () => Effect.gen(function* () {
   const { host } = yield* closable()
   const n = yield* host.install(provider(A, B))
@@ -95,7 +95,7 @@ for (const onFailure of ["undo", "fail", "report"] as const) it.effect(`BEH-BR-1
   expect(states(yield* host.awaitIdle())).toEqual({ other: "active" })
 }))
 it.effect("BEH-BR-156: who gives up its wait for a turn lets nobody pass the list before it", () => Effect.gen(function* () {
-  const { host } = yield* closable(), slow = Plugin.fromLayer({ id: "slow", requires: [], provides: [], build: Layer.effectDiscard(Effect.sleep("1 second")) })
+  const { host } = yield* closable(), slow = Plugin.fromLayer({ id: "slow", requires: [], provides: [] }, () => Layer.effectDiscard(Effect.sleep("1 second")))
   const first = yield* fork(host.reconcile("one", [{ plugin: slow }], whole)), second = yield* fork(host.reconcile("two", [{ plugin: other }], whole)), third = yield* fork(host.reconcile("three", [{ plugin: service("a", A, []) }], whole))
   yield* Fiber.interrupt(second)
   yield* settle

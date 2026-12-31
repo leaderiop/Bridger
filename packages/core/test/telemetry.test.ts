@@ -42,7 +42,7 @@ it.effect("BEH-BR-117: counts the plugins by state, for all hosts together, and 
 
 it.effect("BEH-BR-117: counts transitions, builds and drain limits, and times leases, without naming a plugin", () => measured((read) => Effect.gen(function* () {
   const { host } = yield* installed([service("a", A, [])])
-  yield* host.install(Plugin.fromLayer({ id: "slow", requires: [], provides: [], build: Layer.effectDiscard(Effect.andThen(Effect.sleep("2 seconds"), Effect.fail("no"))) }))
+  yield* host.install(Plugin.fromLayer({ id: "slow", requires: [], provides: [] }, () => Layer.effectDiscard(Effect.andThen(Effect.sleep("2 seconds"), Effect.fail("no")))))
   yield* settle
   yield* pass("2 seconds")
   const gate = yield* Deferred.make<void>(), using = yield* holding(host, A, gate)
@@ -86,7 +86,7 @@ it.effect("BEH-BR-117: a scoped lease is timed once, up to when it is given back
 
 it.effect("BEH-BR-117: a plugin's own metrics, and those of a host, go where the application that made the host looks", () => measured((read) => Effect.gen(function* () {
   const { host } = yield* closable()
-  const counting = Plugin.fromLayer({ id: "a", requires: [], provides: [], build: Layer.effectDiscard(Metric.update(Metric.counter("own"), 1)) })
+  const counting = Plugin.fromLayer({ id: "a", requires: [], provides: [] }, () => Layer.effectDiscard(Metric.update(Metric.counter("own"), 1)))
   yield* host.install(counting)
   yield* host.awaitIdle()
   yield* Effect.provideService(host.plugin("a").remove(), Metric.MetricRegistry, new Map())
@@ -97,11 +97,11 @@ it.effect("BEH-BR-116: builds, stops and leases are spans under the call that be
   const { paths, spans, tracer } = traces()
   return Effect.gen(function* () {
     const { host } = yield* closable()
-    const own = Plugin.fromLayer({ id: "own", requires: [], provides: [], build: Layer.effectDiscard(Effect.gen(function* () {
+    const own = Plugin.fromLayer({ id: "own", requires: [], provides: [] }, () => Layer.effectDiscard(Effect.gen(function* () {
       yield* Effect.addFinalizer(() => Effect.withSpan(Effect.void, "goodbye"))
       yield* Effect.withSpan(Effect.void, "hello")
       yield* (yield* Plugin.Runtime).background("sync", Effect.withSpan(Effect.void, "sync"))
-    })) })
+    })))
     const [a, b] = chain()
     yield* host.install(the(b))
     yield* Effect.withSpan(Effect.andThen(host.install(the(a)), host.awaitIdle()), "boot")
@@ -130,7 +130,7 @@ it.effect("BEH-BR-116: builds, stops and leases are spans under the call that be
 it.effect("BEH-BR-116: a span shows how its step went", () => {
   const { spans, tracer } = traces()
   return Effect.gen(function* () {
-    const { host } = yield* installed([service("leaks", A, [], [], Effect.die("busy")), Plugin.fromLayer({ id: "bad", requires: [], provides: [], build: Layer.effectDiscard(Effect.fail("no")) })])
+    const { host } = yield* installed([service("leaks", A, [], [], Effect.die("busy")), Plugin.fromLayer({ id: "bad", requires: [], provides: [] }, () => Layer.effectDiscard(Effect.fail("no")))])
     yield* Effect.exit(host.use(A, () => Effect.fail("mine")))
     yield* Effect.exit(host.plugin("leaks").remove())
     const exitOf = (name: string, plugin?: string) => spans.filter((s) => s.name === name && s.attributes.get("plugin") === plugin).map(({ status }) => status._tag === "Ended" ? status.exit : undefined)
@@ -148,15 +148,14 @@ it.effect("BEH-BR-116: every state change is logged, and every line of a plugin 
     const { host } = yield* closable()
     const say = (text: string) => Effect.logInfo(text)
     yield* Effect.annotateLogs(host.install(Plugin.fromLayer({
-      id: "a", requires: [], provides: [A],
-      build: Layer.effect(A, Effect.gen(function* () {
+      id: "a", requires: [], provides: [A]
+    }, () => Layer.effect(A, Effect.gen(function* () {
         yield* say("building")
         yield* Effect.addFinalizer(() => say("closing"))
         yield* (yield* Plugin.Runtime).checkHealth(Effect.suspend(() => Effect.andThen(say("checking"), ill ? Effect.fail("ill") : Effect.void)), { every: "1 second", timeout: "1 second", failureThreshold: 2 })
         yield* (yield* Plugin.Runtime).background("sync", say("syncing"))
         return "a"
-      }))
-    })), { plugin: "somebody else" })
+      })))), { plugin: "somebody else" })
     yield* host.awaitIdle()
     yield* settle
     ill = true
@@ -177,7 +176,7 @@ it.effect("BEH-BR-116: also the stop of a build that was discarded, and a failur
   return Effect.gen(function* () {
     const { host } = yield* closable(), gate = yield* Deferred.make<void>()
     let runtime!: Plugin.RuntimeShape
-    yield* host.install(Plugin.fromLayer({ id: "a", requires: [], provides: [], build: Layer.effectDiscard(Effect.andThen(Effect.map(Plugin.Runtime, (x) => { runtime = x }), Deferred.await(gate))) }))
+    yield* host.install(Plugin.fromLayer({ id: "a", requires: [], provides: [] }, () => Layer.effectDiscard(Effect.andThen(Effect.map(Plugin.Runtime, (x) => { runtime = x }), Deferred.await(gate)))))
     yield* settle
     const restarting = yield* Effect.forkChild(host.plugin("a").restart())
     yield* settle
@@ -196,7 +195,7 @@ it.effect("BEH-BR-116, 103: the log has the full cause of a failure, but never w
   return Effect.gen(function* () {
     const { host } = yield* closable({ config: () => Effect.fail("token s3cret is refused") })
     const deep = new Error("no database", { cause: new Error("connection refused") })
-    yield* host.install(Plugin.fromLayer({ id: "bad", requires: [], provides: [], build: Layer.effectDiscard(Effect.fail(deep)) }))
+    yield* host.install(Plugin.fromLayer({ id: "bad", requires: [], provides: [] }, () => Layer.effectDiscard(Effect.fail(deep))))
     yield* host.awaitIdle()
     expect(the(lines.find((l) => l.level === "Error")).cause).toContain("connection refused")
     expect(errors()).toEqual([{ text: "Bridger: plugin bad did not start: no database", plugin: "bad", cause: "Error: no database" }])
@@ -204,7 +203,7 @@ it.effect("BEH-BR-116, 103: the log has the full cause of a failure, but never w
     yield* host.awaitIdle()
     yield* Effect.exit(host.plugin("leaks").disable())
     expect(errors()).toEqual([{ text: "Bridger: plugin leaks: a finalizer failed", plugin: "leaks", cause: "Error: busy" }, { text: "Bridger: plugin leaks did not clean up: busy", plugin: "leaks", cause: "" }])
-    yield* host.install(Plugin.fromLayer({ id: "secret", requires: [], provides: [], config: Schema.Struct({ token: Schema.String }), build: Layer.empty }))
+    yield* host.install(Plugin.fromLayer({ id: "secret", requires: [], provides: [], config: Schema.Struct({ token: Schema.String }) }, () => Layer.empty))
     yield* host.awaitIdle()
     expect(errors()).toEqual([{ text: "Bridger: plugin secret did not start: the source failed", plugin: "secret", cause: "" }])
     expect(JSON.stringify([all, lines, yield* host.snapshot])).not.toContain("s3cret")

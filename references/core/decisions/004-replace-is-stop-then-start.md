@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-ADR-004                                              |
-> | Revision       | 0.7                                                          |
+> | Revision       | 0.8                                                          |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Proposed                                                     |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Architecture Decision Record                                 |
-> | Change History | 0.7 (2026-12-30): a refused definition fails with its own error (CCR-BR-158)<br>0.6 (2026-12-30): `DefinitionError` in place of `InstallError` (CCR-BR-154)<br>0.5 (2026-12-30): A rollback keeps the override and waits for the dependents (CCR-BR-150)<br>0.4 (2026-12-29): The options of the stop; a `rollback` that the caller names (CCR-BR-110)<br>0.3 (2026-11-08): References cite ADR-BR-051 (CCR-BR-025)<br>0.2 (2026-11-08): In-memory state can cross a replace through a declared handoff (CCR-BR-019)<br>0.1 (2026-10-02): Initial draft (CCR-BR-001) |
+> | Change History | 0.8 (2026-12-31): A replacement that fails is told (CCR-BR-170)<br>0.7 (2026-12-30): a refused definition fails with its own error (CCR-BR-158)<br>0.6 (2026-12-30): `DefinitionError` in place of `InstallError` (CCR-BR-154)<br>0.5 (2026-12-30): A rollback keeps the override and waits for the dependents (CCR-BR-150)<br>0.4 (2026-12-29): The options of the stop; a `rollback` that the caller names (CCR-BR-110)<br>0.3 (2026-11-08): References cite ADR-BR-051 (CCR-BR-025)<br>0.2 (2026-11-08): In-memory state can cross a replace through a declared handoff (CCR-BR-019)<br>0.1 (2026-10-02): Initial draft (CCR-BR-001) |
 ---
 
 ## Context
@@ -62,6 +62,10 @@ Hosts that must switch several behaviours without a gap use `Generation`, which 
 **Amendments (2026-11-08)**:
 
 - In-memory state can cross a replace through a declared handoff, without overlapping activations ([ADR-BR-049](../decisions/049-state-handoff-on-replace.md)).
+
+**Amendments (2026-12-31, CCR-BR-170)**:
+
+- `replace` waits for the new version and fails with `NotActive` when that does not run. The version stays `failed`, as decided here; only the silence about it is gone. `onFailure: "report"` ends the call at the swap, and `rollback` names a way back ([08 — Operation legality](../behaviors/08-operation-legality.md), BEH-BR-068).
 
 ## References
 

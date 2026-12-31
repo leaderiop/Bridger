@@ -1,5 +1,5 @@
 // BEH-BR-001, 002: what the compiler must refuse. A build may need only what `requires` declares.
-import { Context, Effect, Layer, Schedule, Schema, type Scope } from "effect"
+import { Context, Effect, Layer, Schedule, Schema, type Scope, type Stream } from "effect"
 import { expect, test } from "tstyche"
 import { Event, Plugin, type EventBus } from "../../src/index.js"
 
@@ -11,39 +11,39 @@ const empty = Layer.effectDiscard(Effect.void)
 const Settings = Schema.Struct({ port: Schema.Number })
 
 test("key lists are inferred as tuples, and an empty list needs no build output", () => {
-  const plugin = Plugin.fromLayer({ id: "mailer", requires: [Db], provides: [Mailer], build: mailer })
+  const plugin = Plugin.fromLayer({ id: "mailer", requires: [Db], provides: [Mailer] }, () => mailer)
   expect(plugin.requires).type.toBe<readonly [typeof Db]>()
   expect<Plugin.IdentifiersOf<[]>>().type.toBe<never>()
-  expect(Plugin.fromLayer).type.toBeCallableWith({ id: "empty", requires: [], provides: [], build: empty })
+  expect(Plugin.fromLayer).type.toBeCallableWith({ id: "empty", requires: [], provides: [] }, () => empty)
 })
 
 test("an undeclared requirement and a missing provision are refused", () => {
-  expect(Plugin.fromLayer).type.not.toBeCallableWith({ id: "mailer", requires: [], provides: [Mailer], build: mailer })
-  expect(Plugin.fromLayer).type.not.toBeCallableWith({ id: "mailer", requires: [], provides: [Mailer], build: empty })
+  expect(Plugin.fromLayer).type.not.toBeCallableWith({ id: "mailer", requires: [], provides: [Mailer] }, () => mailer)
+  expect(Plugin.fromLayer).type.not.toBeCallableWith({ id: "mailer", requires: [], provides: [Mailer] }, () => empty)
 })
 
 test("a build reads the runtime and the configuration type the schema decodes to", () => {
   const reads = <C>() => Layer.effectDiscard(Effect.andThen(Plugin.Runtime, Plugin.Config<C>()))
-  expect(Plugin.fromLayer).type.toBeCallableWith({ id: "p", requires: [], provides: [], config: Settings, build: reads<{ readonly port: number }>() })
-  expect(Plugin.fromLayer).type.not.toBeCallableWith({ id: "p", requires: [], provides: [], config: Settings, build: reads<{ readonly port: string }>() })
-  expect(Plugin.fromLayer).type.not.toBeCallableWith({ id: "p", requires: [], provides: [], build: reads<{ readonly port: number }>() })
-  expect(Plugin.fromLayer).type.not.toBeCallableWith({ id: "p", requires: [], provides: [], config: Settings, volatile: ["host"], build: empty })
-  expect(Plugin.fromLayer).type.toBeCallableWith({ id: "p", requires: [], provides: [], config: Settings, volatile: ["port"], build: empty })
+  expect(Plugin.fromLayer).type.toBeCallableWith({ id: "p", requires: [], provides: [], config: Settings }, () => reads<{ readonly port: number }>())
+  expect(Plugin.fromLayer).type.not.toBeCallableWith({ id: "p", requires: [], provides: [], config: Settings }, () => reads<{ readonly port: string }>())
+  expect(Plugin.fromLayer).type.not.toBeCallableWith({ id: "p", requires: [], provides: [] }, () => reads<{ readonly port: number }>())
+  expect(Plugin.fromLayer).type.not.toBeCallableWith({ id: "p", requires: [], provides: [], config: Settings, volatile: ["host"] }, () => empty)
+  expect(Plugin.fromLayer).type.toBeCallableWith({ id: "p", requires: [], provides: [], config: Settings, volatile: ["port"] }, () => empty)
 })
 
 test("what may change while the plugin runs is not in `value`, and the build says which fields those are", () => {
   const Tuned = Schema.Struct({ port: Schema.Number, rate: Schema.Number })
   type Tuned = typeof Tuned.Type
   const tuned = { id: "p", requires: [], provides: [], config: Tuned, volatile: ["rate"] } as const
-  expect(Plugin.fromLayer).type.not.toBeCallableWith({ ...tuned, build: Layer.effectDiscard(Plugin.Config<Tuned>()) })
-  expect(Plugin.fromLayer).type.toBeCallableWith({ ...tuned, build: Layer.effectDiscard(Plugin.Config<Tuned, "rate">()) })
-  expect(Plugin.fromLayer).type.not.toBeCallableWith({ ...tuned, volatile: [], build: Layer.effectDiscard(Plugin.Config<Tuned, "rate">()) })
+  expect(Plugin.fromLayer).type.not.toBeCallableWith({ ...tuned }, () => Layer.effectDiscard(Plugin.Config<Tuned>()))
+  expect(Plugin.fromLayer).type.toBeCallableWith({ ...tuned }, () => Layer.effectDiscard(Plugin.Config<Tuned, "rate">()))
+  expect(Plugin.fromLayer).type.not.toBeCallableWith({ ...tuned, volatile: [] }, () => Layer.effectDiscard(Plugin.Config<Tuned, "rate">()))
   const loose = (plugin: Plugin.Any) => plugin
   // Also where the plugin is defined inside a call, whose parameter knows no names.
-  loose(Plugin.fromLayer({ ...tuned, build: Layer.effectDiscard(Plugin.Config<Tuned, "rate">()) }))
+  loose(Plugin.fromLayer({ ...tuned }, () => Layer.effectDiscard(Plugin.Config<Tuned, "rate">())))
   // Here the build does not say that `rate` may change.
-  // @ts-expect-error p: build uses a Plugin.Config of another type than config decodes to
-  loose(Plugin.fromLayer({ ...tuned, build: Layer.effectDiscard(Plugin.Config<Tuned>()) }))
+  // @ts-expect-error p: the layer uses a Plugin.Config of another type than config decodes to
+  loose(Plugin.fromLayer({ ...tuned }, () => Layer.effectDiscard(Plugin.Config<Tuned>())))
   type Shape = Plugin.ConfigShape<Tuned, "rate">
   expect<Shape["config"]>().type.toBe<Omit<Tuned, "rate">>()
   expect<Effect.Success<Shape["current"]>>().type.toBe<Tuned>()
@@ -51,7 +51,7 @@ test("what may change while the plugin runs is not in `value`, and the build say
   // A configuration that is no object, or one of several, stays what it is.
   expect<Plugin.ConfigShape<string>["config"]>().type.toBe<string>()
   expect<Plugin.ConfigShape<{ readonly a: 1; readonly n: 1 } | { readonly b: 1; readonly n: 1 }, "n">["config"]>().type.toBe<{ readonly a: 1 } | { readonly b: 1 }>()
-  expect(Plugin.fromLayer({ ...tuned, build: Layer.effectDiscard(Plugin.Config<Tuned, "rate">()) })).type.toBeAssignableTo<Plugin.Any>()
+  expect(Plugin.fromLayer({ ...tuned }, () => Layer.effectDiscard(Plugin.Config<Tuned, "rate">()))).type.toBeAssignableTo<Plugin.Any>()
 })
 
 test("an optional volatile field does not slip through: `value` is not the whole configuration with the field not set", () => {
@@ -69,27 +69,27 @@ test("an optional volatile field does not slip through: `value` is not the whole
 })
 
 test("a field that an index signature covers cannot be volatile: `value` would still show it", () => {
-  const settings = <S extends Schema.Codec<unknown, unknown>>(config: S) => ({ id: "p", requires: [], provides: [], config, build: empty }) as const
-  expect(Plugin.fromLayer).type.not.toBeCallableWith({ ...settings(Schema.Record(Schema.String, Schema.Number)), volatile: ["rate"] })
-  expect(Plugin.fromLayer).type.not.toBeCallableWith({ ...settings(Schema.StructWithRest(Schema.Struct({ rate: Schema.Number }), [Schema.Record(Schema.String, Schema.Number)])), volatile: ["rate"] })
+  const settings = <S extends Schema.Codec<unknown, unknown>>(config: S) => ({ id: "p", requires: [], provides: [], config }) as const
+  expect(Plugin.fromLayer).type.not.toBeCallableWith({ ...settings(Schema.Record(Schema.String, Schema.Number)), volatile: ["rate"] }, () => empty)
+  expect(Plugin.fromLayer).type.not.toBeCallableWith({ ...settings(Schema.StructWithRest(Schema.Struct({ rate: Schema.Number }), [Schema.Record(Schema.String, Schema.Number)])), volatile: ["rate"] }, () => empty)
   const Labelled = Schema.StructWithRest(Schema.Struct({ rate: Schema.Number }), [Schema.Record(Schema.TemplateLiteral(["x-", Schema.String]), Schema.Number)])
-  expect(Plugin.fromLayer).type.not.toBeCallableWith({ ...settings(Labelled), volatile: ["x-rate"] })
-  expect(Plugin.fromLayer).type.toBeCallableWith({ ...settings(Labelled), volatile: ["rate"] })
+  expect(Plugin.fromLayer).type.not.toBeCallableWith({ ...settings(Labelled), volatile: ["x-rate"] }, () => empty)
+  expect(Plugin.fromLayer).type.toBeCallableWith({ ...settings(Labelled), volatile: ["rate"] }, () => empty)
   expect<Plugin.ConfigShape<typeof Labelled.Type, "rate">["config"]>().type.not.toHaveProperty("rate")
   expect(Plugin.Config<{ readonly [x: string]: number }, never>).type.toBeCallableWith()
 })
 
 test("without a schema the configuration is void, also when the plugin is defined inside a call", () => {
   const install = (plugin: Plugin.Any) => plugin
-  install(Plugin.fromLayer({ id: "p", requires: [], provides: [], build: Layer.effectDiscard(Plugin.Config<void>()) }))
-  expect(Plugin.fromLayer({ id: "p", requires: [], provides: [], build: empty })).type.toBe<Plugin.Plugin<readonly [], readonly [], never, void>>()
+  install(Plugin.fromLayer({ id: "p", requires: [], provides: [] }, () => Layer.effectDiscard(Plugin.Config<void>())))
+  expect(Plugin.fromLayer({ id: "p", requires: [], provides: [] }, () => empty)).type.toBe<Plugin.Plugin<readonly [], readonly [], never, void>>()
 })
 
 test("Plugin.Any takes every defined plugin and no plain literal", () => {
-  const literal = { id: "empty", requires: [], provides: [], build: empty } as const
-  expect(Plugin.fromLayer(literal)).type.toBeAssignableTo<Plugin.Any>()
-  expect(Plugin.fromLayer({ id: "mailer", requires: [Db], provides: [Mailer], config: Settings, build: mailer })).type.toBeAssignableTo<Plugin.Any>()
-  expect(literal).type.not.toBeAssignableTo<Plugin.Any>()
+  const literal = { id: "empty", requires: [], provides: [] } as const, whole = { ...literal, build: empty }
+  expect(Plugin.fromLayer(literal, () => empty)).type.toBeAssignableTo<Plugin.Any>()
+  expect(Plugin.fromLayer({ id: "mailer", requires: [Db], provides: [Mailer], config: Settings }, () => mailer)).type.toBeAssignableTo<Plugin.Any>()
+  expect(whole).type.not.toBeAssignableTo<Plugin.Any>()
 })
 
 declare const runtime: Plugin.RuntimeShape
@@ -135,10 +135,21 @@ test("whoever starts work for one call says what becomes of the plugin when it f
   expect(runtime.start).type.toBeCallableWith("save", save, { onFailure: "restart" })
 })
 
+test("the function for a layer gets the configuration as `make` does", () => {
+  Plugin.fromLayer({ id: "p", config: Schema.Struct({ port: Schema.Number, rate: Schema.Number }), volatile: ["rate"] }, ({ changes, config, current }) => {
+    expect(config.port).type.toBe<number>()
+    expect(config).type.not.toHaveProperty("rate")
+    expect<Effect.Success<typeof current>>().type.toBeAssignableTo<{ readonly port: number; readonly rate: number }>()
+    expect(changes).type.toBeAssignableTo<Stream.Stream<{ readonly port: number; readonly rate: number }>>()
+    return empty
+  })
+  expect(Plugin.fromLayer).type.not.toBeCallableWith({ id: "p", build: empty })
+})
+
 test("a definition for a layer leaves out the lists that are empty, and says what does not fit", () => {
-  const plugin = Plugin.fromLayer({ id: "empty", build: empty })
+  const plugin = Plugin.fromLayer({ id: "empty" }, () => empty)
   expect(plugin.requires).type.toBe<readonly []>()
   expect(plugin.provides).type.toBe<readonly []>()
-  expect(Plugin.fromLayer).type.not.toBeCallableWith({ id: "mailer", requires: [Db], build: Layer.provide(Layer.effectDiscard(Mailer), Layer.effectDiscard(Mailer)) })
-  expect(Plugin.fromLayer).type.not.toBeCallableWith({ id: "mailer", provides: [Mailer], build: mailer })
+  expect(Plugin.fromLayer).type.not.toBeCallableWith({ id: "mailer", requires: [Db] }, () => Layer.provide(Layer.effectDiscard(Mailer), Layer.effectDiscard(Mailer)))
+  expect(Plugin.fromLayer).type.not.toBeCallableWith({ id: "mailer", provides: [Mailer] }, () => mailer)
 })

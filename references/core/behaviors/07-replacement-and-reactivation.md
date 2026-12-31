@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-BEH-07                                               |
-> | Revision       | 0.34                                                        |
+> | Revision       | 0.35                                                        |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.34 (2026-12-31): BEH-BR-059: there is one `restart` (CCR-BR-167)<br>0.33 (2026-12-30): BEH-BR-049: a version that waits for what nobody brings is rolled back; BEH-BR-050: a refused definition fails with its own error (CCR-BR-158)<br>0.32 (2026-12-30): BEH-BR-049: a build that is rolled back is a warning (CCR-BR-157)<br>0.31 (2026-12-30): BEH-BR-049, 054: `config` is an option of `replace`, and `NextConfig.current` keeps what the plugin has (CCR-BR-156)<br>0.30 (2026-12-30): BEH-BR-049: `replace` gives the handle, and lists `ReplaceRolledBack` only with `rollback` (CCR-BR-154)<br>0.29 (2026-12-30): BEH-BR-049, 050, 054: a rollback keeps the configuration, and ends once the dependents are at rest (CCR-BR-150)<br>0.28 (2026-12-30): `requireActive` of a handle (CCR-BR-146)<br>0.27 (2026-12-29): `replace` names the next configuration by `NextConfig` and its fallback by `rollback`; BEH-BR-050: the source's configuration is checked too while the plugin runs; `StopOptions` (CCR-BR-110)<br>0.26 (2026-12-29): The `RefusalList` exists (CCR-BR-107)<br>0.25 (2026-12-29): Lazy definitions exist (CCR-BR-106)<br>0.24 (2026-12-29): BEH-BR-049: what follows the first outcome of a rollback does not count (CCR-BR-098)<br>0.23 (2026-12-29): Source: `Builds.ts` (CCR-BR-095)<br>0.22 (2026-12-29): Source: `Operations.ts` (CCR-BR-094)<br>0.21 (2026-12-29): BEH-BR-049: the realm is that of the `RealmHandle`, not an option (CCR-BR-086)<br>0.20 (2026-12-29): BEH-BR-049: `ReplaceRolledBack` carries the `failure`, and `rollback` is one union (CCR-BR-081)<br>0.19 (2026-12-29): `unmount` belongs to the handle of a child (CCR-BR-078)<br>0.18 (2026-12-29): BEH-BR-049, BEH-BR-050 and BEH-BR-054: `replace` takes the `config` of the new definition, and decodes it before anything stops (CCR-BR-076)<br>0.17 (2026-12-29): BEH-BR-049: a later `replace` by the same definition takes over (CCR-BR-075)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-07) |
+> | Change History | 0.35 (2026-12-31): The calls that start a plugin wait for it, and fail when it does not run: BEH-BR-049, 053, 056, 058, 062 (CCR-BR-170)<br>0.34 (2026-12-31): BEH-BR-059: there is one `restart` (CCR-BR-167)<br>0.33 (2026-12-30): BEH-BR-049: a version that waits for what nobody brings is rolled back; BEH-BR-050: a refused definition fails with its own error (CCR-BR-158)<br>0.32 (2026-12-30): BEH-BR-049: a build that is rolled back is a warning (CCR-BR-157)<br>0.31 (2026-12-30): BEH-BR-049, 054: `config` is an option of `replace`, and `NextConfig.current` keeps what the plugin has (CCR-BR-156)<br>0.30 (2026-12-30): BEH-BR-049: `replace` gives the handle, and lists `ReplaceRolledBack` only with `rollback` (CCR-BR-154)<br>0.29 (2026-12-30): BEH-BR-049, 050, 054: a rollback keeps the configuration, and ends once the dependents are at rest (CCR-BR-150)<br>0.28 (2026-12-30): `requireActive` of a handle (CCR-BR-146)<br>0.27 (2026-12-29): `replace` names the next configuration by `NextConfig` and its fallback by `rollback`; BEH-BR-050: the source's configuration is checked too while the plugin runs; `StopOptions` (CCR-BR-110)<br>0.26 (2026-12-29): The `RefusalList` exists (CCR-BR-107)<br>0.25 (2026-12-29): Lazy definitions exist (CCR-BR-106)<br>0.24 (2026-12-29): BEH-BR-049: what follows the first outcome of a rollback does not count (CCR-BR-098)<br>0.23 (2026-12-29): Source: `Builds.ts` (CCR-BR-095)<br>0.22 (2026-12-29): Source: `Operations.ts` (CCR-BR-094)<br>0.21 (2026-12-29): BEH-BR-049: the realm is that of the `RealmHandle`, not an option (CCR-BR-086)<br>0.20 (2026-12-29): BEH-BR-049: `ReplaceRolledBack` carries the `failure`, and `rollback` is one union (CCR-BR-081)<br>0.19 (2026-12-29): `unmount` belongs to the handle of a child (CCR-BR-078)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-07) |
 
 ---
 
@@ -52,17 +52,17 @@ rules are not repeated here.
 // illustrative — not type-checked
 replace<Raw>(plugin: Plugin.Configured<Raw>, options: ReplaceOptions & { readonly config: NextConfig<NoInfer<Raw>> | typeof NextConfig.current }):
   Effect.Effect<PluginHandle,
-    | DefinitionError | ConfigInvalid | ConfigFingerprintUnavailable | ReplaceRolledBack | UnknownPlugin | Conflict | Superseded | CleanupError | DrainTimeout | WouldDeadlock | HostClosed
+    | NotActive | DefinitionError | ConfigInvalid | ConfigFingerprintUnavailable | ReplaceRolledBack | UnknownPlugin | Conflict | Superseded | CleanupError | DrainTimeout | WouldDeadlock | HostClosed
     | Unattributed | ReasonRequired | AuditUnavailable | OperationRejected>
 // and, as in 02 — Host Construction (BEH-BR-013), the overload for a plugin without a schema:
 replace(plugin: Plugin.Configured<never>, options?: ReplaceOptions & { readonly config?: typeof NextConfig.source | typeof NextConfig.current }):
   Effect.Effect<PluginHandle,
-    | DefinitionError | ConfigInvalid | ConfigFingerprintUnavailable | ReplaceRolledBack | UnknownPlugin | Conflict | Superseded | CleanupError | DrainTimeout | WouldDeadlock | HostClosed
+    | NotActive | DefinitionError | ConfigInvalid | ConfigFingerprintUnavailable | ReplaceRolledBack | UnknownPlugin | Conflict | Superseded | CleanupError | DrainTimeout | WouldDeadlock | HostClosed
     | Unattributed | ReasonRequired | AuditUnavailable | OperationRejected>
 
 // config: the configuration from now on, of the form the new definition decodes (11, BEH-BR-101; BEH-BR-054):
 //   NextConfig.value(raw), NextConfig.source for what the host's ConfigSource has, or NextConfig.current for what the plugin has now
-interface ReplaceOptions extends StopOptions {
+interface ReplaceOptions extends StopOptions, StartOptions {   // StartOptions: `onFailure`, not with `rollback` (08, BEH-BR-068)
   readonly rollback?: Plugin.Any | LazyPluginDefinition   // put in place, once, should the new definition fail to start
   readonly cold?: boolean   // skip a handoff (34, BEH-BR-353); default false
 }
@@ -84,14 +84,14 @@ REQUIREMENT: For a plugin with a live activation, `replace` MUST stop it
 ```
 
 ```
-REQUIREMENT: `replace` MUST complete once the new definition is registered
+REQUIREMENT: `replace` MUST have made its change once the new definition is registered
              and the plugin has entered `starting` or `waiting`, `dormant`
              (a lazy definition, 27 — Manifest and Lazy Activation,
              BEH-BR-247) or `disabled` (a plugin disabled by an operator; or
              a start a wired `RefusalList` refuses after step 4b, with
              reason "refused-digest", BEH-BR-057) — the state it lands in
-             (08 — Operation Legality, BEH-BR-068). It MUST NOT wait for the
-             new build, except with `rollback` below.
+             (08 — Operation Legality, BEH-BR-068). What it then waits for
+             is said there, and with `rollback` below.
 ```
 
 ```
@@ -99,7 +99,7 @@ REQUIREMENT: With `rollback`, `replace` MUST, once the swap
              has completed, wait for the new activation's first outcome,
              bounded by `buildTimeout`. While it is `waiting` and every service
              that it lacks is on its way, it MUST wait on. At `active`,
-             `dormant` or `disabled` it MUST complete as above, and so
+             `dormant` or `disabled` it MUST complete, and so
              it MUST when the plugin comes up only to stop with a provider
              whose stop can still be undone (05, BEH-BR-039). At
              `failed`, and at `waiting` for a service that nobody is about to
@@ -197,8 +197,7 @@ to switch behaviour without a gap use `Generation`
 draining the old. `replace` is not a transaction over external effects, and
 a rollback is a second `replace` that runs the previous definition's build
 side effects again: it is not compensation (BEH-BR-048). Without
-`rollback` the plugin stays `failed`, so that the call does not wait for a build
-unless asked.
+`rollback` the plugin stays `failed`, and the call says so.
 
 **Settled here (CCR-BR-150).** Until now only the very object that the plugin
 had been installed with brought its override back. A program that makes the old
@@ -390,10 +389,9 @@ REQUIREMENT: When the new definition's build fails, the plugin MUST be
              restore the old definition or retry the new one.
 ```
 
-The new build's outcome is state, as for `install`
-([03 — Installation](./03-installation.md), BEH-BR-021): `replace` has already
-completed by then, and the caller learns the outcome from the snapshot or
-from a handle's `requireActive`. The snapshot's `meta` then shows the new
+`replace` then fails with `NotActive`, which has the failure of the new definition (08, BEH-BR-068); with `onFailure:
+"report"` the caller learns the outcome from the snapshot or
+from a handle's `requireActive`. The snapshot's `meta` shows the new
 version and digest, so an operator sees which definition failed.
 
 ## BEH-BR-054: replace drops the override and follows the plugin's state
@@ -494,9 +492,9 @@ snapshot names the code that leaked rather than code that never ran.
 
 ```ts
 // illustrative — not type-checked
-retry(ref: PluginRef, options?: OperationOptions):
+retry(ref: PluginRef, options?: OperationOptions & StartOptions):
   Effect.Effect<void,
-    | UnknownPlugin | Conflict | WouldDeadlock | HostClosed
+    | NotActive | UnknownPlugin | Conflict | WouldDeadlock | HostClosed
     | Unattributed | ReasonRequired | AuditUnavailable | OperationRejected>
 ```
 
@@ -506,7 +504,7 @@ REQUIREMENT: `retry` of a plugin `failed` with phase "load", "build",
              requirements are available and to `waiting` otherwise — or to
              `disabled` with reason "refused-digest" when a wired
              `RefusalList` refuses the start after step 4b (BEH-BR-057) —
-             and MUST complete once it has entered that state.
+             and MUST complete as BEH-BR-068 says.
 ```
 
 ```
@@ -580,9 +578,9 @@ predict ([04 — States and Snapshots](./04-states-and-snapshots.md)).
 
 ```ts
 // illustrative — not type-checked
-restart(ref: PluginRef, options?: StopOptions & HandoffCallOptions):   // HandoffCallOptions: 34, BEH-BR-353
+restart(ref: PluginRef, options?: StopOptions & StartOptions & HandoffCallOptions):   // HandoffCallOptions: 34, BEH-BR-353
   Effect.Effect<void,
-    | UnknownPlugin | Conflict | Superseded | CleanupError | DrainTimeout | WouldDeadlock | HostClosed
+    | NotActive | UnknownPlugin | Conflict | Superseded | CleanupError | DrainTimeout | WouldDeadlock | HostClosed
     | Unattributed | ReasonRequired | AuditUnavailable | OperationRejected>
 ```
 
@@ -608,10 +606,10 @@ REQUIREMENT: `restart` MUST, by state:
 ```
 
 ```
-REQUIREMENT: `restart` MUST complete once the plugin has re-entered
+REQUIREMENT: `restart` MUST have made its change once the plugin has re-entered
              `starting` or `waiting`, or `disabled` with reason
              "refused-digest" when a wired `RefusalList` refuses the start
-             after step 4b (BEH-BR-057). It MUST NOT wait for the new build.
+             after step 4b (BEH-BR-057), and MUST complete as BEH-BR-068 says.
 ```
 
 `restart` is the hot-reload primitive for a development adapter whose plugin's
@@ -752,9 +750,9 @@ is that `enable` must check again (BEH-BR-062).
 
 ```ts
 // illustrative — not type-checked
-enable(ref: PluginRef, options?: OperationOptions):
+enable(ref: PluginRef, options?: OperationOptions & StartOptions):
   Effect.Effect<void,
-    | UnknownPlugin | Conflict | DefinitionError | WouldDeadlock | HostClosed
+    | NotActive | UnknownPlugin | Conflict | DefinitionError | WouldDeadlock | HostClosed
     | Unattributed | ReasonRequired | AuditUnavailable | OperationRejected>
 ```
 
@@ -785,7 +783,7 @@ REQUIREMENT: These checks MUST run at step 4 of the call order
 REQUIREMENT: On success, `enable` MUST reserve the plugin's provider slots
              and move it to `starting` or `waiting`, or to `dormant` or
              `disabled` ("refused-digest") as BEH-BR-057 states, and MUST
-             complete once it has entered that state.
+             complete as BEH-BR-068 says.
 ```
 
 ```

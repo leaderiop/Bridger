@@ -8,7 +8,7 @@ import { isCount } from "./internal/isCount.js"
 import { forLayer, joinsLayer, layerWork } from "./internal/layerWork.js"
 import { nested } from "./internal/nested.js"
 import { checkNames, type Names } from "./internal/options.js"
-import { isWork } from "./internal/work.js"
+import { isRun } from "./internal/work.js"
 import { servicesOf } from "./internal/servicesOf.js"
 import { holdingNothing, leasing, type Leases } from "./Lease.js"
 import { messagesOf } from "./Lifecycle.js"
@@ -48,8 +48,7 @@ const optionalOf = <S>(id: string, leases: Leases, key: Context.Key<unknown, S>,
   return {
     key, isThere: leases.isThere(key), use,
     // What `run` answers comes as a value, a failure too: any error beside that is about the service.
-    attempt: (run, options) => Effect.matchEffect(use((service) => Effect.result(Effect.tap(run(service), (answer) => isWork(answer)
-      ? Effect.logWarning(`Bridger: plugin ${id}: an \`attempt\` of ${key.key} succeeds with an Effect that it did not run`) : Effect.void)), options), {
+    attempt: (run, options) => Effect.matchEffect(use((service) => Effect.result(Effect.flatMap(run(service), isRun(`plugin ${id}: an \`attempt\` of ${key.key}`))), options), {
       onFailure: (error) => error._tag === "KeyMismatch" ? Effect.die(error) : Effect.succeedNone,
       onSuccess: Option.match({ onNone: () => Effect.succeedNone, onSome: (answered) => Effect.asSome(Effect.fromResult(answered)) })
     })
