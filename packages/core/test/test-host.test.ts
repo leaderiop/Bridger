@@ -131,10 +131,10 @@ it.effect("BEH-BR-178: what a sink or a gate is told of a call does not change h
 
 it.effect("BEH-BR-091, 125, 178: a broken plugin, and a child that is unmounted, stop as a consequence", () => Effect.gen(function* () {
   let kid!: core.ChildHandle, runtime!: Plugin.RuntimeShape
-  const host = yield* running([Plugin.fromLayer({ id: "app", requires: [], provides: [], build: Layer.effectDiscard(Effect.gen(function* () {
+  const host = yield* running([Plugin.fromLayer({ id: "app", requires: [], provides: [] }, () => Layer.effectDiscard(Effect.gen(function* () {
     runtime = yield* Plugin.Runtime
     kid = yield* runtime.install(service("kid", A, []))
-  })) })])
+  })))])
   yield* fork(kid.unmount(because("away", "done with it")))
   expect((yield* host.pending).map((x) => [named(x), x.owner, x.correlationId])).toEqual([["app waits for app/kid", "remove", undefined], ["stop app/kid", "remove", undefined]])
   yield* host.runUntilIdle
@@ -190,7 +190,7 @@ it.effect("BEH-BR-047, 178: a cleanup that runs again is a stop to step", () => 
 }))
 
 it.effect("BEH-BR-072, 178: a call that meets a stop of the host decides again only once its own wait is stepped", () => Effect.gen(function* () {
-  const host = yield* running(chain()), removing = yield* fork(host.plugin("a").remove()), enabling = yield* fork(host.plugin("b").enable())
+  const host = yield* running(chain()), removing = yield* fork(host.plugin("a").remove()), enabling = yield* fork(host.plugin("b").enable({ onFailure: "report" }))
   expect(yield* names(host)).toEqual(["stop a", "stop b", "b waits for b"])
   yield* host.stepPlugin("b")
   expect([yield* names(host), enabling.pollUnsafe()]).toEqual([["stop a", "b waits for b"], undefined])
@@ -214,7 +214,7 @@ it.effect("BEH-BR-049, 178: the fallback of a replace waits as an item for what 
 it.effect("BEH-BR-125, 178: a parent that stops waits, as an item, for a child whose cleanup runs again", () => Effect.gen(function* () {
   let closing: Effect.Effect<void> = Effect.die("busy")
   const until = yield* Deferred.make<void>()
-  const host = yield* running([Plugin.fromLayer({ id: "app", requires: [], provides: [], build: Layer.effectDiscard(Effect.flatMap(Plugin.Runtime, (x) => x.install(service("kid", A, [], [], Effect.suspend(() => closing))))) })])
+  const host = yield* running([Plugin.fromLayer({ id: "app", requires: [], provides: [] }, () => Layer.effectDiscard(Effect.flatMap(Plugin.Runtime, (x) => x.install(service("kid", A, [], [], Effect.suspend(() => closing))))))])
   yield* fork(host.plugin("app/kid").disable())
   yield* host.runUntilIdle
   closing = Deferred.await(until)
@@ -232,7 +232,7 @@ it.effect("BEH-BR-125, 178: a parent that stops waits, as an item, for a child w
 
 it.effect("BEH-BR-178: a build that waits for the clock is no item, and keeps its place", () => Effect.gen(function* () {
   const host = yield* stepped({ limits: { concurrency: 1 } })
-  yield* host.install(Plugin.fromLayer({ id: "slow", requires: [], provides: [], build: Layer.effectDiscard(Effect.sleep("5 seconds")) }))
+  yield* host.install(Plugin.fromLayer({ id: "slow", requires: [], provides: [] }, () => Layer.effectDiscard(Effect.sleep("5 seconds"))))
   yield* host.install(service("a", A, []))
   expect(states(yield* host.runUntilIdle)).toEqual({ slow: "starting", a: "starting" })
   expect(yield* names(host)).toEqual([])
@@ -272,7 +272,7 @@ it.effect("BEH-BR-108, 178: a host whose scope ends goes on without steps, and h
 /** A child whose restart gave up on a lease, and whose sub-scope has just been closed. */
 const leaving = (log: Array<string>) => Effect.gen(function* () {
   let runtime!: Plugin.RuntimeShape
-  const scope = yield* Scope.make(), host = yield* running([Plugin.fromLayer({ id: "app", requires: [], provides: [], build: Layer.effectDiscard(Effect.map(Plugin.Runtime, (x) => { runtime = x })) })], { timeouts: { drain: "5 seconds" } })
+  const scope = yield* Scope.make(), host = yield* running([Plugin.fromLayer({ id: "app", requires: [], provides: [] }, () => Layer.effectDiscard(Effect.map(Plugin.Runtime, (x) => { runtime = x })))], { timeouts: { drain: "5 seconds" } })
   yield* Scope.provide(runtime.install(service("kid", A, [], log)), scope)
   yield* host.runUntilIdle
   yield* holding(host, A, yield* Deferred.make<void>(), log)
@@ -356,13 +356,13 @@ it.effect("BEH-BR-180: a build fails for as long as the fault lasts, also after 
     yield* host.install(a)
     yield* host.runUntilIdle
     expect(yield* message(host, "a")).toBe("build: injected fault: buildFails")
-    yield* host.plugin("a").replace(service("a", A, []), { config: NextConfig.source })
+    yield* host.plugin("a").replace(service("a", A, []), { config: NextConfig.source, onFailure: "report" })
     yield* host.runUntilIdle
     expect(yield* message(host, "a")).toBe("build: injected fault: buildFails")
     yield* host.reconcile("default", [{ plugin: service("b", B, []) }], { onFailure: "report" })
     expect(states(yield* host.runUntilIdle)).toEqual({ a: "failed", b: "active" })
   }))
-  yield* host.plugin("a").retry()
+  yield* host.plugin("a").retry({ onFailure: "report" })
   expect(states(yield* host.runUntilIdle)).toEqual({ a: "active", b: "active" })
 }))
 
@@ -381,7 +381,7 @@ it.effect("BEH-BR-180: one definition stays one to a reconcile and to a rollback
   yield* host.runUntilIdle
   expect((yield* host.reconcile("default", list, { onFailure: "report" })).unchanged).toEqual([id("a")])
   // Only the very definition that it had brings its configuration back, without which this one cannot start.
-  const configured = Plugin.fromLayer({ id: "b", requires: [], provides: [], config: Schema.Struct({ n: Schema.Finite }), build: Layer.empty })
+  const configured = Plugin.fromLayer({ id: "b", requires: [], provides: [], config: Schema.Struct({ n: Schema.Finite }) }, () => Layer.empty)
   yield* host.install(configured, { config: { n: 1 } })
   yield* host.runUntilIdle
   yield* fork(host.plugin("b").replace(broken("b"), { config: NextConfig.source, rollback: configured }))
@@ -410,7 +410,7 @@ it.effect("BEH-BR-180: a plugin reports itself broken once, now or when it is ne
   yield* host.inject(Fault.runtimeFailure("a"))
   yield* host.runUntilIdle
   expect(yield* message(host, "a")).toBe("runtime: injected fault: runtimeFailure")
-  yield* host.plugin("a").retry()
+  yield* host.plugin("a").retry({ onFailure: "report" })
   expect(states(yield* host.runUntilIdle)).toEqual({ a: "active" })
   yield* host.inject(Fault.runtimeFailure("b"))
   yield* host.install(service("b", B, []))
@@ -442,7 +442,7 @@ it.effect("BEH-BR-180: it reaches what a plugin installs, as its child or throug
   yield* host.inject(Fault.holdLease({ id: "app/a", realm: "tenant" }))
   yield* host.inject(Fault.buildFails("app/a"))
   yield* host.inject(Fault.runtimeFailure("beside"))
-  yield* host.install(Plugin.fromLayer({ id: "app", requires: [Bridger.Host], provides: [], build: mounting }))
+  yield* host.install(Plugin.fromLayer({ id: "app", requires: [Bridger.Host], provides: [] }, () => mounting))
   yield* host.runUntilIdle
   expect((yield* host.snapshot).plugins.map((x) => `${x.realm} ${x.id} ${x.state}`)).toEqual(["default app active", "default app/a failed", "tenant app/a active", "default beside failed"])
   expect([yield* message(host, "beside"), (yield* host.plugin({ id: "app/a", realm: "tenant" }).inspect).leases]).toEqual(["runtime: injected fault: runtimeFailure", 1])

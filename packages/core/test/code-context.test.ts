@@ -42,8 +42,8 @@ it.effect("each kind of run sees this of what started it, and nothing else", () 
     yield* listed(B, whenAvailable({ b: B }, () => look(`whenAvailable, from ${from}`)))
   })
   const p = Plugin.fromLayer({
-    id: "p", requires: [A, Bridger.Events], optional: [B], provides: [Starter], config: Schema.String,
-    build: Layer.effect(Starter, Effect.gen(function* () {
+    id: "p", requires: [A, Bridger.Events], optional: [B], provides: [Starter], config: Schema.String
+  }, () => Layer.effect(Starter, Effect.gen(function* () {
       yield* look("build")
       const events = yield* Bridger.Events, scope = yield* Effect.scope, runtime = yield* Plugin.Runtime
       yield* Effect.addFinalizer(() => look("finalizer"))
@@ -58,8 +58,7 @@ it.effect("each kind of run sees this of what started it, and nothing else", () 
       yield* work("a build")
       yield* runtime.checkHealth(look("health check"), { every: "1 second", timeout: "1 second", failureThreshold: 1 })
       return { start: work("a call").pipe(Effect.provideService(Plugin.Runtime, runtime), Scope.provide(scope)) }
-    }))
-  })
+    })))
   yield* as("install")(Effect.gen(function* () {
     for (const plugin of [service("a", A, []), service("b", B, []), service("holder", C, []), p]) yield* host.install(plugin)
   }))

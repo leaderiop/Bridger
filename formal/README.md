@@ -21,6 +21,7 @@ This needs Java 11 or later, and the first run downloads TLC. It is not part of 
 | `ChildrenGoFirst` | Nothing of a parent closes before its children are gone, and none outlives its run | BEH-BR-121, 125 |
 | `ParkedHasCause` | A stop stays parked only for a call about that plugin, or while something it needs is not back | BEH-BR-074, 080 |
 | `RemovalsEnd` | Whoever unmounts a child, or closes the scope it was mounted in, sees it gone, unless its parent is left parked | BEH-BR-121 |
+| `CallsEndUnlessStuck` | The same of a call, with a lease that never ends: only a stop that was never its own, and that is final, can keep it waiting | BEH-BR-074 |
 | `CallsEnd`, `EndingEnds`, `HostRests` | Every call ends, so does every stop that is final, and a host that closes comes to rest | INV-BR-017, 030 |
 
 | Case | Plugins | Calls |
@@ -35,6 +36,7 @@ This needs Java 11 or later, and the first run downloads TLC. It is not part of 
 | `family-liveness.cfg` | As the family | One, `replace` |
 | `deaths.cfg`, `family-deaths.cfg` | As the pair and the family, with one run each for the family; up to two steps of the host die | One, `replace` |
 | `deaths-liveness.cfg` | P mounts K; one step dies | One, `replace` |
+| `endless.cfg` | B uses A, one run each; the lease from outside never ends (`Endless`) | Two, `replace` |
 
 Each of the first four cases has two leases that are taken again and again: one of a caller from outside on the first and the last plugin
 at once, and one that the code of the last plugin holds on the first. With children both are on K: one of a caller from outside, and, in `family.cfg`
@@ -50,8 +52,9 @@ passes whatever the model does would say nothing.
 
 ## What it takes for granted
 
-- **The finalizers of leased work end.** After it has taken a lease back, `Stops.ts` waits for it without a limit. Work
-  whose finalizer never ends keeps its plugin from closing, and `CallsEnd` does not hold. Only a closing host gives up on
+- **The finalizers of leased work end**, but in `endless.cfg`. Work that never ends keeps its plugin from closing. A call with "revoke" gives
+  up on it and parks the stop; a stop that nobody asked for, as after a plugin broke, waits, and so does a call that needs that stop to end first.
+  Only work from outside is endless there: that of a plugin ends with the close of the plugin, which has a limit. Only a closing host gives up on
   such work after a time, and then closes the plugin under it: the model leaves that out, so `NoCloseUnderLease` says
   nothing of it.
 - A build and a close end: `timeouts.build` and `timeouts.close` see to that.

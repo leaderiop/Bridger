@@ -226,16 +226,16 @@ it.effect("BEH-BR-175: it keeps nothing of a value that nobody holds, but at mos
 
 // ---- with a host
 class Model extends Context.Service<Model, Gen>()("test/Model") {}
-const coordinator = Plugin.fromLayer({ id: "models", requires: [], provides: [Model], build: Layer.effect(Model, Generation.make("one", { name: "model", drainTimeout: "1 second" })) })
+const coordinator = Plugin.fromLayer({ id: "models", requires: [], provides: [Model] }, () => Layer.effect(Model, Generation.make("one", { name: "model", drainTimeout: "1 second" })))
 
 it.effect("BEH-BR-169, 174: only the plugin that made it changes it, or the application; its notices name that plugin", () => Effect.gen(function* () {
   const tried: Array<unknown> = []
-  const { close, host } = yield* installed([coordinator, Plugin.fromLayer({ id: "other", requires: [Model], provides: [], build: Layer.effectDiscard(Effect.gen(function* () {
+  const { close, host } = yield* installed([coordinator, Plugin.fromLayer({ id: "other", requires: [Model], provides: [] }, () => Layer.effectDiscard(Effect.gen(function* () {
     const model = yield* Model
     for (const change of [model.publish("mine"), model.closeAdmission, model.reopenAdmission]) tried.push(failureOf(yield* Effect.exit(change)))
     expect(Object.keys(model.view).sort()).toEqual(["acquire", "changes", "current", "use"])
     tried.push(yield* model.use(Effect.succeed))
-  })) })])
+  })))])
   expect(states(yield* host.snapshot)).toEqual({ models: "active", other: "active" })
   const refused = { message: "generation model: plugin other is not its owner" }
   expect(tried).toMatchObject([refused, refused, refused, "one"])
@@ -250,21 +250,21 @@ it.effect("BEH-BR-169, 174: only the plugin that made it changes it, or the appl
 
 it.effect("BEH-BR-169: a plugin may change its own, and nobody but the application one that the application made", () => Effect.gen(function* () {
   const { generation } = yield* made(), { host } = yield* closable({ base: based(Model, generation) }), log: Array<string> = []
-  yield* host.install(Plugin.fromLayer({ id: "own", requires: [], provides: [], build: Layer.effectDiscard(Effect.gen(function* () {
+  yield* host.install(Plugin.fromLayer({ id: "own", requires: [], provides: [] }, () => Layer.effectDiscard(Effect.gen(function* () {
     const mine = yield* Generation.make("one")
     yield* mine.closeAdmission
     yield* mine.publish("two")
     yield* mine.reopenAdmission
     log.push(yield* mine.use(Effect.succeed))
-  })) }))
-  yield* host.install(Plugin.fromLayer({ id: "foreign", requires: [Model], provides: [], build: Layer.effectDiscard(Effect.flatMap(Model, (model) => model.publish("mine"))) }))
+  }))))
+  yield* host.install(Plugin.fromLayer({ id: "foreign", requires: [Model], provides: [] }, () => Layer.effectDiscard(Effect.flatMap(Model, (model) => model.publish("mine")))))
   expect(states(yield* host.awaitIdle())).toEqual({ own: "active", foreign: "failed" })
   expect([log, (yield* generation.current).revision]).toEqual([["two"], 0])
 }))
 
 it.effect("BEH-BR-176: publish, drain by force, remove: nobody meets the plugin's resource after it is closed", () => Effect.gen(function* () {
   let closed = false
-  const log: Array<string> = [], { host } = yield* installed([Plugin.fromLayer({ id: "a", requires: [], provides: [A], build: Layer.effect(A, Effect.acquireRelease(Effect.succeed("a"), () => Effect.sync(() => { closed = true }))) })])
+  const log: Array<string> = [], { host } = yield* installed([Plugin.fromLayer({ id: "a", requires: [], provides: [A] }, () => Layer.effect(A, Effect.acquireRelease(Effect.succeed("a"), () => Effect.sync(() => { closed = true }))))])
   const { generation } = yield* made({ drainTimeout: "1 second" }), user = yield* fork(generation.use(() => Effect.onInterrupt(Effect.never, () => Effect.sync(() => { log.push(closed ? "closed" : "open") }))))
   const retired = yield* generation.publish("without a"), changing = yield* fork(Effect.andThen(retired.drain({ force: true }), host.plugin("a").remove()))
   yield* pass("1 second")

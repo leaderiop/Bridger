@@ -40,16 +40,15 @@ export const closable = (options?: Bridger.BridgerOptions) => Effect.gen(functio
 })
 /** Provides `key`; its finalizer logs, after reading everything the plugin requires. */
 export const service = <I>(name: string, key: Context.Key<I, string>, requires: Plugin.Keys, log: Array<string> = [], onClose: Effect.Effect<void> = Effect.void): Plugin.Any => Plugin.fromLayer({
-  id: name, requires, provides: [key] as const,
-  build: Layer.effect(key, Effect.gen(function* () {
+  id: name, requires, provides: [key] as const
+}, () => Layer.effect(key, Effect.gen(function* () {
     const used: Array<string> = []
     for (const k of requires) used.push(String(yield* k))
     yield* Effect.addFinalizer(() => Effect.andThen(onClose, Effect.sync(() => { log.push(`${name} closed${used.length > 0 ? ` before ${used.join()}` : ""}`) })))
     return name
-  }))
-})
+  })))
 /** A definition as an untyped loader hands it over: nobody has checked that its parts fit. */
-export const loaded = (given: Partial<Plugin.Any>): Plugin.Any => ({ ...Plugin.fromLayer({ id: "loaded", requires: [], provides: [], build: Layer.empty }), ...given })
+export const loaded = (given: Partial<Plugin.Any>): Plugin.Any => ({ ...Plugin.fromLayer({ id: "loaded", requires: [], provides: [] }, () => Layer.empty), ...given })
 /** What code that nobody has checked passes for an `X`. */
 export const untyped = <X>(x: unknown): X => {
   const passes = (given: unknown): given is X => given === x
@@ -57,11 +56,11 @@ export const untyped = <X>(x: unknown): X => {
   throw new Error("it always does")
 }
 /** Its build fails. */
-export const broken = (name: string, message = "broken"): Plugin.Any => Plugin.fromLayer({ id: name, requires: [], provides: [], build: Layer.effectDiscard(Effect.fail(message)) })
+export const broken = (name: string, message = "broken"): Plugin.Any => Plugin.fromLayer({ id: name, requires: [], provides: [] }, () => Layer.effectDiscard(Effect.fail(message)))
 /** Provides `key` once `until` is over. */
-export const rising = <I>(name: string, key: Context.Key<I, string>, until: Effect.Effect<void>): Plugin.Any => Plugin.fromLayer({ id: name, requires: [], provides: [key] as const, build: Layer.effect(key, Effect.as(until, name)) })
+export const rising = <I>(name: string, key: Context.Key<I, string>, until: Effect.Effect<void>): Plugin.Any => Plugin.fromLayer({ id: name, requires: [], provides: [key] as const }, () => Layer.effect(key, Effect.as(until, name)))
 /** Provides `A`, told apart by its version and digest. */
-export const digested = (version: string, build: Effect.Effect<string, string> = Effect.succeed(version)): Plugin.Any => Plugin.fromLayer({ id: "a", requires: [], provides: [A], meta: { version, digest: `sha-${version}` }, build: Layer.effect(A, build) })
+export const digested = (version: string, build: Effect.Effect<string, string> = Effect.succeed(version)): Plugin.Any => Plugin.fromLayer({ id: "a", requires: [], provides: [A], meta: { version, digest: `sha-${version}` } }, () => Layer.effect(A, build))
 /** b and c use a; d uses both. */
 export const diamond = (log: Array<string> = []) => [service("a", A, [], log), service("b", B, [A], log), service("c", C, [A], log), service("d", D, [B, C], log)]
 export const chain = (log: Array<string> = []) => [service("a", A, [], log), service("b", B, [A], log)]

@@ -1,14 +1,14 @@
 // Mistakes that nobody would hear of otherwise, and what cannot be done to others by mistake.
 import { expect } from "@effect/vitest"
-import { Context, Deferred, Effect, Fiber, Layer, Option, Schema, Stream } from "effect"
-import { Bridger, Contract, CurrentActor, ContributionRegistry, Desired, HostLink, Interception, Manifest, NextConfig, Plugin } from "../src/index.js"
+import { Cause, Context, Deferred, Effect, Exit, Fiber, Layer, Option, Schema, Stream } from "effect"
+import { Bridger, Contract, CurrentActor, ContributionRegistry, Desired, HostLink, Interception, Manifest, NextConfig, Plugin, UnknownPlugin } from "../src/index.js"
 import { A, ann, audit, B, broken, closable, containing, entry, errorOf, failureOf, fork, holding, id, installed, logged, pass, service, settle, states, the, untyped } from "./support.js"
 import { it } from "./watched.js"
 
 interface PrinterShape { readonly print: (text: string) => Effect.Effect<string>; readonly jobs: { readonly start: Effect.Effect<void> } }
 class Printer extends Context.Service<Printer, PrinterShape>()("test/Printer") {}
 const printer = Plugin.define({ id: "printer", provides: { printer: Printer } }, () => Effect.succeed({ printer: { print: (text: string) => Effect.succeed(text), jobs: { start: Effect.void } } }))
-const tuned = Plugin.fromLayer({ id: "tuned", requires: [], provides: [], config: Schema.Struct({ port: Schema.Number, deep: Schema.optionalKey(Schema.Struct({ on: Schema.Boolean })) }), build: Layer.empty })
+const tuned = Plugin.fromLayer({ id: "tuned", requires: [], provides: [], config: Schema.Struct({ port: Schema.Number, deep: Schema.optionalKey(Schema.Struct({ on: Schema.Boolean })) }) }, () => Layer.empty)
 const warnings = (lines: ReadonlyArray<string>, about: string) => lines.filter((line) => line.includes(about))
 /** Of a plugin that sleeps, with nothing but contributions. */
 const asleep = (name: string, contributions: Manifest.PluginManifest["contributions"], load: Plugin.LazyOptions["load"] = Effect.never) =>
@@ -56,19 +56,10 @@ it.effect("BEH-BR-282: so is a stream that somebody has kept, and what stands un
     expect(failureOf(yield* Effect.exit(late))).toMatchObject(ended)
 }))
 
-it.effect("BEH-BR-081: a use that answers with work which it did not run is told of; a value that is also an Effect is not", () => Effect.gen(function* () {
-  const { layer, lines } = logged(), { host } = yield* installed([service("a", A, [])]), told = Effect.sync(() => warnings(lines, "did not run").length)
-  yield* Effect.gen(function* () {
-    yield* host.use(A, () => Effect.succeed(Effect.log("later")))
-    expect(yield* told).toBe(1)
-    yield* host.use(A, () => Effect.succeed(Stream.empty))
-    expect(warnings(lines, "a use of service test/A succeeds with a Stream that it did not run")).toHaveLength(1)
-    yield* host.use(A, () => Effect.exit(Effect.void))
-    yield* host.use(A, () => Effect.flip(host.plugin("nobody").remove()))
-    yield* host.use(A, () => Effect.succeed(B))
-    expect(yield* told).toBe(2)
-  }).pipe(Effect.provide(layer))
-  expect(warnings(lines, "a use of service test/A succeeds with an Effect that it did not run")).toHaveLength(1)
+it.effect("BEH-BR-081: a use that answers with work which nobody has run fails, as nothing would be done; a value that is also an Effect is not", () => Effect.gen(function* () {
+  const { host } = yield* installed([service("a", A, [])]), defect = <X>(answer: X) => Effect.map(Effect.exit(host.use(A, () => Effect.succeed(answer))), (exit) => Exit.isFailure(exit) ? String(Cause.squash(exit.cause)) : "none")
+  for (const [answer, what] of [[Effect.log("later"), "an Effect"], [Stream.empty, "a Stream"], [[1, Effect.log("later")], "a list with an Effect"]] as const) expect(yield* defect(answer)).toContain(`a use of service test/A succeeds with ${what} that nobody has run`)
+  for (const answer of [Exit.void, new UnknownPlugin(id("nobody")), B, [1, 2], undefined]) expect(yield* defect(answer)).toBe("none")
 }))
 
 it.effect("BEH-BR-252: a plugin is not idle while work that it has started for a caller runs, but it is while its own background runs", () => Effect.gen(function* () {
@@ -95,7 +86,7 @@ it.effect("BEH-BR-252: a plugin is not idle while work that it has started for a
 
 it.effect("BEH-BR-023: a realm waits for its own plugins alone, and both waits name what still moves", () => Effect.gen(function* () {
   const { host } = yield* closable(), gate = yield* Deferred.make<void>(), tenant = yield* host.realms.open("tenant", { isolate: [A, B] })
-  const slow = (name: string) => Plugin.fromLayer({ id: name, requires: [], provides: [], build: Layer.effectDiscard(Deferred.await(gate)) })
+  const slow = (name: string) => Plugin.fromLayer({ id: name, requires: [], provides: [] }, () => Layer.effectDiscard(Deferred.await(gate)))
   yield* host.install(slow("slow"))
   yield* tenant.install(service("a", A, []))
   expect((yield* tenant.awaitIdle()).plugins).toMatchObject([{ id: "a", state: "active" }])
@@ -134,7 +125,7 @@ it.effect("BEH-BR-029: a handle can also undo a stop, and clean up again, for it
 }))
 
 it.effect("BEH-BR-154: what a list is refused for is in the log, and so is a replacement that only its missing version asks for", () => Effect.gen(function* () {
-  const { layer, lines } = logged(), { host } = yield* installed([service("other", A, [])]), unnamed = () => Plugin.fromLayer({ id: "unnamed", requires: [], provides: [], build: Layer.empty })
+  const { layer, lines } = logged(), { host } = yield* installed([service("other", A, [])]), unnamed = () => Plugin.fromLayer({ id: "unnamed", requires: [], provides: [] }, () => Layer.empty)
   yield* Effect.gen(function* () {
     yield* host.reconcile("default", [{ plugin: service("a", A, []) }, { plugin: unnamed() }], { onFailure: "report", prune: false })
     yield* host.awaitIdle()
@@ -170,7 +161,7 @@ it("BEH-BR-241: a definition declares what only its author knows, and has its ma
   const Pay = Contract.make(Context.Service<{ readonly pay: () => Effect.Effect<void> }>("test/Pay@1"), { version: "1.2.0", methods: { pay: Contract.method({ payload: Schema.Void, success: Schema.Void }) } })
   const contributions = [{ registry: "menu", id: "x" }]
   const defined = Plugin.define({ id: "x", requires: [Pay], meta: { version: "1.0.0" }, config: Schema.Struct({ a: Schema.String, b: Schema.String }), volatile: ["b"], declares: { contributions } }, () => Effect.void)
-  const layered = Plugin.fromLayer({ id: "y", requires: [], provides: [], meta: { version: "1.0.0" }, declares: { contributions }, build: Layer.empty })
+  const layered = Plugin.fromLayer({ id: "y", requires: [], provides: [], meta: { version: "1.0.0" }, declares: { contributions } }, () => Layer.empty)
   expect(defined.manifest).toMatchObject({ id: "x", version: "1.0.0", requires: [{ serviceId: "test/Pay@1", version: "1.2.0" }], contributions, config: { volatile: ["b"], schema: { schema: { additionalProperties: false } } } })
   expect(layered.manifest).toMatchObject({ id: "y", contributions })
   expect([Manifest.of(defined), defined, layered]).toEqual([defined.manifest, expect.not.objectContaining({ declares: contributions }), expect.anything()])

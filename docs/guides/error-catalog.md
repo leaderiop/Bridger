@@ -93,11 +93,11 @@ definition that was not taken.
 
 ### NotActive
 
-*error* · origin: core · raised by: `requireActive` of the host (BEH-BR-040) and of a handle; in `failed` of `ApplyRolledBack` and `PartialApply`
+*error* · origin: core · raised by: `requireActive` of the host (BEH-BR-040) and of a handle; `replace`, `restart`, `reconfigure`, `enable` and `retry` (BEH-BR-068); in `failed` of `ApplyRolledBack` and `PartialApply`
 
 - **Cause.** Not all of the named plugins run. `plugins` holds each one that does not, with why.
 - **Example.** `host.requireActive(["tasks", "mail"])`: "plugin tasks waits for app/Store, whose provider plugin store failed: no disk; plugin mail is not installed".
-- **Fix.** Do what the message asks for. A `dormant` plugin has to be woken first. With `timedOut` one was still on its way when the `timeout` of the call had passed: wait longer.
+- **Fix.** Do what the message asks for. A `dormant` plugin has to be woken first. `waited` says why the call waited no longer: with "timeout" one was still on its way, so wait longer; with "deadlock" it waits for what the caller holds, so make the call from outside of that. After a `replace` or another change that change stays made: repair it, or name a `rollback`.
 
 ### ListNotApplied
 
@@ -106,6 +106,14 @@ definition that was not taken.
 - **Cause.** The list was not applied as a whole: some entries were refused, or a listed plugin does not run. `report` has all that was changed, which stays, and in `rejected` each refused entry with its reason; such a plugin may still run, as it was before. `inactive` has each listed plugin that does not run, with why. `waited` says why the call waited no longer: "settled", "timeout" or "deadlock".
 - **Example.** An upgrade whose new definition is not valid: "the list shop was not applied as a whole: plugin mail: …; what was changed stays: removed plugin old", while the old mail plugin serves on.
 - **Fix.** Do what each reason asks for and reconcile again. With `onFailure: "undo"` the call takes back what it changed, and with "report" it does not fail. With "deadlock" the caller holds what a plugin waits for: make the call from outside of that.
+
+### RemovalHeldBack
+
+*error* · origin: core/18 · raised by: `reconcile`, in `rejected` of its report (BEH-BR-156)
+
+- **Cause.** The list no longer names the plugin, but the entry that was to provide its service instead is refused ("refused"), or a plugin that stays needs it ("still there"). `because` names that one. So the plugin runs on.
+- **Example.** A list that swaps `mail-smtp` for `mail-api`, whose configuration does not decode: `mail-smtp` serves on.
+- **Fix.** Repair the entry that was refused, and reconcile again.
 
 ### UnknownPlugin
 
@@ -159,9 +167,9 @@ definition that was not taken.
 
 *error* · origin: core · raised by: `remove`, `replace`, `restart`, `disable`, `reconfigure`; per entry for `reconcile`
 
-- **Cause.** The plugin that `id` and `realm` name was still in use when the limit passed (`leases`; 0 while it was still building or closing for another call). `target`, the named plugin as `{ id, realm }`, is set when it is another one, such as a dependent. Nothing has closed. `stop` says what became of the stop. "undone": the plugin and everything that would have stopped with it run on as before. "parked": it stays closed to callers, and `because` says why: "asked" (`onDrainTimeout: "park"`), "provider-stopping", or "remove" (its parent removes it).
+- **Cause.** The plugin that `id` and `realm` name was still in use when the limit passed (`leases`; 0 while it was still building or closing for another call). `holders` names who has it: a plugin, the application, or a listener of its own that still runs. `target`, the named plugin as `{ id, realm }`, is set when it is another one, such as a dependent. Nothing has closed. `stop` says what became of the stop. "undone": the plugin and everything that would have stopped with it run on as before. "parked": it stays closed to callers, and `because` says why: "asked" (`onDrainTimeout: "park"`), "provider-stopping", "remove" (its parent removes it), or "still-in-use" (`onDrainTimeout: "revoke"`, and a holder that was interrupted has not ended).
 - **Example.** `remove("example/db", { drain: "5 seconds" })` while a report query holds a lease for a minute.
-- **Fix.** Find the long call (`inspect` of the plugin), then ask again with a longer `drain`, or with `onDrainTimeout: "revoke"`, which interrupts the callers. One that is parked waits for that too, or for an `abort`.
+- **Fix.** Look at `holders` for the long call, then ask again with a longer `drain`, or with `onDrainTimeout: "revoke"`, which interrupts the callers. One that is parked waits for that too, or for an `abort`.
 
 ### GenerationDrainTimeout
 
@@ -250,6 +258,14 @@ definition that was not taken.
 - **Cause.** The realm is there already, with other options. `differs` names them.
 - **Example.** `host.realms.open("tenant-a", { isolate: [Db] })`, and later the same with `isolate: [Db, Mail]`; or a `config` function that is written inside of the code that opens the realm, and so is another one each time.
 - **Fix.** Give the same options, with functions kept outside; or take the realm as it is with `realms.get`.
+
+### RealmRetiring
+
+*error* · origin: core/33 · raised by: `install`, `reconcile`, `realms.open`, and a mount from another realm (BEH-BR-335)
+
+- **Cause.** Somebody is taking the realm down with `retire`, so nothing new comes in. That is so too when the `retire` has failed.
+- **Example.** A job that applies the list of tenant "acme" every minute, while another call retires it.
+- **Fix.** Bring the `retire` to its end by calling it again; `realms.open` then makes a new realm of that name.
 
 ### DuplicateRealm
 
@@ -489,7 +505,7 @@ definition that was not taken.
 
 *error* · origin: core/33 · raised by: `retire` of a `RealmHandle` (BEH-BR-335)
 
-- **Cause.** Some plugins could not be removed, or came meanwhile. The realm stays; `plugins` has each with its `reason`, and all others are gone. "default" can never be retired.
+- **Cause.** Some plugins could not be removed, or came meanwhile. The realm stays, `retiring`: nothing new comes in. `plugins` has each with its `reason`, and all others are gone. A call from code that holds one of the plugins fails before anything has changed, with `WouldDeadlock` as `reason`. "default" can never be retired.
 - **Example.** A call that holds `example/db` for longer than the `drain` of the call.
 - **Fix.** Do what each `reason` asks for, and call `retire` again: it goes on with those that are left.
 

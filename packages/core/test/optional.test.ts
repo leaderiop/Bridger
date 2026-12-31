@@ -10,11 +10,11 @@ type Given = Plugin.RuntimeShape & { readonly a: Plugin.OptionalService<string>;
 type Run = (given: Given) => Effect.Effect<unknown, never, Scope.Scope | Plugin.Optional<A> | Plugin.Optional<B> | Plugin.Optional<C>>
 /** Provides D, and may use A, B and C. */
 const feature = (run: Run): Plugin.Any => Plugin.fromLayer({
-  id: "ui", requires: [], provides: [D], optional: [A, B, C], build: Layer.effect(D, Effect.gen(function* () {
+  id: "ui", requires: [], provides: [D], optional: [A, B, C]
+}, () => Layer.effect(D, Effect.gen(function* () {
     yield* run({ ...yield* Plugin.Runtime, a: yield* Plugin.Optional(A), b: yield* Plugin.Optional(B), c: yield* Plugin.Optional(C) })
     return "ui"
-  }))
-})
+  })))
 /** What an active plugin has, for calls from outside. */
 const running = (before: ReadonlyArray<Plugin.Any> = [], options?: Bridger.BridgerOptions) => Effect.gen(function* () {
   let given!: Given
@@ -28,8 +28,8 @@ const lit = (log: Array<string>, dimming: Effect.Effect<void> = Effect.void) => 
 })
 
 it.effect("BEH-BR-129: an optional service holds nothing back, is never missing, makes no cycle, and may leave", () => Effect.gen(function* () {
-  const one = Plugin.fromLayer({ id: "one", requires: [], provides: [A], optional: [B], build: Layer.succeed(A, "one") })
-  const two = Plugin.fromLayer({ id: "two", requires: [], provides: [B], optional: [A], build: Layer.succeed(B, "two") })
+  const one = Plugin.fromLayer({ id: "one", requires: [], provides: [A], optional: [B] }, () => Layer.succeed(A, "one"))
+  const two = Plugin.fromLayer({ id: "two", requires: [], provides: [B], optional: [A] }, () => Layer.succeed(B, "two"))
   const { host } = yield* installed([one])
   expect((yield* host.snapshot).plugins).toEqual([including({ id: "one", state: "active" })])
   yield* host.install(two)
@@ -87,7 +87,7 @@ it.effect("BEH-BR-036, 130: a build that looks for an optional service in its co
     if (there) yield* host.plugin("a").remove()
   }
   // Its own copy is there for it.
-  yield* host.install(Plugin.fromLayer({ id: "ui", requires: [], optional: [A], provides: [], build: Layer.effectDiscard(Effect.provideService(look, A, "mine")) }))
+  yield* host.install(Plugin.fromLayer({ id: "ui", requires: [], optional: [A], provides: [] }, () => Layer.effectDiscard(Effect.provideService(look, A, "mine"))))
   yield* host.awaitIdle()
   expect(yield* entry(host, "ui")).toMatchObject({ state: "active" })
 }))
@@ -95,7 +95,7 @@ it.effect("BEH-BR-036, 130: a build that looks for an optional service in its co
 it.effect("BEH-BR-036: what a plugin requires goes before what its caller has under the same id", () => Effect.gen(function* () {
   class Kept extends Context.Service<Kept, string>()("effect/References/Kept") {}
   const { host } = yield* installed([service("kept", Kept, [])]), seen: Array<string> = []
-  yield* Effect.provideService(host.install(Plugin.fromLayer({ id: "ui", requires: [Kept], provides: [], build: Layer.effectDiscard(Effect.map(Kept, (kept) => { seen.push(kept) })) })), Kept, "from the caller")
+  yield* Effect.provideService(host.install(Plugin.fromLayer({ id: "ui", requires: [Kept], provides: [] }, () => Layer.effectDiscard(Effect.map(Kept, (kept) => { seen.push(kept) })))), Kept, "from the caller")
   yield* host.awaitIdle()
   expect(seen).toHaveLength(1)
   expect(seen).not.toContain("from the caller")
@@ -107,7 +107,7 @@ it.effect("BEH-BR-036: a build that looks for a service of the host which it doe
     const { host } = yield* installed([service("a", A, [])])
     yield* host.install(service("b", B, []), { disabled: true })
     const look = Effect.forEach([A, A, B, C, nobody].map((key) => Effect.serviceOption<unknown, string>(key)), Effect.map((x) => { found.push(x._tag) }))
-    yield* host.install(Plugin.fromLayer({ id: "ui", requires: [], provides: [C], build: Layer.effect(C, Effect.as(look, "c")) }))
+    yield* host.install(Plugin.fromLayer({ id: "ui", requires: [], provides: [C] }, () => Layer.effect(C, Effect.as(look, "c"))))
     yield* host.awaitIdle()
     expect(yield* entry(host, "ui")).toMatchObject({ state: "active" })
   }).pipe(Effect.provide(layer))
@@ -119,7 +119,7 @@ it.effect("BEH-BR-132: whenAvailable takes only what the definition lists as opt
   const { host } = yield* running([service("a", A, [])])
   let ran = false
   class Other extends Context.Service<Other, string>()("test/Other") {}
-  yield* host.plugin("ui").replace(feature(({ whenAvailable }) => listed(Other, whenAvailable({ other: Other }, () => Effect.sync(() => { ran = true })))), { config: NextConfig.source })
+  yield* host.plugin("ui").replace(feature(({ whenAvailable }) => listed(Other, whenAvailable({ other: Other }, () => Effect.sync(() => { ran = true })))), { config: NextConfig.source, onFailure: "report" })
   yield* host.awaitIdle()
   expect(yield* entry(host, "ui")).toMatchObject({ state: "failed", failure: { code: "BuildFailed", message: "plugin ui: whenAvailable was given test/Other, which optional does not list" } })
   expect(ran).toBe(false)
@@ -363,14 +363,14 @@ it.effect("BEH-BR-132: a registration ends with the scope it was made in, and wi
 
 it.effect("BEH-BR-136: a run holds its providers and is part of nothing else", () => Effect.gen(function* () {
   const told: Array<unknown> = [], Told = Event.emit("ui/told")
-  const { host } = yield* installed([service("a", A, []), Plugin.fromLayer({ id: "ui", requires: [Bridger.Host, Bridger.Events], provides: [], optional: [A], build: Layer.effectDiscard(Effect.gen(function* () {
+  const { host } = yield* installed([service("a", A, []), Plugin.fromLayer({ id: "ui", requires: [Bridger.Host, Bridger.Events], provides: [], optional: [A] }, () => Layer.effectDiscard(Effect.gen(function* () {
     const inside = yield* Bridger.Host, events = yield* Bridger.Events, { whenAvailable } = yield* Plugin.Runtime
     yield* whenAvailable({ a: A }, () => Effect.gen(function* () {
       told.push(yield* Effect.flip(inside.plugin("a").remove()), Option.isNone(yield* CurrentTransition), (yield* heldIds).length, yield* CurrentActor)
       yield* events.on(Told, () => Effect.sync(() => { told.push("heard") }))
       yield* Effect.logWarning("from the run")
     }), { onFailure: "fail-plugin" })
-  })) }) ])
+  }))) ])
   yield* settle
   expect(told).toMatchObject([{ _tag: "WouldDeadlock", id: "a" }, true, 1, Actor.unattributed])
   // What it listens to is the plugin's, for as long as the run lasts.
@@ -393,13 +393,13 @@ it.effect("BEH-BR-132: a registration that waits does nothing meanwhile, and a s
   // Counts every look at what it waits for, however the host takes it.
   const Watched = new Proxy(A, { get: (target, name): unknown => { asked++; return Reflect.get(target, name) } }), log: Array<string> = []
   let c!: Plugin.OptionalService<string>
-  const { close, host } = yield* installed([Plugin.fromLayer({ id: "ui", requires: [], provides: [D], optional: [Watched, C], build: Layer.effect(D, Effect.gen(function* () {
+  const { close, host } = yield* installed([Plugin.fromLayer({ id: "ui", requires: [], provides: [D], optional: [Watched, C] }, () => Layer.effect(D, Effect.gen(function* () {
     const { whenAvailable } = yield* Plugin.Runtime
     c = yield* Plugin.Optional(C)
     yield* whenAvailable({ a: Watched }, () => Effect.void)
     yield* whenAvailable({ c: C }, (x) => lit(log)(x.c))
     return "ui"
-  })) })], { base: based(C, "base") })
+  })))], { base: based(C, "base") })
   yield* settle
   const before = asked
   for (let i = 0; i < 10; i++) yield* settle

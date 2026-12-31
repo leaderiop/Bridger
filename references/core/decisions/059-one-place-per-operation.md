@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-ADR-059                                              |
-> | Revision       | 0.2                                                          |
+> | Revision       | 0.3                                                          |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Proposed — amends ADR-BR-019, ADR-BR-023, ADR-BR-044 and ADR-BR-048 |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Architecture Decision Record                                 |
-> | Change History | 0.2 (2026-12-30): one error for a list that is not applied (CCR-BR-168)<br>0.1 (2026-12-31): Initial draft (CCR-BR-167)                 |
+> | Change History | 0.3 (2026-12-31): The single calls are as strict as the list (CCR-BR-170)<br>0.2 (2026-12-30): one error for a list that is not applied (CCR-BR-168)<br>0.1 (2026-12-31): Initial draft (CCR-BR-167)                 |
 
 ---
 
@@ -59,6 +59,10 @@ The names of the operations in approvals, records, the policy of attribution and
 - `retire` removes what others have installed in the realm. A realm family must not do that: it retires an empty realm alone ([33 — Realm Families](../behaviors/33-realm-families.md), BEH-BR-335).
 
 **Trade-off accepted**: every application changes its calls once, before a first release, in exchange for one place to look for each operation.
+
+**Amendments (2026-12-31, CCR-BR-170)**:
+
+- That the short call is the safe one now holds for the calls about one plugin as well: `replace`, `restart`, `reconfigure`, `enable` and `retry` fail when the plugin does not run afterwards, and take the same `onFailure: "report"` as a list ([08 — Operation legality](../behaviors/08-operation-legality.md), BEH-BR-068). `install` does not, since plugins are installed in any order.
 
 ## References
 

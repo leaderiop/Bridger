@@ -66,7 +66,7 @@ declare const runtime: Plugin.RuntimeShape
 test("a plugin goes wherever plugins go, with a configuration of its own type, whichever function made it", () => {
   const given: Raw = { host: "h", retries: "1" }, wrong = { host: "h", retries: 1 }, bare = Plugin.define({ id: "bare" }, () => Effect.void)
   const made = Plugin.define({ id: "p", provides: { mailer: Mailer }, config: Settings, volatile: ["retries"] }, () => Effect.succeed({ mailer }))
-  const layered = Plugin.fromLayer({ id: "p", requires: [], provides: [Mailer], config: Settings, volatile: ["retries"], build: Layer.succeed(Mailer, mailer) })
+  const layered = Plugin.fromLayer({ id: "p", requires: [], provides: [Mailer], config: Settings, volatile: ["retries"] }, () => Layer.succeed(Mailer, mailer))
   for (const plugin of [made, layered]) {
     expect(host.install).type.toBeCallableWith(plugin, { config: given })
     expect(host.install).type.not.toBeCallableWith(plugin, { config: wrong })

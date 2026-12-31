@@ -6,7 +6,7 @@ import { A, audit, B, brief, C, closable, D, entry, failureOf, fingerprints, gat
 import { it, plants } from "./watched.js"
 
 type Build = (runtime: Plugin.RuntimeShape) => Effect.Effect<unknown, unknown, Scope.Scope>
-const plugin = (name: string, build: Build, more: Partial<Plugin.Any> = {}): Plugin.Any => ({ ...Plugin.fromLayer({ id: name, requires: [], provides: [], build: Layer.effectDiscard(Effect.flatMap(Plugin.Runtime, build)) }), ...more })
+const plugin = (name: string, build: Build, more: Partial<Plugin.Any> = {}): Plugin.Any => ({ ...Plugin.fromLayer({ id: name, requires: [], provides: [] }, () => Layer.effectDiscard(Effect.flatMap(Plugin.Runtime, build))), ...more })
 /** An active plugin "app" and its runtime. */
 const running = (options?: Bridger.BridgerOptions) => Effect.gen(function* () {
   let runtime!: Plugin.RuntimeShape
@@ -63,7 +63,7 @@ it.effect("BEH-BR-074, 121: a parked child whose removal has begun can only go, 
 it.effect("BEH-BR-098, CCR-BR-046: a configuration source that cannot be interrupted holds up neither its build nor the close", () => Effect.gen(function* () {
   yield* plants("fibers")
   const { host } = yield* closable({ config: () => Effect.uninterruptible(Effect.never), timeouts: { build: "10 seconds" } })
-  yield* host.install(Plugin.fromLayer({ id: "a", requires: [], provides: [], config: Schema.String, build: Layer.empty }))
+  yield* host.install(Plugin.fromLayer({ id: "a", requires: [], provides: [], config: Schema.String }, () => Layer.empty))
   yield* pass("10 seconds")
   expect(yield* entry(host, "a")).toMatchObject({ state: "failed", failure: { code: "ConfigInvalid", message: "the source did not answer in 10000 ms" } })
   expect(yield* host.shutdown()).toMatchObject({ failed: [] })
@@ -134,7 +134,7 @@ it.effect("BEH-BR-088: a lease that has ended is held no longer, also when a spa
 it.effect("BEH-BR-218: an approval given while nothing was installed holds for no later definition", () => Effect.gen(function* () {
   let source: Effect.Effect<unknown> = Effect.succeed("one"), decide: Effect.Effect<void> = Effect.void
   const { asked, guarded } = gate(() => decide), read = yield* Deferred.make<unknown>(), open = yield* Deferred.make<void>()
-  const tunable = (version: string) => Plugin.fromLayer({ id: "a", requires: [], provides: [], meta: { version }, config: Schema.String, build: Layer.empty })
+  const tunable = (version: string) => Plugin.fromLayer({ id: "a", requires: [], provides: [], meta: { version }, config: Schema.String }, () => Layer.empty)
   const { host } = yield* guarded(closable({ config: () => source }))
   yield* host.install(tunable("1"), { disabled: true })
   source = Deferred.await(read)
@@ -169,7 +169,7 @@ it.effect("BEH-BR-037, 046: a second failure of a build is no leak, and what a f
     { ...plugin("leaks", () => Effect.void), build: Layer.effectDiscard(Effect.andThen(Effect.addFinalizer(() => Effect.die("stuck")), Effect.fail("one"))) }
   ])
   expect(yield* entry(host, "twice")).toMatchObject({ state: "failed", failure: { phase: "build", code: "BuildFailed", message: "one" } })
-  yield* host.plugin("twice").retry()
+  yield* host.plugin("twice").retry({ onFailure: "report" })
   expect(yield* entry(host, "leaks")).toMatchObject({ state: "failed", failure: { phase: "cleanup", causes: [{ message: "stuck" }] } })
 }))
 
@@ -221,7 +221,7 @@ it.effect("BEH-BR-046: what a layer leaked that its plugin recovered from is in 
   const { layer, lines } = logged()
   return Effect.gen(function* () {
     const first = Layer.effect(A, Effect.andThen(Effect.addFinalizer(() => Effect.die("socket stays open")), Effect.fail("no primary")))
-    const { host } = yield* installed([Plugin.fromLayer({ id: "a", requires: [], provides: [A], build: Layer.catchCause(first, () => Layer.succeed(A, "spare")) })])
+    const { host } = yield* installed([Plugin.fromLayer({ id: "a", requires: [], provides: [A] }, () => Layer.catchCause(first, () => Layer.succeed(A, "spare")))])
     expect(states(yield* host.snapshot)).toEqual({ a: "active" })
     expect(lines).toEqual(["Warn Bridger: plugin a recovered from a part of its build that did not clean up: socket stays open"])
   }).pipe(Effect.provide(layer))
@@ -251,8 +251,8 @@ it.effect("BEH-BR-092: a check that can never count, a second one, and one that 
 const Outer = Event.emit("faults/outer"), Inner = Event.parallel("faults/inner")
 it.effect("BEH-BR-141: a listener that fails because another one was removed has failed itself", () => Effect.gen(function* () {
   const { host } = yield* installed([]), events = yield* host.use(Bridger.Events, Effect.succeed)
-  yield* host.install(Plugin.fromLayer({ id: "b", requires: [Bridger.Events], provides: [], build: Layer.effectDiscard(Effect.flatMap(Bridger.Events, (x) => x.on(Inner, () => Effect.never))) }))
-  yield* host.install(Plugin.fromLayer({ id: "a", requires: [Bridger.Events], provides: [], build: Layer.effectDiscard(Effect.flatMap(Bridger.Events, (x) => x.on(Outer, () => x.parallel(Inner)))) }))
+  yield* host.install(Plugin.fromLayer({ id: "b", requires: [Bridger.Events], provides: [] }, () => Layer.effectDiscard(Effect.flatMap(Bridger.Events, (x) => x.on(Inner, () => Effect.never)))))
+  yield* host.install(Plugin.fromLayer({ id: "a", requires: [Bridger.Events], provides: [] }, () => Layer.effectDiscard(Effect.flatMap(Bridger.Events, (x) => x.on(Outer, () => x.parallel(Inner))))))
   yield* host.awaitIdle()
   const seen = yield* recorder(host)
   yield* events.emit(Outer)
@@ -265,7 +265,7 @@ it.effect("BEH-BR-141: a listener that fails because another one was removed has
 
 it.effect("BEH-BR-197, 219: a new value without fields is a change, and the fingerprinter is asked about it", () => Effect.gen(function* () {
   const port = fingerprints(), sink = audit()
-  const { host } = yield* port.stamped(sink.wired(installed([Plugin.fromLayer({ id: "a", requires: [], provides: [], config: Schema.String, build: Layer.empty })], { config: () => Effect.succeed("one") })))
+  const { host } = yield* port.stamped(sink.wired(installed([Plugin.fromLayer({ id: "a", requires: [], provides: [], config: Schema.String }, () => Layer.empty)], { config: () => Effect.succeed("one") })))
   yield* settle
   sink.records.length = 0
   yield* host.plugin("a").reconfigure(NextConfig.value("two"))
@@ -311,7 +311,7 @@ it.effect("BEH-BR-084: what a callback itself fails with is its caller's to see,
 }))
 it.effect("BEH-BR-084, 141: so is that of a listener which its plugin's removal ended", () => Effect.gen(function* () {
   const { host } = yield* installed([]), events = yield* host.use(Bridger.Events, Effect.succeed)
-  yield* host.install(Plugin.fromLayer({ id: "a", requires: [Bridger.Events], provides: [], build: Layer.effectDiscard(Effect.flatMap(Bridger.Events, (x) => x.on(Outer, () => Effect.onInterrupt(Effect.never, () => Effect.die("rollback failed"))))) }))
+  yield* host.install(Plugin.fromLayer({ id: "a", requires: [Bridger.Events], provides: [] }, () => Layer.effectDiscard(Effect.flatMap(Bridger.Events, (x) => x.on(Outer, () => Effect.onInterrupt(Effect.never, () => Effect.die("rollback failed")))))))
   yield* host.awaitIdle()
   const seen = yield* recorder(host)
   yield* events.emit(Outer)
@@ -324,7 +324,7 @@ it.effect("BEH-BR-084, 141: so is that of a listener which its plugin's removal 
 
 // ---- operations
 it.effect("BEH-BR-074: a provider that is taken back brings along a dependent whose own call only it kept from being undone", () => Effect.gen(function* () {
-  const user = Plugin.fromLayer({ id: "d", requires: [A], provides: [B], build: Layer.effect(B, Effect.flatMap(Plugin.Runtime, (x) => Effect.as(x.install(service("kid", C, [])), "d"))) })
+  const user = Plugin.fromLayer({ id: "d", requires: [A], provides: [B] }, () => Layer.effect(B, Effect.flatMap(Plugin.Runtime, (x) => Effect.as(x.install(service("kid", C, [])), "d"))))
   const { host } = yield* installed([service("p", A, []), user])
   yield* holding(host, B, yield* Deferred.make<void>())
   yield* settle
@@ -356,7 +356,7 @@ for (const [operation, end] of [["remove", undefined], ["disable", { state: "dis
     yield* host.install(plugin("a", (x) => Effect.andThen(Effect.sync(() => { builds++ }), Effect.andThen(Effect.addFinalizer(() => Deferred.await(until)), x.reportFailure(Cause.fail("broken"))))))
     yield* settle
     expect(yield* entry(host, "a")).toMatchObject({ state: "starting" })
-    const calling = yield* fork<void, unknown, never>(operation === "replace" ? host.plugin("a").replace(plugin("a", () => Effect.void), { config: NextConfig.source }) : host.plugin("a")[operation]())
+    const calling = yield* fork<void, unknown, never>(operation === "replace" ? host.plugin("a").replace(plugin("a", () => Effect.void), { config: NextConfig.source }) : operation === "restart" ? host.plugin("a").restart({ onFailure: "report" }) : host.plugin("a")[operation]())
     expect(yield* entry(host, "a")).toMatchObject({ state: "starting", activation: 1 })
     yield* Deferred.succeed(until, undefined)
     expect(Exit.asVoid(yield* Fiber.join(calling))).toEqual(Exit.void)
@@ -370,13 +370,13 @@ for (const [operation, end] of [["remove", undefined], ["disable", { state: "dis
 it.effect("BEH-BR-140: a plugin whose build has failed hears nothing while its children go", () => Effect.gen(function* () {
   const { host } = yield* closable(), events = yield* host.use(Bridger.Events, Effect.succeed), until = yield* Deferred.make<void>(), broken = yield* Deferred.make<void>()
   let heard = 0
-  yield* host.install(Plugin.fromLayer({ id: "app", requires: [Bridger.Events], provides: [], build: Layer.effectDiscard(Effect.gen(function* () {
+  yield* host.install(Plugin.fromLayer({ id: "app", requires: [Bridger.Events], provides: [] }, () => Layer.effectDiscard(Effect.gen(function* () {
     const runtime = yield* Plugin.Runtime
     yield* (yield* Bridger.Events).on(Outer, () => Effect.sync(() => { heard++ }))
     yield* (yield* runtime.install(service("kid", A, [], [], Deferred.await(until)))).requireActive()
     yield* Deferred.await(broken)
     yield* runtime.reportFailure(Cause.fail("broken"))
-  })) }))
+  }))))
   yield* settle
   yield* events.emit(Outer)
   yield* settle
@@ -393,7 +393,7 @@ it.effect("BEH-BR-140: a plugin whose build has failed hears nothing while its c
 
 it.effect("BEH-BR-074, 091: a dependent that broke while its stop was parked comes back, and then fails", () => Effect.gen(function* () {
   let runtime!: Plugin.RuntimeShape
-  const user = Plugin.fromLayer({ id: "d", requires: [A], provides: [B], build: Layer.effect(B, Effect.map(Plugin.Runtime, (x) => { runtime = x; return "d" })) }), until = yield* Deferred.make<void>()
+  const user = Plugin.fromLayer({ id: "d", requires: [A], provides: [B] }, () => Layer.effect(B, Effect.map(Plugin.Runtime, (x) => { runtime = x; return "d" }))), until = yield* Deferred.make<void>()
   const { host } = yield* installed([service("p", A, []), user])
   yield* holding(host, B, until)
   yield* settle

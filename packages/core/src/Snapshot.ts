@@ -98,6 +98,13 @@ const Common = {
 }
 const Running = { activation: Schema.Natural, providerIds: Schema.Array(ProviderId) }
 
+/** What a lease is on. The host itself holds a `listener` (by its event) while it runs, and a `plugin` while it checks its health; no caller gets an error about those. */
+export const Leased = Schema.Struct({ kind: Schema.Literals(["service", "contribution", "generation", "listener", "plugin"]), id: Schema.String })
+export type Leased = typeof Leased.Type
+/** Who keeps a plugin from closing: `leases` of one kind. `by`: the plugin whose code holds them; absent for the application. */
+export const Holder = Schema.Struct({ of: Leased, by: Schema.optionalKey(PluginId), leases: Schema.Natural })
+export type Holder = typeof Holder.Type
+
 /** The operations that stop a plugin which runs. */
 export const Operation = Schema.Literals(["remove", "replace", "restart", "reconfigure", "disable"])
 export type Operation = typeof Operation.Type
@@ -105,11 +112,12 @@ export type Operation = typeof Operation.Type
  * Where a call that ran out of time has left the stop it had begun. "undone": taken back; the plugin goes on in the same activation, as if
  * nobody had asked. "parked": the plugin is still "stopping" and refuses new callers until another call, or the stop of its provider or
  * parent, takes that up. `because`: "asked", the call said so; else why it could not be undone, in the words of `PluginHandle.abort`:
- * "provider-stopping" and "remove" (its provider, or its parent, stops, and it with that).
+ * "provider-stopping" and "remove" (its provider, or its parent, stops, and it with that). "still-in-use": its callers were interrupted
+ * (`onDrainTimeout: "revoke"`), and one of them has not ended.
  */
 export const StopLeft = Schema.Union([
   Schema.Struct({ state: Schema.Literal("undone") }),
-  Schema.Struct({ state: Schema.Literal("parked"), because: Schema.Literals(["asked", "provider-stopping", "remove"]) })
+  Schema.Struct({ state: Schema.Literal("parked"), because: Schema.Literals(["asked", "provider-stopping", "remove", "still-in-use"]) })
 ])
 export type StopLeft = typeof StopLeft.Type
 /** Everything a caller can ask the host to change. */
@@ -165,6 +173,8 @@ export const HostSnapshot = Schema.Struct({
   /** In the order of their definition, "default" first. */
   realms: Schema.Array(Schema.Struct({
     id: Schema.String,
+    /** "retiring": `retire` has begun to take it apart, and it takes nothing new. When a plugin of it could not be removed it stays so until `retire` is called again. */
+    state: Schema.Literals(["open", "retiring"]),
     /** Those that only its own plugins provide to it. */
     isolatedServiceIds: Strings,
     /** Those that a plugin in it can use now. */
@@ -241,6 +251,8 @@ export const PluginInspection = PluginSnapshot.mapMembers(Tuple.map(Schema.field
   revision: Schema.Natural,
   /** Calls and scopes that hold one of its services now. */
   leases: Schema.Natural,
+  /** Who has them: whoever a stop would wait for. */
+  holders: Schema.Array(Holder),
   /** As in the snapshot, and false in every other state. */
   parked: Schema.Boolean,
   /** The work it started with `Plugin.Runtime.background`. `running` is false between two restarts and once it has ended. */

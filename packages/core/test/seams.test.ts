@@ -24,9 +24,9 @@ it.effect("BEH-BR-005, 260: what is mandatory for a service is found by its id, 
 
 it.effect("BEH-BR-140, 249: an event of one realm wakes the dormant plugins that would hear it, and no others", () => Effect.gen(function* () {
   const Posted = Event.emit<{ readonly tenant: string }>("seams/posted", { realm: ({ tenant }) => tenant }), heard: Array<string> = []
-  const ear = (where: string) => lazy(Plugin.fromLayer({ id: "ear", requires: [Bridger.Events], provides: [], build: Layer.effectDiscard(Effect.gen(function* () {
+  const ear = (where: string) => lazy(Plugin.fromLayer({ id: "ear", requires: [Bridger.Events], provides: [] }, () => Layer.effectDiscard(Effect.gen(function* () {
     yield* (yield* Bridger.Events).on(Posted, ({ tenant }) => Effect.sync(() => { heard.push(`${where} hears ${tenant}`) }))
-  })) }), { activation: [{ _tag: "OnEvent", eventId: "seams/posted" }] })
+  }))), { activation: [{ _tag: "OnEvent", eventId: "seams/posted" }] })
   const { host } = yield* installed([])
   for (const tenant of ["acme", "globex"]) yield* (yield* host.realms.open(tenant, { isolate: [] })).install(ear(tenant))
   yield* host.install(ear("default"))
@@ -50,7 +50,7 @@ it.effect("BEH-BR-040, 244: a dormant plugin has settled; one that needs it has 
 
 it.effect("BEH-BR-190, 246: a lazy plugin takes the next configuration like any other, and the trail says when its origin is not known yet", () => Effect.gen(function* () {
   const { records, wired } = audit(), { host } = yield* installed([]).pipe(wired)
-  const sized = Plugin.fromLayer({ id: "a", requires: [], provides: [A], config: Schema.Struct({ size: Schema.Number }), build: Layer.effect(A, Effect.map(Plugin.Config<{ readonly size: number }>(), ({ config: value }) => `a${value.size}`)) })
+  const sized = Plugin.fromLayer({ id: "a", requires: [], provides: [A], config: Schema.Struct({ size: Schema.Number }) }, () => Layer.effect(A, Effect.map(Plugin.Config<{ readonly size: number }>(), ({ config: value }) => `a${value.size}`)))
   yield* host.install(sized, { config: { size: 1 } })
   yield* host.awaitIdle()
   const moved = (operation: string) => records.filter((r) => r.operation === operation && r.phase === "requested").map((r) => r.configFrom)

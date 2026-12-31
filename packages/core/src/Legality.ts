@@ -159,7 +159,7 @@ export const verdictAfter = (request: Request, status: Status): AtRest => {
 
 export interface Returns { readonly kind: "returns"; readonly back: ReadonlyMap<Registration, Stopping> }
 /** What becomes of a parked stop that is to be taken back: which others come back with it, or why it stays. */
-export const verdictOnReturn = (registry: Registry, r: Registration, status: Stopping): Returns | { readonly kind: "stays"; readonly because: Exclude<Extract<StopLeft, { readonly state: "parked" }>["because"], "asked"> } => {
+export const verdictOnReturn = (registry: Registry, r: Registration, status: Stopping): Returns | { readonly kind: "stays"; readonly because: Exclude<Extract<StopLeft, { readonly state: "parked" }>["because"], "asked" | "still-in-use"> } => {
   if (isParkedForGood(registry, r)) return { kind: "stays", because: "remove" }
   if (lossOf(r, status.running).kind !== "none") return { kind: "stays", because: "provider-stopping" }
   return { kind: "returns", back: returnsWith(registry, r, status) }

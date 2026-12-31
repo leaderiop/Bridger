@@ -52,7 +52,7 @@ describe("an option that does not exist", () => {
     expect(yield* said(Effect.scoped(menu.add("x", "X", misspelt)))).toContain("registry menu, x: the option")
     const inBuild = (run: (runtime: Plugin.RuntimeShape) => Effect.Effect<unknown, unknown, Scope.Scope>) => Effect.gen(function* () {
       const seen: Array<string> = []
-      const parent = Plugin.fromLayer({ id: "parent", requires: [], provides: [], build: Layer.effectDiscard(Effect.flatMap(Plugin.Runtime, (runtime) => Effect.map(said(Effect.suspend(() => run(runtime))), (text) => { seen.push(text) }))) })
+      const parent = Plugin.fromLayer({ id: "parent", requires: [], provides: [] }, () => Layer.effectDiscard(Effect.flatMap(Plugin.Runtime, (runtime) => Effect.map(said(Effect.suspend(() => run(runtime))), (text) => { seen.push(text) }))))
       yield* host.install(parent)
       yield* host.awaitIdle()
       yield* host.plugin("parent").remove()
@@ -64,13 +64,13 @@ describe("an option that does not exist", () => {
 })
 
 describe("a field of a definition that does not exist", () => {
-  const base = { id: "a", requires: [], provides: [] }, build = Layer.empty, manifest = { manifestVersion: 1, id: "a", version: "1.0.0", provides: [], requires: [] } as const
+  const base = { id: "a", requires: [], provides: [] }, manifest = { manifestVersion: 1, id: "a", version: "1.0.0", provides: [], requires: [] } as const
   // Made elsewhere, so that the compiler does not look at them.
-  const define = { id: "a", require: { b: B } }, layer = { ...base, build, healthcheck: 1 }, meta = { ...base, build, meta: { version: "1.0.0", descripton: "x" } }
+  const define = { id: "a", require: { b: B } }, layer = { ...base, healthcheck: 1 }, meta = { ...base, meta: { version: "1.0.0", descripton: "x" } }
   const lazy = { manifest, load: Effect.never, idel: "1 minute" }, group = { id: "a", member: 1 }
   it.effect.each([
-    ["Plugin.define", Plugin.define(define, () => Effect.void), 'the field "require" is none of '], ["Plugin.fromLayer", Plugin.fromLayer(layer), 'the field "healthcheck" is none of '],
-    ["Plugin.lazy", Plugin.lazy(lazy), 'the field "idel" is none of '], ["Plugin.group", Plugin.group(group, []), 'the field "member" is none of '], ["meta", Plugin.fromLayer(meta), 'in its meta the field "descripton" is none of ']
+    ["Plugin.define", Plugin.define(define, () => Effect.void), 'the field "require" is none of '], ["Plugin.fromLayer", Plugin.fromLayer(layer, () => Layer.empty), 'the field "healthcheck" is none of '],
+    ["Plugin.lazy", Plugin.lazy(lazy), 'the field "idel" is none of '], ["Plugin.group", Plugin.group(group, []), 'the field "member" is none of '], ["meta", Plugin.fromLayer(meta, () => Layer.empty), 'in its meta the field "descripton" is none of ']
   ] as const)("%s: it is refused, and nothing is installed", ([, plugin, reason]) => Effect.gen(function* () {
     const host = yield* Bridger.make()
     expect(String(yield* Effect.flip(host.install(plugin)))).toContain(reason)

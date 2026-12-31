@@ -5,7 +5,7 @@ import { correlated, correlation, CurrentActor, following, type OperationContext
 import type { Builds } from "./Builds.js"
 import { heldHere } from "./CodeContext.js"
 import { ownOf, type Configurations } from "./Configuration.js"
-import { ChildNotAllowed, HostClosed, UnknownPlugin, UnknownRealm, WouldDeadlock, ConfigInvalid, type ChildInstallError } from "./Errors.js"
+import { ChildNotAllowed, HostClosed, RealmRetiring, UnknownPlugin, UnknownRealm, WouldDeadlock, ConfigInvalid, type ChildInstallError } from "./Errors.js"
 import { INSTALL, type ChildHandle } from "./Handle.js"
 import type { PluginHandle } from "./PluginHandle.js"
 import { checkNames, type Names } from "./internal/options.js"
@@ -90,6 +90,8 @@ export const makeChildren = ({ access, builds, configurations, handleOf, link, n
       }
       const realm = registry.realms.get(into)
       if (!realm) return Effect.fail(new UnknownRealm({ id: into }))
+      // One of its own plugins may still mount what it needs to finish: that goes with it.
+      if (realm.state === "retiring" && realm !== owner.registration.realm) return Effect.fail(new RealmRetiring({ id: into }))
       const invalid = checkDefinition(def)
       if (invalid) return Effect.fail(invalid)
       const named = { ...def, id: childId }, error = checkInstall(registry, { realm, parent: owner }, named, disabled)

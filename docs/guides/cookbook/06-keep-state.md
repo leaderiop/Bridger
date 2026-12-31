@@ -31,7 +31,6 @@ await Effect.runPromise(Effect.scoped(Effect.gen(function* () {
   yield* next
   yield* next
   yield* host.plugin("example/counter").replace(counter("2.0.0"))
-  yield* host.requireActive(["example/counter"])
   yield* next
 })).pipe(Effect.provideService(References.MinimumLogLevel, "Warn")))
 ```

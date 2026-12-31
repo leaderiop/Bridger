@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-BEH-05                                               |
-> | Revision       | 0.40                                                         |
+> | Revision       | 0.41                                                         |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.40 (2026-12-30): BEH-BR-040: `dependents` counts those that a replacement left without a service (CCR-BR-169)<br>0.39 (2026-12-30): BEH-BR-040: `requireActive` waits for what comes back after the plugin; BEH-BR-039: "revoke" ends a build (CCR-BR-162)<br>0.38 (2026-12-30): BEH-BR-040: `awaitIdle` is of one realm, and waits for named plugins in place of `awaitSettled` (CCR-BR-161)<br>0.37 (2026-12-30): BEH-BR-039: a shutdown interrupts a build; BEH-BR-040: `timedOut` (CCR-BR-159)<br>0.36 (2026-12-30): BEH-BR-040: `requireActive` with `dependents` (CCR-BR-158)<br>0.35 (2026-12-30): BEH-BR-040: `SettleTimeout` in place of `IdleTimeout`, and `awaitIdle` of a realm (CCR-BR-157)<br>0.34 (2026-12-30): BEH-BR-034: one realm does not take every build slot (CCR-BR-156)<br>0.33 (2026-12-29): BEH-BR-040: `requireActive` (CCR-BR-128)<br>0.32 (2026-12-29): BEH-BR-036: a lookup that can do without the service does not hide a slip in the declaration (CCR-BR-120)<br>0.31 (2026-12-29): BEH-BR-040: a `dormant` plugin has settled (CCR-BR-112)<br>0.30 (2026-12-29): BEH-BR-038: also services of the base and keys of interceptions (CCR-BR-113); BEH-BR-039: a build that ends while the stop of its provider or parent can be undone joins that stop (CCR-BR-109); BEH-BR-040: `awaitSettled` as it is; Source (CCR-BR-110)<br>0.29 (2026-12-29): Source: `Builds.ts` (CCR-BR-095)<br>0.28 (2026-12-28): Source: BEH-BR-036 holds for work started from a call too (CCR-BR-071)<br>0.27 (2026-12-28): Source: what of BEH-BR-036 does not hold for work started from a call (CCR-BR-070)<br>0.26 (2026-12-28): BEH-BR-037 a failed interception fails the activation (CCR-BR-068)<br>0.25 (2026-12-28): BEH-BR-036 which of Effect's References survive (CCR-BR-065)<br>0.24 (2026-12-28): Source: children exist (CCR-BR-063)<br>0.23 (2026-12-28): BEH-BR-036 the current span survives too (CCR-BR-055)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-05) |
+> | Change History | 0.41 (2026-12-31): BEH-BR-040: `NotActive` says why the call waited no longer (CCR-BR-170)<br>0.40 (2026-12-30): BEH-BR-040: `dependents` counts those that a replacement left without a service (CCR-BR-169)<br>0.39 (2026-12-30): BEH-BR-040: `requireActive` waits for what comes back after the plugin; BEH-BR-039: "revoke" ends a build (CCR-BR-162)<br>0.38 (2026-12-30): BEH-BR-040: `awaitIdle` is of one realm, and waits for named plugins in place of `awaitSettled` (CCR-BR-161)<br>0.37 (2026-12-30): BEH-BR-039: a shutdown interrupts a build; BEH-BR-040: `timedOut` (CCR-BR-159)<br>0.36 (2026-12-30): BEH-BR-040: `requireActive` with `dependents` (CCR-BR-158)<br>0.35 (2026-12-30): BEH-BR-040: `SettleTimeout` in place of `IdleTimeout`, and `awaitIdle` of a realm (CCR-BR-157)<br>0.34 (2026-12-30): BEH-BR-034: one realm does not take every build slot (CCR-BR-156)<br>0.33 (2026-12-29): BEH-BR-040: `requireActive` (CCR-BR-128)<br>0.32 (2026-12-29): BEH-BR-036: a lookup that can do without the service does not hide a slip in the declaration (CCR-BR-120)<br>0.31 (2026-12-29): BEH-BR-040: a `dormant` plugin has settled (CCR-BR-112)<br>0.30 (2026-12-29): BEH-BR-038: also services of the base and keys of interceptions (CCR-BR-113); BEH-BR-039: a build that ends while the stop of its provider or parent can be undone joins that stop (CCR-BR-109); BEH-BR-040: `awaitSettled` as it is; Source (CCR-BR-110)<br>0.29 (2026-12-29): Source: `Builds.ts` (CCR-BR-095)<br>0.28 (2026-12-28): Source: BEH-BR-036 holds for work started from a call too (CCR-BR-071)<br>0.27 (2026-12-28): Source: what of BEH-BR-036 does not hold for work started from a call (CCR-BR-070)<br>0.26 (2026-12-28): BEH-BR-037 a failed interception fails the activation (CCR-BR-068)<br>0.25 (2026-12-28): BEH-BR-036 which of Effect's References survive (CCR-BR-065)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-05) |
 
 ---
 
@@ -715,8 +715,10 @@ REQUIREMENT: With `dependents`, `requireActive` MUST also ask for the members of
 ```
 
 ```
-REQUIREMENT: `NotActive` MUST say in `timedOut` whether the limit of the call has
-             passed while one of the plugins was still on its way (CCR-BR-159).
+REQUIREMENT: `NotActive` MUST say in `waited` why the call waited no longer: "settled",
+             none of the plugins changes by itself any more; "timeout", the limit
+             has passed while one was still on its way; or "deadlock", one waits for
+             what the caller holds (CCR-BR-159, CCR-BR-170).
 ```
 
 ```

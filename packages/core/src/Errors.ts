@@ -1,7 +1,9 @@
 // Tagged errors (ADR-BR-008): identifiers and messages only, never a configuration value, a key or a raw cause.
 // `message` is for people and its text may change; programs read `_tag` and the fields.
 import { Predicate, Schema, Struct } from "effect"
-import { Blocker, Causes, DEFAULT, Failure, InactivePlugin, ListOperation, Mutation, Operation, PluginId, StopLeft } from "./Snapshot.js"
+import { Blocker, Causes, DEFAULT, Failure, Holder, InactivePlugin, Leased, ListOperation, Mutation, Operation, PluginId, StopLeft } from "./Snapshot.js"
+
+export { Leased }
 
 const Plugin = PluginId.fields
 const Service = { serviceId: Schema.String }
@@ -30,6 +32,16 @@ const heldUpBy = (leases: number) => {
   if (leases === 0) return "was still starting or stopping"
   return leases === 1 ? "still had 1 lease" : `still had ${leases} leases`
 }
+const holderName = ({ by, leases, of }: Holder) => {
+  const times = leases === 1 ? "" : `, ${leases} times`
+  switch (of.kind) {
+    case "listener": return `its listener to ${of.id}, which still runs${times}`
+    case "plugin": return `the health check of plugin ${of.id}${times}`
+    case "service": case "contribution": case "generation": return `${by ? named(by) : "the application"}, which uses ${of.id}${times}`
+  }
+}
+/** Who has to let go, for a message or the log. */
+export const heldBy = (holders: ReadonlyArray<Holder>): string => holders.length === 0 ? "" : ` (${holders.map(holderName).join("; ")})`
 const leftAs = (stop: StopLeft) => {
   switch (stop.state) {
     case "undone": return "goes on as before"
@@ -132,6 +144,10 @@ export class UnknownPlugin extends Schema.TaggedError<UnknownPlugin>()("UnknownP
 export class UnknownRealm extends Schema.TaggedError<UnknownRealm>()("UnknownRealm", { id: Schema.String }) {
   override get message() { return `realm ${this.id} is not defined` }
 }
+/** `retire` has begun to take the realm apart, so nothing new comes in: not by `install` or `reconcile`, and `open` does not give it again. Call `retire` until it is gone, then its name is free. */
+export class RealmRetiring extends Schema.TaggedError<RealmRetiring>()("RealmRetiring", { id: Schema.String }) {
+  override get message() { return `realm ${this.id} is being retired: nothing new comes in, and once \`retire\` has succeeded its name is free` }
+}
 /** A realm of that name is there, and has other options: `differs` names those. It stays as it is. A function is the same only if it is the same object. */
 export class RealmMismatch extends Schema.TaggedError<RealmMismatch>()("RealmMismatch", { id: Schema.String, differs: Schema.Array(Schema.String).check(Schema.isMinLength(1)) }) {
   override get message() {
@@ -191,12 +207,12 @@ export class Superseded extends Schema.TaggedError<Superseded>()("Superseded", P
 /** Closing the plugin failed: it stays installed as `failed`, and something may have leaked. `message` is the first cause. */
 export class CleanupError extends Schema.TaggedError<CleanupError>()("CleanupError", { ...Plugin, message: Schema.String, causes: Causes }) {}
 /**
- * The plugin named by `id` still had `leases` when the limit passed, or was still building or closing for another call (0 leases).
+ * The plugin named by `id` still had `leases` when the limit passed, or was still building or closing for another call (0 leases). `holders` says who has them.
  * The call has closed nothing, and what it asked for did not happen. `target` is the plugin the call named, when it is another one. `stop` says whether that
  * one goes on or is parked.
  */
-export class DrainTimeout extends Schema.TaggedError<DrainTimeout>()("DrainTimeout", { ...Plugin, leases: Schema.Natural, target: Schema.optionalKey(PluginId), stop: StopLeft }) {
-  override get message(): string { return `${named(this)} ${heldUpBy(this.leases)} when the time was up: ${named(this.target ?? this)} ${leftAs(this.stop)}` }
+export class DrainTimeout extends Schema.TaggedError<DrainTimeout>()("DrainTimeout", { ...Plugin, leases: Schema.Natural, holders: Schema.Array(Holder), target: Schema.optionalKey(PluginId), stop: StopLeft }) {
+  override get message(): string { return `${named(this)} ${heldUpBy(this.leases)}${heldBy(this.holders)} when the time was up: ${named(this.target ?? this)} ${leftAs(this.stop)}` }
 }
 /** What an active provider has, where the key asks for something else. `required` is a range. */
 export const OtherVersion = Schema.Struct({ state: Schema.Literal("other-version"), of: Schema.Union([PluginId, Schema.Literal("base")]), required: Schema.String, provided: Schema.optionalKey(Schema.String) })
@@ -228,9 +244,6 @@ const isOnItsWay = (x: InactivePlugin): boolean => x.state === "starting" || (x.
 export class KeyMismatch extends Schema.TaggedError<KeyMismatch>()("KeyMismatch", Service) {
   override get message() { return `${this.serviceId}: the provider declares it under another key object of the same id than the one it is used or intercepted with; is a package bundled twice?` }
 }
-/** What a lease is on. The host itself holds a `listener` (by its event) while it runs, and a `plugin` while it checks its health; no caller gets an error about those. */
-export const Leased = Schema.Struct({ kind: Schema.Literals(["service", "contribution", "generation", "listener", "plugin"]), id: Schema.String })
-export type Leased = typeof Leased.Type
 /** A defect: a service was called after its plugin had closed. Whoever called it has kept it for longer than `use` or the scope of `lease` lasts, or than its own plugin runs. */
 export class ServiceEnded extends Schema.TaggedError<ServiceEnded>()("ServiceEnded", { ...Service, provider: PluginId }) {
   override get message() { return `${this.serviceId} was called after ${named(this.provider)}, which provided it, had stopped: do not keep a service, but call it inside use, or hold it with lease` }
@@ -282,13 +295,15 @@ export class ActivationFailed extends Schema.TaggedError<ActivationFailed>()("Ac
 }
 const Uninstalled = Schema.Struct({ ...Plugin, state: Schema.Literal("uninstalled") })
 const whyAbsent = (x: InactivePlugin | typeof Uninstalled.Type) => x.state === "uninstalled" ? "is not installed" : whyInactive(x)
-/** Not all of the named plugins are active. `plugins`: those that are not, and why; for a group its members. "uninstalled": there is none of that name. */
+/** Why a call waited no longer. "settled": none of the plugins changes by itself any more. "timeout": the time was up. "deadlock": one of them waits for what the caller holds, and comes to rest only after the call. */
+const Waited = Schema.Literals(["settled", "timeout", "deadlock"])
+const WAITED: { readonly [K in typeof Waited.Type]: string } = { settled: "", timeout: ", and the time to wait is up", deadlock: ", and one of them waits for the caller" }
+/** Not all of the named plugins are active. After a change of one plugin: that is made, and stays, but the plugin does not run. `plugins`: those that are not, and why; for a group its members. "uninstalled": there is none of that name. */
 export class NotActive extends Schema.TaggedError<NotActive>()("NotActive", {
   plugins: Schema.Array(Schema.Union([InactivePlugin, Uninstalled])).check(Schema.isMinLength(1)),
-  /** The `timeout` has passed, and one of them was still on its way. Otherwise they stay as they are until somebody does something. */
-  timedOut: Schema.Boolean
+  waited: Waited
 }) {
-  override get message() { return `${this.plugins.map((x) => `${named(x)} ${whyAbsent(x)}`).join("; ")}${this.timedOut ? ", and the time to wait is up" : ""}` }
+  override get message() { return `${this.plugins.map((x) => `${named(x)} ${whyAbsent(x)}`).join("; ")}${WAITED[this.waited]}` }
 }
 /**
  * Nobody was asked, and nothing is allowed: the event has `requiredFrom`, and these plugins have no rule that hears the dispatch.
@@ -310,12 +325,12 @@ export class WouldDeadlock extends Schema.TaggedError<WouldDeadlock>()("WouldDea
 export type RemoveError = Refusal | UnknownPlugin | CleanupError | DrainTimeout | WouldDeadlock | HostClosed
 /** Of `restart` and `disable`. */
 export type StopError = RemoveError | Conflict | Superseded
-/** Of `install`. That of a `RealmHandle` can fail with `UnknownRealm` besides. */
-export type InstallError = Refusal | DefinitionError | ConfigInvalid | ConfigFingerprintUnavailable | HostClosed
+/** Of `install`. That of a `RealmHandle` can fail with `UnknownRealm` besides. `RealmRetiring` also of a `Host`: the one that a plugin of a tenant has speaks for that realm. */
+export type InstallError = Refusal | DefinitionError | ConfigInvalid | ConfigFingerprintUnavailable | RealmRetiring | HostClosed
 /** Of a plugin that mounts a child, itself or as a group. */
-export type ChildInstallError = DefinitionError | UnknownRealm | ConfigInvalid | Conflict | HostClosed | ChildNotAllowed
+export type ChildInstallError = DefinitionError | UnknownRealm | RealmRetiring | ConfigInvalid | Conflict | HostClosed | ChildNotAllowed
 /** Of any operation. Which of them one can fail with follows from its row in the tables of behaviour 08. */
-export type OperationError = StopError | ReplaceRolledBack | ConfigInvalid | ConfigFingerprintUnavailable | UnknownRealm | DefinitionError
+export type OperationError = StopError | ReplaceRolledBack | ConfigInvalid | ConfigFingerprintUnavailable | UnknownRealm | RealmRetiring | DefinitionError
 
 /** The host did not take a change back: another call has changed the plugin since, or removed it. */
 export class ChangedSinceApply extends Schema.TaggedError<ChangedSinceApply>()("ChangedSinceApply", Plugin) {
@@ -335,10 +350,20 @@ const installedBy = (owner: NotOwned["owner"]) => {
     case "plugin": return `plugin ${owner.id} mounts it`
   }
 }
+/**
+ * The list no longer names the plugin, and yet it was left as it is. `because` "refused": `plugin`, which was to provide a service in its place, cannot come, so that
+ * the removal would only have taken the service away. "still there": `plugin` was left for that reason, and needs this one.
+ */
+export class RemovalHeldBack extends Schema.TaggedError<RemovalHeldBack>()("RemovalHeldBack", { ...Plugin, because: Schema.Struct({ is: Schema.Literals(["refused", "still there"]), plugin: PluginId }) }) {
+  override get message() {
+    const other = named(this.because.plugin)
+    return `${named(this)} was not removed: ${this.because.is === "refused" ? `${other}, which was to take its place, is refused` : `${other} was not either, and needs it`}`
+  }
+}
 /** Why one plugin of a list is not as the list wants it, or not as it was before. */
 const EntryReason = Schema.Union([
-  Unattributed, ReasonRequired, AuditUnavailable, OperationRejected, HostClosed, UnknownRealm, UnknownPlugin, Conflict, Superseded, CleanupError, DrainTimeout, WouldDeadlock, PolicyMismatch, ConfigInvalid, ConfigFingerprintUnavailable,
-  InvalidDefinition, IncompatibleEngine, DuplicatePlugin, DuplicateProvider, DependencyCycle, IncompatibleContract, ActivationFailed, NotActive, NotOwned, ChangedSinceApply
+  Unattributed, ReasonRequired, AuditUnavailable, OperationRejected, HostClosed, UnknownRealm, RealmRetiring, UnknownPlugin, Conflict, Superseded, CleanupError, DrainTimeout, WouldDeadlock, PolicyMismatch, ConfigInvalid, ConfigFingerprintUnavailable,
+  InvalidDefinition, IncompatibleEngine, DuplicatePlugin, DuplicateProvider, DependencyCycle, IncompatibleContract, ActivationFailed, NotActive, NotOwned, RemovalHeldBack, ChangedSinceApply
 ])
 const Applied = Schema.Struct({ ...Plugin, action: ListOperation })
 const OfApply = {
@@ -361,8 +386,7 @@ export class ListNotApplied extends Schema.TaggedError<ListNotApplied>()("ListNo
   list: Schema.String, realm: Schema.String,
   report: Schema.Struct({ ...CHANGED, unchanged: Plugins, rejected: Schema.Array(Schema.Struct({ ...Plugin, reason: EntryReason })), expectedActive: Plugins }),
   inactive: Schema.Array(Schema.Union([InactivePlugin, Uninstalled])),
-  /** Why it waited no longer. "settled": none of them changes by itself any more. "timeout": the time was up. "deadlock": one of them waits for what the caller holds, and comes to rest only after the call. */
-  waited: Schema.Literals(["settled", "timeout", "deadlock"])
+  waited: Waited
 }) {
   override get message() {
     const wrong = [...this.report.rejected.map((x) => `${named(x)}: ${x.reason.message}`), ...this.inactive.map((x) => `${named(x)} ${whyAbsent(x)}`)]
@@ -370,8 +394,7 @@ export class ListNotApplied extends Schema.TaggedError<ListNotApplied>()("ListNo
     return `the list ${this.list}${this.realm === DEFAULT ? "" : ` of realm ${this.realm}`} was not applied as a whole: ${wrong.join("; ")}${WAITED[this.waited]}${changed.length === 0 ? "" : `; what was changed stays: ${changed.join("; ")}`}`
   }
 }
-const WAITED: { readonly [K in ListNotApplied["waited"]]: string } = { settled: "", timeout: ", and the time to wait is up", deadlock: ", and one of them waits for the caller" }
-/** The realm stays, as these plugins are still in it: each with why it could not be removed, or without a reason if somebody has installed it meanwhile, or mounts it from another realm. Of "default", which every host keeps, it names none. */
+/** The realm stays, closed to anything new, as these plugins are still in it: call `retire` again. Open as before if the caller itself is in the way (`WouldDeadlock`). Each with why it could not be removed, or without a reason if a plugin of another realm mounts it. Of "default", which every host keeps, it names none. */
 export class RealmInUse extends Schema.TaggedError<RealmInUse>()("RealmInUse", { id: Schema.String, plugins: Schema.Array(Schema.Struct({ id: Schema.String, reason: Schema.optionalKey(EntryReason) })) }) {
   override get message() { return this.id === DEFAULT ? `realm ${this.id} cannot be retired: every host has it` : `realm ${this.id} is still in use: ${this.plugins.map(({ id, reason }) => `plugin ${id}${reason ? `: ${reason.message}` : ""}`).join("; ")}` }
 }

@@ -9,7 +9,7 @@ import { it } from "./watched.js"
 const joined = <X, E>(fiber: Fiber.Fiber<Exit.Exit<X, E>>) => Effect.flatten(Fiber.join(fiber))
 
 it.effect("BEH-BR-045: with \"revoke\" a build that hangs is interrupted once the time to drain has passed, whoever asked first", () => Effect.gen(function* () {
-  const log: Array<string> = [], hangs = Plugin.fromLayer({ id: "a", requires: [], provides: [A], build: Layer.effect(A, Effect.andThen(Effect.addFinalizer(() => Effect.sync(() => { log.push("released") })), Effect.never)) })
+  const log: Array<string> = [], hangs = Plugin.fromLayer({ id: "a", requires: [], provides: [A] }, () => Layer.effect(A, Effect.andThen(Effect.addFinalizer(() => Effect.sync(() => { log.push("released") })), Effect.never)))
   const limits = { drain: "1 second", onDrainTimeout: "revoke" } as const
   for (const how of ["remove", "joined", "disable", "replace"] as const) {
     const { host } = yield* installed([])
@@ -46,22 +46,22 @@ it.effect("BEH-BR-098: a field of the source that the plugin does not know is ig
 }))
 
 it.effect("BEH-BR-040: who waits for a plugin waits for those that came back after it", () => Effect.gen(function* () {
-  const slow = (id: string) => Plugin.fromLayer({ id, requires: [A], provides: [B], build: Layer.effect(B, Effect.delay(Effect.succeed(id), "1 second")) })
+  const slow = (id: string) => Plugin.fromLayer({ id, requires: [A], provides: [B] }, () => Layer.effect(B, Effect.delay(Effect.succeed(id), "1 second")))
   const { host } = yield* installed([service("a", A, [])])
   yield* host.install(slow("b"))
   yield* pass("1 second")
-  yield* host.plugin("a").restart()
+  yield* host.plugin("a").restart({ onFailure: "report" })
   const ready = yield* fork(Effect.andThen(host.requireActive(["a"]), host.use(B, Effect.succeed)))
   yield* pass("1 second")
   expect(yield* joined(ready)).toBe("b")
   // One that waits for what nobody brings is not asked for.
-  yield* host.install(Plugin.fromLayer({ id: "c", requires: [A, Context.Service<string, string>("test/Nobody")], provides: [], build: Layer.empty }))
+  yield* host.install(Plugin.fromLayer({ id: "c", requires: [A, Context.Service<string, string>("test/Nobody")], provides: [] }, () => Layer.empty))
   yield* host.requireActive(["a"])
 }))
 
 it.effect("BEH-BR-081: the hint to wait is there whenever waiting is all there is to do", () => Effect.gen(function* () {
   const { host } = yield* installed([])
-  yield* host.install(Plugin.fromLayer({ id: "a", requires: [], provides: [A], build: Layer.effect(A, Effect.never) }))
+  yield* host.install(Plugin.fromLayer({ id: "a", requires: [], provides: [A] }, () => Layer.effect(A, Effect.never)))
   yield* host.install(service("b", B, [A]))
   expect(yield* errorOf(host.use(B, Effect.succeed))).toMatchObject({ message: containing("is starting: give the call `waitFor`") })
 }))

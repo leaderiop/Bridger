@@ -20,7 +20,7 @@ it.effect("a fake dependency", () => Effect.gen(function* () {
 
 it.effect("a fake dependency that is itself a plugin, which leaves and comes back", () => Effect.gen(function* () {
   const host = yield* SteppedHost.make()
-  const db = Plugin.fromLayer({ id: "db", requires: [], provides: [Db], build: Layer.succeed(Db, inserting) })
+  const db = Plugin.fromLayer({ id: "db", requires: [], provides: [Db] }, () => Layer.succeed(Db, inserting))
   yield* host.install(invoices)
   yield* host.install(db)
   yield* host.runUntilIdle
@@ -50,7 +50,7 @@ it.effect("a build that fails once", () => Effect.gen(function* () {
     yield* host.runUntilIdle
   }))
   expect((yield* host.snapshot).plugins).toMatchObject([{ id: "invoices", state: "failed", failure: { message: "injected fault: buildFails" } }])
-  yield* host.plugin("invoices").retry()
+  yield* host.plugin("invoices").retry({ onFailure: "report" })
   yield* host.runUntilIdle
   expect((yield* host.plugin("invoices").inspect).state).toBe("active")
 }))

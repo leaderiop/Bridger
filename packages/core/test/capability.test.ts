@@ -17,8 +17,8 @@ const guardedBy = (answer: Answer, options?: Bridger.BridgerOptions) => Effect.g
 const withPolicy = (policy: CapabilityPolicyShape, options?: Bridger.BridgerOptions) => Effect.provideService(closable(options), CapabilityPolicy, policy)
 /** Lists `keys` as optional, and hands the ways to them out. */
 const wanting = (given: Array<{ readonly stock: Plugin.OptionalService<StockShape>; readonly runtime: Plugin.RuntimeShape }>) => Plugin.fromLayer({
-  id: "ui", requires: [], optional: [Stock], provides: [], build: Layer.effectDiscard(Effect.gen(function* () { given.push({ stock: yield* Plugin.Optional(Stock), runtime: yield* Plugin.Runtime }) }))
-})
+  id: "ui", requires: [], optional: [Stock], provides: []
+}, () => Layer.effectDiscard(Effect.gen(function* () { given.push({ stock: yield* Plugin.Optional(Stock), runtime: yield* Plugin.Runtime }) })))
 const refused = (reason: string, consumer = "application@default") => new ResolutionRefused({ serviceId: "test/Stock", consumer, reason })
 
 it.effect("BEH-BR-273, 274: the policy is asked once for each service that anybody gets, by names and labels alone", () => Effect.gen(function* () {
@@ -269,7 +269,7 @@ it.effect("BEH-BR-275: a grant on the host lets a plugin read it and change noth
   const { host } = yield* guardedBy(({ serviceId }) => serviceId === Bridger.Host.key ? { serviceId, members: ["snapshot", "use"] } : { serviceId, members: "all" })
   const got: Array<Bridger.Host> = []
   yield* host.install(service("a", A, []))
-  yield* host.install(Plugin.fromLayer({ id: "reader", requires: [Bridger.Host], provides: [], build: Layer.effectDiscard(Effect.map(Bridger.Host, (x) => { got.push(x) })) }))
+  yield* host.install(Plugin.fromLayer({ id: "reader", requires: [Bridger.Host], provides: [] }, () => Layer.effectDiscard(Effect.map(Bridger.Host, (x) => { got.push(x) }))))
   yield* host.awaitIdle()
   const narrow = the(got[0])
   expect([states(yield* narrow.snapshot), yield* narrow.use(A, Effect.succeed)]).toEqual([{ a: "active", reader: "active" }, "a"])
@@ -280,7 +280,7 @@ it.effect("BEH-BR-275: a grant names what can be done with a plugin, and nothing
   const grant = Grant.of(Bridger.Host, { methods: ["snapshot", "plugin.restart", "plugin.state", "requireActive", "audit.controls"] })
   const { host } = yield* guardedBy(({ serviceId }) => serviceId === Bridger.Host.key ? grant : { serviceId, members: "all" })
   const got: Array<Bridger.Host> = [], a = yield* host.install(service("a", A, []))
-  yield* host.install(Plugin.fromLayer({ id: "medic", requires: [Bridger.Host], provides: [], build: Layer.effectDiscard(Effect.map(Bridger.Host, (x) => { got.push(x) })) }))
+  yield* host.install(Plugin.fromLayer({ id: "medic", requires: [Bridger.Host], provides: [] }, () => Layer.effectDiscard(Effect.map(Bridger.Host, (x) => { got.push(x) }))))
   yield* host.awaitIdle()
   const narrow = the(got[0]), denied = <X, E>(call: () => Effect.Effect<X, E>) => Effect.map(Effect.exit(Effect.suspend(call)), failureOf)
   const no = (member: string) => new CapabilityDenied({ serviceId: Bridger.Host.key, member, consumer: "plugin:medic@default" })
@@ -303,7 +303,7 @@ it.effect("BEH-BR-275, 276: what is done with a plugin has an entry of its own i
   const entries: Array<CallEntry> = [], log = Effect.provideService(CallLog, { select: ({ serviceId }) => serviceId === Bridger.Host.key && "drop", record: (entry) => Effect.sync(() => { entries.push(entry) }) })
   let members: Grant["members"] = "all"
   const { host } = yield* guardedBy(({ serviceId }) => ({ serviceId, members: serviceId === Bridger.Host.key ? members : "all" })).pipe(log), got: Array<Bridger.Host> = []
-  const medic = (name: string) => Plugin.fromLayer({ id: name, requires: [Bridger.Host], provides: [], build: Layer.effectDiscard(Effect.map(Bridger.Host, (x) => { got.push(x) })) })
+  const medic = (name: string) => Plugin.fromLayer({ id: name, requires: [Bridger.Host], provides: [] }, () => Layer.effectDiscard(Effect.map(Bridger.Host, (x) => { got.push(x) })))
   yield* host.install(service("a", A, []))
   yield* host.install(medic("one"))
   yield* host.awaitIdle()
@@ -470,7 +470,7 @@ it.effect("BEH-BR-281: grants stay as they are once `changes` ends or fails, and
 it.effect("BEH-BR-282: a value is no service, and stays what it is", () => Effect.gen(function* () {
   class Sites extends Context.Service<Sites, ReadonlyArray<() => string>>()("test/Sites") {}
   const sites = [() => "north"], { host } = yield* closable()
-  yield* host.install(Plugin.fromLayer({ id: "sites", requires: [], provides: [Sites], build: Layer.succeed(Sites, sites) }))
+  yield* host.install(Plugin.fromLayer({ id: "sites", requires: [], provides: [Sites] }, () => Layer.succeed(Sites, sites)))
   yield* host.awaitIdle()
   expect(yield* host.use(Sites, (given) => Effect.succeed(given === sites))).toBe(true)
 }))
@@ -487,7 +487,7 @@ it.effect("BEH-BR-282: while a method runs, `via` names its provider, and those 
   expect(whole).toEqual([{ id: "stock", realm: "default", version: "1.2.0", digest: "sha-1" }])
   expect([seen.splice(0), yield* viaNow]).toEqual([[["stock"]], []])
   class Outer extends Context.Service<Outer, { readonly ask: Effect.Effect<unknown, unknown> }>()("test/Outer") {}
-  yield* host.install(Plugin.fromLayer({ id: "outer", requires: [Stock], provides: [Outer], build: Layer.effect(Outer, Effect.map(Stock, (inner) => ({ ask: Effect.andThen(inner.get("x"), viaNow) }))) }))
+  yield* host.install(Plugin.fromLayer({ id: "outer", requires: [Stock], provides: [Outer] }, () => Layer.effect(Outer, Effect.map(Stock, (inner) => ({ ask: Effect.andThen(inner.get("x"), viaNow) })))))
   yield* host.awaitIdle()
   expect(yield* host.use(Outer, ({ ask }) => ask)).toEqual(["outer"])
   expect(seen).toEqual([["outer", "stock"]])

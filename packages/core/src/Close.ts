@@ -44,7 +44,8 @@ export const makeClose = ({ audit, endLists, onClose, registry, revisions, stops
 
   /** Builds that run are left to end until half of the time is over; everything without a scope is unregistered at once (BEH-BR-105). */
   const stopAll = (timeout: Duration.Duration, origin: Origin) => Effect.gen(function* () {
-    const passed = yield* stopwatch, left = Effect.map(passed, (spent) => Duration.subtract(timeout, spent))
+    // The close begins also without a clock: only then who waits for something is told that it will not come.
+    const passed: Effect.Effect<Duration.Duration> = yield* Effect.catchCause(stopwatch, (cause) => Effect.succeed(Effect.failCause(cause))), left = Effect.map(passed, (spent) => Duration.subtract(timeout, spent))
     /** A clock that fails must not end a wait early. */
     const sleepHalf = (time: Effect.Effect<Duration.Duration>) => Effect.flatMap(Effect.catchCause(time, () => Effect.succeed(timeout)), (whole) => Effect.sleep(Duration.divideUnsafe(whole, 2)))
     // Whoever asks for `half` late has that much less of it.

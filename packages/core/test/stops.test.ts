@@ -38,7 +38,7 @@ it.effect("BEH-BR-074: a stop that nobody forces parks at its limit with its lea
   yield* begin(a, first)
   expect([phaseOf(a), yield* answer(first)]).toEqual(["draining", undefined])
   yield* pass("1 second")
-  expect([phaseOf(a), runOf(a)?.leases.size, yield* answer(first)]).toEqual(["parked", 1, { error: new DrainTimeout({ ...id("a"), leases: 1, stop: { state: "parked", because: "asked" } }) }])
+  expect([phaseOf(a), runOf(a)?.leases.size, yield* answer(first)]).toEqual(["parked", 1, { error: new DrainTimeout({ ...id("a"), leases: 1, holders: [{ of: { kind: "service", id: "s" }, leases: 1 }], stop: { state: "parked", because: "asked" } }) }])
   // Nothing ends it by itself, though nothing holds it any more.
   yield* Deferred.succeed(gate, undefined)
   yield* pass("1 hour")
@@ -72,7 +72,7 @@ it.effect("ADR-BR-038: a provider closes after its dependent, and both park when
   const first = asked(a, { operation: "remove" }, "1 second")
   yield* begin(a, first)
   yield* pass("1 second")
-  expect([phaseOf(a), phaseOf(b), yield* answer(first)]).toEqual(["parked", "parked", { error: new DrainTimeout({ ...id("b"), leases: 1, target: id("a"), stop: { state: "parked", because: "asked" } }) }])
+  expect([phaseOf(a), phaseOf(b), yield* answer(first)]).toEqual(["parked", "parked", { error: new DrainTimeout({ ...id("b"), leases: 1, holders: [{ of: { kind: "service", id: "s" }, leases: 1 }], target: id("a"), stop: { state: "parked", because: "asked" } }) }])
   log.length = 0
   const again = asked(a, { operation: "remove" }, "1 second", { onDrainTimeout: "revoke" })
   yield* revisions.commit((w) => Effect.sync(() => { if (a.status.state === "stopping") stops.resume(w, a, a.status, { asked: "operator", flight: again }) }))

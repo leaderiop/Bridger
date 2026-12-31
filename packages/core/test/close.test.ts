@@ -55,7 +55,7 @@ it.effect("BEH-BR-105, 107: the stops and what the lists still owe share one lim
   yield* Deferred.succeed(gate, undefined)
   const { exit } = yield* Effect.flatten(Fiber.join(first))
   expect(left).toEqual([14_000])
-  expect(exit).toMatchObject({ value: { forced: [], failed: [{ ...id("a"), cause: "drain", message: "1 still in use after 5000 ms" }], durationMs: 6000 } })
+  expect(exit).toMatchObject({ value: { forced: [], failed: [{ ...id("a"), cause: "drain", message: "1 still in use after 5000 ms (the application, which uses s)" }], durationMs: 6000 } })
   expect(yield* Effect.flatten(Fiber.join(second))).toEqual({ exit, how: { as: "joined", by: origin } })
 }))
 

@@ -40,7 +40,8 @@ export interface InstallOptions<Raw = unknown> extends OperationOptions, Install
  * "abort": the stop is undone as `PluginHandle.abort` does it, in the same step, with all that stopped for it. Only where its provider or its
  * parent stops too the plugin is parked, and the error says why.
  * "park": the plugin stays "stopping" and refuses new callers, so that the next call has less to wait for. "revoke": the call
- * goes on: it interrupts whoever still holds a lease. What they did outside the program is not undone.
+ * goes on: it interrupts whoever still holds a lease, and gives them the host's `timeouts.close` to end. One that cannot be interrupted, or whose finalizers
+ * do not end, may still use the plugin, so that does not close: the call then fails with `DrainTimeout` as "park" does. What they did outside the program is not undone.
  */
 export type OnDrainTimeout = "abort" | "park" | "revoke"
 
@@ -54,7 +55,17 @@ export interface StopOptions extends OperationOptions {
   readonly onDrainTimeout?: OnDrainTimeout
 }
 
+export interface StartOptions {
+  /**
+   * Of a call after which the plugin is to run. "fail": it waits until the plugin runs, and fails with `NotActive` when that does not come about: the build has failed, or it waits for a
+   * service that nobody is about to bring. The change stays made, and the error says how the plugin is now. One that stays off, or sleeps until it is needed, is as it should be.
+   * "report": it ends with the change, and whether the plugin runs is for `requireActive` or the snapshot to say. For code that the plugin itself waits for, such as a build that it needs. Default: "fail".
+   */
+  readonly onFailure?: "fail" | "report"
+}
+
 export const STOP: Names<StopOptions> = { ...OPERATION, drain: true, onDrainTimeout: true }
+export const START: Names<OperationOptions & StartOptions> = { ...OPERATION, onFailure: true }, RESTART: Names<StopOptions & StartOptions> = { ...STOP, onFailure: true }
 export const INSTALL: Names<InstallOptions> = { ...OPERATION, config: true, disabled: true, interceptions: true, mandatoryInterceptions: true, allowChildren: true }
 
 /** What can be asked of one plugin and done with it, but to put another definition in its place. */
@@ -76,17 +87,17 @@ export interface PluginControl<Raw = unknown> extends PluginId {
    * decoded before anything stops. A change in `volatile` fields alone reaches the running plugin through `Plugin.Config`;
    * any other restarts it. After a `DrainTimeout` the change is dropped if the stop was undone. If that is parked the change waits
    * with it: a `restart` with a longer `drain` completes it, `abort` drops it. A plugin that failed starts again; one that is
-   * disabled or waits gets the value when it next starts. A method, so that a list can hold the handles of different plugins.
+   * disabled or waits gets the value when it next starts. Waits until the plugin runs with it. A method, so that a list can hold the handles of different plugins.
    */
-  reconfigure(next: NextConfig<Raw>, options?: StopOptions): Effect.Effect<void, StopError | ConfigInvalid | ConfigFingerprintUnavailable>
-  /** Stops the plugin as `remove` does and starts it afresh, or starts one that failed. It does not wait for the build. */
-  readonly restart: (options?: StopOptions) => Effect.Effect<void, StopError>
+  reconfigure(next: NextConfig<Raw>, options?: StopOptions & StartOptions): Effect.Effect<void, StopError | NotActive | ConfigInvalid | ConfigFingerprintUnavailable>
+  /** Stops the plugin as `remove` does and starts it afresh, or starts one that failed, and waits until it runs. */
+  readonly restart: (options?: StopOptions & StartOptions) => Effect.Effect<void, StopError | NotActive>
   /** Stops the plugin as `remove` does but keeps it, with its `config`. Until `enable`, others may provide its services. */
   readonly disable: (options?: StopOptions) => Effect.Effect<void, StopError>
-  /** Lets a disabled plugin start again, once `install` would accept it now. Does nothing to any other, not even one that failed. */
-  readonly enable: (options?: OperationOptions) => Effect.Effect<void, Refusal | UnknownPlugin | Conflict | DefinitionError | WouldDeadlock | HostClosed>
-  /** Lets a plugin that failed start again. Does nothing to one that did not fail; never happens by itself. It does not wait for the build. */
-  readonly retry: (options?: OperationOptions) => Effect.Effect<void, Refusal | UnknownPlugin | Conflict | WouldDeadlock | HostClosed>
+  /** Lets a disabled plugin start again, once `install` would accept it now. Does nothing to any other, not even one that failed. Waits until it runs. */
+  readonly enable: (options?: OperationOptions & StartOptions) => Effect.Effect<void, Refusal | NotActive | UnknownPlugin | Conflict | DefinitionError | WouldDeadlock | HostClosed>
+  /** Lets a plugin that failed start again. Does nothing to one that did not fail; never happens by itself. Waits until it runs. */
+  readonly retry: (options?: OperationOptions & StartOptions) => Effect.Effect<void, Refusal | NotActive | UnknownPlugin | Conflict | WouldDeadlock | HostClosed>
   /**
    * Takes back an operation that failed with `DrainTimeout` and has left the plugin parked: the plugin, and the dependents it had begun to stop, run on as
    * they were, with their leases. It never waits.

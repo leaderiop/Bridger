@@ -14,7 +14,7 @@ it.effect("BEH-BR-009: make and layer give the same host, under its exact key", 
   const made = yield* snapshotOf({ base: based(Db, "x") }).pipe(Effect.provide(counter()))
   const layered = yield* Effect.flatMap(Bridger.Host, (host) => host.snapshot).pipe(
     Effect.provide(Bridger.layer({ base: based(Db, "x") }).pipe(Layer.provide(counter()))))
-  expect(made).toEqual({ hostId: "test-1", revision: 0, plugins: [], availableServiceIds: ["@bridger/core/Events", "@bridger/core/Host", "test/Db"], realms: [{ id: "default", isolatedServiceIds: [], availableServiceIds: ["@bridger/core/Events", "@bridger/core/Host", "test/Db"] }], audit: { state: "unwired" } })
+  expect(made).toEqual({ hostId: "test-1", revision: 0, plugins: [], availableServiceIds: ["@bridger/core/Events", "@bridger/core/Host", "test/Db"], realms: [{ id: "default", state: "open", isolatedServiceIds: [], availableServiceIds: ["@bridger/core/Events", "@bridger/core/Host", "test/Db"] }], audit: { state: "unwired" } })
   expect(layered).toEqual(made)
 }))
 
@@ -55,7 +55,7 @@ it.effect("BEH-BR-011, 038: the base says which services it gives, and under whi
   class Copy extends Context.Service<Copy, string>()("test/Db") {}
   class Cache extends Context.Service<Cache, string>()("test/Cache") {}
   const build = Layer.merge(Layer.succeed(Db, "x"), Layer.succeed(Cache, "y")), host = yield* Bridger.make({ base: Bridger.base({ provides: [Db], build }) })
-  const needs = (id: string, ...requires: Plugin.Keys): Plugin.Any => Plugin.fromLayer({ id, requires, provides: [], build: Layer.effectDiscard(Effect.void) })
+  const needs = (id: string, ...requires: Plugin.Keys): Plugin.Any => Plugin.fromLayer({ id, requires, provides: [] }, () => Layer.effectDiscard(Effect.void))
   for (const plugin of [needs("fits", Db), needs("other", Copy), needs("unlisted", Cache)]) yield* host.install(plugin)
   expect((yield* host.awaitIdle()).plugins).toMatchObject([{ state: "active" }, { state: "failed", failure: { code: "KeyMismatch" } }, { state: "waiting", missingServiceIds: ["test/Cache"] }])
   // As an untyped caller would hand it over.
@@ -69,7 +69,7 @@ it.effect("BEH-BR-212: closed waits for the plugins and the base, and controls s
   const logged = (name: string) => Effect.addFinalizer(() => Effect.sync(() => { log.push(name) }))
   const scope = yield* Scope.make()
   const host = yield* Scope.provide(Bridger.make({ base: Bridger.base({ provides: [Db], build: Layer.effect(Db, Effect.as(logged("base released"), "x")) }) }), scope)
-  yield* host.install(Plugin.fromLayer({ id: "p", requires: [Db], provides: [], build: Layer.effectDiscard(logged("plugin closed")) }))
+  yield* host.install(Plugin.fromLayer({ id: "p", requires: [Db], provides: [] }, () => Layer.effectDiscard(logged("plugin closed"))))
   yield* host.awaitIdle()
   const { closed } = yield* host.audit.controls
   const waiting = yield* Effect.forkChild(Effect.tap(closed, () => Effect.sync(() => { log.push("closed") })))

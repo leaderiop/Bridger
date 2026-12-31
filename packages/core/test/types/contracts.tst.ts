@@ -37,8 +37,8 @@ test("a local contract lists every member", () => {
 test("a reference stands for its key", () => {
   const ranged = store.range("^1")
   expect<Plugin.IdentifiersOf<[typeof store, typeof ranged]>>().type.toBe<Store>()
-  expect(Plugin.fromLayer).type.toBeCallableWith({ id: "a", requires: [store.range("^1")], provides: [], build: Layer.effectDiscard(Store) })
-  expect(Plugin.fromLayer).type.not.toBeCallableWith({ id: "a", requires: [], provides: [], build: Layer.effectDiscard(store) })
+  expect(Plugin.fromLayer).type.toBeCallableWith({ id: "a", requires: [store.range("^1")], provides: [] }, () => Layer.effectDiscard(Store))
+  expect(Plugin.fromLayer).type.not.toBeCallableWith({ id: "a", requires: [], provides: [] }, () => Layer.effectDiscard(store))
 })
 test("a registry with a contract holds its service, and proposals are typed by it", () => {
   expect(ContributionRegistry.make({ contract: store })).type.toBe<ReturnType<typeof ContributionRegistry.make<Store, Shape>>>()
@@ -99,6 +99,6 @@ test("a range says which members its lowest version may not have", () => {
   // A package that exports a plugin with such a key has to be able to name its type.
   expect(wider).type.toBeAssignableTo<Contract.ContractRequirement<Contract.Partly<Store, "all">, unknown>>()
   // Who gets it by the plain key would be told that it has them all.
-  expect(Plugin.fromLayer).type.toBeCallableWith({ id: "a", requires: [wider], provides: [], build: Layer.effectDiscard(wider) })
-  expect(Plugin.fromLayer).type.not.toBeCallableWith({ id: "a", requires: [wider], provides: [], build: Layer.effectDiscard(Store) })
+  expect(Plugin.fromLayer).type.toBeCallableWith({ id: "a", requires: [wider], provides: [] }, () => Layer.effectDiscard(wider))
+  expect(Plugin.fromLayer).type.not.toBeCallableWith({ id: "a", requires: [wider], provides: [] }, () => Layer.effectDiscard(Store))
 })

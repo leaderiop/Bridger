@@ -268,13 +268,12 @@ const ShellLayout = Html.component({ name: "ShellLayout", props: ContributedProp
 export const shell = Plugin.fromLayer({
   id: "app/shell",
   requires: [Ui] as const,
-  provides: [] as const,
-  build: Ui.contribute(function* (ui) {
+  provides: [] as const
+}, () => Ui.contribute(function* (ui) {
     yield* ui.theme({ id: "app/shell.theme", tokens: { "color.surface": "#ffffff", "color.text": "#1a1a1a" },
                       dark: { "color.surface": "#121212", "color.text": "#eeeeee" } })
     yield* ui.slot(AppRoot, "app/shell", ShellLayout)
-  })
-})
+  }))
 ```
 
 `ContributedProps(P)` adds the `closing: Schema.Boolean` prop of §5 to a slot's props. `Closing.events` is `UiSchema.TaggedEnum({ Closed: {} })`. A prop change dispatches no message in Effect UI, so `Closing.subscription(closing, message)` is a Subscription keyed on the prop that sends `message` once when `closing` turns true, and `Closing.closed` is the handler of a component with no closing work: it emits `Closed`. Each component's message union includes its own `RequestedClose`.
@@ -314,16 +313,15 @@ const OrderPage = Html.component({
 export const sales = Plugin.fromLayer({
   id: "sales",
   requires: [Ui, Api] as const,
-  provides: [Sales] as const,
-  build: Layer.merge(SalesLive, Ui.contribute(function* (ui) {
+  provides: [Sales] as const
+}, () => Layer.merge(SalesLive, Ui.contribute(function* (ui) {
     yield* ui.messages({ id: "sales/en", locale: "en", messages: { "sales/orders": "Orders", "sales/order.title": "Order {n}" } })
     yield* ui.messages({ id: "sales/ar", locale: "ar", direction: "rtl", messages: { "sales/orders": "الطلبات" } })
     yield* ui.route({ path: "/sales/orders", component: OrderList, title: "sales/orders" })
     yield* ui.route({ path: "/sales/orders/:id", component: Component.lazy("OrderPage", () => import("./OrderPage.ts").then((m) => m.OrderPage)) })
     yield* ui.menu(MainMenu, { id: "sales", label: "sales/orders", to: "/sales/orders", icon: "cart" })
     yield* ui.command({ id: "sales/new-order", title: "New order", key: "mod+shift+o", run: NewOrder })
-  }, { holds: [Sales] }))
-})
+  }, { holds: [Sales] })))
 ```
 
 With locale `ar-MA` and `fallbackLocales: ["en"]`, the chain is `ar-MA`, `ar`, `en`. "sales/orders" renders in Arabic, "sales/order.title" falls back to English, and `direction` is `rtl`, declared by the `ar` catalog.
@@ -335,14 +333,13 @@ export const invoicing = Plugin.fromLayer({
   id: "invoicing",
   requires: [Ui, Sales] as const,
   optional: [Pdf] as const,
-  provides: [] as const,
-  build: Ui.contribute(function* (ui) {
+  provides: [] as const
+}, () => Ui.contribute(function* (ui) {
     yield* ui.slot(OrderActions, "invoicing/create", CreateInvoiceButton)
     // Present only while a PDF provider is available (whenAvailable, behaviour 15).
     const { whenAvailable } = yield* Plugin.Runtime, pdf = yield* Plugin.Optional(Pdf)
     yield* whenAvailable({ pdf }, () => ui.slot(OrderActions, "invoicing/pdf", DownloadPdf, { holds: [Pdf] }))
-  })
-})
+  }))
 ```
 
 ### 4.4 Overriding the shell and the theme
@@ -351,12 +348,11 @@ export const invoicing = Plugin.fromLayer({
 export const kioskShell = Plugin.fromLayer({
   id: "kiosk/shell",
   requires: [Ui] as const,
-  provides: [] as const,
-  build: Ui.contribute(function* (ui) {
+  provides: [] as const
+}, () => Ui.contribute(function* (ui) {
     yield* ui.slot(AppRoot, "kiosk/shell", KioskLayout, { priority: 10 })
     yield* ui.theme({ id: "kiosk/shell.theme", tokens: { "color.surface": "#000000" } }, { priority: 10 })
-  })
-})
+  }))
 ```
 
 A feature made of several plugins installs as one unit with `Plugin.group` ([behaviour 14](../references/core/behaviors/14-children-and-groups.md)).

@@ -69,7 +69,8 @@ export interface TestHost extends Host {
 }
 /**
  * A `TestHost` in which nothing goes on by itself: a call records what it wants, and every build, stop and wait
- * that follows is held until the test steps it. So a call that waits for a stop has to be forked, stepped, and joined.
+ * that follows is held until the test steps it. So a call that waits for a stop or a build has to be forked, stepped, and joined;
+ * `replace`, `restart`, `reconfigure`, `enable` and `retry` wait for no build with `onFailure: "report"`.
  *
  * `step`, `pending` and `runUntilIdle` first let the host settle: until its revision and the held steps have not changed for 64
  * turns of the fiber scheduler. Work that needs real time, or that waits for the `TestClock`, is not seen until that has passed.

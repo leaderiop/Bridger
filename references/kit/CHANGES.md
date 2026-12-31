@@ -23,6 +23,8 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `kit/README.md`
 
+- 0.22 (2026-12-29): CCR-KT-020 registered (coupling answer to core CCR-BR-086) (CCR-KT-020)
+- 0.21 (2026-12-29): CCR-KT-019 registered (CCR-KT-019)
 - 0.20 (2026-12-29): CCR-KT-018 registered (CCR-KT-018)
 - 0.19 (2026-12-29): CCR-KT-017 registered (CCR-KT-017)
 - 0.18 (2026-12-29): CCR-KT-016 registered (CCR-KT-016)
@@ -70,6 +72,7 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `kit/behaviors/07-error-catalog.md`
 
+- 0.47 (2026-12-29): `ResolutionRefused`: the reasons of core; `InvalidCallEntry`: what to give (CCR-KT-026)
 - 0.46 (2026-12-29): `ChildNotAllowed`: "undeclared child"; `AccessDenied` is not for a child; what mends a `PolicyMismatch` (CCR-KT-025)
 - 0.45 (2026-12-29): `IncompatibleContract`: `dependent` and `provider`; `ContributionUnavailable`: who raises it (CCR-KT-024)
 - 0.44 (2026-12-29): `WouldDeadlock`: also from `awaitActive` (CCR-KT-023)

@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-EN-OVW                                               |
-> | Revision       | 0.10                                                         |
+> | Revision       | 0.11                                                         |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification — Overview (companion)              |
-> | Change History | 0.10 (2026-12-30): core withdrew hook points (CCR-EN-013)<br>0.9 (2026-12-29): A plugin from a `Layer` is made with `Plugin.fromLayer` (CCR-BR-124)<br>0.8 (2026-12-29): `EntitlementGate.check` fails with `GateRefused` (CCR-EN-012)<br>0.7 (2026-11-10): `EntitlementState`, `Entitlement.layer`, `Entitlement.guard`, `Entitlement.inspect` and the two contribution-policy rows, and the worked example, follow the reworked `guard` and the application-code hook points (E1-E4) (SPEC-AUDIT-04) (CCR-EN-007)<br>0.6 (2026-11-10): `Entitlement.guard` is given the activation's `Plugin.Runtime.entitled` and the essential labels in the example and the API rows; `EntitlementInspection` row names the overdraft and narrowing counts (M25) (CCR-EN-006)<br>0.5 (2026-11-10): API rows `EntitlementAdapter`, `Entitlement.layer`, `EntitlementGate.check`, `Entitlement.inspect`; `EntitlementOptions` and `EntitlementState` rows complete; worked example supplies the options through `Entitlement.layer` (P13) (CCR-EN-005)<br>0.4 (2026-11-08): Round 2: recheck item 16; core alignment — mission item 5 (grant narrowing), API rows `Entitlement.capabilityPolicy`, `ReadOnly`, `Entitlement.contributionPolicy`, `Policies.first`, `Budget.contributionPolicy`, `Budget.usage`; core `policy` and `settle` replace `skip`; limits updated (CCR-EN-003)<br>0.3 (2026-11-08): Gate scope (`install`, optional `replace`); core seam specified (BEH-BR-089); core modes `unmetered`/`unknown`; API rows `EntitlementGate.piece`, `Entitlement.skipPolicy`, `Skip.first`, `Budget.skipPolicy`; worked example options corrected (CCR-EN-002)<br>0.2 (2026-11-08): Integration — core seams cited by link; names aligned with core (CCR-EN-001)<br>0.1 (2026-11-08): Initial draft (CCR-EN-001)                 |
+> | Change History | 0.11 (2026-12-31): Example: the layer of `Plugin.fromLayer` comes from a function (CCR-BR-170)<br>0.10 (2026-12-30): core withdrew hook points (CCR-EN-013)<br>0.9 (2026-12-29): A plugin from a `Layer` is made with `Plugin.fromLayer` (CCR-BR-124)<br>0.8 (2026-12-29): `EntitlementGate.check` fails with `GateRefused` (CCR-EN-012)<br>0.7 (2026-11-10): `EntitlementState`, `Entitlement.layer`, `Entitlement.guard`, `Entitlement.inspect` and the two contribution-policy rows, and the worked example, follow the reworked `guard` and the application-code hook points (E1-E4) (SPEC-AUDIT-04) (CCR-EN-007)<br>0.6 (2026-11-10): `Entitlement.guard` is given the activation's `Plugin.Runtime.entitled` and the essential labels in the example and the API rows; `EntitlementInspection` row names the overdraft and narrowing counts (M25) (CCR-EN-006)<br>0.5 (2026-11-10): API rows `EntitlementAdapter`, `Entitlement.layer`, `EntitlementGate.check`, `Entitlement.inspect`; `EntitlementOptions` and `EntitlementState` rows complete; worked example supplies the options through `Entitlement.layer` (P13) (CCR-EN-005)<br>0.4 (2026-11-08): Round 2: recheck item 16; core alignment — mission item 5 (grant narrowing), API rows `Entitlement.capabilityPolicy`, `ReadOnly`, `Entitlement.contributionPolicy`, `Policies.first`, `Budget.contributionPolicy`, `Budget.usage`; core `policy` and `settle` replace `skip`; limits updated (CCR-EN-003)<br>0.3 (2026-11-08): Gate scope (`install`, optional `replace`); core seam specified (BEH-BR-089); core modes `unmetered`/`unknown`; API rows `EntitlementGate.piece`, `Entitlement.skipPolicy`, `Skip.first`, `Budget.skipPolicy`; worked example options corrected (CCR-EN-002)<br>0.2 (2026-11-08): Integration — core seams cited by link; names aligned with core (CCR-EN-001)<br>0.1 (2026-11-08): Initial draft (CCR-EN-001)                 |
 
 ---
 
@@ -129,8 +129,8 @@ const HostLive = Bridger.layer({ /* ... */ }).pipe(
 // A plugin that switches itself to read-only:
 const reports = Plugin.fromLayer({
   id: "reports",
-  requires: [Ledger], provides: [Reports],
-  build: Layer.effect(Reports, Effect.gen(function* () {
+  requires: [Ledger], provides: [Reports]
+}, () => Layer.effect(Reports, Effect.gen(function* () {
     const rt = yield* Plugin.Runtime
     const mode = yield* SubscriptionRef.make<EntitlementState["mode"]>("full")
     yield* rt.background("entitlement", Stream.runForEach(rt.entitled, (s) => SubscriptionRef.set(mode, s.mode)))
@@ -138,8 +138,7 @@ const reports = Plugin.fromLayer({
       read: (q) => query(q),                                     // always allowed
       export: (q) => Entitlement.guard(exportCsv(q), { requires: "full", runtime: rt })   // no Entitlement service needed
     }
-  }))
-})
+  })))
 
 // A metered task:
 Effect.scoped(Effect.gen(function* () {

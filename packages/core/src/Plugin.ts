@@ -334,6 +334,8 @@ export interface PluginSpec<Id extends string, Requires extends Keys, P extends 
  * do nothing else when it is imported. For a `Layer` that you have already, there is `fromLayer`.
  * `make` stands beside the definition and not in it, as only then the compiler knows the types of the parameters of the methods that it returns.
  * For work beside the plugin there is `Plugin.Runtime.background`: nobody sees a fork of your own fail.
+ * What `make` acquires closes with the plugin, but `Effect.provide(PoolLive)` inside it closes the layer as soon as what it is given to has ended, and leaves a service that is closed:
+ * build it into the scope of the plugin, `Context.get(yield* Layer.build(PoolLive), Pool)`.
  * Get services in `make`. A method that it returns runs in the context of whoever calls it, where they are not, whatever `requires` lists.
  *
  * @example
@@ -366,23 +368,31 @@ export interface LayerSpec<Id extends string, Requires extends Keys, Provides ex
   readonly id: Id
   /** The plugin starts once all of these are there, and stops before one of them leaves. Default: none. */
   readonly requires?: Requires
-  /** The keys of what `build` yields. Default: none. */
+  /** The keys of what the layer yields. Default: none. */
   readonly provides?: Provides
 }
 type Untyped = LayerSpec<string, Keys, Keys, Fields, unknown, Keys, never> & { readonly build: Layer.Layer<never, unknown, unknown> }
 /** Nothing, for a layer that fits. Else what is wrong, in place of the type that the layer should have. */
 type Fitting<Id extends string, A, R, Provides, Uses> = Provides extends Keys ? [R, IdentifiersOf<Provides>] extends [Uses, A] ? unknown
-  : [R] extends [Uses] ? `${Id}: build does not yield ${Named<Exclude<IdentifiersOf<Provides>, A>>}, which provides lists` : `${Id}: build uses ${Undeclared<Exclude<R, Uses>, Uses>}`
+  : [R] extends [Uses] ? `${Id}: the layer does not yield ${Named<Exclude<IdentifiersOf<Provides>, A>>}, which provides lists` : `${Id}: the layer uses ${Undeclared<Exclude<R, Uses>, Uses>}`
   : unknown // its own error says that `provides` is no list
 /**
- * A plugin from a `Layer` that is there already. It checks at compile time that `build` needs only what `requires` and `optional`
- * declare and yields all that `provides` declares. `provides` is a list here: a layer
+ * A plugin from a `Layer` that is there already. `layer` gets the configuration, as `make` of `define` does, and gives the layer of one activation: what that acquires closes with
+ * the plugin. It checks at compile time that the layer needs only what `requires` and `optional` declare and yields all that `provides` declares. `provides` is a list here: a layer
  * has its services by their keys, so a name for each would say nothing. `define` writes the layer for you.
+ *
+ * @example
+ * ```ts
+ * export const database = Plugin.fromLayer({ id: "acme/database", provides: [Pool], config: Schema.Struct({ url: Schema.String }) }, ({ config }) => Pool.layer(config.url))
+ * ```
  */
 export function fromLayer<const Id extends string, A, E, R, const Requires extends Keys = readonly [], const Provides extends Keys = readonly [], C = void, Raw = never, const Optionals extends Keys = readonly [], const Volatile extends string = never>(
-  definition: LayerSpec<Id, Requires, Provides, C, Raw, Optionals, Volatile> & Versioned & { readonly build: Layer.Layer<A, E, R> & Fitting<Id, A, R, NoInfer<Provides>, IdentifiersOf<NoInfer<Requires>> | Runtime | Config<NoInfer<C>, NoInfer<Volatile>> | OptionalsOf<NoInfer<Optionals>>> }
+  definition: LayerSpec<Id, Requires, Provides, C, Raw, Optionals, Volatile> & Versioned,
+  layer: (context: MakeContext<NoInfer<C>, NoInfer<Volatile>>) => Layer.Layer<A, E, R> & Fitting<Id, A, R, NoInfer<Provides>, IdentifiersOf<NoInfer<Requires>> | Runtime | Config<NoInfer<C>, NoInfer<Volatile>> | OptionalsOf<NoInfer<Optionals>>>
 ): Plugin<Given<Requires>, Given<Provides>, E, NoInfer<C>, Raw, Given<Optionals>, NoInfer<Volatile>>
-export function fromLayer(definition: Untyped): Any { return defineLayer(definition) }
+export function fromLayer(definition: LayerSpec<string, Keys, Keys, Fields, unknown, Keys, never>, layer: (context: MakeContext<Fields, never>) => Layer.Layer<never, unknown, unknown>): Any {
+  return defineLayer({ ...definition, build: Layer.unwrap(Effect.map(Config<Fields>(), ({ config, current, changes }) => layer({ config, current, changes }))) })
+}
 function defineLayer({ declares, provides = [], requires = [], ...rest }: Untyped): Any {
   const plugin: Any = { ...rest, requires, provides, ...defined }
   return declares ? { ...plugin, manifest: manifestOf(plugin, declares) } : plugin
@@ -450,7 +460,7 @@ export interface Member<Raw = unknown> extends MountOptions<NoInfer<Raw>> { read
 export const group = <const Raws extends ReadonlyArray<unknown>>(definition: { readonly id: string; readonly meta?: Meta; /** A group has no code: these are for its members to say. */ readonly requires?: never; readonly provides?: never; readonly optional?: never; readonly config?: never }, members: { readonly [I in keyof Raws]: Member<Raws[I]> }): Plugin<readonly [], readonly [], ChildInstallError, void> => {
   const { id, meta, ...unknown } = definition, listed: ReadonlyArray<Member> = [...members]
   const grouped: Plugin<readonly [], readonly [], ChildInstallError, void> & { readonly group: ReadonlyArray<Member> } = {
-    ...unknown, ...fromLayer({ id, ...(meta && { meta }), requires: [], provides: [], build: Layer.effectDiscard(Effect.flatMap(Runtime, ({ install }) => Effect.forEach(listed, ({ plugin, ...options }) => install(plugin, options), { discard: true }))) }),
+    ...unknown, ...fromLayer({ id, ...(meta && { meta }), requires: [], provides: [] }, () => Layer.effectDiscard(Effect.flatMap(Runtime, ({ install }) => Effect.forEach(listed, ({ plugin, ...options }) => install(plugin, options), { discard: true })))),
     group: listed
   }
   return grouped

@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-BEH-13                                               |
-> | Revision       | 0.41                                                         |
+> | Revision       | 0.42                                                         |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.41 (2026-12-31): the operations have their places (ADR-BR-059) (CCR-BR-167)<br>0.40 (2026-12-30): BEH-BR-114: `contributions-missing`; BEH-BR-118: `registries` and `configFrom` (CCR-BR-156)<br>0.39 (2026-12-30): decisions with `Proposals.decide` in place of hook points (CCR-BR-148)<br>0.38 (2026-12-29): `interceptions`, `mandatoryInterceptions`, `interceptionCatalog`, `mandatoryInterceptionIds` (CCR-BR-136)<br>0.37 (2026-12-29): BEH-BR-118: a contract is shown with its schemas (CCR-BR-135)<br>0.36 (2026-12-29): BEH-BR-120: `plugin-stalled.waitsFor`, and a warning in the log (CCR-BR-127)<br>0.35 (2026-12-29): BEH-BR-119: `source` "host" of an interception (CCR-BR-126)<br>0.34 (2026-12-29): `reconcile-partial` names the realm of the list (CCR-BR-122)<br>0.34 (2026-12-29): BEH-BR-114: `stop` of `drain-timeout`, and `stop-aborted` for each stop that a call out of time undoes; BEH-BR-117: outcome "undone"; BEH-BR-118: an inspection has the fields of the snapshot entry (CCR-BR-109)<br>0.33 (2026-12-29): `resolution-refused` has no `plugin` for the application (CCR-BR-108)<br>0.32 (2026-12-29): Source: an inspection's `contributions` exists (CCR-BR-103)<br>0.31 (2026-12-29): BEH-BR-113: `reason` and `failure` go with the state that `state-changed` leads to (CCR-BR-081)<br>0.30 (2026-12-29): `unmount` belongs to the handle of a child (CCR-BR-078)<br>0.29 (2026-12-28): Source: `Revisions.ts` and `Observation.ts` (CCR-BR-070)<br>0.28 (2026-12-28): BEH-BR-116 a step of the host that dies is rescued (CCR-BR-066)<br>0.27 (2026-12-28): BEH-BR-116 what kills a step of the host is logged (CCR-BR-065)<br>0.26 (2026-12-28): Source: `children` of an inspection and the `stop-resumed` origins "sub-scope" and "unmount" exist; the trigger of a child's removal (CCR-BR-063)<br>0.25 (2026-12-28): Source: the inspection's `whenAvailable` exists (CCR-BR-062)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-13) |
+> | Change History | 0.42 (2026-12-31): BEH-BR-118: `holders` (CCR-BR-170)<br>0.41 (2026-12-31): the operations have their places (ADR-BR-059) (CCR-BR-167)<br>0.40 (2026-12-30): BEH-BR-114: `contributions-missing`; BEH-BR-118: `registries` and `configFrom` (CCR-BR-156)<br>0.39 (2026-12-30): decisions with `Proposals.decide` in place of hook points (CCR-BR-148)<br>0.38 (2026-12-29): `interceptions`, `mandatoryInterceptions`, `interceptionCatalog`, `mandatoryInterceptionIds` (CCR-BR-136)<br>0.37 (2026-12-29): BEH-BR-118: a contract is shown with its schemas (CCR-BR-135)<br>0.36 (2026-12-29): BEH-BR-120: `plugin-stalled.waitsFor`, and a warning in the log (CCR-BR-127)<br>0.35 (2026-12-29): BEH-BR-119: `source` "host" of an interception (CCR-BR-126)<br>0.34 (2026-12-29): `reconcile-partial` names the realm of the list (CCR-BR-122)<br>0.34 (2026-12-29): BEH-BR-114: `stop` of `drain-timeout`, and `stop-aborted` for each stop that a call out of time undoes; BEH-BR-117: outcome "undone"; BEH-BR-118: an inspection has the fields of the snapshot entry (CCR-BR-109)<br>0.33 (2026-12-29): `resolution-refused` has no `plugin` for the application (CCR-BR-108)<br>0.32 (2026-12-29): Source: an inspection's `contributions` exists (CCR-BR-103)<br>0.31 (2026-12-29): BEH-BR-113: `reason` and `failure` go with the state that `state-changed` leads to (CCR-BR-081)<br>0.30 (2026-12-29): `unmount` belongs to the handle of a child (CCR-BR-078)<br>0.29 (2026-12-28): Source: `Revisions.ts` and `Observation.ts` (CCR-BR-070)<br>0.28 (2026-12-28): BEH-BR-116 a step of the host that dies is rescued (CCR-BR-066)<br>0.27 (2026-12-28): BEH-BR-116 what kills a step of the host is logged (CCR-BR-065)<br>0.26 (2026-12-28): Source: `children` of an inspection and the `stop-resumed` origins "sub-scope" and "unmount" exist; the trigger of a child's removal (CCR-BR-063)<br>0.25 (2026-12-28): Source: the inspection's `whenAvailable` exists (CCR-BR-062)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-13) |
 
 ---
 
@@ -482,6 +482,11 @@ interface PluginInspection {
   readonly whenAvailable: readonly { readonly name: string; readonly keys: readonly ServiceId[]; readonly running: boolean }[]
   readonly listeners: readonly { readonly event: string; readonly id: string; readonly priority: number; readonly dropped: number }[]
   readonly leases: number
+  readonly holders: readonly {                                                        // who has them (CCR-BR-170)
+    readonly of: { readonly kind: "service" | "contribution" | "generation" | "listener" | "plugin"; readonly id: string }   // what is held; "plugin": a health check
+    readonly by?: PluginId                                                            // absent: code of the application, or of the plugin itself for a listener
+    readonly leases: number
+  }[]
   readonly interceptions: readonly { readonly key: ServiceId; readonly source: "host" | "realm" | "install" | "inherited" | "mandatory"; readonly id?: string }[]   // 17, BEH-BR-151, 28, BEH-BR-261
   readonly contributions: readonly { readonly registry: string; readonly id: string }[]
   readonly registries: readonly string[]                                              // the names of those that it has made itself
@@ -568,6 +573,14 @@ what `inspect` exposes. `requestedRecordId` identifies the owning call the way
 the audit trail does: a later `intent-ended` record names it in
 `endsIntentOf`, and the terminal record of a call that resumes the operation
 names it in `resumes`, so an operator can match the inspection to both.
+
+```
+REQUIREMENT: `holders` MUST account for every lease that `leases` counts, one entry for each pair of
+             what is held and the plugin whose code holds it. The report of a close MUST name the
+             holders of a plugin that was still in use (CCR-BR-170).
+```
+
+"1 lease" told an operator that something held a plugin up, and nothing of where to look.
 
 ## BEH-BR-119: Ownership is reported through ActivePlugin
 

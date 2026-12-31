@@ -29,7 +29,6 @@ await Effect.runPromise(Effect.scoped(Effect.gen(function* () {
   yield* change({ host: "a.example", retries: 5 })
   yield* show
   yield* change({ host: "b.example", retries: 5 })
-  yield* host.requireActive(["example/mailer"])
   yield* show
 })).pipe(Effect.provideService(References.MinimumLogLevel, "Warn")))
 ```

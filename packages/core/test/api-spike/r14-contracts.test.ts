@@ -14,9 +14,9 @@ const pay20 = () => Contract.local(PayOld, { version: "2.0.0", members: ["charge
 const pay21 = () => Contract.local(PayNew, { version: "2.1.0", members: ["charge", "refund"] })
 
 const charge = () => Effect.succeed("charged"), refund = () => Effect.succeed("refunded")
-const oldProvider = () => Plugin.fromLayer({ id: "pay", requires: [], provides: [pay20()], build: Layer.succeed(PayOld, { charge }) })
-const newProvider = () => Plugin.fromLayer({ id: "pay", requires: [], provides: [pay21()], build: Layer.succeed(PayNew, { charge, refund }) })
-const checkout = () => Plugin.fromLayer({ id: "checkout", requires: [pay21().range("^2.1")], provides: [], build: Layer.empty })
+const oldProvider = () => Plugin.fromLayer({ id: "pay", requires: [], provides: [pay20()] }, () => Layer.succeed(PayOld, { charge }))
+const newProvider = () => Plugin.fromLayer({ id: "pay", requires: [], provides: [pay21()] }, () => Layer.succeed(PayNew, { charge, refund }))
+const checkout = () => Plugin.fromLayer({ id: "checkout", requires: [pay21().range("^2.1")], provides: [] }, () => Layer.empty)
 
 const states = (host: Bridger.Host) => Effect.map(host.snapshot, ({ plugins }) => Object.fromEntries(plugins.map((x) => [x.id, x.state])))
 const incompatible = { _tag: "IncompatibleContract", serviceId: "shop/Pay@2", dependent: { id: "checkout", realm: "default" }, provider: { id: "pay", realm: "default" }, required: "^2.1", provided: "2.0.0", missingMethods: [] }
@@ -25,9 +25,9 @@ const message = "plugin checkout requires shop/Pay@2 ^2.1, but plugin pay provid
 it.effect("today: an older provider is taken, and the call dies", () => Effect.gen(function* () {
   // Both bundles share one key object; the provider was compiled when it had no `refund`, and came as `Plugin.Any`.
   const shared: Context.Key<PayNew, Refund> = PayNew, build: Layer.Layer<never> = Layer.succeedContext(Context.makeUnsafe(new Map([[shared.key, { charge }]])))
-  const host = yield* Bridger.make(), pay: Plugin.Any = { ...Plugin.fromLayer({ id: "pay", requires: [], provides: [], build }), provides: [shared] }
+  const host = yield* Bridger.make(), pay: Plugin.Any = { ...Plugin.fromLayer({ id: "pay", requires: [], provides: [] }, () => build), provides: [shared] }
   yield* host.install(pay)
-  yield* host.install(Plugin.fromLayer({ id: "checkout", requires: [shared], provides: [], build: Layer.empty }))
+  yield* host.install(Plugin.fromLayer({ id: "checkout", requires: [shared], provides: [] }, () => Layer.empty))
   yield* host.awaitIdle()
   expect(yield* states(host)).toEqual({ pay: "active", checkout: "active" })
   const exit = yield* Effect.exit(host.use(shared, (x) => x.refund(5)))
@@ -35,8 +35,8 @@ it.effect("today: an older provider is taken, and the call dies", () => Effect.g
 }))
 it.effect("today: with two copies of the key the consumer fails, whatever the versions are", () => Effect.gen(function* () {
   const host = yield* Bridger.make()
-  yield* host.install(Plugin.fromLayer({ id: "pay", requires: [], provides: [PayOld], build: Layer.succeed(PayOld, { charge }) }))
-  yield* host.install(Plugin.fromLayer({ id: "checkout", requires: [PayNew], provides: [], build: Layer.empty }))
+  yield* host.install(Plugin.fromLayer({ id: "pay", requires: [], provides: [PayOld] }, () => Layer.succeed(PayOld, { charge })))
+  yield* host.install(Plugin.fromLayer({ id: "checkout", requires: [PayNew], provides: [] }, () => Layer.empty))
   yield* host.awaitIdle()
   expect((yield* host.snapshot).plugins.find((x) => x.id === "checkout")).toMatchObject({ state: "failed", failure: { code: "KeyMismatch" } })
 }))
@@ -62,7 +62,7 @@ it.effect("3. the message says who needs what, and who has what", () => Effect.g
 it.effect("4. a provider that is new enough binds, though its key is another object, and `inspect` names the version", () => Effect.gen(function* () {
   const host = yield* Bridger.make()
   yield* host.install(newProvider())
-  yield* host.install(Plugin.fromLayer({ id: "checkout", requires: [pay20().range("^2")], provides: [], build: Layer.empty }))
+  yield* host.install(Plugin.fromLayer({ id: "checkout", requires: [pay20().range("^2")], provides: [] }, () => Layer.empty))
   yield* host.awaitIdle()
   expect(yield* states(host)).toEqual({ pay: "active", checkout: "active" })
   expect(yield* host.plugin("checkout").inspect).toMatchObject({ contracts: { requires: [{ serviceId: "shop/Pay@2", range: "^2", bound: "2.1.0" }], provides: [] } })
@@ -87,12 +87,11 @@ it.effect("7. optional: an older provider counts as absent, and fails no call; a
   const host = yield* Bridger.make(), log: Array<string> = [], contract = pay21()
   yield* host.install(oldProvider())
   yield* host.install(Plugin.fromLayer({
-    id: "checkout", requires: [], provides: [], optional: [contract],
-    build: Layer.effectDiscard(Effect.gen(function* () {
+    id: "checkout", requires: [], provides: [], optional: [contract]
+  }, () => Layer.effectDiscard(Effect.gen(function* () {
       const { whenAvailable } = yield* Plugin.Runtime
       yield* whenAvailable({ pay: contract }, ({ pay }) => Effect.map(pay.refund(1), (x) => { log.push(x) }))
-    }))
-  }))
+    }))))
   yield* host.awaitIdle()
   expect([yield* states(host), log]).toEqual([{ pay: "active", checkout: "active" }, []])
   yield* host.plugin("pay").replace(newProvider())
@@ -126,7 +125,7 @@ it.effect("11. a range outside the major, or one that is no range, is InvalidDef
   const host = yield* Bridger.make()
   const named: unknown = expect.stringContaining("shop/Pay@2")
   for (const range of ["^3", ">=2.1", "2.x"]) {
-    const plugin = Plugin.fromLayer({ id: "checkout", requires: [pay21().range(range)], provides: [], build: Layer.empty })
+    const plugin = Plugin.fromLayer({ id: "checkout", requires: [pay21().range(range)], provides: [] }, () => Layer.empty)
     expect(yield* Effect.flip(host.install(plugin))).toMatchObject({ _tag: "InvalidDefinition", id: "checkout", reason: named })
   }
 }))
@@ -138,7 +137,7 @@ it("12. the range grammar", () => {
 // ---- past the smallest useful part: member names catch a provider that says 2.1 and has less.
 it.effect("13. a provider that says it is new enough, but does not list a member that the consumer knows, is refused by name", () => Effect.gen(function* () {
   const host = yield* Bridger.make(), liar = Contract.local(PayOld, { version: "2.1.0", members: ["charge"] })
-  yield* host.install(Plugin.fromLayer({ id: "pay", requires: [], provides: [liar], build: Layer.succeed(PayOld, { charge }) }))
+  yield* host.install(Plugin.fromLayer({ id: "pay", requires: [], provides: [liar] }, () => Layer.succeed(PayOld, { charge })))
   const error = yield* Effect.flip(host.install(checkout()))
   expect(error).toMatchObject({ ...incompatible, provided: "2.1.0", missingMethods: ["refund"] })
   expect(error.message).toBe("plugin checkout requires shop/Pay@2 ^2.1, but plugin pay provides 2.1.0, without refund: list in `sometimes` of its range what it can do without")

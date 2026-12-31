@@ -7,7 +7,7 @@ import { it } from "./watched.js"
 
 /** What the fiber of `fork` came to. */
 const joined = <A, E>(fiber: Fiber.Fiber<Exit.Exit<A, E>>) => Effect.flatten(Fiber.join(fiber))
-const slow = (text: string, delay = 1) => Plugin.fromLayer({ id: "a", requires: [], provides: [A], build: Layer.effect(A, Effect.delay(Effect.succeed(text), `${delay} seconds`)) })
+const slow = (text: string, delay = 1) => Plugin.fromLayer({ id: "a", requires: [], provides: [A] }, () => Layer.effect(A, Effect.delay(Effect.succeed(text), `${delay} seconds`)))
 const ask = (host: Bridger.Host, waitFor: "5 seconds" | "500 millis" = "5 seconds") => host.use(A, Effect.succeed, { waitFor })
 
 describe("BEH-BR-081: waitFor", () => {
@@ -43,7 +43,7 @@ describe("BEH-BR-081: waitFor", () => {
     yield* settle
     yield* host.install(service("a", A, []))
     yield* joined(call)
-    yield* host.plugin("a").replace(slow("new", 60))
+    yield* host.plugin("a").replace(slow("new", 60), { onFailure: "report" })
     for (const late of [ask(host, "500 millis"), ask(host).pipe(Annotation.add(Annotation.Deadline, { at: 500 }))]) {
       const fiber = yield* fork(errorOf(late))
       yield* pass("500 millis")
@@ -51,15 +51,15 @@ describe("BEH-BR-081: waitFor", () => {
     }
   }))
   it.effect("fails at once when nobody brings it by itself, or the caller is in its way", () => Effect.gen(function* () {
-    const broken = Plugin.fromLayer({ id: "a", requires: [], provides: [A], build: Layer.effect(A, Effect.fail("no")) }), { host } = yield* installed([broken])
+    const broken = Plugin.fromLayer({ id: "a", requires: [], provides: [A] }, () => Layer.effect(A, Effect.fail("no"))), { host } = yield* installed([broken])
     expect(yield* errorOf(ask(host))).toMatchObject({ provider: { state: "failed" } })
-    yield* host.plugin("a").replace(service("a", A, [B]), { config: NextConfig.source })
+    yield* host.plugin("a").replace(service("a", A, [B]), { config: NextConfig.source, onFailure: "report" })
     yield* host.awaitIdle()
     expect(yield* errorOf(ask(host))).toMatchObject({ provider: { state: "waiting" } })
     yield* host.install(service("b", B, []))
     yield* host.awaitIdle()
     const removal = yield* Deferred.make<void>()
-    yield* fork(Effect.andThen(Deferred.await(removal), host.plugin("a").restart()))
+    yield* fork(Effect.andThen(Deferred.await(removal), host.plugin("a").restart({ onFailure: "report" })))
     expect(yield* host.use(A, () => Effect.andThen(Effect.andThen(Deferred.succeed(removal, undefined), settle), errorOf(ask(host))))).toMatchObject({ provider: { state: "stopping" } })
   }))
   it.effect("does not begin the work again when that lacks a service", () => Effect.gen(function* () {

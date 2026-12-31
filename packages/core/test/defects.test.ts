@@ -37,11 +37,11 @@ const over = (host: Bridger.Host, scope: Scope.Closeable, calls: ReadonlyArray<F
 const removal = (arm: () => void, log: Array<string>) => Effect.gen(function* () {
   const scope = yield* Scope.make(), until = yield* Deferred.make<void>()
   const host = yield* Scope.provide(Bridger.make({ timeouts: { drain: "1 second", shutdown: "5 seconds" } }), scope)
-  const parent = Plugin.fromLayer({ id: "b", requires: [A], provides: [B], build: Layer.effect(B, Effect.gen(function* () {
+  const parent = Plugin.fromLayer({ id: "b", requires: [A], provides: [B] }, () => Layer.effect(B, Effect.gen(function* () {
     yield* Effect.addFinalizer(() => Effect.sync(() => { log.push("b closed") }))
     yield* (yield* Plugin.Runtime).install(service("kid", C, [], log))
     return "b"
-  })) })
+  })))
   arm()
   const calls: Array<Fiber.Fiber<Exit.Exit<unknown, unknown>>> = [yield* fork(host.install(service("a", A, [], log))), yield* fork(host.install(parent))]
   yield* settle
@@ -62,9 +62,9 @@ const repairs = (arm: () => void, log: Array<string>) => Effect.gen(function* ()
     yield* fork(host.install(service("a", A, [], log, Effect.suspend(() => ++tries < 3 ? Effect.die("busy") : Effect.void)))),
     yield* fork(host.plugin("a").disable()), yield* fork(host.plugin("a").retryCleanup()), yield* fork(host.plugin("a").retryCleanup()),
     yield* fork(host.install(broken("bad"))), yield* fork(host.plugin("bad").retry()),
-    yield* fork(host.install(Plugin.fromLayer({ id: "slow", requires: [], provides: [B], build: Layer.effect(B, Effect.as(Deferred.await(until), "slow")) })))
+    yield* fork(host.install(Plugin.fromLayer({ id: "slow", requires: [], provides: [B] }, () => Layer.effect(B, Effect.as(Deferred.await(until), "slow")))))
   ]
-  calls.push(yield* fork(host.plugin("slow").replace(Plugin.fromLayer({ id: "slow", requires: [], provides: [B], build: Layer.succeed(B, "quick") }))))
+  calls.push(yield* fork(host.plugin("slow").replace(Plugin.fromLayer({ id: "slow", requires: [], provides: [B] }, () => Layer.succeed(B, "quick")))))
   yield* Deferred.succeed(until, undefined)
   return yield* over(host, scope, calls)
 })
@@ -107,9 +107,9 @@ for (const stops of ["unmount", "restart of the parent"] as const)
       const { host } = yield* closable(), until = yield* Deferred.make<void>(), mounting = yield* Deferred.make<ChildHandle>()
       let closing: Effect.Effect<void> = Effect.die("busy")
       const child = service("kid", C, [], [], Effect.suspend(() => closing))
-      yield* host.install(Plugin.fromLayer({ id: "app", requires: [], provides: [], build: Layer.effectDiscard(Effect.gen(function* () {
+      yield* host.install(Plugin.fromLayer({ id: "app", requires: [], provides: [] }, () => Layer.effectDiscard(Effect.gen(function* () {
         yield* Deferred.succeed(mounting, yield* (yield* Plugin.Runtime).install(child))
-      })) }))
+      }))))
       yield* host.awaitIdle()
       const kid = yield* Deferred.await(mounting)
       yield* fork(host.plugin("app/kid").disable())
@@ -152,12 +152,12 @@ it.effect("BEH-BR-074: whoever has a cleanup tried again is told that the host h
 const family = (log: Array<string>, last: Effect.Effect<string>) => Effect.gen(function* () {
   const scope = yield* Scope.make(), ends = yield* Deferred.make<void>()
   const host = yield* Scope.provide(Bridger.make({ timeouts: { drain: "1 second", shutdown: "5 seconds" } }), scope)
-  yield* fork(host.install(Plugin.fromLayer({ id: "b", requires: [], provides: [D], build: Layer.effect(D, Effect.gen(function* () {
+  yield* fork(host.install(Plugin.fromLayer({ id: "b", requires: [], provides: [D] }, () => Layer.effect(D, Effect.gen(function* () {
     yield* Effect.addFinalizer(() => Effect.sync(() => { log.push("b closed") }))
     yield* (yield* (yield* Plugin.Runtime).install(service("kid", C, [], log))).requireActive()
     yield* Deferred.await(ends)
     return yield* last
-  })) })))
+  })))))
   yield* settle
   return { host, scope, ends }
 })
@@ -186,7 +186,7 @@ const unmounted = (arm: () => void, log: Array<string>) => Effect.gen(function* 
   const scope = yield* Scope.make(), own = yield* Scope.make(), until = yield* Deferred.make<void>()
   const host = yield* Scope.provide(Bridger.make({ timeouts: { drain: "1 second", shutdown: "5 seconds" } }), scope)
   let runtime!: Plugin.RuntimeShape
-  yield* fork(host.install(Plugin.fromLayer({ id: "b", requires: [], provides: [D], build: Layer.effect(D, Effect.map(Plugin.Runtime, (x) => { runtime = x; return "b" })) })))
+  yield* fork(host.install(Plugin.fromLayer({ id: "b", requires: [], provides: [D] }, () => Layer.effect(D, Effect.map(Plugin.Runtime, (x) => { runtime = x; return "b" })))))
   yield* Effect.orDie(Scope.provide(runtime.install(service("kid", C, [], log)), own))
   yield* settle
   yield* holding(host, C, until)
