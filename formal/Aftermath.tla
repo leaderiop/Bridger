@@ -11,8 +11,8 @@
 (* A plugin has version 1, and 2 once it is replaced. A fussy one starts   *)
 (* only beside providers of its own version.                               *)
 (* Mutant leaves out one rule; "none" is what the code does. "names-apart",*)
-(* "unseen-install", "early-revival" and "any-stop-returns" are what it   *)
-(* did before.                                                             *)
+(* "unseen-install", "early-revival", "any-stop-returns" and "late-look"  *)
+(* are what it did before. Whom a call waits for is in Wanted.tla.         *)
 (***************************************************************************)
 (* Code in packages/core/src, as scripts/check-formal-drift.ts reads it:
    Aftermath.ts: changeOf, isDown, brokenBy, makeAftermaths
@@ -40,7 +40,7 @@ VARIABLES
   then,      \* plugin -> what its stop is for: "again" | "new" (another version) | "gone" | "disabled"
   ver,       \* plugin -> 1 | 2
   fussy,     \* those that start only beside providers of their own version
-  call,      \* "idle" | "asked" | "decides" | "changes" | "rests" | "undoes" | "takes back" | "rests again" | "revived" | the outcome: "applied" | "told" | "rolled back" | "partial"
+  call,      \* "idle" | "asked" | "decides" | "changes" | "rests" | "undoes" | "takes back" | "rests again" | "revived" | "looks late" (a mutant alone) | the outcome: "applied" | "told" | "rolled back" | "partial"
   whole,     \* whether all is to be taken back when it does not work out ("undo", `rollback`)
   held,      \* what the caller holds until then
   todo,      \* the changes to come, or those to take back
@@ -204,10 +204,13 @@ Revive ==
      IN st' = [r \in Plugins |-> IF r \in R THEN "waiting" ELSE st[r]]
   /\ call' = "revived"
   /\ UNCHANGED <<then, ver, fussy, whole, held, todo, made, named, told, again, left>> /\ UNCHANGED memory /\ UNCHANGED outside
+(* What `revive` looks at is as it was when the wait ended. The mutant looks one step later: whoever else does something may get in between. *)
 End ==
-  /\ call = "revived" /\ AtRest(ran)
-  /\ left' = left \cup (IF Mutant \in {"early-revival", "no-revival"} THEN (IF again = None THEN {} ELSE again) \cap Failed ELSE Failed)
-  /\ call' = IF left' = {} THEN "rolled back" ELSE "partial"
+  /\ IF Mutant = "late-look" /\ call = "revived"
+     THEN AtRest(ran) /\ call' = "looks late" /\ UNCHANGED left
+     ELSE /\ call = "looks late" \/ (call = "revived" /\ AtRest(ran))
+          /\ left' = left \cup (IF Mutant \in {"early-revival", "no-revival"} THEN (IF again = None THEN {} ELSE again) \cap Failed ELSE Failed)
+          /\ call' = IF left' = {} THEN "rolled back" ELSE "partial"
   /\ UNCHANGED <<st, then, ver, fussy, whole, held, todo, made, named, told, again>> /\ UNCHANGED memory /\ UNCHANGED outside
 
 Step == Approved \/ Decide \/ Changed \/ Refused \/ AllMade \/ Tell \/ TakeBack \/ TakenBack \/ AllBack \/ Revive \/ End
@@ -225,7 +228,7 @@ InstallTells == [][Telling /\ made = <<<<"x", "install">>>> => \A r \in Users("x
 (* Nobody is blamed that was down before each of the changes, was turned off or removed since, or lacks what was taken away on purpose. *)
 NobodyBlamed == [][Telling => \A r \in told' \ Mine : r \in up /\ st[r] \notin {"gone", "disabled"} /\ ~MeantToWait(r)]_vars
 (* Whatever is told stays so, but for what waits for the caller itself (BEH-BR-068). *)
-ToldAtRest == [][Telling \/ (call = "revived" /\ call' # "revived") => \A r \in was \cup Mine : Unsettled(st, r) => HeldUp(st, r)]_vars
+ToldAtRest == [][Telling \/ (call \notin Over /\ call' \in {"rolled back", "partial"}) => \A r \in was \cup Mine : Unsettled(st, r) => HeldUp(st, r)]_vars
 (* After "rolled back" whatever ran runs, unless others had their hands in it, or it waits for the caller (BEH-BR-049, 322). *)
 UndoneRunsAgain == [][call = "revived" /\ call' = "rolled back" => \A r \in was \ touched : st[r] = "active" \/ HeldUp(st, r)]_vars
 CallsEnd == call = "asked" ~> call \in Over

@@ -23,6 +23,8 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/README.md`
 
+- 0.143 (2026-12-30): CCR-BR-155 registered (CCR-BR-155)
+- 0.142 (2026-12-30): CCR-BR-154 registered (CCR-BR-154)
 - 0.141 (2026-12-30): CCR-BR-153 registered (CCR-BR-153)
 - 0.140 (2026-12-30): CCR-BR-152 registered (CCR-BR-152)
 - 0.139 (2026-12-30): CCR-BR-151 registered (CCR-BR-151)
@@ -287,6 +289,9 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/roadmap.md`
 
+- 0.134 (2026-12-30): CCR-BR-151 row (CCR-BR-151)
+- 0.133 (2026-12-30): CCR-BR-150 row (CCR-BR-150)
+- 0.132 (2026-12-30): CCR-BR-149 row (CCR-BR-149)
 - 0.131 (2026-12-30): CCR-BR-148 row (CCR-BR-148)
 - 0.130 (2026-12-30): CCR-BR-147 row (CCR-BR-147)
 - 0.129 (2026-12-30): CCR-BR-146 row (CCR-BR-146)
@@ -726,6 +731,7 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/behaviors/08-operation-legality.md`
 
+- 0.26 (2026-12-28): Source: children and audit records exist; BEH-BR-074 `abort` and the children of a dependent (CCR-BR-063)
 - 0.25 (2026-12-28): Source: `reconfigure`; BEH-BR-065 a call waits while an earlier `reconfigure` reads its configuration; BEH-BR-072 an override goes with its operation (CCR-BR-052)
 - 0.24 (2026-12-28): Source; BEH-BR-073 `retryCleanup` on a parked system stop; BEH-BR-074 `abort` never waits, which finalizers `retryCleanup` can reach, and what waits for it (CCR-BR-051)
 - 0.23 (2026-12-28): Source; BEH-BR-072 a superseding call brings its own limits (CCR-BR-050)
@@ -1010,6 +1016,7 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/behaviors/18-reconciliation-and-confluence.md`
 
+- 0.29 (2026-12-29): `interceptions`, `mandatoryInterceptions`, `interceptionCatalog`, `mandatoryInterceptionIds` (CCR-BR-136)
 - 0.28 (2026-12-29): BEH-BR-153: an entry with an unknown field is rejected (CCR-BR-131)
 - 0.27 (2026-12-29): `atomic` is implemented and waits for the listed plugins; `settle` is dropped (CCR-BR-122)
 - 0.26 (2026-12-29): a list is that of one realm: BEH-BR-153 an entry that names a realm is refused, `Desired.overlay` tells which changes found no entry; BEH-BR-155 the limits of the call count for each step, which is undone as a whole; BEH-BR-156 lists are serialized per realm (CCR-BR-112)
