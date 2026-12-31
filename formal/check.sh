@@ -71,8 +71,8 @@ tlc pair pair.cfg 1 &
 wait
 
 for case in pair chain diamond liveness family used nested family-liveness deaths family-deaths deaths-liveness endless turns turns-two turns-limited build-work retire; do passes "$case"; done
-# In neither of the two that count them.
-idle() { grep -E '^<[A-Za-z]+ line .*>: 0:0$' "$out/$1.log" | cut -d' ' -f1 | sort -u; }
+# In neither of the two that count them. TLC also tells while it runs, when much has not happened yet: only what it says last counts.
+idle() { awk '/^<[A-Za-z]+ line .*>: [0-9]+:[0-9]+$/ { last[$1] = $NF } END { for (name in last) if (last[name] == "0:0") print name }' "$out/$1.log" | sort; }
 never="$(comm -12 <(idle used) <(idle family-deaths))"
 for case in used family-deaths; do grep -qE '^<Take line .*>: [0-9]+:[1-9]' "$out/$case.log" || bad "$case" "TLC did not say which actions were taken"; done
 [ -z "$never" ] || bad used "actions that never happen: $never"
