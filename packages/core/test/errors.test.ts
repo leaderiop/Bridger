@@ -10,7 +10,7 @@ const isClass = (x: unknown): x is Class => Predicate.isFunction(x) && x.prototy
 const classes = Object.values<unknown>(Core).filter(isClass)
 
 /** What the fields hold for a program alone, or a whole snapshot, of which the message tells a part. "default" goes without saying. */
-const LEFT_OUT = ["_tag", "by", "causes", "code", "phase", "snapshot", "state"]
+const LEFT_OUT = ["_tag", "by", "causes", "code", "expectedActive", "phase", "snapshot", "state", "unchanged", "waited"]
 /** The names and texts in the fields, at any depth. An error inside with a `message` of its own stands for itself, as below. */
 const namesIn = (x: unknown): ReadonlyArray<string> =>
   x instanceof Error && isClass(x.constructor) && "message" in x.constructor.fields ? [x.message] : Predicate.isObjectOrArray(x) ? Object.entries(x).flatMap(([name, value]) => LEFT_OUT.includes(name) || (name === "realm" && value === "default") ? [] : typeof value === "string" ? [value] : namesIn(value)) : []

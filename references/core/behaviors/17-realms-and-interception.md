@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-BEH-17                                               |
-> | Revision       | 0.42                                                         |
+> | Revision       | 0.43                                                         |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.42 (2026-12-31): BEH-BR-145: `realms.open` gives the realm that is there, `RealmMismatch`; BEH-BR-147: `realms.get`, `plugin` (CCR-BR-167)<br>0.41 (2026-12-30): BEH-BR-147: `awaitSettled` is gone (CCR-BR-161)<br>0.40 (2026-12-30): BEH-BR-145: `CurrentRealm`; BEH-BR-151: a wrapper adds no member (CCR-BR-160)<br>0.39 (2026-12-30): BEH-BR-145: `arrange` of a realm (CCR-BR-159)<br>0.38 (2026-12-30): BEH-BR-147: `PluginRef` takes a definition (CCR-BR-158)<br>0.37 (2026-12-30): BEH-BR-146: refusals say what to do; BEH-BR-147: a handle ends with its realm; BEH-BR-151: a service cannot be changed (CCR-BR-157)<br>0.36 (2026-12-30): BEH-BR-149: the snapshot of one realm; BEH-BR-151: an interception that wraps nothing (CCR-BR-156)<br>0.35 (2026-12-30): BEH-BR-145: the id of a realm is a name, and each of the two options of `defineRealm` is checked by itself (CCR-BR-153)<br>0.34 (2026-12-30): BEH-BR-151: a copy of what `wrap` is given is complete (CCR-BR-151)<br>0.33 (2026-12-30): BEH-BR-147: `requireApplied` and `wake` act in the realm they are called on (CCR-BR-149)<br>0.32 (2026-12-30): BEH-BR-145: the host acts in the realm of whoever has it (CCR-BR-140)<br>0.31 (2026-12-29): BEH-BR-151: a plugin extends through `Extensible` (CCR-BR-137)<br>0.30 (2026-12-29): `interceptions`, `mandatoryInterceptions`, `interceptionCatalog`, `mandatoryInterceptionIds` (CCR-BR-136)<br>0.29 (2026-12-29): BEH-BR-147: a `RealmHandle` takes a `PluginRef` (CCR-BR-133)<br>0.28 (2026-12-29): BEH-BR-147: `requireActive` acts in the realm it is called on (CCR-BR-128)<br>0.27 (2026-12-29): BEH-BR-151: `BridgerOptions.interceptors`, the innermost (CCR-BR-126)<br>0.26 (2026-12-29): BEH-BR-145: `RealmOptions.config` (CCR-BR-117)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-17) |
+> | Change History | 0.43 (2026-12-30): BEH-BR-145: `RealmMismatch` says what counts as the same (CCR-BR-168)<br>0.42 (2026-12-31): BEH-BR-145: `realms.open` gives the realm that is there, `RealmMismatch`; BEH-BR-147: `realms.get`, `plugin` (CCR-BR-167)<br>0.41 (2026-12-30): BEH-BR-147: `awaitSettled` is gone (CCR-BR-161)<br>0.40 (2026-12-30): BEH-BR-145: `CurrentRealm`; BEH-BR-151: a wrapper adds no member (CCR-BR-160)<br>0.39 (2026-12-30): BEH-BR-145: `arrange` of a realm (CCR-BR-159)<br>0.38 (2026-12-30): BEH-BR-147: `PluginRef` takes a definition (CCR-BR-158)<br>0.37 (2026-12-30): BEH-BR-146: refusals say what to do; BEH-BR-147: a handle ends with its realm; BEH-BR-151: a service cannot be changed (CCR-BR-157)<br>0.36 (2026-12-30): BEH-BR-149: the snapshot of one realm; BEH-BR-151: an interception that wraps nothing (CCR-BR-156)<br>0.35 (2026-12-30): BEH-BR-145: the id of a realm is a name, and each of the two options of `defineRealm` is checked by itself (CCR-BR-153)<br>0.34 (2026-12-30): BEH-BR-151: a copy of what `wrap` is given is complete (CCR-BR-151)<br>0.33 (2026-12-30): BEH-BR-147: `requireApplied` and `wake` act in the realm they are called on (CCR-BR-149)<br>0.32 (2026-12-30): BEH-BR-145: the host acts in the realm of whoever has it (CCR-BR-140)<br>0.31 (2026-12-29): BEH-BR-151: a plugin extends through `Extensible` (CCR-BR-137)<br>0.30 (2026-12-29): `interceptions`, `mandatoryInterceptions`, `interceptionCatalog`, `mandatoryInterceptionIds` (CCR-BR-136)<br>0.29 (2026-12-29): BEH-BR-147: a `RealmHandle` takes a `PluginRef` (CCR-BR-133)<br>0.28 (2026-12-29): BEH-BR-147: `requireActive` acts in the realm it is called on (CCR-BR-128)<br>0.27 (2026-12-29): BEH-BR-151: `BridgerOptions.interceptors`, the innermost (CCR-BR-126)<br>0.26 (2026-12-29): BEH-BR-145: `RealmOptions.config` (CCR-BR-117)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-17) |
 
 ---
 
@@ -97,7 +97,9 @@ REQUIREMENT: `realms.open(id, options)` MUST register a realm with the given
              `isolate` MUST be compared by service id, in any order; a
              function, and each member of `interceptions`, `mandatoryInterceptions`
              and `arrange`, by identity; an option that is absent counts as
-             its default (CCR-BR-167).
+             its default (CCR-BR-167). When one of those that are compared by
+             identity differs, the message MUST say that it has to be made
+             once and kept (CCR-BR-168).
 ```
 
 ```

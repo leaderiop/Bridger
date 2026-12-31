@@ -13,6 +13,7 @@ import { identified } from "./Telemetry.js"
 import { isPositiveFinite } from "./internal/duration.js"
 import { isEndless, nested } from "./internal/nested.js"
 import { ownTime } from "./internal/ownTime.js"
+import { extensionsOf } from "./internal/pointName.js"
 import type { Runs } from "./internal/work.js"
 
 /** What stands in front of a member. `next` comes first, as a caller can leave optional arguments out. */
@@ -68,7 +69,7 @@ const isStep = (value: unknown): value is Method => typeof value === "function"
 
 const nameOfPoint = (key: Context.Key<unknown, unknown>): string => {
   const contract = providedBy(key)
-  return contract ? `${contract.name}/extensions@${contract.version.split(".", 1)[0]}` : `${key.key}/extensions`
+  return extensionsOf(contract?.name ?? key.key, contract?.version)
 }
 export interface ExtendedMembers<S> {
   /** Those that the plugin extends. Their schemas have to be the same as the owner's. Default: all. */

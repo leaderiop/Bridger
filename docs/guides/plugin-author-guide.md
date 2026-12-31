@@ -158,7 +158,9 @@ that is its own, such as a nightly clean-up, wrap that in `asSelf` of
 | `reconfigure({ host: "a" })` | `'host' does not exist in type 'NextConfig'`: write `NextConfig.value({ host: "a", retries: 1 })` |
 | no `provides` | `"example/mailer: make returns a value, but the definition has no provides"` |
 
-**An effect that nobody runs does nothing,** and the compiler sees only some of them: a statement
+**An effect that nobody runs does nothing.** The compiler refuses one that a method or a job gives as its
+result, also when it is only sometimes there, as in `Effect.sync(() => ok ? save : undefined)`, and a Promise in
+its place: use `Effect.tryPromise`, as the failure of one that nobody waits for ends the whole process. It does not see a statement:
 `mailer.send("ada")` without `yield*` is lost without a word. The
 [Effect language service](https://github.com/Effect-TS/language-service) reports these as you type; add
 `{ "name": "@effect/language-service" }` to `plugins` in your `tsconfig.json`.

@@ -50,7 +50,7 @@ const MISTAKES: Record<string, readonly [definition: string, ...messages: Readon
   ],
   "an Effect that nobody runs, in a group of members": [
     `{ id: "mail", provides: { shop: Shop } }, () => Effect.succeed({ shop: { users: { drop: () => Effect.sync(() => send("x")) } } })`,
-    says(`"mail: make does not return app/Shop as shop: users succeeds with an Effect that nobody runs"`)
+    says(`"mail: make does not return app/Shop as shop: users succeeds with an Effect, a Stream or a Promise that nobody waits for"`)
   ],
   "a service of a type that nobody knows": [
     `{ id: "mail", provides: { db: Db } }, () => Effect.succeed({ db: untypedValue })`,
@@ -94,7 +94,15 @@ const MISTAKES: Record<string, readonly [definition: string, ...messages: Readon
   ],
   "a method whose work nobody runs": [
     `{ id: "mail", provides: { mailer: Mailer } }, () => Effect.succeed({ mailer: { send: (to: string) => Effect.sync(() => send(to)), sent } })`,
-    says(`"mail: make does not return app/Mailer as mailer: send succeeds with an Effect that nobody runs"`)
+    says(`"mail: make does not return app/Mailer as mailer: send succeeds with an Effect, a Stream or a Promise that nobody waits for"`)
+  ],
+  "a method whose work is only sometimes there": [
+    `{ id: "mail", provides: { mailer: Mailer } }, () => Effect.succeed({ mailer: { send: (to: string) => Effect.sync(() => to === "" ? undefined : send(to)), sent } })`,
+    says(`"mail: make does not return app/Mailer as mailer: send succeeds with an Effect, a Stream or a Promise that nobody waits for"`)
+  ],
+  "a method that is a Promise": [
+    `{ id: "mail", provides: { mailer: Mailer } }, () => Effect.succeed({ mailer: { send: (to: string) => Effect.sync(async () => { console.log(to) }), sent } })`,
+    says(`"mail: make does not return app/Mailer as mailer: send succeeds with an Effect, a Stream or a Promise that nobody waits for"`)
   ],
   "a method that returns something else": [
     `{ id: "mail", provides: { reader: Reader } }, () => Effect.succeed({ reader: { read: (id) => id, all } })`,

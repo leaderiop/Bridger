@@ -1,5 +1,6 @@
-// The shape of a manifest, and what can be read from one alone (references/core behaviour 27). It imports nothing of the package: snapshots and records name it too.
+// The shape of a manifest, and what can be read from one alone (references/core behaviour 27). It imports next to nothing of the package: snapshots and records name it too.
 import { Exit, Option, Schema, SchemaIssue } from "effect"
+import { isTakingPart } from "./pointName.js"
 
 const Text = Schema.optionalKey(Schema.String), Texts = Schema.optionalKey(Schema.Array(Schema.String))
 /** `version` and `methods` stand together, for a service with a contract. `internal`: a plain key that never leaves its package, which the host only passes on. */
@@ -21,7 +22,7 @@ export type LazyTrigger = typeof LazyTrigger.Type
 
 /**
  * The host reads `id`, `version`, `digest`, `provides`, `requires`, `optional`, `engines["@bridger/core"]`, `activation`,
- * `contributions` and `mounts`. All else are labels, which it passes on and which mean what the application says they do. A manifest is
+ * `contributions`, `asks` and `mounts`. All else are labels, which it passes on and which mean what the application says they do. A manifest is
  * public: it must hold no configuration value.
  */
 export const PluginManifest = Schema.Struct({
@@ -42,6 +43,8 @@ export const PluginManifest = Schema.Struct({
   contributions: Schema.optionalKey(Schema.Array(Schema.Struct({
     registry: Schema.String, id: Schema.String, role: Schema.optionalKey(Schema.Literal("veto")), target: Schema.optionalKey(Schema.Unknown), priority: Schema.optionalKey(Schema.Finite), before: Texts, after: Texts
   }))),
+  /** The extension points of `requires` and `optional` that it only asks, and adds nothing to. A plugin that is loaded later says of each what it adds, in `contributions`, or lists it here. */
+  asks: Texts,
   /** The ids of the events that it listens to, and of those that it emits. */
   listens: Texts,
   emits: Texts,
@@ -103,6 +106,10 @@ export const manifestProblem = (manifest: unknown): string | undefined => {
 }
 /** The range of "@bridger/core" that it asks for; the host knows no other engine. */
 export const engineOf = ({ engines }: PluginManifest): string | undefined => engines && Object.hasOwn(engines, "@bridger/core") ? engines["@bridger/core"] : undefined
+
+/** The first extension point that it can add to and says nothing of: while its plugin sleeps, whoever asks that point would pass over what the plugin adds, such as a rule. */
+export const unsaidIn = ({ asks = [], contributions = [], optional = [], requires }: PluginManifest): string | undefined =>
+  [...requires, ...optional].map(({ serviceId }) => serviceId).find((id) => isTakingPart(id) && !asks.includes(id) && !contributions.some(({ registry }) => registry === id))
 
 // ---- what starts its plugin
 /** All that starts the plugin, each once: the services it provides, its contributions, then what `activation` adds. */

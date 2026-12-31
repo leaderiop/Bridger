@@ -13,6 +13,7 @@ import { idProblem } from "./internal/idProblem.js"
 import { withNames, checkNames, type Names } from "./internal/options.js"
 import { makeLatest, makeNotices, type Numbered } from "./internal/feeds.js"
 import { placed, reachable } from "./internal/ordered.js"
+import { implementationsOf } from "./internal/pointName.js"
 import { present } from "./internal/present.js"
 import type { Runs } from "./internal/work.js"
 import { toldIfKept } from "./internal/work.js"
@@ -430,7 +431,7 @@ export function make<Self, Shape>(options: ContractOptions<Self, Shape>): Effect
 export function make<A>(options: EntryOptions<A>): Effect.Effect<Registry<A>, never, Scope.Scope>
 export function make<A>(options: AnyOptions<A>): Effect.Effect<Registry<A> | ContractRegistry<A>, never, Scope.Scope> {
   const { contract } = options, checked = withNames("ContributionRegistry.make", REGISTRY, options)
-  return contract ? checked(implementing({ name: nameOfPoint(contract), ...options, contract })) : checked(plain(options))
+  return contract ? checked(implementing({ name: implementationsOf(contract.name, contract.version), ...options, contract })) : checked(plain(options))
 }
 
 // ---- a registry with an identity of its own
@@ -467,7 +468,6 @@ export interface PointOptions<A> extends Accepting {
   readonly target?: Schema.Codec<unknown, unknown> | undefined
 }
 
-const nameOfPoint = ({ name, version }: Pick<Contract<unknown, unknown>, "name" | "version">) => `${name}/implementations@${version.split(".", 1)[0]}`
 
 /**
  * Declares an extension point: `const Menu = ContributionRegistry.point("shell/menu@1", { version: "1.0.0", entry: MenuItem })`. Its owner provides `Menu` with `Menu.make()`, a plugin
@@ -490,7 +490,7 @@ export function point<const Id extends PointName, A>(id: Id, { accepts, entry, t
  * that of the service, so that everybody who has the contract has the same.
  */
 export const pointOf = <Self, Shape>(contract: Contract<Self, Shape>, { accepts }: Accepting = {}): ImplementationPoint<readonly ["implementations", Self], Shape> => {
-  const id = nameOfPoint(contract)
+  const id = implementationsOf(contract.name, contract.version)
   return Object.assign(pointed<PointId<readonly ["implementations", Self]>, ContractRegistry<Shape>, Members>(id, contract.version, contract.methods, accepts), {
     ...addressed<Shape>(id), contract, make: (options: Omit<ContractOptions<Self, Shape>, "name" | "contract" | "range"> = {}) => make({ ...options, name: id, contract, range: accepts ?? compatibleWith(contract.version) })
   })

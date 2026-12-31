@@ -28,7 +28,8 @@ export interface RealmOptions {
   readonly mandatoryInterceptions?: MandatoryInterceptions
   /**
    * Where the plugins of this realm get their configuration, in place of the host's source, which is not asked then. With a provider
-   * for all tenants: `ConfigProvider.nested(provider, "acme")`. Default: the host's source.
+   * for all tenants it is `ConfigProvider.nested(provider, "acme")`, made once and kept: `realms.open` takes another object for another source, and fails the second time.
+   * A function that is the host's source is told the realm, so that no realm needs one. Default: the host's source.
    */
   readonly config?: ConfigSource
   /**

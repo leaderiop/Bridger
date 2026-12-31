@@ -382,7 +382,7 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
 
   /** What a call names, by its name or by its installation. */
   interface Named { readonly id: PluginId; readonly find: () => Registration | undefined }
-  const activeOnceSettled = (named: ReadonlyArray<Named>, { dependents = false, timeout }: ActiveOptions) => {
+  const activityOf = (named: ReadonlyArray<Named>, dependents: boolean) => {
     const meant = (r: Registration): ReadonlyArray<Registration> => dependents ? upAfter(registry, r).filter(isAwaited) : [r]
     // Those that stopped with it come back after it: also a caller that does not ask for them finds them as they will stay.
     const present = () => named.flatMap(({ find }) => { const r = find(); return r ? [r, ...upAfter(registry, r).filter(isAwaited)].flatMap((x) => withMembers(registry, x)) : [] })
@@ -391,9 +391,11 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
       // Several of the named may lead to one, and a group to its members.
       return all.filter((x, i) => all.findIndex(({ id, realm }) => id === x.id && realm === x.realm) === i)
     }
-    const told = (timedOut: boolean) => (plugins: NotActive["plugins"]) => plugins.length === 0 ? Effect.void : Effect.fail(new NotActive({ plugins, timedOut }))
-    return Effect.flatten(settledOf(present, () => told(false)(missing()), timeout, () => revisions.between(() => Effect.sync(() => told(true)(missing())))))
+    return { missing: revisions.between(() => Effect.sync(missing)), atRest: (timeout: Duration.Input | undefined) => settledOf(present, (): Rest => ({ inactive: missing(), waited: "settled" }), timeout, () => revisions.between(() => Effect.sync((): Rest => ({ inactive: missing(), waited: "timeout" })))) }
   }
+  interface Rest { readonly inactive: NotActive["plugins"]; readonly waited: "settled" | "timeout" }
+  const activeOnceSettled = (named: ReadonlyArray<Named>, { dependents = false, timeout }: ActiveOptions) => Effect.flatMap(activityOf(named, dependents).atRest(timeout), ({ inactive, waited }) =>
+    inactive.length === 0 ? Effect.void : Effect.fail(new NotActive({ plugins: inactive, timedOut: waited === "timeout" })))
 
   const realmNamed = (id: string): Effect.Effect<Realm, UnknownRealm> => Effect.suspend(() => {
     const realm = realms.get(id)
@@ -680,7 +682,10 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
     registry, between: revisions.between, byList: oversight.byList, operate: operations.operate,
     install: (ask, { realm, scope }, def, config, options) => installs(ask, { id: realm.id, realm: standing(registry, realm) }, def, config, options, scope),
     mayWait: notHolding, settled: (ids) => Effect.catchTag(settledOf(() => presentOf(ids).filter((x) => "def" in x), () => undefined, undefined, () => Effect.void), "WouldDeadlock", Effect.die),
-    running: (ids, timeout) => activeOnceSettled(ids.map((id) => ({ id, find: () => find(registry, id) })), only("timeout", timeout)),
+    atRest: (ids, timeout) => {
+      const { atRest, missing } = activityOf(ids.map((id) => ({ id, find: () => find(registry, id) })), false)
+      return Effect.catchTag(atRest(timeout), "WouldDeadlock", () => Effect.map(missing, (inactive) => ({ inactive, waited: "deadlock" as const })))
+    },
     refusal: (def, { id }) => refusalOf(options.refusalList, { def, realm: id }), tell: (event) => revisions.report((w) => { w.event(event) })
   })
   yield* Effect.addFinalizer(() => Effect.suspend(() => {

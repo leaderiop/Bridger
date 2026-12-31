@@ -8,7 +8,7 @@ import { byCodeUnit } from "./byCodeUnit.js"
 import { declaredIn } from "./declared.js"
 import { isPositiveFinite } from "./duration.js"
 import { idProblem } from "./idProblem.js"
-import { engineOf, LISTS, manifestProblem, triggersOf, type PluginManifest } from "./manifest.js"
+import { engineOf, LISTS, manifestProblem, triggersOf, unsaidIn, type PluginManifest } from "./manifest.js"
 import { notOneOf, unknownName, type Names } from "./options.js"
 import { VERSION } from "./version.js"
 
@@ -90,6 +90,8 @@ const ownId = (id: string, parentId: string | undefined, known: string) => paren
 const lazyProblem = ({ holdTimeout, idle, manifest, meta }: Plugin.Lazy): string | undefined => {
   if (manifest.digest !== undefined && meta.digest !== manifest.digest) return "manifest: digest is not the one given beside it"
   if (triggersOf(manifest).length === 0) return "manifest: nothing can start it, as it has no provides, contributions or activation"
+  const unsaid = unsaidIn(manifest)
+  if (unsaid !== undefined) return `manifest: it can add to ${unsaid} and does not say so, and nobody would miss it while the plugin sleeps: name what it adds in contributions, or list the point in asks if it adds nothing`
   if (idle !== undefined && !isPositiveFinite(idle)) return "idle is not a positive finite duration"
   return isPositiveFinite(holdTimeout) ? undefined : "holdTimeout is not a positive finite duration"
 }
