@@ -1,4 +1,4 @@
-# A model of how plugins stop while they are in use
+# Models of what `packages/core` does at the same time
 
 `StopProtocol.tla` states in TLA+ how leases, stops and calls of `packages/core` act on each other (`Lease.ts`,
 `Stops.ts`, `Children.ts`, `Operations.ts`, `Builds.ts`, `Close.ts`). TLC goes through every order in which that can happen, for a few
@@ -67,11 +67,22 @@ audit and gates, and realms. Of the steps that die: that of a call before it has
 gives up on a cleanup that takes too long: here it ends. `disable` and
 `reconfigure` stop a plugin as `remove` and `restart` do. `reconcile` only makes ordinary calls.
 
+## Two smaller models
+
+| Model | What it is about | Properties |
+| --- | --- | --- |
+| `ListTurns.tla` | Lists of one realm take turns while their callers hold plugins (`inTurn`, `awaiting`, `heldAgainst` in `Reconcile.ts`). `turns.cfg` has three callers and one plugin, `turns-two.cfg` two of each; what a caller holds, what its list stops, and whether it is applied as a whole is any | `ListsEnd`: every call ends (BEH-BR-156). `OneAtATime`. `WholeSeesItself`: a list that is applied as a whole does not find out halfway that its caller is in its way (BEH-BR-326). `RefusedChangesNothing`, `NoCloseUnderLease` |
+| `BuildWork.tla` | The jobs that a build begins with `Plugin.Runtime.start`, against what it acquires (`internal/layerWork.ts`); `build-work.cfg` has three jobs and two resources | `JobsHaveWhatTheyUse`: no job runs on once anything is released (BEH-BR-090). `FailedBuildCloses` |
+
+`ListTurns` takes for granted that a caller lets go once its call has ended. It leaves out what a list installs, that the wait for the plugins of
+a list is a wait too, builds that call `reconcile`, and a call that is interrupted: `packages/core/test/in-force.test.ts` has these. In
+`BuildWork` the end of all jobs is one step, and a job that begins another while it ends is left out: the code asks again until none is left.
+
 ## What a pass means
 
 In the model, within these bounds, nothing goes wrong. It is no proof of the TypeScript, and evidences no requirement
 (CCR-BR-004). Nothing notices when the two drift apart: whoever changes one of the functions that the comments in
-`StopProtocol.tla` name has to change the model too.
+`StopProtocol.tla`, `ListTurns.tla` and `BuildWork.tla` name has to change the model too.
 
 When TLC finds something, follow its trace in the code first. If the code does the same, begin with a test of it in
 `packages/core/test/stops.test.ts`.

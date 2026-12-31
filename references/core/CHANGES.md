@@ -23,6 +23,8 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/README.md`
 
+- 0.125 (2026-12-29): CCR-BR-137 registered (CCR-BR-137)
+- 0.124 (2026-12-29): CCR-BR-136 registered (CCR-BR-136)
 - 0.123 (2026-12-29): CCR-BR-135 registered (CCR-BR-135)
 - 0.122 (2026-12-29): CCR-BR-134 registered (CCR-BR-134)
 - 0.121 (2026-12-29): CCR-BR-133 registered (CCR-BR-133)
@@ -261,6 +263,9 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/roadmap.md`
 
+- 0.116 (2026-12-29): CCR-BR-133 row (CCR-BR-133)
+- 0.115 (2026-12-29): CCR-BR-132 row (CCR-BR-132)
+- 0.114 (2026-12-29): CCR-BR-131 row (CCR-BR-131)
 - 0.113 (2026-12-29): CCR-BR-130 row (CCR-BR-130)
 - 0.112 (2026-12-29): CCR-BR-129 row (CCR-BR-129)
 - 0.111 (2026-12-29): CCR-BR-128 row (CCR-BR-128)
@@ -597,6 +602,8 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/behaviors/05-activation.md`
 
+- 0.22 (2026-12-28): Any operation makes a build stale (CCR-BR-050)
+- 0.21 (2026-12-28): BEH-BR-039 exists, without `superseded` (CCR-BR-049)
 - 0.20 (2026-12-28): Failure codes; a service built but not listed in `provides` is logged; re-entrancy by `PluginId` (CCR-BR-047)
 - 0.19 (2026-12-27): Source exists in part; cleanup inside a failing build; the object check needs a key object, which a base service has not (CCR-BR-046)
 - 0.18 (2026-11-22): BEH-BR-036 plugin code runs in a closed context: only References survive from the install caller's fiber, never a service (improvement report 06, R1)
@@ -747,6 +754,7 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/behaviors/11-configuration.md`
 
+- 0.16 (2026-12-28): Source: the gate, the fingerprints and the audit trail apply to `reconfigure`; an override is a copy of what the call gave (CCR-BR-059)
 - 0.15 (2026-12-28): Source: `reconfigure` exists; BEH-BR-099, 101 an override takes effect with its operation, and is dropped with it (CCR-BR-052)
 - 0.14 (2026-12-28): "ConfigInvalid" is the code of an activation failure; `config-updated` names its plugin by `plugin` (CCR-BR-047)
 - 0.13 (2026-12-27): Source exists in part; a source is bounded and may fail; an author's message is not repeated (CCR-BR-046)
@@ -1107,6 +1115,7 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/behaviors/26-versioned-contracts.md`
 
+- 0.18 (2026-12-29): Contracts, contract registries and proposals exist; `IncompatibleContract` names both sides by `PluginId`; a `replace` in flight counts; what a digest is; `Host.use` with a range; what a participant keeps of its caller (CCR-BR-105)
 - 0.17 (2026-12-29): an optional service is reached through `Plugin.Optional` (CCR-BR-080)
 - 0.16 (2026-12-27): `Resolver.ts` exists, without contracts (CCR-BR-046)
 - 0.15 (2026-12-27): BEH-BR-235 (proposal contracts) and BEH-BR-236 (`Proposals.collect`), check 118 (CCR-BR-042)
@@ -1154,6 +1163,7 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/behaviors/28-plugin-principal-and-mandatory-policy.md`
 
+- 0.16 (2026-11-22): BEH-BR-258 the stale rationale about method entries replaced: core delivers every service, and `bridger:via` names the provider (29, BEH-BR-282) (improvement report 06, R6)
 - 0.15 (2026-11-22): BEH-BR-268 `declaredOnly` also compares `emit` and `child` requests, against the manifest's `emits` and `mounts`; `AccessRequest` `emit` and `child` carry `declared` (improvement report 06, R2)
 - 0.14 (2026-11-22): `MandatoryInterception.id`, shown by `inspect` (report 02 R4, D-09)
 - 0.13 (2026-11-11): BEH-BR-267 the loader's kill switch removes only a plugin of its own scope and reports one outside it (loader BEH-LD-031) (CL3) (SPEC-AUDIT-08) (CCR-BR-040)

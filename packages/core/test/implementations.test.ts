@@ -370,7 +370,7 @@ it.effect("BEH-BR-236: whoever sleeps and declares something for the registry is
   // Off or broken is not "allowed" either. The report leaves it to the caller, and removing the plugin ends it.
   yield* host.plugin("limit").disable()
   const reported = yield* Proposals.collect(rules.forRealm("beta"), "judge", 1, { timeout: "1 second", onFailure: "report", required: ["limit"] }).pipe(Effect.provideService(HostLink.reference, Option.some(host.link)))
-  expect(reported).toEqual({ failures: [{ id: "limit", reason: "absent" }], proposals: [] })
+  expect(reported).toEqual({ failures: [{ id: "limit", plugin: { id: "limit", realm: "default" }, reason: "absent" }], proposals: [] })
   yield* host.plugin("limit").remove()
   expect(yield* collected("beta")).toEqual({ failures: [], proposals: [] })
   yield* beta.install(rule("broken", "veto", Effect.fail("no disk")))

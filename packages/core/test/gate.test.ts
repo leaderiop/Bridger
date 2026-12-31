@@ -369,10 +369,12 @@ it.effect("BEH-BR-217: an acknowledgement is asked about even while the latch is
   expect(yield* host.snapshot).toMatchObject({ audit: { state: "recording" } })
 }))
 
-it.effect("BEH-BR-222: each host asks the gate it was built with, and a host without one asks nobody", () => Effect.gen(function* () {
+it.effect("BEH-BR-222: a host without a gate asks nobody, and refuses the call of somebody who has one and takes it to be asked", () => Effect.gen(function* () {
   const { asked, guarded } = gate(() => no("no"))
   const { host } = yield* closable()
-  yield* guarded(host.install(service("a", A, [])))
+  expect(String(failureOf(yield* Effect.exit(guarded(host.install(service("a", A, []))))))).toContain("OperationGate is provided to this call, but the host was made without it")
+  expect((yield* host.snapshot).plugins).toEqual([])
+  yield* host.install(service("a", A, []))
   expect(asked).toEqual([])
   expect(yield* host.audit.controls).toMatchObject({ wired: { gate: false } })
 }))

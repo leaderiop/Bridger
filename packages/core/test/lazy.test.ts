@@ -482,7 +482,7 @@ describe("BEH-BR-251: the event that wakes a plugin", () => {
       Effect.andThen(end === "shutdown" ? host.shutdown() : host.plugin("ear")[end]()), Effect.provideService(References.MaxOpsBeforeYield, 1_000_000)))
     yield* Effect.provideService(emit(1), References.MaxOpsBeforeYield, 1)
     // The build yields after each step.
-    yield* Effect.replicateEffect(settle, 10)
+    yield* Effect.replicateEffect(settle, 20)
     expect([heard, ending.pollUnsafe()]).toEqual([[1], undefined])
     yield* Deferred.succeed(slow, undefined)
     yield* Fiber.join(ending)

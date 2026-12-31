@@ -10,11 +10,13 @@ export const emptyLike = (value: object): object => {
   Reflect.setPrototypeOf(empty, Reflect.getPrototypeOf(value))
   return empty
 }
-/** `value` without the fields of these names; itself when there are none to leave out. */
-export const without = (value: unknown, names: ReadonlyArray<string>): unknown => {
+/** `value` without the fields of these names; itself when there are none to leave out. To read one all the same, as a getter of a class may, throws: `undefined` would pass for its value. */
+export const without = (value: unknown, names: ReadonlyArray<string>, why: (name: string) => string): unknown => {
   if (names.length === 0 || typeof value !== "object" || value === null) return value
   const rest = emptyLike(value)
   for (const [name, field] of Object.entries(Object.getOwnPropertyDescriptors(value))) if (!names.includes(name)) Object.defineProperty(rest, name, field)
+  // Not enumerable, so that a copy, a log and a comparison go without them.
+  for (const name of names) Object.defineProperty(rest, name, { get: () => { throw new Error(why(name)) } })
   return rest
 }
 /** A copy of plain data that later changes to the original do not reach. Anything with a class of its own is shared. */

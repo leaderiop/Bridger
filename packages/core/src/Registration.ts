@@ -322,6 +322,8 @@ export interface Registration {
   /** Written by `become` alone. */
   readonly status: Status
   lastBuildMs?: number
+  /** By service id, the plugins that its last run got them from. Kept after that, as a provider may come back without the service. */
+  ranWith?: ReadonlyMap<string, PluginId>
   /** Of the build or close that runs now. */
   correlation?: string | undefined
   /** Set while a `reconfigure` or a `replace` reads its configuration; done when it has decided. Later calls wait for it, so that they stay later. */

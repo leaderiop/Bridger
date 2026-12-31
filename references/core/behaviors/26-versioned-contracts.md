@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-BEH-26                                               |
-> | Revision       | 0.34                                                         |
+> | Revision       | 0.35                                                         |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.34 (2026-12-30): BEH-BR-227: a package can export a plugin that requires a range with `sometimes` (CCR-BR-168)<br>0.33 (2026-12-30): BEH-BR-225: a local contract says which methods return a `Stream` (CCR-BR-162)<br>0.32 (2026-12-30): BEH-BR-239: the members that an extension changes are compared before anything stops (CCR-BR-160)<br>0.31 (2026-12-30): BEH-BR-227, 228: a method that a provider lacks counts unless `sometimes` lists it; BEH-BR-235: `participants` (CCR-BR-159)<br>0.30 (2026-12-30): BEH-BR-238, 239 added: an extension point is a key with a version (CCR-BR-158)<br>0.29 (2026-12-30): BEH-BR-227: `sometimes` has a key of its own; BEH-BR-233: an earlier version is accepted (CCR-BR-157)<br>0.28 (2026-12-30): BEH-BR-227: `sometimes`; BEH-BR-236, 237: sleeping participants are started first (CCR-BR-156)<br>0.27 (2026-12-30): BEH-BR-237: a refusal has details (CCR-BR-155)<br>0.26 (2026-12-30): `DefinitionError` in place of `InstallError` (CCR-BR-154)<br>0.25 (2026-12-30): BEH-BR-236: a veto that a running plugin has not added (CCR-BR-149)<br>0.24 (2026-12-30): BEH-BR-237, `Proposals.decide`; BEH-BR-236: `deadline` (CCR-BR-148)<br>0.23 (2026-12-30): BEH-BR-236: a declared veto that does not run is absent (CCR-BR-142)<br>0.22 (2026-12-29): BEH-BR-225, 228 and 230: a later version may add fields; `shapes`, `schemaVersion` (CCR-BR-135)<br>0.21 (2026-12-29): BEH-BR-236: the view of one realm (CCR-BR-134)<br>0.20 (2026-12-29): Examples: `Plugin.fromLayer` (CCR-BR-124)<br>0.19 (2026-12-29): BEH-BR-227 and 228: a base service declares its contract in `Bridger.base` (CCR-BR-113); BEH-BR-233: `implements` is a `ContractClaim` (CCR-BR-116)<br>0.18 (2026-12-29): Contracts, contract registries and proposals exist; `IncompatibleContract` names both sides by `PluginId`; a `replace` in flight counts; what a digest is; `Host.use` with a range; what a participant keeps of its caller (CCR-BR-105)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-26) |
+> | Change History | 0.35 (2026-12-30): BEH-BR-236, 237: a veto is missed by its plugin and id; `requiredFrom` (CCR-BR-169)<br>0.34 (2026-12-30): BEH-BR-227: a package can export a plugin that requires a range with `sometimes` (CCR-BR-168)<br>0.33 (2026-12-30): BEH-BR-225: a local contract says which methods return a `Stream` (CCR-BR-162)<br>0.32 (2026-12-30): BEH-BR-239: the members that an extension changes are compared before anything stops (CCR-BR-160)<br>0.31 (2026-12-30): BEH-BR-227, 228: a method that a provider lacks counts unless `sometimes` lists it; BEH-BR-235: `participants` (CCR-BR-159)<br>0.30 (2026-12-30): BEH-BR-238, 239 added: an extension point is a key with a version (CCR-BR-158)<br>0.29 (2026-12-30): BEH-BR-227: `sometimes` has a key of its own; BEH-BR-233: an earlier version is accepted (CCR-BR-157)<br>0.28 (2026-12-30): BEH-BR-227: `sometimes`; BEH-BR-236, 237: sleeping participants are started first (CCR-BR-156)<br>0.27 (2026-12-30): BEH-BR-237: a refusal has details (CCR-BR-155)<br>0.26 (2026-12-30): `DefinitionError` in place of `InstallError` (CCR-BR-154)<br>0.25 (2026-12-30): BEH-BR-236: a veto that a running plugin has not added (CCR-BR-149)<br>0.24 (2026-12-30): BEH-BR-237, `Proposals.decide`; BEH-BR-236: `deadline` (CCR-BR-148)<br>0.23 (2026-12-30): BEH-BR-236: a declared veto that does not run is absent (CCR-BR-142)<br>0.22 (2026-12-29): BEH-BR-225, 228 and 230: a later version may add fields; `shapes`, `schemaVersion` (CCR-BR-135)<br>0.21 (2026-12-29): BEH-BR-236: the view of one realm (CCR-BR-134)<br>0.20 (2026-12-29): Examples: `Plugin.fromLayer` (CCR-BR-124)<br>0.19 (2026-12-29): BEH-BR-227 and 228: a base service declares its contract in `Bridger.base` (CCR-BR-113); BEH-BR-233: `implements` is a `ContractClaim` (CCR-BR-116)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-26) |
 
 ---
 
@@ -1134,6 +1134,7 @@ declare const collect: <A, K extends keyof A>(
     readonly timeout: Duration.Input                 // per participant; no default
     readonly deadline?: Duration.Input               // for the whole collection; default none
     readonly required?: readonly string[]            // contribution ids that must take part
+    readonly requiredFrom?: readonly string[]        // ids of plugins that must take part, whatever the ids of their contributions
     readonly onFailure?: "refuse" | "report"         // default "refuse"
     readonly concurrency?: number                    // default 8
   }
@@ -1143,7 +1144,8 @@ declare const collect: <A, K extends keyof A>(
 }, ProposalsFailed>
 
 interface ProposalFailure {
-  readonly id: string
+  readonly id: string                                // "any" for a plugin of `requiredFrom`
+  readonly plugin?: PluginId                         // whose contribution is absent, when it has to be of that one
   readonly reason: "absent" | "unsupported" | "failed" | "defect" | "timeout" | "withdrawn" | "invalid"
   readonly tag?: string                              // the `_tag` of a participant's own error or defect
 }
@@ -1219,7 +1221,7 @@ REQUIREMENT: When any participant fails, or an id in `required` is not in
              method, failures }` and return no proposal; with `onFailure:
              "report"` it MUST return the proposals it has and the
              failures. A failure MUST carry the id, the reason and at most
-             the error's `_tag`, never a message or a value. Interrupting
+             the error's `_tag`, and the plugin where one is named, never a message or a value. Interrupting
              the caller MUST interrupt the calls and MUST NOT be reported as
              a failure.
 ```
@@ -1261,6 +1263,16 @@ who wants the decision without it removes the plugin
 returned with the values, so that the application can record who proposed
 what.
 
+```
+REQUIREMENT: A declared veto MUST count as absent unless the view has a contribution of that id that the
+             declaring plugin added. A plugin of `requiredFrom` that has no contribution in the view MUST
+             be the failure "absent" too. Each of these failures MUST name the plugin (CCR-BR-169).
+```
+
+Two plugins may choose one id for their vetoes. The second then fails with `DuplicateContribution`, and until then its
+veto was taken for the entry of the first: the decision was allowed although a declared rule was never asked.
+`required` still names ids, which anybody can take; to rely on the rule of one plugin, name it in `requiredFrom`, as `Event.check` does.
+
 ## BEH-BR-237: A decision is asked of every rule, and names who is against it
 
 > **Invariant:** [INV-BR-046](../invariants.md#inv-br-046-a-declared-veto-of-a-plugin-not-yet-loaded-is-never-passed-over-unrecorded)
@@ -1283,7 +1295,7 @@ type Verdict<C extends Codes> =
   | { readonly _tag: "Refused"; readonly refusals: readonly [Refusal<C>, ...Refusal<C>[]] }
 type Refusal<C extends Codes> =
   | { [K in keyof C]: { readonly _tag: "Refused"; readonly by: string; readonly code: K; readonly details: C[K] } }[keyof C]
-  | { readonly _tag: "NoAnswer"; readonly by: string; readonly reason: ProposalFailure["reason"]; readonly tag?: string }
+  | { readonly _tag: "NoAnswer"; readonly by: string; readonly plugin?: PluginId; readonly reason: ProposalFailure["reason"]; readonly tag?: string }
 
 // `method` is one whose answer is an `Answer`; the options are those of `collect` without `onFailure`
 declare const decide: <A, K extends Judging<A>>(
@@ -1294,7 +1306,7 @@ declare const decide: <A, K extends Judging<A>>(
 ```
 REQUIREMENT: `Proposals.decide` MUST ask every contribution of the registry
              as `collect` does (BEH-BR-236), with the same `timeout`,
-             `deadline`, `required` and `concurrency`. It MUST ask all of
+             `deadline`, `required`, `requiredFrom` and `concurrency`. It MUST ask all of
              them, also when one has refused already.
 ```
 

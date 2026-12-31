@@ -1,6 +1,7 @@
 // Asks several plugins what they would do, or whether something may be done, and leaves it to the caller to do it (references/core BEH-BR-236 and 237; ADR-BR-055, 057).
 import { Cause, Clock, Context, Duration, Effect, Exit, Fiber, Option, Predicate, Schema, type Stream } from "effect"
 import { Annotation, withinDeadline } from "./Annotations.js"
+import type { DeclaredContribution } from "./Arrangement.js"
 import { runAs } from "./CodeContext.js"
 import type { ContractVersion, LocalMember, MethodSpec } from "./Contract.js"
 import type { ContractReader, ContractRegistry, ImplementationEntry } from "./ContributionRegistry.js"
@@ -13,6 +14,7 @@ import { withNames, type Names } from "./internal/options.js"
 import { present } from "./internal/present.js"
 import { callingRealm } from "./Principal.js"
 import { hears } from "./Realm.js"
+import type { PluginId } from "./Snapshot.js"
 
 type PayloadOf<F> = F extends (payload: infer P) => Effect.Effect<unknown, unknown> | Stream.Stream<unknown, unknown> ? P : never
 type SuccessOf<F> = F extends (payload: never) => Effect.Effect<infer A, unknown> ? A : never
@@ -32,6 +34,8 @@ export interface AskOptions {
   readonly deadline?: Duration.Input
   /** The ids that must be there, beside each that the manifest of an installed plugin declares with `role: "veto"`. */
   readonly required?: ReadonlyArray<string>
+  /** The ids of the plugins that must have an entry, whatever its id, as in `Event.check`: anybody can add an entry with an id of `required`. */
+  readonly requiredFrom?: ReadonlyArray<string>
   /** How many are asked at once. Default 8. */
   readonly concurrency?: number
 }
@@ -40,7 +44,7 @@ export interface CollectOptions extends AskOptions {
   readonly onFailure?: "refuse" | "report"
 }
 
-const ASK: Names<AskOptions> = { timeout: true, deadline: true, required: true, concurrency: true }
+const ASK: Names<AskOptions> = { timeout: true, deadline: true, required: true, requiredFrom: true, concurrency: true }
 const COLLECT: Names<CollectOptions> = { ...ASK, onFailure: true }
 
 /** By code, what a refusal with it says besides, such as the limit that was passed. */
@@ -124,16 +128,18 @@ const sent = <T>(schema: Schema.Codec<T, unknown>, value: unknown): Effect.Effec
  * The vetoes that manifests declare for that realm. One that the registry lacks counts as absent, whether its plugin does not run or has
  * not added it: to take one out of the decision, remove its plugin.
  */
-const declaredVetoes = (registry: string, realm: string): Effect.Effect<ReadonlyArray<string>> => Effect.flatMap(HostLink.reference, Option.match({
+const declaredVetoes = (registry: string, realm: string): Effect.Effect<ReadonlyArray<DeclaredContribution>> => Effect.flatMap(HostLink.reference, Option.match({
   onNone: () => Effect.succeed([]),
   // A closing host cannot say, and then nobody can decide.
-  onSome: (link) => Effect.map(Effect.orDie(link.declaredContributions(registry)), (all) => all.filter(({ owner, role }) => role === "veto" && hears(owner.realm, realm)).map(({ id }) => id))
+  onSome: (link) => Effect.map(Effect.orDie(link.declaredContributions(registry)), (all) => all.filter(({ owner, role }) => role === "veto" && hears(owner.realm, realm)))
 }))
 /** Starts those whose plugin sleeps, whatever their role. One that takes longer than that is not there. */
 const awake = (registry: string, realm: string, limit: Duration.Duration): Effect.Effect<void> => Effect.flatMap(HostLink.reference, Option.match({
   onNone: () => Effect.void,
   onSome: (link) => Effect.asVoid(Effect.timeoutOption(Effect.orDie(link.awaitContributors(registry, { realm })), limit))
 }))
+
+const isOf = ({ id, realm }: PluginId) => ({ owner }: Pick<ImplementationEntry<unknown>, "owner">): boolean => owner?.id === id && owner.realm === realm
 
 type Asked<A> = ContractReader<A> | ContractRegistry<A>
 /** Runs `effect` with a deadline that is `within` from now, unless the caller has an earlier one. */
@@ -144,7 +150,7 @@ const endingWithin = <A, E, R>(within: Duration.Input | undefined, effect: Effec
 }
 
 /** What everybody answers, and who does not: what `collect` and `decide` have in common. */
-const gather = <A, K extends keyof A & string>(from: Asked<A>, method: K, payload: PayloadOf<A[K]>, { concurrency = 8, deadline, required = [], timeout }: AskOptions): Effect.Effect<Collected<SuccessOf<A[K]>>> => Effect.suspend(() => endingWithin(deadline, Effect.gen(function* () {
+const gather = <A, K extends keyof A & string>(from: Asked<A>, method: K, payload: PayloadOf<A[K]>, { concurrency = 8, deadline, required = [], requiredFrom = [], timeout }: AskOptions): Effect.Effect<Collected<SuccessOf<A[K]>>> => Effect.suspend(() => endingWithin(deadline, Effect.gen(function* () {
   // Of one realm from here on: each participant is asked in a fiber that runs for that one.
   const registry = "forRealm" in from ? from.forRealm(yield* callingRealm) : from, { realm, registry: asked } = present(readers.get(registry), "the registry of a reader")
   const { contract, name } = registry, spec = contract.descriptor.proposal && Object.hasOwn(contract.methods, method) ? contract.methods[method] : undefined
@@ -189,9 +195,12 @@ const gather = <A, K extends keyof A & string>(from: Asked<A>, method: K, payloa
   if (waits !== "past") yield* awake(name, realm, Duration.millis(waits))
   const vetoes = yield* declaredVetoes(name, realm), { entries } = yield* registry.view
   const answers = yield* Effect.forEach(entries, (entry) => Effect.map(ask(entry), (answer) => ({ entry, answer })), { concurrency })
-  const absent = [...new Set([...required, ...vetoes])].filter((id) => !entries.some((entry) => entry.id === id))
+  // Of the plugin that declares it: that another has an entry of the same id does not make up for it.
+  const lacking = vetoes.filter(({ id, owner }) => !entries.some((entry) => entry.id === id && isOf(owner)(entry)))
   const failures: ReadonlyArray<ProposalFailure> = [
-    ...absent.map((id) => ({ id, reason: "absent" as const })),
+    ...[...new Set(required)].filter((id) => !entries.some((entry) => entry.id === id) && !lacking.some((veto) => veto.id === id)).map((id) => ({ id, reason: "absent" as const })),
+    ...lacking.map(({ id, owner }) => ({ id, plugin: owner, reason: "absent" as const })),
+    ...[...new Set(requiredFrom)].filter((plugin) => !entries.some(({ owner }) => owner?.id === plugin) && !lacking.some(({ owner }) => owner.id === plugin)).map((plugin) => ({ id: "any", plugin: { id: plugin, realm }, reason: "absent" as const })),
     ...answers.flatMap(({ answer, entry: { id } }) => "failure" in answer ? [{ id, ...answer.failure }] : [])
   ]
   return { failures, proposals: answers.flatMap(({ answer, entry: { id, version } }) => "value" in answer ? [{ id, version, value: answer.value }] : []) }
@@ -202,7 +211,7 @@ const gather = <A, K extends keyof A & string>(from: Asked<A>, method: K, payloa
  * `payload` and gives one of its answer; it sees no service of the caller, thus no transaction that is open. It takes a second longer
  * at most when somebody does not let itself be interrupted.
  *
- * A veto that a manifest declares, and that is not there, counts as one who does not answer: its plugin does not run, or has not added it. Only a host knows of those: in code
+ * A veto that a manifest declares, and that is not there, counts as one who does not answer: its plugin does not run, or has not added it. An entry of another plugin with that id does not stand in for it. Only a host knows of those: in code
  * that no host runs, provide `HostLink.reference` with `Option.some(host.link)`.
  *
  * Nothing is written by this. The caller does that afterwards, in one transaction of its own, in which it checks first that what the
@@ -214,7 +223,7 @@ export const collect = <A, K extends keyof A & string>(from: Asked<A>, method: K
 
 /**
  * Asks every rule of a registry whether something may be done, as `collect` asks. It is allowed when each says so, thus also when there is no rule:
- * name in `required` those that must be there. All are asked, so the verdict names each that is against it, and one that fails, takes too long or
+ * name in `required` those that must be there, or in `requiredFrom` the plugins that must have one. All are asked, so the verdict names each that is against it, and one that fails, takes too long or
  * does not run is against it. What else plugins have to add, such as a discount, goes into the payload: `collect` it before.
  */
 export function decide<A, K extends Judging<A>>(from: Asked<A>, method: K, payload: PayloadOf<A[K]>, options: AskOptions): Effect.Effect<Verdict<CodesOf<SuccessOf<A[K]>>>>

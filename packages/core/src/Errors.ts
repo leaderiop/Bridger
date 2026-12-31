@@ -416,15 +416,16 @@ export class AccessRefused extends Schema.TaggedError<AccessRefused>()("AccessRe
 
 /**
  * Why there is no proposal of `id`: it is not in the registry; it lacks the method; it failed; it threw or was no Effect; it took too
- * long; it was withdrawn while it was asked; its answer does not fit the schema. `tag` is the `_tag` of what it failed with.
+ * long; it was withdrawn while it was asked; its answer does not fit the schema. `tag` is the `_tag` of what it failed with. `plugin`: whose
+ * proposal is absent, when it has to be of that one: another plugin may have an entry of that id.
  */
 export const ProposalFailure = Schema.Struct({
-  id: Schema.String, reason: Schema.Literals(["absent", "unsupported", "failed", "defect", "timeout", "withdrawn", "invalid"]), tag: Schema.optionalKey(Schema.String)
+  id: Schema.String, plugin: Schema.optionalKey(PluginId), reason: Schema.Literals(["absent", "unsupported", "failed", "defect", "timeout", "withdrawn", "invalid"]), tag: Schema.optionalKey(Schema.String)
 })
 export type ProposalFailure = typeof ProposalFailure.Type
 /** Not everybody has answered, so there is no proposal at all. */
 export class ProposalsFailed extends Schema.TaggedError<ProposalsFailed>()("ProposalsFailed", { registry: Schema.String, method: Schema.String, failures: Schema.Array(ProposalFailure) }) {
-  override get message() { return `registry ${this.registry}, ${this.method}: no proposal of ${this.failures.map(({ id, reason, tag }) => `${id} (${[reason, tag].filter((x) => x !== undefined).join(" ")})`).join(", ")}` }
+  override get message() { return `registry ${this.registry}, ${this.method}: no proposal of ${this.failures.map(({ id, plugin, reason, tag }) => `${id}${plugin ? ` of ${named(plugin)}` : ""} (${[reason, tag].filter((x) => x !== undefined).join(" ")})`).join(", ")}` }
 }
 
 /** A defect: two annotation keys with one id met, or the id begins with "bridger:" and the key is not the host's. */

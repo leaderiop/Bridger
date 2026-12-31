@@ -99,8 +99,9 @@ export interface Limits {
 export interface BridgerOptions<EBase = never, Requires extends ReadonlyArray<Port> = readonly []> {
   /**
    * The ports that this application relies on: `[OperationGate, AuditSink]`. They become requirements of `make` and `layer`, so the
-   * compiler refuses a host that they do not reach. Without this, a host that finds no gate allows every change, and one that finds no sink records none:
-   * `Layer.mergeAll(Bridger.layer(), gate)` compiles, and the host never sees the gate.
+   * compiler refuses a host that they do not reach. Without this, a host that finds no gate allows every change, and one that finds no sink records none.
+   * `Layer.mergeAll(Bridger.layer(), gate)` compiles, and the host does not have the gate: then a change that somebody asks for where the gate is provided dies,
+   * and says so. Where the caller does not have the gate either, only this tells.
    */
   readonly requires?: Requires
   /** The application's own services, available to every plugin, as `Bridger.base(…)` declares them. */
@@ -234,8 +235,10 @@ export const make = <EBase = never, const Requires extends ReadonlyArray<Port> =
     concurrency: concurrency === "unbounded" ? Infinity : concurrency, buildTimeout: Duration.fromInputUnsafe(timeouts.build ?? "60 seconds"),
     closeTimeout: limitOf(timeouts.close ?? "30 seconds"), drainTimeout: limitOf(timeouts.drain ?? "30 seconds"), shutdownTimeout: Duration.fromInputUnsafe(timeouts.shutdown ?? "60 seconds")
   }
+  const given = yield* Effect.context<never>()
   return yield* makeHost({
     hostId,
+    withoutPorts: PORTS.map(({ key }) => key).filter((id) => !given.mapUnsafe.has(id)),
     controls: { hostId, wired: { audit: audit !== undefined, gate: Option.isSome(gate), fingerprinter: Option.isSome(fingerprinter), accessPolicy: Option.isSome(access), refusalList: Option.isSome(refusalList), capabilityPolicy: Option.isSome(capabilities), callLog: Option.isSome(callLog) }, attribution: { require: options.attribution?.require ?? false, requireReason: options.attribution?.requireReason ?? [] }, 
       timeouts: { build: limits.buildTimeout, close: shownLimit(limits.closeTimeout), drain: shownLimit(limits.drainTimeout), shutdown: limits.shutdownTimeout, gate: gateTimeout, audit: auditTimeout, fingerprint: fingerprintTimeout, capability: resolutionTimeout, callLog: callLogTimeout },
       limits: { concurrency, listenerConcurrency, emitDepthCap, eventBuffer, staleFailureLimit, stallWarning: stallWarning === "never" ? stallWarning : Duration.fromInputUnsafe(stallWarning) }, requireDigest: options.requireDigest ?? false, shared: options.shared ? options.shared.map(({ key }) => key).sort() : "anything", idGenerator: Option.isSome(generator) ? "provided" : "default", closed: Deferred.await(closed) },

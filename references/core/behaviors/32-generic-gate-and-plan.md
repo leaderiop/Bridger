@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-BEH-32                                               |
-> | Revision       | 0.27                                                         |
+> | Revision       | 0.28                                                         |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.27 (2026-12-31): BEH-BR-322: `atomic` is `onFailure: "undo"`, with a `timeout` (CCR-BR-167)<br>0.26 (2026-12-30): BEH-BR-322: `awaitSettled` is gone (CCR-BR-161)<br>0.25 (2026-12-30): BEH-BR-322: the failure is told once what ran before runs again (CCR-BR-159)<br>0.24 (2026-12-30): `ReplaceError` is gone (CCR-BR-158)<br>0.23 (2026-12-30): `DefinitionError` in place of `InstallError` (CCR-BR-154)<br>0.22 (2026-12-30): decisions with `Proposals.decide` in place of hook points (CCR-BR-148)<br>0.21 (2026-12-30): BEH-BR-322: what had failed before counts (CCR-BR-139)<br>0.20 (2026-12-29): `interceptions`, `mandatoryInterceptions`, `interceptionCatalog`, `mandatoryInterceptionIds` (CCR-BR-136)<br>0.19 (2026-12-29): BEH-BR-322: a listed plugin that comes to wait for good did not start (CCR-BR-128)<br>0.18 (2026-12-29): BEH-BR-322 to 326 are implemented: `atomic` waits for the listed plugins and undoes when one does not start, and `settle` is dropped; one undo action per change; the errors carry tagged reasons (CCR-BR-122)<br>0.17 (2026-12-29): BEH-BR-317 to 319, 323 and 326: a plan is of one realm (CCR-BR-112); `drain` and `onDrainTimeout` in place of `pruneDrain` and `pruneForce`, and a forward action out of time is undone unless it was to park (CCR-BR-109, CCR-BR-110)<br>0.16 (2026-12-29): BEH-BR-315: maps to and from `GateRefused` (CCR-BR-081)<br>0.15 (2026-12-29): BEH-BR-317: the paths of a `replace` with `config` (CCR-BR-076)<br>0.14 (2026-12-28): Source: the diff exists, without `plan`, `expect` and `atomic` (CCR-BR-069)<br>0.13 (2026-11-22): BEH-BR-327 each plan entry and gate request carries its reversibility; BEH-BR-328 an atomic apply runs what it cannot take back last (improvement report 06, R4)<br>0.12 (2026-11-21): BEH-BR-322 `settle` (improvement report 01, R4)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-32) |
+> | Change History | 0.28 (2026-12-30): BEH-BR-326: "undo" for a caller that holds a plugin (CCR-BR-169)<br>0.27 (2026-12-31): BEH-BR-322: `atomic` is `onFailure: "undo"`, with a `timeout` (CCR-BR-167)<br>0.26 (2026-12-30): BEH-BR-322: `awaitSettled` is gone (CCR-BR-161)<br>0.25 (2026-12-30): BEH-BR-322: the failure is told once what ran before runs again (CCR-BR-159)<br>0.24 (2026-12-30): `ReplaceError` is gone (CCR-BR-158)<br>0.23 (2026-12-30): `DefinitionError` in place of `InstallError` (CCR-BR-154)<br>0.22 (2026-12-30): decisions with `Proposals.decide` in place of hook points (CCR-BR-148)<br>0.21 (2026-12-30): BEH-BR-322: what had failed before counts (CCR-BR-139)<br>0.20 (2026-12-29): `interceptions`, `mandatoryInterceptions`, `interceptionCatalog`, `mandatoryInterceptionIds` (CCR-BR-136)<br>0.19 (2026-12-29): BEH-BR-322: a listed plugin that comes to wait for good did not start (CCR-BR-128)<br>0.18 (2026-12-29): BEH-BR-322 to 326 are implemented: `atomic` waits for the listed plugins and undoes when one does not start, and `settle` is dropped; one undo action per change; the errors carry tagged reasons (CCR-BR-122)<br>0.17 (2026-12-29): BEH-BR-317 to 319, 323 and 326: a plan is of one realm (CCR-BR-112); `drain` and `onDrainTimeout` in place of `pruneDrain` and `pruneForce`, and a forward action out of time is undone unless it was to park (CCR-BR-109, CCR-BR-110)<br>0.16 (2026-12-29): BEH-BR-315: maps to and from `GateRefused` (CCR-BR-081)<br>0.15 (2026-12-29): BEH-BR-317: the paths of a `replace` with `config` (CCR-BR-076)<br>0.14 (2026-12-28): Source: the diff exists, without `plan`, `expect` and `atomic` (CCR-BR-069)<br>0.13 (2026-11-22): BEH-BR-327 each plan entry and gate request carries its reversibility; BEH-BR-328 an atomic apply runs what it cannot take back last (improvement report 06, R4)<br>0.12 (2026-11-21): BEH-BR-322 `settle` (improvement report 01, R4)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-32) |
 
 ---
 
@@ -756,12 +756,16 @@ REQUIREMENT: With `onFailure: "undo"`, after its last forward action
 ```
 
 ```
-REQUIREMENT: Called by code that holds a plugin, or from a build or a
-             finalizer of one, `reconcile` with `onFailure: "undo"` MUST fail with
-             `WouldDeadlock`, change nothing and write no record. The type
-             of `reconcile` MUST name `ApplyRolledBack`, `PartialApply` and
-             `WouldDeadlock` only for a call that can have the option
-             (CCR-BR-122).
+REQUIREMENT: `reconcile` with `onFailure: "undo"` MUST fail with `WouldDeadlock`
+             and change nothing when the list would replace, disable or
+             remove a plugin that cannot close before the caller lets go of
+             what it holds: one that it holds, or whose build or finalizer
+             it is, or that such a plugin uses. Any other list it MUST
+             apply. When a listed plugin can come up only after the caller,
+             the call MUST take everything back and name that plugin in
+             `failed` with `WouldDeadlock`. The type of `reconcile` MUST name
+             `ApplyRolledBack` and `PartialApply` only for a call that can
+             have the option (CCR-BR-122, CCR-BR-169).
 ```
 
 ```

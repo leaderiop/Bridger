@@ -317,6 +317,18 @@ export const upAfter = ({ plugins }: Registry, r: Registration): ReadonlyArray<R
   for (const first of found) for (const x of plugins.values()) if (x.parent?.registration === first || isRequiredBy(first, x)) found.add(x)
   return [...found]
 }
+/** Those that ran with a service of `r`, and lack it since: `r` was replaced by a version without it, and nobody else provides it. Nothing else shows that they were its dependents. */
+const leftWithout = (registry: Registry, r: Registration): ReadonlyArray<Registration> => Array.from(registry.plugins.values()).filter((x) => {
+  const lacks = new Set(missing(registry, x.realm, x.def))
+  return Array.from(x.ranWith ?? []).some(([id, from]) => lacks.has(id) && keyOf(from) === keyOf(nameOf(r)))
+})
+/** `r` and all that needs it to run, also what it has left without a service. */
+export const relyingOn = (registry: Registry, r: Registration): ReadonlyArray<Registration> => {
+  const found = new Set(upAfter(registry, r))
+  // The loop also reaches what it adds.
+  for (const x of found) for (const left of leftWithout(registry, x)) for (const y of upAfter(registry, left)) found.add(y)
+  return [...found]
+}
 /** Whether `r` cannot close before one of `held` does: it is one of them, or one of them depends on it. A call that has any of these drain does not count: what closes takes its dependents along (BEH-BR-079). */
 export const closesAfter = (registry: Registry, held: HashSet.HashSet<PluginId>) => (r: Registration): boolean => {
   // Many ways can lead to one plugin; it is asked once.

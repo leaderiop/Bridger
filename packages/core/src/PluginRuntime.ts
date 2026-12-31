@@ -5,6 +5,7 @@ import { runAs } from "./CodeContext.js"
 import { HostClosed, ResolutionRefused, ServiceUnavailable } from "./Errors.js"
 import { checkLimits, isPositiveFinite, limitOf } from "./internal/duration.js"
 import { isCount } from "./internal/isCount.js"
+import { forLayer, joinsLayer, layerWork } from "./internal/layerWork.js"
 import { nested } from "./internal/nested.js"
 import { checkNames, type Names } from "./internal/options.js"
 import { isWork } from "./internal/work.js"
@@ -65,7 +66,9 @@ const HEALTH: Names<Plugin.HealthOptions> = { every: true, timeout: true, failur
 
 export const makeRuntime = (registration: Registration, running: Activation, { fail, mayRunAgain }: Watch, leases: Leases, changes: Stream.Stream<unknown>, install: Plugin.RuntimeShape["install"], { def } = registration): Context.Context<Plugin.Runtime> => {
   /** Runs `work` until it ends, or the activation does. */
-  const besideUntilStop = <E>(work: Effect.Effect<void, E>) => Effect.forkIn(runAs({ kind: "beside", owner: { registration, running } })(work), running.scope)
+  const besideUntilStop = <E>(work: Effect.Effect<void, E>) => Effect.flatMap(layerWork, (layer) => Effect.forkIn(runAs({ kind: "beside", owner: { registration, running } })(forLayer(layer)(work)), running.scope))
+  /** The same, but what a build began ends before that lets go of what it has acquired, as when it fails. */
+  const besideCalls = <E>(work: Effect.Effect<void, E>) => Effect.flatMap(layerWork, (layer) => Effect.tap(besideUntilStop(work), (fiber) => Effect.sync(() => { joinsLayer(layer, fiber) })))
   /** The same, until this scope ends. */
   const beside = <E>(work: Effect.Effect<void, E>, onCutShort: Effect.Effect<void> = Effect.void) => Effect.gen(function* () {
     const fiber = yield* besideUntilStop(work)
@@ -157,7 +160,7 @@ export const makeRuntime = (registration: Registration, running: Activation, { f
       if (running.healthCheck) throw new Error(`${what}: the plugin has a check already, which can look at several things`)
       running.healthCheck = { check: alone(check), every, failureThreshold, timeout }
     }),
-    background: backgroundWith(false, (work, name) => Effect.flatMap(callingOwner, (owner) => beside(work, owner?.running === running ? Effect.void : lost(name)))), start: backgroundWith(true, besideUntilStop),
+    background: backgroundWith(false, (work, name) => Effect.flatMap(callingOwner, (owner) => beside(work, owner?.running === running ? Effect.void : lost(name)))), start: backgroundWith(true, besideCalls),
     whenAvailable: (given, run, options: Plugin.WhenAvailableOptions = {}) => Effect.gen(function* () {
       const { name, onFailure: policy = "fail-plugin" } = options, clock = yield* Clock.Clock
       checkNames(`plugin ${def.id}, whenAvailable`, WHEN_AVAILABLE, options)

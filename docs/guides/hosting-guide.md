@@ -348,7 +348,8 @@ the mailer is active
   `ConfigInvalid` and nothing stops.
 - **Plugins that need this one are back too.** The call waits until each of them
   runs again, has failed, or waits for something else, so you can use them right
-  after it. Without `rollback`, wait for them with `requireActive([mailer], { dependents: true })`.
+  after it. Without `rollback`, wait for them with `requireActive([mailer], { dependents: true })`. That fails
+  for one that is left waiting, also when the new version no longer provides what it needs.
 
 For several plugins that have to change together, use `reconcile` with
 `onFailure: "undo"`, as above.
@@ -642,8 +643,9 @@ A plugin that requires `Bridger.Host` can be given less than all of it, by a `Ca
 `Grant.of(Bridger.Host, { methods: ["snapshot", "plugin.restart"] })` lets it restart plugins, and neither remove nor replace one.
 
 **Name the ones that you rely on in `requires`.** The host runs without them,
-so a gate that is wired beside the host instead of into it refuses nothing, and
-nobody notices. With `requires` that program does not compile:
+so a gate that is wired beside the host instead of into it refuses nothing. A
+change that you ask for where that gate is provided dies and says so; a caller
+that does not have the gate either is told nothing. With `requires` such a program does not compile:
 
 ```ts product
 // guarded.ts

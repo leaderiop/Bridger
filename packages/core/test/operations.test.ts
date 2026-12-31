@@ -530,7 +530,7 @@ it.effect("BEH-BR-100: `value` lacks the volatile fields, set or not, and stays 
   expect(value).toBe(current)
   // One with a class of its own keeps it.
   const [made, whole] = yield* seen(plugin("class", Tuned, ["rate"]), { port: 1, rate: 2 })
-  expect([made instanceof Tuned && [made.address, "rate" in made], whole]).toEqual([[":1", false], new Tuned({ port: 1, rate: 2 })])
+  expect([made instanceof Tuned && [made.address, Object.keys(made).includes("rate")], whole]).toEqual([[":1", false], new Tuned({ port: 1, rate: 2 })])
 }))
 
 it.effect("BEH-BR-102: a difference that no top-level field accounts for restarts; equal contents are no difference", () => Effect.gen(function* () {

@@ -149,7 +149,7 @@ export const build = (
     Effect.logWarning(`Bridger: plugin ${def.id}: its configuration has ${fields.join(", ")}, which it does not know: is the name the right one?`)), (message) => activation("ConfigInvalid", message)), "activation")
   const current = building.config = yield* SubscriptionRef.make(config)
   const captured = required.pipe(Context.merge(runtime),
-    Context.add(Plugin.Config<unknown>(), { config: without(config, def.volatile ?? []), current: SubscriptionRef.get(current), changes: def.config === undefined ? Stream.empty : SubscriptionRef.changes(current) }))
+    Context.add(Plugin.Config<unknown>(), { config: without(config, def.volatile ?? [], (name) => `plugin ${def.id}: ${name} may change without a restart, so \`config\` does not have it: read it from \`current\``), current: SubscriptionRef.get(current), changes: def.config === undefined ? Stream.empty : SubscriptionRef.changes(current) }))
   // A memo map shared between activations would hand a restart the closed resources of the previous one (BEH-BR-036).
   const missed = new Set<string>(), optional = new Set(def.optional?.map(({ key }) => key))
   const miss = (id: string) => {
