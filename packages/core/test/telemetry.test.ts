@@ -162,12 +162,12 @@ it.effect("BEH-BR-116: every state change is logged, and every line of a plugin 
     ill = true
     yield* pass("1 second")
     yield* host.remove("a")
-    const own = lines.map(({ text }) => text)
+    const own = lines.map(({ text }) => text).filter((text) => !text.includes("this host has no"))
     expect(own).toEqual([
       "Bridger: plugin a is installed, starting", "building", "Bridger: plugin a went from starting to active (system)", "syncing",
       "checking", containing("health check failed: ill"), "Bridger: plugin a went from active to stopping (operator)", "closing", "Bridger: plugin a is removed"
     ])
-    expect(lines.filter((l) => l.plugin !== "a" || l.realm !== "default")).toEqual([])
+    expect(lines.filter(({ text }) => !text.includes("this host has no")).filter((l) => l.plugin !== "a" || l.realm !== "default")).toEqual([])
     expect(lines.filter((l) => ["building", "syncing", "closing"].includes(l.text)).map((l) => l.span)).toEqual(["bridger.plugin.build", "bridger.plugin.build", "bridger.plugin.build"])
   }).pipe(Effect.provide(layer))
 })

@@ -29,7 +29,7 @@ test("the service has to be that of the key", () => {
   expect(Extensible.make).type.not.toBeCallableWith(Books, { name: "x" })
 })
 test("with a contract, whoever extends the service says for which", () => {
-  const books = Contract.local(Books, { version: "1.0.0", members: ["post", "all", "count", "currency", "name"] })
+  const books = Contract.local(Books, { version: "1.0.0", members: ["post", "all", "count", "currency", "name"], streams: ["all"] })
   expect<Effect.Success<ReturnType<typeof make>>["registry"]>().type.toBe<Extensible.ContractExtensions<Shape>>()
   const make = () => Extensible.make(books, () => shape)
   expect(registry.add).type.toBeCallableWith("x", {}, { extends: books, priority: 1 })

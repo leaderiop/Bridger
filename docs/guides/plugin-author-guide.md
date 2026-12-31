@@ -140,12 +140,12 @@ that is its own, such as a nightly clean-up, wrap that in `asSelf` of
 | `yield* Mailer` for a service that `optional` lists | `"example/audit: make uses example/Mailer, which is optional: get it with Plugin.Optional"` |
 | a member is missing | `"example/mailer: make does not return example/Mailer as mailer: send is missing"` |
 | a method gets a service by itself | `"example/store: make does not return example/Reader as reader: read uses example/Database, which a method does not have: get it in make"` |
-| a method starts work that goes on after it returns | `"example/mailer: make does not return example/Mailer as mailer: send uses Scope.Scope, which a method does not have: work that outlives the call is for Plugin.Runtime.start"` |
+| a method starts work that goes on after it returns | `"example/mailer: make does not return example/Mailer as mailer: send uses Scope.Scope, which a method does not have: acquire it in make, or for this call alone with Effect.scoped; work that goes on after the call is for Plugin.Runtime.start"` |
 | a method has an error that the service does not declare | `"example/store: make does not return example/Reader as reader: read can fail with NotFound, which example/Reader does not declare"` |
 | a method takes something else | the same, with `read takes other parameters` |
 | a method returns something else, or a member has another type | the comparison of the compiler itself, which ends at the field that differs |
 | `yield* Pay` where `sometimes` says that members may be missing | `"example/shop: make uses example/Pay@2, of which members may be missing: get it with the key that range gives"` |
-| `background`, `start` or `whenAvailable` with work that can fail, and no `onFailure` | `"it can fail: say in the options, with onFailure, what happens to the plugin then"` |
+| `background` or `whenAvailable` with work that can fail, and no `onFailure`; `start` without one says the same | `"it can fail: say in the options, with onFailure, what happens to the plugin then"` |
 | a member of the type `any` | `"example/store: make returns reader with a type that is not known: say its type, or correct the other errors first"` |
 | something in `make` has a type that is wrong or unknown | `"example/store: make has a type that is not known: correct the other errors first"` |
 | two of `requires`, `optional` and `provides` name one service | no message: `install` refuses it, with `InvalidDefinition` |
@@ -276,7 +276,7 @@ export const digest = Plugin.define({
   yield* background("clean up", Effect.forever(Effect.andThen(Effect.sleep("1 hour"), Console.log("old digests are gone"))))
   return {
     digest: {
-      prepare: (name) => start(`digest for ${name}`, Effect.andThen(Effect.sleep("1 minute"), Console.log(`the digest of ${name} is ready`)))
+      prepare: (name) => start(`digest for ${name}`, Effect.andThen(Effect.sleep("1 minute"), Console.log(`the digest of ${name} is ready`)), { onFailure: "ignore" })
     }
   }
 }))
@@ -285,7 +285,7 @@ export const digest = Plugin.define({
 When the work can fail, `onFailure` says what happens to the plugin, and the compiler asks for it: with `"fail-plugin"` it
 fails too, and with `"ignore"` the failure is only logged. With `"restart"` the work begins again after 1, 2, 4, 8 and 16 seconds, and the
 next failure is the plugin's; a run that has lasted a minute begins the count anew. `schedule` and `resetAfter` say otherwise.
-`start` and `whenAvailable` ask for the same. One failed job among many is seldom the end of the plugin. `host.inspect` lists all
+`whenAvailable` asks for the same, and `start` always, as any work can crash. One failed job among many is seldom the end of the plugin. `host.inspect` lists all
 of it. A bare fork has none of this. Do not wrap `background` in
 `Effect.scoped` inside a method: that scope ends with the call, and the work
 with it. The log then says that it was cut short.
@@ -640,6 +640,21 @@ when nobody objects. A [lazy](./lazy-plugins.md) plugin that names the event in 
 When you need every objection at once, a time limit, or rules with a version of
 their own, ask them with `Proposals.decide`: [Take one decision with several
 plugins](./cookbook/02-decision.md).
+
+## How one plugin works with another
+
+| You want | Use |
+| -------- | --- |
+| to call what another plugin does | its service: `requires`, or `optional` when you can do without |
+| to tell others that something has happened | an event with [`emit`](#which-kind-of-event) |
+| to let others refuse an action | a `check` event; [`Proposals.decide`](./cookbook/02-decision.md) for packages of others, all reasons at once and a time limit |
+| to let others add to a list, such as a menu | a [registry](./cookbook/04-registry-page.md) |
+| to let others change what your service does | [`Extensible`](#letting-other-plugins-extend-a-service) |
+| one of several implementations for each call | [`Broker`](./cookbook/03-contract-adapter.md) |
+| to change a service for the plugins of your application, whatever its owner wants | an [interception](./hosting-guide.md#wrapping-a-service-for-every-plugin), which only the application gives |
+| to let others wrap one step of your own, and get its result | a `waterfall` event |
+
+Begin with the first that fits. The later ones do more, and ask more of whoever uses them.
 
 ## Letting other plugins extend a service
 

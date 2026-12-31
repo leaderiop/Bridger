@@ -70,19 +70,23 @@ const nameOfPoint = (key: Context.Key<unknown, unknown>): string => {
   const contract = providedBy(key)
   return contract ? `${contract.name}/extensions@${contract.version.split(".", 1)[0]}` : `${key.key}/extensions`
 }
-interface ExtendedMembers<S> {
+export interface ExtendedMembers<S> {
   /** Those that the plugin extends. Their schemas have to be the same as the owner's. Default: all. */
   readonly members?: ReadonlyArray<keyof Extension<S> & string>
 }
 /** The identifier of the extension point of the service `Self`. */
-type ExtensionsOf<Self> = ContributionRegistry.PointId<readonly ["extensions", Self]>
+export type ExtensionsOf<Self> = ContributionRegistry.PointId<readonly ["extensions", Self]>
+/** The key of an extension point, with what an application and a manifest say of it. */
+export interface Point<Self, S> extends Context.Key<ExtensionsOf<Self>, Extensions<S>>, Addressed<Extension<S>, Declaring> {}
+/** The same of a service with a contract. */
+export interface ContractPoint<Self, S> extends Contract<ExtensionsOf<Self>, ContractExtensions<S>>, Addressed<Extension<S>, Declaring> {}
 /**
  * The key for the extension point of a service: its owner, or the application with `opening`, provides the `registry` under it, and whoever extends the service requires it. It follows
  * from the key of the service, so an extension works in every application that has opened that. With a contract it has the version of that, and both sides are compared when either is installed or replaced:
  * a plugin that extends says in `members` what, so that a change of another member is no reason to refuse it.
  */
-export function pointOf<Self, S, M extends Members>(contract: Contract<Self, S, M>, options?: ExtendedMembers<S>): Contract<ExtensionsOf<Self>, ContractExtensions<S>> & Addressed<Extension<S>, Declaring>
-export function pointOf<I, S>(key: Context.Key<I, S>): Context.Key<ExtensionsOf<I>, Extensions<S>> & Addressed<Extension<S>, Declaring>
+export function pointOf<Self, S, M extends Members>(contract: Contract<Self, S, M>, options?: ExtendedMembers<S>): ContractPoint<Self, S>
+export function pointOf<I, S>(key: Context.Key<I, S>): Point<I, S>
 export function pointOf<I, S>(key: Context.Key<I, S> | Contract<I, S>, { members }: ExtendedMembers<S> = {}): Context.Key<ExtensionsOf<I>, Extensions<S> | ContractExtensions<S>> & Addressed<Extension<S>, Declaring> {
   const id = nameOfPoint(key)
   const own = "methods" in key ? extended<ExtensionsOf<I>, ContractExtensions<S>>(id, key, members ?? key.descriptor.methods)

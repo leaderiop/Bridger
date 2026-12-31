@@ -126,7 +126,8 @@ test("work that gives work does not compile, as nobody would run that", () => {
 
 test("whoever starts work for one call says what becomes of the plugin when it fails", () => {
   const save: Effect.Effect<void, "full"> = Effect.fail("full")
-  expect(runtime.start).type.toBeCallableWith("save", Effect.void)
+  expect(runtime.start).type.not.toBeCallableWith("save", Effect.void)
+  expect(runtime.start).type.toBeCallableWith("save", Effect.void, { onFailure: "ignore" })
   expect(runtime.start).type.not.toBeCallableWith("save", save)
   expect(runtime.start).type.not.toBeCallableWith("save", save, {})
   expect(runtime.start).type.toBeCallableWith("save", save, { onFailure: "ignore" })

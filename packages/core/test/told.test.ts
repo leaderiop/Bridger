@@ -77,7 +77,7 @@ it.effect("BEH-BR-252: a plugin is not idle while work that it has started for a
   const code = Plugin.define({ id: "jobs", provides: { jobs: Jobs }, meta: { version: "1.0.0" } }, () => Effect.gen(function* () {
     const { background, start } = yield* Plugin.Runtime
     yield* background("watch", Effect.never)
-    return { jobs: { begin: start("job", Deferred.await(done).pipe(Effect.onExit(({ _tag }) => Effect.sync(() => { log.push(_tag) })))) } }
+    return { jobs: { begin: start("job", Deferred.await(done).pipe(Effect.onExit(({ _tag }) => Effect.sync(() => { log.push(_tag) }))), { onFailure: "fail-plugin" }) } }
   }))
   const { host } = yield* installed([]), state = Effect.map(entry(host, "jobs"), (x) => x?.state)
   yield* host.install(Plugin.lazy({ manifest: Manifest.of(code), load: Effect.succeed(code), idle: "10 seconds" }))

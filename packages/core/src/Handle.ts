@@ -14,8 +14,8 @@ export const TIMEOUT: Names<{ readonly timeout?: Duration.Input }> = { timeout: 
 export interface ActiveOptions {
   readonly timeout?: Duration.Input
   /**
-   * Also all that needs them, but for what somebody turned off or what sleeps: a `replace`, a `restart` or a `reconfigure` stops those too, and
-   * each starts again only once its provider is up. Default: false.
+   * Fails also when one of those that need them does not run, but for what somebody turned off or what sleeps. The call waits for these in any case: a `replace`, a `restart`
+   * or a `reconfigure` stops them too, and each starts again only once its provider is up. Default: false.
    */
   readonly dependents?: boolean
 }
@@ -45,7 +45,10 @@ export interface InstallOptions<Raw = unknown> extends OperationOptions, Install
 export type OnDrainTimeout = "abort" | "park" | "revoke"
 
 export interface StopOptions extends OperationOptions {
-  /** How long the call may wait, once, until neither the plugin nor any that has to stop with it is in use. A negative time is none. Default: the host's `timeouts.drain`. */
+  /**
+   * How long the call may wait, once, until neither the plugin nor any that has to stop with it is in use. A negative time is none.
+   * A build of the plugin itself is waited for until it has ended, `timeouts.build` at most; with "revoke" it is interrupted when this has passed. Default: the host's `timeouts.drain`.
+   */
   readonly drain?: Duration.Input | "forever"
   /** Default: "abort". */
   readonly onDrainTimeout?: OnDrainTimeout

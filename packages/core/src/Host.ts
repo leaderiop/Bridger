@@ -117,6 +117,7 @@ export interface RealmOperations<E> {
    */
   readonly removeAll: (options?: StopOptions) => Effect.Effect<void, ReconcileError | RemoveAllFailed | E>
   /**
+   * What the plugin had in memory is gone, also when a rollback brings the old version back.
    * Stops the plugin with this id as `remove` does, puts the new definition in its place and lets it start; it does not wait
    * for the new build. The definition and its configuration are checked before anything stops, that of the source only for a plugin
    * that runs; the build reads the source again. Should it fail to build, the plugin is `failed`: the
@@ -133,7 +134,7 @@ export interface RealmOperations<E> {
    * with it: a `restart` with a longer `drain` completes it, `abort` drops it. A plugin that failed starts again; one that is
    * disabled or waits gets the value when it next starts.
    */
-  readonly reconfigure: <Raw = unknown>(ref: string | PluginId | Plugin.Configured<Raw> | Plugin.Lazy<Raw>, next: NextConfig<NoInfer<Raw>>, options?: StopOptions) => Effect.Effect<void, StopError | ConfigInvalid | ConfigFingerprintUnavailable | E>
+  readonly reconfigure: <Raw = unknown>(ref: string | PluginId | PluginHandle<Raw> | Plugin.Configured<Raw> | Plugin.Lazy<Raw>, next: NextConfig<NoInfer<Raw>>, options?: StopOptions) => Effect.Effect<void, StopError | ConfigInvalid | ConfigFingerprintUnavailable | E>
   /** Stops the plugin as `remove` does and starts it afresh, or starts one that failed. It does not wait for the build. */
   readonly restart: (ref: PluginRef, options?: StopOptions) => Effect.Effect<void, StopError | E>
   /** Stops the plugin as `remove` does but keeps it, with its `config`. Until `enable`, others may provide its services. */
@@ -438,7 +439,8 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
   interface Named { readonly id: PluginId; readonly find: () => Registration | undefined }
   const activeOnceSettled = (named: ReadonlyArray<Named>, { dependents = false, timeout }: ActiveOptions) => {
     const meant = (r: Registration): ReadonlyArray<Registration> => dependents ? upAfter(registry, r).filter(isAwaited) : [r]
-    const present = () => named.flatMap(({ find }) => { const r = find(); return r ? [r, ...meant(r)].flatMap((x) => withMembers(registry, x)) : [] })
+    // Those that stopped with it come back after it: also a caller that does not ask for them finds them as they will stay.
+    const present = () => named.flatMap(({ find }) => { const r = find(); return r ? [r, ...upAfter(registry, r).filter(isAwaited)].flatMap((x) => withMembers(registry, x)) : [] })
     const missing = (): NotActive["plugins"] => {
       const all = named.flatMap(({ find, id }): NotActive["plugins"] => { const r = find(); return r ? [r, ...meant(r)].flatMap((x) => inactiveIn(registry, x)) : [{ ...id, state: "uninstalled" }] })
       // Several of the named may lead to one, and a group to its members.

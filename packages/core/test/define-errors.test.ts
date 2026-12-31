@@ -34,12 +34,12 @@ const MISTAKES: Record<string, readonly [definition: string, ...messages: Readon
     `{ id: "mail", requires: [Pay.range("^1.0", { sometimes: ["fast"] })] }, () => Effect.asVoid(PayKey)`,
     says(`"mail: make uses app/Pay@1, of which members may be missing: get it with the key that range gives"`)
   ],
-  "work for a caller that can fail, without a word on what then happens": [
+  "work for a caller, without a word on what happens when it fails": [
     `{ id: "mail" }, () => Effect.flatMap(Plugin.Runtime, ({ start }) => start("send", Effect.fail(new Gone())))`,
-    /Type 'Effect<never, Gone, never>' is not assignable to type '"it can fail: say in the options, with onFailure, what happens to the plugin then"'\.$/
+    /Type 'Effect<never, Gone, never>' is not assignable to type '"say in the options, with onFailure, what happens to the plugin when this fails or crashes"'\.$/
   ],
-  "none: the same with that word, or for work that cannot fail": [
-    `{ id: "mail" }, () => Effect.flatMap(Plugin.Runtime, ({ start }) => Effect.andThen(start("log", Effect.log("")), start("send", Effect.fail(new Gone()), { onFailure: "ignore" })))`
+  "none: the same with that word": [
+    `{ id: "mail" }, () => Effect.flatMap(Plugin.Runtime, ({ start }) => Effect.andThen(start("log", Effect.log(""), { onFailure: "ignore" }), start("send", Effect.fail(new Gone()), { onFailure: "ignore" })))`
   ],
   "an optional member whose name is misspelt": [
     `{ id: "mail", provides: { reader: Reader } }, () => Effect.succeed({ reader: { read, all, hnit: "x" } })`,
@@ -114,7 +114,7 @@ const MISTAKES: Record<string, readonly [definition: string, ...messages: Readon
   ],
   "a method that opens a scope for its caller": [
     `{ id: "mail", provides: { reader: Reader } }, () => Effect.succeed({ reader: { read: () => Effect.as(Effect.addFinalizer(() => Effect.void), ""), all } })`,
-    says(`"mail: make does not return app/Reader as reader: read uses Scope.Scope, which a method does not have: work that outlives the call is for Plugin.Runtime.start"`)
+    says(`"mail: make does not return app/Reader as reader: read uses Scope.Scope, which a method does not have: acquire it in make, or for this call alone with Effect.scoped; work that goes on after the call is for Plugin.Runtime.start"`)
   ],
   "a stream that needs a service": [
     `{ id: "mail", provides: { reader: Reader } }, () => Effect.succeed({ reader: { read, all: Stream.fromEffect(Effect.map(Db, ({ url }) => url)) } })`,

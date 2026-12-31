@@ -30,7 +30,7 @@ test("a method that needs a service of its caller is only for a local contract",
   expect(Contract.local).type.toBeCallableWith(Needs, { version, members: ["get"] })
 })
 test("a local contract lists every member", () => {
-  expect(Contract.local).type.toBeCallableWith(Store, { version, members: ["all", "get"] })
+  expect(Contract.local).type.toBeCallableWith(Store, { version, members: ["all", "get"], streams: ["all"] })
   expect(Contract.local).type.not.toBeCallableWith(Store, { version, members: ["get"] })
   expect(Contract.local).type.not.toBeCallableWith(Store, { version, members: ["get", "all", "more"] })
 })
