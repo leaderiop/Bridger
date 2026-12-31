@@ -23,6 +23,8 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/README.md`
 
+- 0.111 (2026-12-29): CCR-BR-123 registered (CCR-BR-123)
+- 0.110 (2026-12-29): CCR-BR-122 registered (CCR-BR-122)
 - 0.109 (2026-12-29): CCR-BR-121 registered (CCR-BR-121)
 - 0.108 (2026-12-29): CCR-BR-120 registered (CCR-BR-120)
 - 0.107 (2026-12-29): CCR-BR-119 registered (CCR-BR-119)
@@ -693,6 +695,8 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/behaviors/12-shutdown-and-hosting.md`
 
+- 0.17 (2026-12-28): `snapshot` is a value; `events` ends with `closed` (CCR-BR-047)
+- 0.16 (2026-12-27): Source exists in part (CCR-BR-046)
 - 0.17 (2026-11-22): BEH-BR-107 the overall limit never interrupts a finalizer; a scope's `closeTimeout` ends its close as `failed(cleanup)` (improvement report 03, R1, T1)
 - 0.16 (2026-11-22): BEH-BR-105/109 stale build under shutdown, `awaitSettled`, shutdown vs `abort` (improvement report 01 audit)
 - 0.15 (2026-11-11): BEH-BR-110 a close-flush loss signalled as BEH-BR-108 states: `CloseTail.auditDegraded` for a terminal, `rejected` or system record or this shutdown's `requested` record, `lastWritten` below `lastNumbered` for a numbered one, the error log alone for any other never-numbered `requested` record (CL2) (SPEC-AUDIT-07) (CCR-BR-039)

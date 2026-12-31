@@ -426,11 +426,11 @@ export const makeStops = ({ closeTimeout, drainTimeout, fulfil, nextRecordId, re
     /** Set by the stop that closes the scope: from there on the run is its own to end. */
     let closing = false
     const closes = () => { closing = true }, once = stopOnce(r, running, drive, closes)
-    /** Its provider closes next, so it has to be closed itself, whatever cannot be told or waited for any more. */
+    /** Its provider closes next, so it has to be closed itself, whatever cannot be told any more. It still waits for its leases, also for those that somebody else has revoked. */
     const atOnce = revisions.locked((lock) => Effect.sync(() => {
       closes()
       if (r.status.state === "stopping") become(lock, r, { ...r.status, phase: "closing" })
-    })).pipe(Effect.andThen(Effect.suspend(() => revoke(running).interrupt)), Effect.andThen(closeStopped(r, running)), Effect.flatMap(stopEnded(r, running)))
+    })).pipe(Effect.andThen(Effect.suspend(() => revoke(running).interrupt)), Effect.andThen(noLeases(running)), Effect.andThen(closeStopped(r, running)), Effect.flatMap(stopEnded(r, running)))
     const orElse = (goOn: Effect.Effect<void>) => Effect.suspend(() => {
       if (closing) return giveUpOn(r, running)
       const { status } = r
