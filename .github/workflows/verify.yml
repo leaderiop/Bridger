@@ -17,6 +17,9 @@ jobs:
           restore-keys: turbo-node26-
       - run: npm install --global pnpm@10.26.1 && pnpm install --frozen-lockfile
       - run: pnpm check
+      - name: A change to what a model in formal/ stands for changes the model too
+        if: github.event_name == 'pull_request'
+        run: node scripts/check-formal-drift.ts "origin/${{ github.base_ref }}"
       - run: npm ci
         working-directory: prototypes/host-core
       - run: npx tsc --noEmit

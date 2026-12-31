@@ -8,6 +8,9 @@
 (* after its call has ended. Other callers restart one plugin.             *)
 (* Mutant leaves out one guard; "none" is what the code does.              *)
 (***************************************************************************)
+(* Code in packages/core/src, as scripts/check-formal-drift.ts reads it:
+   Reconcile.ts: inTurn, awaiting, heldAgainst, applyWhole
+   Settling.ts: rest, stuckOf, restOfFree, stuckOn *)
 EXTENDS Naturals, Sequences, FiniteSets
 CONSTANTS Callers, Plugins, Mutant, None,
   Limited   \* whether a drain has a limit; it has none with "forever"

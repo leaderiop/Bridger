@@ -7,6 +7,10 @@
 (* A job may begin another one, and may use all that is held.              *)
 (* Mutant leaves out one guard; "none" is what the code does.              *)
 (***************************************************************************)
+(* Code in packages/core/src, as scripts/check-formal-drift.ts reads it:
+   internal/layerWork.ts: endingItsWork, joinsLayer
+   internal/keepFinalizers.ts: keepFinalizers
+   PluginRuntime.ts: besideUntilStop, start *)
 EXTENDS Naturals, FiniteSets
 CONSTANTS Jobs, Resources, Mutant
 

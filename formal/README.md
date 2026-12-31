@@ -94,8 +94,13 @@ refused, a host that closes, and cleanups that fail. A list is no more in it tha
 ## What a pass means
 
 In the model, within these bounds, nothing goes wrong. It is no proof of the TypeScript, and evidences no requirement
-(CCR-BR-004). Nothing notices when the two drift apart: whoever changes one of the functions that the comments in
-`StopProtocol.tla`, `ListTurns.tla`, `BuildWork.tla` and `RealmRetire.tla` name has to change the model too.
+(CCR-BR-004). Whoever changes a function that a model stands for has to change the model too. Each model lists those functions at its top, and
+`node scripts/check-formal-drift.ts origin/main` fails when one of them has changed and its model has not; CI runs it on pull requests. Comments and
+layout do not count, on either side. When the model still holds, a line in a commit message says why:
+
+    formal-exempt: ListTurns: only the text of an error has changed
+
+This shows that somebody has looked, not that the model is right. It sees nothing of a function that no list has: add those that a change brings in.
 
 When TLC finds something, follow its trace in the code first. If the code does the same, begin with a test of it in
 `packages/core/test/stops.test.ts`.
