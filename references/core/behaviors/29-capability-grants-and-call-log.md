@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-BEH-29                                               |
-> | Revision       | 0.16                                                          |
+> | Revision       | 0.17                                                          |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.16 (2026-12-31): BEH-BR-275: a part of a member can be granted of what a plugin provides too (CCR-BR-177)<br>0.15 (2026-12-31): BEH-BR-273, 275, 276: a grant can name a part of a member, and the log says which (CCR-BR-167)<br>0.14 (2026-12-29): `requires` can name `CapabilityPolicy` and `CallLog` (CCR-BR-130)<br>0.13 (2026-12-29): BEH-BR-274: the message of `ResolutionRefused` names the consumer (CCR-BR-113)<br>0.13 (2026-12-29): BEH-BR-273: a base service declares its contract in `Bridger.base` (CCR-BR-113)<br>0.12 (2026-12-29): Implemented; what an ungranted member does, which services stay without a layer, an answer that a change overtakes, `isThere`, the outcome of a dispatch (CCR-BR-108)<br>0.11 (2026-12-29): an optional service is reached through `Plugin.Optional` (CCR-BR-080)<br>0.10 (2026-11-22): BEH-BR-273 settled (2): `resolve`'s `provider` is the provider allow-list hook and BEH-BR-229 is a compatibility check, not identity (improvement report 06, S11)<br>0.9 (2026-11-22): BEH-BR-282 core's mandatory delivery layer names the provider as `via` while a delivered service's method runs (improvement report 06, R6)<br>0.8 (2026-11-22): BEH-BR-276 `CallEntry.contribution`, BEH-BR-277 `CallInfo.contributed(id)`: the contribution a broker chose (19, BEH-BR-168; report 02 R3)<br>0.7 (2026-11-10): BEH-BR-280 the core-produced `refusal` entry is the one exception to kind "call" and always follows "drop" (audit round 2, Low); the unwired-equivalence statements cover files 02–20 and 22–34 (audit round 2, Low) (CCR-BR-034)<br>0.6 (2026-11-09): BEH-BR-280 `CrossingInfo.disclosed`, the names of the identity claims that crossed with the call, never their values, accepted on offered crossing entries and checked for empty or repeated names (requested by remote CCR-RM-004 and MCP CCR-MC-004, finding F-07) (CCR-BR-033)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-29) |
+> | Change History | 0.17 (2027-01-01): BEH-BR-279: when a call begins, late entries, and a clock or a logger that throws (CCR-BR-197)<br>0.16 (2026-12-31): BEH-BR-275: a part of a member can be granted of what a plugin provides too (CCR-BR-177)<br>0.15 (2026-12-31): BEH-BR-273, 275, 276: a grant can name a part of a member, and the log says which (CCR-BR-167)<br>0.14 (2026-12-29): `requires` can name `CapabilityPolicy` and `CallLog` (CCR-BR-130)<br>0.13 (2026-12-29): BEH-BR-274: the message of `ResolutionRefused` names the consumer (CCR-BR-113)<br>0.13 (2026-12-29): BEH-BR-273: a base service declares its contract in `Bridger.base` (CCR-BR-113)<br>0.12 (2026-12-29): Implemented; what an ungranted member does, which services stay without a layer, an answer that a change overtakes, `isThere`, the outcome of a dispatch (CCR-BR-108)<br>0.11 (2026-12-29): an optional service is reached through `Plugin.Optional` (CCR-BR-080)<br>0.10 (2026-11-22): BEH-BR-273 settled (2): `resolve`'s `provider` is the provider allow-list hook and BEH-BR-229 is a compatibility check, not identity (improvement report 06, S11)<br>0.9 (2026-11-22): BEH-BR-282 core's mandatory delivery layer names the provider as `via` while a delivered service's method runs (improvement report 06, R6)<br>0.8 (2026-11-22): BEH-BR-276 `CallEntry.contribution`, BEH-BR-277 `CallInfo.contributed(id)`: the contribution a broker chose (19, BEH-BR-168; report 02 R3)<br>0.7 (2026-11-10): BEH-BR-280 the core-produced `refusal` entry is the one exception to kind "call" and always follows "drop" (audit round 2, Low); the unwired-equivalence statements cover files 02–20 and 22–34 (audit round 2, Low) (CCR-BR-034)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-29) |
 
 ---
 
@@ -58,7 +58,7 @@ Source: `packages/core/src/Capability.ts` (the policy and grants),
 `packages/core/src/Captures.ts` (asks it, on each route and again when it
 changes), `packages/core/src/Calls.ts` (the one layer that narrows and
 records), `packages/core/src/CallLog.ts` (the log and `CurrentCall`),
-`packages/core/src/CallLogWriter.ts` (the queue),
+`packages/core/src/CallLogWriter.ts` (the entry of a call, from its room to its fate),
 `packages/core/src/OfferCallEntry.ts`, and `packages/core/src/Wrapping.ts`
 for BEH-BR-282. The position of these layers
 among interceptions is fixed in
@@ -586,7 +586,8 @@ REQUIREMENT: The host MUST read `onFailure` and `queue` from the wired
 REQUIREMENT: The host MUST keep one hand-off queue of at most `queue`
              entries and one fiber, in the host's scope, that hands them to
              `record` one at a time in the order they were queued, each
-             call bounded by `callLogTimeout`. A slot is taken from when an
+             call bounded by `callLogTimeout`, which also bounds the wait for an
+             identifier that the entry still needs (CCR-BR-197). A slot is taken from when an
              entry is queued (or reserved, below) until its `record` call
              returns, fails, dies or times out. Core MUST keep nothing of an
              entry once its slot is released.
@@ -639,11 +640,28 @@ REQUIREMENT: Under "refuse", a member that does not return an Effect MUST be
 ```
 REQUIREMENT: When the host closes, after the last plugin has stopped, the
              queue MUST be given at most `callLogTimeout` after its last
-             entry was queued to empty. Entries still queued after that
+             entry was queued to empty, also when that one comes while the host
+             waits (CCR-BR-197). Entries still queued after that
              MUST be dropped and counted, and a call still waiting under
              "refuse" MUST die with `CallLogUnavailable { why:
              "host-closing" }`.
 ```
+
+```
+REQUIREMENT: A recorded call begins once it has its identifier. One that is
+             interrupted before MUST NOT run the member, MUST have no entry and
+             MUST give its slot back (CCR-BR-197).
+```
+
+```
+REQUIREMENT: A `Clock` or a logger that throws MUST NOT end the fiber that hands the
+             entries over, MUST NOT keep a slot taken, and MUST NOT keep the host
+             from closing. A logger that throws as a dropped entry is told of MUST
+             NOT change the outcome of the call (CCR-BR-197; 12, BEH-BR-107).
+```
+
+One failure of either was enough to end that fiber. Nothing was recorded from then on, and under "refuse" every
+caller waited for ever.
 
 ```
 REQUIREMENT: `Host.audit.controls.callLog` MUST report `failed`, `dropped` and

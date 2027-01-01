@@ -1,7 +1,7 @@
 // Stands between a consumer and a service: only what is granted can be called, and each call has its entry (references/core BEH-BR-275, 276, 277 and 279).
-import { Cause, Clock, Context, Deferred, Effect, Exit, Fiber, Predicate, Stream } from "effect"
-import { during, type CallOutcome } from "./CallLog.js"
-import { callerOf, isoOf, type CallLogWriter, type Slot } from "./CallLogWriter.js"
+import { Cause, type Context, Effect, Exit, Predicate, Stream } from "effect"
+import { during } from "./CallLog.js"
+import type { CallEnd, CallLogWriter, CallSubject } from "./CallLogWriter.js"
 import { consumerName, type Grant, type ServedBy } from "./Capability.js"
 import { CapabilityDenied } from "./Errors.js"
 import { returnedBy } from "./Contract.js"
@@ -22,7 +22,7 @@ const allows = ({ members }: Granted, place: Place) => members === "all" || memb
 /** Whether the member is granted, or some part of it. */
 const opens = (granted: Granted, name: string) => allows(granted, { name }) || (granted.members !== "all" && granted.members.some((x) => x.startsWith(`${name}.`)))
 const denied = ({ consumer, serviceId }: Granted, place: Place) => new CapabilityDenied({ serviceId, member: nameOf(place), consumer: consumerName(consumer) })
-const outcomeOf = (exit: Exit.Exit<unknown, unknown>): { readonly outcome: CallOutcome; readonly errorTag?: string } => {
+const endOf = (exit: Exit.Exit<unknown, unknown>): CallEnd => {
   if (Exit.isSuccess(exit)) return { outcome: "success" }
   const failure = exit.cause.reasons.find(Cause.isFailReason)
   if (failure) return { outcome: "failure", ...only("errorTag", Predicate.hasProperty(failure.error, "_tag") && typeof failure.error._tag === "string" ? failure.error._tag : undefined) }
@@ -31,68 +31,34 @@ const outcomeOf = (exit: Exit.Exit<unknown, unknown>): { readonly outcome: CallO
 
 /** What a consumer calls in place of the method, which `call` runs. */
 const answering = (key: Context.Key<unknown, unknown>, granted: Granted, place: Place, call: Method, nextId: Effect.Effect<string>, recorded: Recorded | undefined) => {
-  const { consumer, provider, serviceId } = granted, member = nameOf(place), returned = returnedBy(key, member), of = { serviceId, member }
-  const about = { kind: "call" as const, consumer, serviceId, provider, member, origin: "core" as const }
+  const { consumer, provider, serviceId } = granted, member = nameOf(place), returned = returnedBy(key, member)
+  const of: CallSubject = { kind: "call", consumer, serviceId, provider, member, origin: "core" }
 
   /** One run of an effect that the method has returned, or would have. A call begins here: until then the grant can change. */
-  const running = (made?: Work): Work => Effect.uninterruptibleMask((restore) => Effect.gen(function* () {
-    const { members } = granted, isAllowed = made !== undefined && allows(granted, place)
-    let slot: Slot | undefined, contribution: string | undefined
-    if (isAllowed && recorded?.policy === "refuse") {
-      const room = recorded.writer.reserve()
-      if (typeof room === "string") return yield* Effect.die(recorded.writer.unavailable(of, room))
-      slot = room
+  const running = (made?: Work): Work => Effect.suspend(() => {
+    const { members } = granted
+    // Nothing runs, so the entry of a denied call changes nothing for anybody: it follows "drop".
+    if (made === undefined || !allows(granted, place)) {
+      const deny = () => Effect.die(denied(granted, place))
+      return recorded ? Effect.flatten(Effect.orDie(recorded.writer.during("drop", of, deny, () => ({ outcome: "denied" })))) : deny()
     }
-    const callId = yield* nextId, started = yield* Clock.currentTimeMillis
-    const exit = yield* Effect.exit(isAllowed ? restore(during({ callId, consumer, serviceId, member, grant: members, contributed: (id) => { contribution = id } })(made)) : Effect.die(denied(granted, place)))
-    if (recorded) {
-      const draft = { ...about, callId, ...(yield* callerOf), ...only("contribution", contribution), ...(isAllowed ? outcomeOf(exit) : { outcome: "denied" as const }), startedAt: isoOf(started), durationMs: (yield* Clock.currentTimeMillis) - started }
-      if (slot) {
-        // The entry is queued: an interruption ends only the wait for it.
-        const fate = yield* restore(Deferred.await(slot.fill(draft)))
-        if (fate !== "recorded") return yield* Effect.die(recorded.writer.unavailable(of, fate))
-      } else yield* recorded.writer.offer(draft)
-    }
-    return yield* exit
-  }))
-
-  /** The entry of a call that is over when the method returns. It is made in the step of the caller, who cannot wait. */
-  const over = (outcome: CallOutcome, started: number, slot?: Slot) => {
-    if (!recorded) return
-    const context = Fiber.getCurrent()?.context ?? Context.empty(), clock = Context.get(context, Clock.Clock)
-    Effect.runSyncWith(context)(Effect.flatMap(callerOf, (caller) => {
-      const draft = { ...about, ...caller, outcome, startedAt: isoOf(started), durationMs: clock.currentTimeMillisUnsafe() - started }
-      return slot ? Effect.sync(() => { slot.fill(draft) }) : recorded.writer.offer(draft)
-    }))
-  }
-  const now = () => Context.get(Fiber.getCurrent()?.context ?? Context.empty(), Clock.Clock).currentTimeMillisUnsafe()
+    let contribution: string | undefined
+    const run = (callId: string) => during({ callId, consumer, serviceId, member, grant: members, contributed: (id) => { contribution = id } })(made)
+    return recorded ? Effect.flatten(Effect.orDie(recorded.writer.during(recorded.policy, of, run, (exit) => ({ ...only("contribution", contribution), ...endOf(exit) })))) : Effect.flatMap(nextId, run)
+  })
+  const deny = () => { throw denied(granted, place) }
 
   return (args: ReadonlyArray<unknown>): unknown => {
-    const started = now()
     if (!allows(granted, place)) switch (returned) {
       case "effect": return running()
       case "stream": return Stream.unwrap(Effect.as(running(), Stream.empty))
       // An effect would pass for an answer where one is expected, and a truthy one at that.
-      case "unknown": over("denied", started); throw denied(granted, place)
+      case "unknown": return recorded ? recorded.writer.duringSync("drop", of, deny, () => ({ outcome: "denied" })) : deny()
     }
-    let slot: Slot | undefined
-    if (recorded?.policy === "refuse" && returned !== "effect") {
-      const room = recorded.writer.reserve()
-      if (typeof room === "string") throw recorded.writer.unavailable(of, room)
-      slot = room
-    }
-    let made: unknown
-    try { made = call(...args) } catch (error) {
-      over("defect", started, slot)
-      throw error
-    }
-    if (Effect.isEffect(made)) {
-      // Each run of it takes room of its own.
-      slot?.free()
-      return runningAs(made, running(made))
-    }
-    over("success", started, slot)
-    return made
+    const run = () => call(...args)
+    // An effect is a call each time that it runs, and takes room then.
+    const made = recorded ? recorded.writer.duringSync(returned === "effect" ? "drop" : recorded.policy, of, run, (exit) => Exit.isSuccess(exit) && Effect.isEffect(exit.value) ? undefined : endOf(exit)) : run()
+    return Effect.isEffect(made) ? runningAs(made, running(made)) : made
   }
 }
 

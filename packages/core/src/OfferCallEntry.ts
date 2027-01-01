@@ -1,7 +1,7 @@
 // An entry that a companion adds to the call log, of what the host itself does not see (references/core BEH-BR-280).
-import { Clock, Deferred, Effect } from "effect"
+import { Effect } from "effect"
 import { InvalidCallEntry, type CallLogUnavailable, type EntryInfo, type OfferedCallEntry, type OnFailure } from "./CallLog.js"
-import { callerOf, isoOf, type CallLogWriter, type Draft } from "./CallLogWriter.js"
+import type { CallLogWriter, Told } from "./CallLogWriter.js"
 import type { Consumer } from "./Interception.js"
 import { only } from "./internal/only.js"
 
@@ -48,14 +48,11 @@ export const makeOfferCallEntry = (log: CallLogWriter | undefined, consumer: Eff
   if (!log) return
   const problem = problemOf(entry)
   if (problem !== undefined) return yield* new InvalidCallEntry({ message: problem })
-  const { callId, companion, durationMs = 0, errorTag, member, outcome, serviceId } = entry
-  const draft: Draft = {
-    ...infoOf(entry), ...only("callId", callId), ...only("member", member), ...only("errorTag", errorTag), ...(yield* callerOf), consumer: entry.consumer ?? (yield* consumer), serviceId, outcome,
-    startedAt: entry.startedAt ?? isoOf(yield* Clock.currentTimeMillis), durationMs, origin: { companion }
+  const { callId, companion, durationMs, errorTag, member, outcome, serviceId, startedAt } = entry
+  const told: Told = { ...infoOf(entry), ...only("callId", callId), ...only("member", member), ...only("errorTag", errorTag), consumer: entry.consumer ?? (yield* consumer), serviceId, outcome, origin: { companion } }
+  const when = { ...only("startedAt", startedAt), ...only("durationMs", durationMs) }
+  switch (onFailure ?? log.onFailure) {
+    case "drop": return yield* log.offer(told, when)
+    case "refuse": return yield* log.insist(told, when)
   }
-  if ((onFailure ?? log.onFailure) === "drop") return yield* log.offer(draft)
-  const slot = log.reserve()
-  if (typeof slot === "string") return yield* log.unavailable(draft, slot)
-  const fate = yield* Deferred.await(slot.fill(draft))
-  if (fate !== "recorded") return yield* log.unavailable(draft, fate)
 })

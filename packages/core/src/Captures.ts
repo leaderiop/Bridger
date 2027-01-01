@@ -1,7 +1,7 @@
 // One service on its way to one consumer: granted, wrapped, narrowed and recorded (references/core behaviour 29, BEH-BR-273 to 276 and 281).
 import { Cause, Clock, Context, type Duration, Effect, Exit, Predicate, Scope, Stream } from "effect"
 import { Annotations, CurrentAnnotations } from "./Annotations.js"
-import { callerOf, isoOf, type CallLogWriter } from "./CallLogWriter.js"
+import type { CallLogWriter } from "./CallLogWriter.js"
 import { guarded, type Granted } from "./Calls.js"
 import { consumerName, type CapabilityPolicyShape, type Grant, type ResolutionRequest, type ResolveAgain, type Route, type ServedBy } from "./Capability.js"
 import { ResolutionRefused } from "./Errors.js"
@@ -100,8 +100,8 @@ export const makeCaptures = ({ log, nextId, policy, resolutionTimeout, tell }: {
     if (isSilent(route)) yield* published(request)
     // Nobody waits for this entry: there is nothing left that it could refuse.
     if (log && (yield* log.selected({ consumer, serviceId, provider, route })) !== undefined) yield* log.offer({
-      kind: "refusal", refusal: { stage: "resolve", reason: error.reason }, consumer, serviceId, provider, ...(yield* callerOf), outcome: "refused", startedAt: isoOf(started), durationMs: (yield* Clock.currentTimeMillis) - started, origin: "core"
-    })
+      kind: "refusal", refusal: { stage: "resolve", reason: error.reason }, consumer, serviceId, provider, outcome: "refused", origin: "core"
+    }, { since: started })
   })
 
   const deliveryTo: Captures["deliveryTo"] = (recipient) => {
