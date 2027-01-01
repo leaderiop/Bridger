@@ -3,6 +3,7 @@ import { Cause, Context, Deferred, Effect, Equal, Exit, Fiber, Option, Scope, ty
 import { permitted, type AccessPolicyShape } from "./AccessPolicy.js"
 import { Annotation, Annotations } from "./Annotations.js"
 import { CurrentCorrelation } from "./Attribution.js"
+import { listensTo, missingFrom } from "./Audience.js"
 import { runAs } from "./CodeContext.js"
 import { eventDescriptor, isSameEvent, type ContractVersion, type EventDescriptor, type EventIdentity } from "./Contract.js"
 import type { HostEvent } from "./Events.js"
@@ -15,9 +16,9 @@ import { checkNames, type Names } from "./internal/options.js"
 import { RuleMissing } from "./Errors.js"
 import { giveUp, holdingAs, holdingNothing, leasing, noLeases, reserve, revoke, type Reserved } from "./Lease.js"
 import { messagesOf } from "./Lifecycle.js"
-import { ActivePlugin, isOver, nameOf, type Activation, type Held, type HeldEvent, type Lease, type Owner, type Registration } from "./Registration.js"
-import { listensTo } from "./Observation.js"
+import { ActivePlugin, isOver, nameOf, type Activation, type Held, type HeldEvent, type Lease, type Owner } from "./Registration.js"
 import { hears } from "./Realm.js"
+import type { Registry } from "./Resolver.js"
 import { DEFAULT } from "./Snapshot.js"
 import { identified } from "./Telemetry.js"
 import type { IsWork, Whole } from "./internal/work.js"
@@ -295,23 +296,19 @@ const outdated = ({ key, owner }: Listener, dispatched: EventIdentity): RuleMiss
 const isConcerned = ({ owner }: Listener, realm: string | undefined) => hears(owner?.registration.realm.id ?? DEFAULT, realm)
 
 /** `scope` is that of the host: its end interrupts what `emit` started. */
-export const makeBus = ({ dispatched, drainTimeout, emitDepthCap, isRealm, link, listenerConcurrency, listenersUp, policy, scope, silent, tell, unheard }: {
+export const makeBus = ({ dispatched, drainTimeout, emitDepthCap, link, listenerConcurrency, listenersUp, policy, registry, scope, tell }: {
+  readonly registry: Registry
   readonly policy: AccessPolicyShape | undefined
   readonly link: HostLink
   /** Told of every `emit`, for the plugins that it wakes: they hear it once they run. */
   readonly dispatched: (event: HeldEvent) => Effect.Effect<void>
-  /** Starts whoever sleeps and listens to the event, and waits for them and for whoever listened to it and is on its way back: else a rule would be passed over while its plugin restarts. */
+  /** Until all who listen to the event are there or cannot be (`Audience`): else a rule would be passed over while its plugin restarts. */
   readonly listenersUp: (eventId: string, realm: string | undefined) => Effect.Effect<void>
   readonly listenerConcurrency: number
   readonly emitDepthCap: number
   readonly drainTimeout: Duration.Duration
-  readonly isRealm: (id: string) => boolean
   readonly scope: Scope.Scope
   readonly tell: Tell
-  /** The plugins named `id` that would hear what concerns `realm`, of which none listens, and why; or that there is none. */
-  readonly unheard: (id: string, realm: string | undefined) => RuleMissing["plugins"]
-  /** The installed plugins whose rule has to be heard in what concerns `realm`, but for those that `has` one, and why it is not. */
-  readonly silent: (eventId: string, realm: string | undefined, has: (r: Registration) => boolean) => RuleMissing["plugins"]
 }): {
   readonly bus: EventBus
   /**
@@ -392,7 +389,7 @@ export const makeBus = ({ dispatched, drainTimeout, emitDepthCap, isRealm, link,
     claim(key, `\`${mode}\``, [mode])
     yield* permitted(policy, { kind: "emit", event: key.id, mode })
     const realm = key.realm?.(...args)
-    if (realm !== undefined && !isRealm(realm)) throw new Error(`event ${key.id} concerns realm "${realm}", which is not defined`)
+    if (realm !== undefined && !registry.realms.has(realm)) throw new Error(`event ${key.id} concerns realm "${realm}", which is not defined`)
     const dispatch: Dispatch = { chain, annotations: Annotations.filter(yield* Annotation.current, "events"), correlationId: yield* CurrentCorrelation.get }
     if (mode !== "emit") yield* listenersUp(key.id, realm)
     const listeners = of(key.id).filter((listener) => isConcerned(listener, realm))
@@ -486,10 +483,9 @@ export const makeBus = ({ dispatched, drainTimeout, emitDepthCap, isRealm, link,
     }),
     check: (event, ...args) => Effect.gen(function* () {
       const { dispatch, listeners: heard, realm } = yield* begin(event, "check", args), listeners = heard.filter(isOn(event))
-      const has = (r: Registration) => heard.some(({ owner }) => owner?.registration === r)
-      const absent = [...heard.flatMap((x) => outdated(x, event) ?? []), ...silent(event.id, realm, has), ...(event.requiredFrom ?? []).flatMap((id) => heard.some(({ owner }) => owner?.registration.def.id === id) ? [] : unheard(id, realm))]
-      // One can be missed for two reasons.
-      const plugins = absent.filter((x, i) => absent.findIndex(({ id, realm }) => id === x.id && realm === x.realm) === i)
+      // A plugin that has several listeners is told once.
+      const unfit = new Map(heard.flatMap((x) => { const why = outdated(x, event); return x.owner && why ? [[x.owner.registration, why] as const] : [] }))
+      const plugins = [...unfit.values(), ...missingFrom(registry, event, realm, new Set(heard.flatMap(({ owner }) => owner ? [owner.registration] : [])))]
       if (plugins.length > 0) return yield* new RuleMissing({ event: event.id, plugins })
       for (const listener of listeners) {
         const returned = yield* blamed(listener)(() => invoke(dispatch, listener, () => listener.run(args)))

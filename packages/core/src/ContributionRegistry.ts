@@ -183,7 +183,10 @@ interface Contribution<Entry> extends Held {
 type Shown<Entry> = Pick<Contribution<Entry>, "entry"> & { readonly state: "listed" | "hidden" }
 /** One that can have another value: how the registry shows it then. */
 interface Changing<A, Entry> extends Contribution<Entry> { readonly shownWith: (value: A) => Shown<Entry> }
-/** Whether callers find it: not once its plugin has begun to stop, which can be undone. */
+/**
+ * Whether callers find it: not once its plugin has begun to stop, which can be undone. One that reports itself broken while it builds stays until that build
+ * ends, unlike its listeners: of a plugin a registry reads only whether it stops (BEH-BR-162), and nobody tells it of more.
+ */
 const isThere = ({ plugin, state }: Contribution<RegistryEntry<unknown>>) => state === "listed" && !(plugin && isOver(plugin))
 /** Whoever uses an entry holds its plugin too, as a caller of `Host.use` does: so the limits of a stop, and its undoing, count for both. */
 const holding = (all: ReadonlyArray<Contribution<RegistryEntry<unknown>>>): Lease["on"] => new Map(all.flatMap((x): ReadonlyArray<readonly [Held, LeasedOn]> => {

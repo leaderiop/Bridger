@@ -1,11 +1,12 @@
 // The host: its members, and how plugins are installed and closed (references/core behaviours 03 and 04, 13 for events and `inspect`, and 12 for the close of its scope).
 import { NO_CALLS, type CallLogWriter } from "./CallLogWriter.js"
 import type { CapabilityPolicyShape } from "./Capability.js"
+import { makeAudience, type Audience } from "./Audience.js"
 import { makeCaptures } from "./Captures.js"
 import { HashSet, Clock, Deferred, Duration, Effect, Equal, Exit, Option, Scope, Stream, Context, identity } from "effect"
 import type { AccessPolicyShape } from "./AccessPolicy.js"
 import type { Aftermath } from "./Aftermath.js"
-import { type AuditUnavailable, HostClosed, InvalidDefinition, NotActive, RealmInUse, RealmMismatch, RealmRetiring, type RuleMissing, SettleTimeout, UnknownPlugin, UnknownRealm, WouldDeadlock, type InstallError, InvalidRealm, type LeaseError, type Refusal, type UseError } from "./Errors.js"
+import { type AuditUnavailable, HostClosed, InvalidDefinition, NotActive, RealmInUse, RealmMismatch, RealmRetiring, SettleTimeout, UnknownPlugin, UnknownRealm, WouldDeadlock, type InstallError, InvalidRealm, type LeaseError, type Refusal, type UseError } from "./Errors.js"
 import { makeBuilds, type Builds } from "./Builds.js"
 import { makeClose, type Close } from "./Close.js"
 import { makeChildren, type Children } from "./Children.js"
@@ -21,15 +22,14 @@ import { CurrentInjection } from "./Injection.js"
 import { Plugins } from "./Installed.js"
 import { makeInstalling, type Installation } from "./Installing.js"
 import { makeLateWarnings } from "./LateWarnings.js"
-import { contributorsToCome, declaredIn, listenersToCome, makeLazies, type Lazies } from "./Lazy.js"
+import { declaredIn, makeLazies, type Lazies } from "./Lazy.js"
 import { HeldPlugins, makeLeases, stillHeld, type LeaseOptions, type ServiceOptions } from "./Lease.js"
-import { CurrentCorrelation, type AttributionPolicy, type OperationContext, type OperationOptions } from "./Attribution.js"
+import { type AttributionPolicy, type OperationContext, type OperationOptions } from "./Attribution.js"
 import type { ConfigFingerprinter } from "./ConfigFingerprinter.js"
 import type { ConfigSource } from "./ConfigSource.js"
 import { makeConfigurations, nextOf, ownAsFound, ownOf, toldOf, type ToldConfig } from "./Configuration.js"
 import type { AuditRecord } from "./Audit.js"
 import { showing, type AuditWriter } from "./AuditWriter.js"
-import { only } from "./internal/only.js"
 import type { ErrorOf } from "./internal/operationErrors.js"
 import { checkNames, withNames, type Names } from "./internal/options.js"
 import { giving } from "./internal/members.js"
@@ -44,19 +44,18 @@ import type { Given } from "./Legality.js"
 import { awaitWithin } from "./Lifecycle.js"
 import { CurrentTransition } from "./CodeContext.js"
 import type { DesiredPlugin } from "./Desired.js"
-import { inspectionOf, isComingBack, listensTo, owesRule, snapshotOf, standingOf } from "./Observation.js"
+import { inspectionOf, snapshotOf, standingOf } from "./Observation.js"
 import * as Plugin from "./Plugin.js"
 import { makeRuntime } from "./PluginRuntime.js"
-import { defaultRealm, hears, isDefined, REALM, realmNamed, standing, type Realm, type RealmOptions } from "./Realm.js"
+import { defaultRealm, isDefined, REALM, realmNamed, standing, type Realm, type RealmOptions } from "./Realm.js"
 import { makeRealms, type Realms } from "./Realms.js"
 import { failingFor, makeReconcile, RECONCILE, type OnListFailure, type ReconcileFailure, type ReconcileOptions, type ReconcileReport } from "./Reconcile.js"
 import { policyWithin, UNBOUND } from "./Policy.js"
 import type { Wired } from "./Port.js"
 import { callingRealm, callingOwner } from "./Principal.js"
-import { callerIn } from "./Reentrancy.js"
 import { ActivePlugin, nameOf, type Outcome, type Own, type Owner, type Registration } from "./Registration.js"
 import { refusalOf, type RefusalListShape } from "./RefusalList.js"
-import { available, find, inactiveOf, isClosing, isInstalled, type BaseServices, type Life, type Registry, unprovidedIn, untilLimit, withService } from "./Resolver.js"
+import { available, find, isClosing, isInstalled, type BaseServices, type Life, type Registry, unprovidedIn, untilLimit, withService } from "./Resolver.js"
 import { makeRevisions, type Revisions, type Writer } from "./Revisions.js"
 import { CurrentScheduler } from "./Scheduler.js"
 import { makeServiceWait } from "./ServiceWait.js"
@@ -325,11 +324,7 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
     declaredChanges: (name) => Stream.catch(Stream.mapEffect(Stream.suspend(() => revisions.changes), () => link.declaredContributions(name)), () => Stream.empty),
     declaredContributions: (name) => revisions.between(() => isClosing(registry) ? Effect.fail(new HostClosed()) : Effect.succeed(declaredIn(registry, name))),
     wake: (trigger, options) => withNames("wake", LINK_WAKE, options)(lazies.wake(trigger, options)),
-    awaitContributors: (name, options = {}) => withNames("awaitContributors", CONTRIBUTORS, options)(Effect.flatMap(options.realm === undefined ? callingRealm : Effect.succeed(options.realm), (realm) => Effect.suspend(() => {
-      const toCome = contributorsToCome(registry, name, realm, options.id)
-      if (toCome.length === 0) return Effect.void
-      return broughtUp(toCome, (r) => (r.def.manifest?.contributions ?? []).filter((x) => x.registry === name).slice(0, 1).map(({ id }) => ({ _tag: "OnContribution", registry: name, id })))
-    })))
+    awaitContributors: (name, options = {}) => withNames("awaitContributors", CONTRIBUTORS, options)(Effect.flatMap(options.realm === undefined ? callingRealm : Effect.succeed(options.realm), (realm) => audience.contributorsUp(name, realm, options.id)))
   }
   const changes: Host["changes"] = Stream.suspend(() => revisions.changes)
 
@@ -386,21 +381,6 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
     }
     return handle
   }
-
-  /** Starts those that sleep, each by the first of its triggers here, and waits until all of them run or cannot. A closing host starts nobody. */
-  const broughtUp = (toCome: ReadonlyArray<Registration>, triggers: (r: Registration) => ReadonlyArray<LazyTrigger>) => {
-    const wakes = Effect.flatMap(CurrentCorrelation.get, (correlationId) => Effect.forEach(toCome, (r) => Effect.forEach(triggers(r), (trigger) =>
-      Effect.catchTag(lazies.wake(trigger, { realm: r.realm.id, context: only("correlationId", Option.getOrUndefined(correlationId)) }), "UnknownRealm", () => Effect.void)), { discard: true }))
-    return Effect.andThen(wakes, settling.restOfFree(() => toCome.filter((r) => isInstalled(registry, r))))
-  }
-  const listenersUp = (eventId: string, realm: string | undefined) => Effect.suspend(() => {
-    const isBack = isComingBack(registry), sleeping = listenersToCome(registry, eventId, realm)
-    const toCome = [...sleeping, ...Array.from(plugins.values()).filter((r) => (r.asked?.has(eventId) || listensTo(r, eventId)) && !sleeping.includes(r) && hears(r.realm.id, realm) && isBack(r))]
-    if (toCome.length === 0) return Effect.void
-    const passedOver = Effect.flatMap(callerIn(registry), (caller) => Effect.forEach(toCome.filter((r) => isInstalled(registry, r) && caller.holdsUp("rest")(r)), (r) =>
-      Effect.logWarning(`Bridger: plugin ${r.def.id} does not hear this dispatch of ${eventId}: it can start only once the caller has ended`).pipe(identified(nameOf(r))), { discard: true }))
-    return Effect.catchTag(Effect.andThen(broughtUp(toCome, () => [{ _tag: "OnEvent", eventId }]), passedOver), "HostClosed", () => Effect.void)
-  })
 
   const activeOnceSettled = (named: ReadonlyArray<Named>, { dependents = false, timeout }: ActiveOptions) =>
     Effect.flatMap(wanting.met({ named, enough: "runs", dependents: dependents ? "judged" : "awaited" }, timeout), (rest): Effect.Effect<void, NotActive | WouldDeadlock> => {
@@ -551,21 +531,20 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
   // Closed after the plugins have stopped, as a scope closes last in, first out; like theirs, its cleanup may not hold up the host for ever.
   const busScope = yield* Scope.make()
   yield* Effect.addFinalizer(() => Effect.flatMap(Effect.forkDetach(Scope.close(busScope, Exit.void)), (closing) => awaitWithin(closing, options.closeTimeout)))
-  const whyUnheard = (r: Registration): RuleMissing["plugins"][number] => inactiveOf(registry, r) ?? { ...nameOf(r), state: "active" }
-  const { bus, deliver } = makeBus({ ...options, isRealm: (id) => realms.has(id), policy: options.access, link, scope: busScope, dispatched: (event) => lazies.dispatched(event), listenersUp, tell: (event) => revisions.report((w) => { w.event(event) }),
-    unheard: (id, realm) => {
-      const there = [...plugins.values()].filter((r) => r.def.id === id && hears(r.realm.id, realm))
-      return there.length === 0 ? [{ id, realm: realm ?? DEFAULT, state: "uninstalled" }] : there.map(whyUnheard)
-    },
-    silent: (eventId, realm, has) => [...plugins.values()].filter((r) => !has(r) && hears(r.realm.id, realm) && owesRule(registry, r, eventId)).map(whyUnheard) })
-  const base = withService(options.base(host), Events, bus), inRealms = new WeakMap<Realm, BaseServices["services"]>([[defaultRealm, base.services]])
   /** One for each realm, so that the plugins of one share it. */
   const baseFor = (realm: Realm) => {
     const services = inRealms.get(realm) ?? Context.merge(base.services, options.base(hostIn(realm)).services)
     inRealms.set(realm, services)
     return services
   }
-  const registry: Registry & { life: Life; readonly realms: Map<string, Realm> } = { base, baseFor, realms, interceptions: options.interceptions, mandatoryInterceptions: options.mandatoryInterceptions, catalog: options.catalog, shared: options.shared, requireDigest: options.requireDigest, plugins, life: { state: "open", over: Deferred.makeUnsafe() } }
+  const registry: Registry & { life: Life; readonly realms: Map<string, Realm> } = {
+    /** It has the bus, which reads the registry. */
+    get base() { return base },
+    baseFor, realms, interceptions: options.interceptions, mandatoryInterceptions: options.mandatoryInterceptions, catalog: options.catalog, shared: options.shared, requireDigest: options.requireDigest, plugins, life: { state: "open", over: Deferred.makeUnsafe() }
+  }
+  const { bus, deliver } = makeBus({ ...options, registry, policy: options.access, link, scope: busScope, tell: (event) => revisions.report((w) => { w.event(event) }),
+    dispatched: (event) => lazies.dispatched(event), listenersUp: (...dispatch) => audience.listenersUp(...dispatch) })
+  const base = withService(options.base(host), Events, bus), inRealms = new WeakMap<Realm, BaseServices["services"]>([[defaultRealm, base.services]])
   const oversight = makeOversight({ ...options, redacted, registry })
   const captures = makeCaptures({ log, nextId: options.nextId, policy: options.capabilities, resolutionTimeout: options.resolutionTimeout, tell: (refused) => revisions.report((w) => { w.event({ type: "resolution-refused", ...refused }) }) })
   const leasesIn = makeLeases(registry, link, () => telemetry.time("hold"), (serviceId, plugin) => revisions.report((w) => { w.event({ type: "lease-timeout", ...(plugin && { plugin }), serviceId }) }))
@@ -598,6 +577,7 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
     runtimeOf: (owner, cause, watch) => makeRuntime(owner.registration, owner.running, watch, leasesIn(owner.registration.realm, deliveryTo(owner)), Stream.concat(changes, Stream.never), children.mount(owner, cause))
   })
   const lazies: Lazies = makeLazies({ registry, revisions, transitions, stops, builds, clock: yield* Clock.Clock, nextId: options.nextId, nextRecordId, deliver, timers: (timer) => Effect.asVoid(Effect.forkIn(timer, activationScopes)) })
+  const audience: Audience = makeAudience({ registry, settling, wake: lazies.wake })
   const installing = makeInstalling({ access: options.access, refusalList: options.refusalList, link, registry, revisions, transitions, builds, configurations })
   const children: Children = makeChildren({ installing, registry, revisions, scheduler, transitions, stops, builds, nextId: options.nextId, nextRecordId, handleOf })
   const operations: Operations = makeOperations({ registry, settling, revisions, scheduler, transitions, stops, configurations, undoing: oversight.undoing, drainTimeout: options.drainTimeout, land: builds.land, enter: builds.enter, lending: lendingHere })

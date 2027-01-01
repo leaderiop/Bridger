@@ -965,6 +965,9 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/behaviors/16-event-bus.md`
 
+- 0.28 (2026-12-29): BEH-BR-137, 138, 141 and 143: one named payload, and one constructor for each dispatch mode (CCR-BR-077)
+- 0.27 (2026-12-28): Source: `CodeContext.ts` (CCR-BR-070)
+- 0.26 (2026-12-28): Source: `defineRealm` exists (CCR-BR-067)
 - 0.25 (2026-12-28): BEH-BR-141 whose failure a removed listener is (CCR-BR-064)
 - 0.24 (2026-12-28): BEH-BR-140: whether a listener may be called is decided in the step that takes its lease (CCR-BR-062)
 - 0.23 (2026-12-28): Source: exists without access policies, `OnEvent` triggers and `CurrentPlugin`; the bus keeps its own lists and a running listener is a lease on its plugin, not a use of a `ContributionRegistry`; a plugin hears events exactly while it is starting or active; a listener that ends itself; the interface shows modes, roles and options; `final` runs as the dispatcher (CCR-BR-061)
@@ -1069,6 +1072,8 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/behaviors/19-contribution-registry.md`
 
+- 0.22 (2026-12-29): BEH-BR-162, 163, 165, 168: a registry per realm; `forRealm` (CCR-BR-134)
+- 0.21 (2026-12-29): BEH-BR-168: when to take a broker and when a `Selector` (CCR-BR-116)
 - 0.20 (2026-12-29): BEH-BR-162 to 168: a contribution goes out of sight when its plugin begins to stop and comes back when that is undone; its users hold the plugin; one revision for each change of the view; `ImplementationEntry`, `implements` is a `ContractClaim`, `LeaseRevoked.of` (CCR-BR-116); `Bridger.base` (CCR-BR-113)
 - 0.19 (2026-12-29): A broker tells the call log (CCR-BR-108)
 - 0.18 (2026-12-29): The `AccessPolicy` exists (CCR-BR-107)
@@ -1387,6 +1392,8 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/traceability.md`
 
+- 0.63 (2026-12-29): `Scheduler.ts`; `Transitions.ts` for BEH-BR-017 to 024 (CCR-BR-100)
+- 0.62 (2026-12-29): `Close.ts` (CCR-BR-097)
 - 0.61 (2026-12-29): `Children.ts` (CCR-BR-096)
 - 0.60 (2026-12-29): `Builds.ts` (CCR-BR-095)
 - 0.59 (2026-12-29): `Operations.ts` (CCR-BR-094)
