@@ -1,0 +1,852 @@
+diff --git a/formal/README.md b/formal/README.md
+index 4b4238e2..1f6ed76c 100644
+--- a/formal/README.md
++++ b/formal/README.md
+@@ -77,7 +77,8 @@ gives up on a cleanup that takes too long: here it ends. `disable` and
+ | --- | --- | --- |
+ | `ListTurns.tla` | Lists of one realm take turns while their callers hold plugins, and wait for what they have changed to come to rest (`inTurn`, `awaiting`, `heldAgainst`, `applyWhole` in `Reconcile.ts`; `rest` and `stuckOn` in `Settling.ts`). Other callers restart a plugin, and so does somebody who holds none. `turns.cfg` has three callers and one plugin, `turns-two.cfg` two of each, both with drains that have no limit; `turns-limited.cfg` is the second with a limit. What a caller holds, what its list stops and waits for, and whether it is applied as a whole is any | `CallsEnd`: with a limit every call ends (BEH-BR-156). `CallsEndUnlessCrossed`: without one, all but those of callers that wait for each other. `ToldAtRest`: a list tells only once no other than those that wait for its caller still moves (BEH-BR-068, 157, 322). `OneAtATime`. `WholeSeesItself`: a list that is applied as a whole does not find out halfway that its caller is in its way (BEH-BR-326). `RefusedChangesNothing`, `NoCloseUnderLease` |
+ | `BuildWork.tla` | The jobs that a build begins with `Plugin.Runtime.start`, against what it acquires (`internal/layerWork.ts`); `build-work.cfg` has three jobs and two resources | `JobsHaveWhatTheyUse`: no job runs on once anything is released (BEH-BR-090). `FailedBuildCloses` |
+-| `RealmRetire.tla` | Calls that retire a realm (`retire` in `Realms.ts`) while others install into it, mount children there, use it, remove from it and open its name again (`installs` in `Host.ts`, `Children.ts`, `open` in `Realms.ts`), and while the host closes. `retire.cfg` has two such calls and two installs, two plugins with a child of one, a child of a plugin elsewhere, and a name that is used twice; `retire-closing.cfg` has one install, and nobody has to let a plugin go | `NothingNew`: once `retire` has begun nothing comes in but children of the realm's own plugins. `NeverOpensAgain`. `NothingMissed`: a call that could remove all that it found fails only for a child of a plugin elsewhere. `CallerSeenFirst`: a caller in its own way hears of it before anything has begun. `OwnRealmOnly`: an install meant for a realm that is gone does not reach the next one of that name. `RetiresEnd` (all BEH-BR-335). `GoneIsEmpty` (INV-BR-044). `ClosedStays`: no realm changes any more once the host has closed (BEH-BR-107). `ClosingEnds`: a host that closes ends each call, also with a holder that never ends (BEH-BR-107, 335) |
++| `RealmRetire.tla` | Calls that retire a realm (`retire` in `Realms.ts`) while others install into it, mount children there, use it, remove from it and open its name again (`Installing.ts`, `open` in `Realms.ts`), and while the host closes. `retire.cfg` has two such calls and two installs, two plugins with a child of one, a child of a plugin elsewhere, and a name that is used twice; `retire-closing.cfg` has one install, and nobody has to let a plugin go | `NothingNew`: once `retire` has begun nothing comes in but children of the realm's own plugins. `NeverOpensAgain`. `NothingMissed`: a call that could remove all that it found fails only for a child of a plugin elsewhere. `CallerSeenFirst`: a caller in its own way hears of it before anything has begun. `OwnRealmOnly`: an install meant for a realm that is gone does not reach the next one of that name. `RetiresEnd` (all BEH-BR-335). `GoneIsEmpty` (INV-BR-044). `ClosedStays`: no realm changes any more once the host has closed (BEH-BR-107). `ClosingEnds`: a host that closes ends each call, also with a holder that never ends (BEH-BR-107, 335) |
++| `WayIn.tla` | One plugin comes in (`Installing.ts`), by an `install` or a mount, while others take its name or let it go, open and retire the realm, end the parent and close the host. `way-in.cfg` has a realm name that is used twice | `OnlyFitting`: a configuration that does not fit never comes in, whatever was in the way when it was looked at (BEH-BR-099). `OnlyWhenOpen`: what comes in could in that very step (BEH-BR-018, 121, 335). `ToldIsTrue`: the reason that is told is the first one then, and the configuration is told last. `Ends` |
+ | `PortCall.tla` | The host asks ports of the application that have to answer (`askPort` in `Port.ts`, `internal/detached.ts`, `ask` in `OperationGate.ts`), while callers leave and the host closes. A port may answer, die or never answer, and may not let itself be interrupted. `port-call.cfg` has one ask of the gate, with or without a limit, and one of another port | `Once`: an ask has one outcome, and a late answer is no other (BEH-BR-221, 274). `OnlyYes`: whatever is no yes refuses. `OnlyApproved`, `NoneOnceClosing`: nothing is changed without a yes, or once the host closes (BEH-BR-108, 218). `EndsInTime`, `LeavingEnds`: the limit and the caller each end the wait, whatever the port does (BEH-BR-188). `CloseEnds`: no gate keeps a host open. `PortsStop`: a port that nobody waits for is stopped, if it lets itself be |
+ | `MemberCall.tla` | One fiber that calls listeners and contributions, which call each other, while one of them is removed (`internal/memberCall.ts`, `internal/blame.ts`; `blamed` and `invoke` in `EventBus.ts`). `member-call.cfg` has one call from outside with two inside it and one crash, `member-again.cfg` two with one inside and two crashes of the same value | `NoOneElse`: of a defect nobody hears twice, nor anybody but the one in whose work it arose, and nobody of one that was removed. `SomebodyHears`: that one does, once it has left the work (both BEH-BR-142, 168). `HeldWhileItRuns` (BEH-BR-166, 168). `CallsEnd`: also of one that only calls itself (BEH-BR-168) |
+ | `LateWarning.tla` | What the host tells of once `stallWarning` has passed (`LateWarnings.ts`). `late-plugins.cfg` has one id that is installed twice, with three status objects each: it waits, runs, stops, and comes back from a stop. `late-realms.cfg` has the host, and a realm name that is used twice, while providers come and go | `ToldIsTrue`: a warning is about what is there now, in the very stay or run that it was armed for, and lacks it now (BEH-BR-120, 151, 250, 265). `ToldOnce`: for a stall, for an activation whose stops were undone, for a realm. `NothingOnceClosing`. `TimersEnd`. `LastingIsTold`, `RealmsLookedAt`: what lasts is told of |
+@@ -96,6 +97,9 @@ this stays true or is changed here. With a limit the restart gives up, and both
+ children is one step in it, as `StopProtocol` has what happens within. It leaves out the order in which the plugins go, "park", approvals that are
+ refused, and cleanups that fail. A list is no more in it than the installs that it makes, also those that take it back.
+ 
++`WayIn` takes for granted that a configuration stays what it was read as, and that reading it ends (`buildTimeout`). It leaves out what does not change with time, such as a definition that is invalid,
++and what a policy or the refusal list says, which is asked once, in the last step.
++
+ `PortCall` takes for granted that every limit passes at some time, and that nobody has to answer, to leave or to close. It leaves out what the
+ code of a port sees (`packages/core/test/code-context.test.ts` has that), the record of an ask, a policy that changes its mind, the sinks, which are told and not asked, and
+ the close of a plugin whose caller waits for a policy.
+diff --git a/formal/RealmRetire.tla b/formal/RealmRetire.tla
+index afe14f41..4bb7b1db 100644
+--- a/formal/RealmRetire.tla
++++ b/formal/RealmRetire.tla
+@@ -2,8 +2,8 @@
+ (***************************************************************************)
+ (* Calls that retire one realm while others install into it, mount there,  *)
+ (* use it and open it again, and while the host closes (packages/core/src: *)
+-(* `retire` and `open` in Realms.ts; `installs` in Host.ts; the mount of a *)
+-(* child in Children.ts; `standing` and `whenOpen` in Realm.ts;            *)
++(* `retire` and `open` in Realms.ts; `install`, and the `mount` of a      *)
++(* child, in Installing.ts; `standing` and `whenOpen` in Realm.ts;         *)
+ (* `shutdown` in Close.ts).                                                *)
+ (* A name can be opened again once its realm is gone: `Lives` numbers the  *)
+ (* realms that have it, one after another. A handle is for one of them.    *)
+@@ -14,6 +14,7 @@
+    Realm.ts: realmNamed, isDefined, isOpen, standing, whenOpen, admitting
+    Host.ts: installs
+    Children.ts: mount
++   Installing.ts: placeOf, enter, check, install, mount, installation, mounting
+    Close.ts: shutdown *)
+ EXTENDS Naturals, FiniteSets
+ CONSTANTS
+diff --git a/formal/WayIn.tla b/formal/WayIn.tla
+new file mode 100644
+index 00000000..a8075eda
+--- /dev/null
++++ b/formal/WayIn.tla
+@@ -0,0 +1,92 @@
++------------------------------- MODULE WayIn -------------------------------
++(***************************************************************************)
++(* One plugin comes into a host (packages/core/src/Installing.ts), while   *)
++(* others take its name or let it go, open and retire the realm it is      *)
++(* meant for, end the run that mounts it, and close the host. It is looked *)
++(* at, its configuration is read without the lock, and it is looked at     *)
++(* again in the step that brings it.                                       *)
++(* `Installs` has a handle of one realm, `Mounts` only the name of one:    *)
++(* `Lives` numbers the realms that have the name, one after another.       *)
++(* Mutant leaves out one guard; "none" is what the code does.              *)
++(***************************************************************************)
++(* Code in packages/core/src, as scripts/check-formal-drift.ts reads it:
++   Installing.ts: placeOf, enter, install, mount, installation, mounting, check
++   Realm.ts: realmNamed, whenOpen *)
++EXTENDS Naturals
++CONSTANTS Lives, Mutant
++
++VARIABLES
++  host,     \* "open" | "closing"
++  realm,    \* life -> "none" | "open" | "retiring" | "gone"
++  taken,    \* another plugin has the name there
++  runs,     \* the run that mounts it is not over
++  way,      \* "install" | "mount" | "mount at home": that one goes into the realm of its parent
++  brings,   \* whether a configuration comes with it
++  fits,     \* whether that fits. Nobody knows before it is read, and it stays like that
++  step,     \* "new" | "reads" | "read" | "in" | "refused"
++  known,    \* what the reading has said: "nothing" | "fits" | "misfit"
++  why       \* why it was refused, or "none"
++vars == <<host, realm, taken, runs, way, brings, fits, step, known, why>>
++others == <<host, realm, taken, runs>>
++given == <<way, brings, fits>>
++
++Named == {n \in Lives : realm[n] \in {"open", "retiring"}}
++(* The one that it is meant for: of a handle the first, of a name whichever has it now. *)
++Meant == IF way = "install" THEN {1} \cap Named ELSE Named
++(* The first reason why it cannot come now; its configuration is no part of that. *)
++Wrong ==
++  IF host # "open" THEN "host closed"
++  ELSE IF way # "install" /\ ~runs THEN "parent over"
++  ELSE IF Meant = {} THEN "unknown realm"
++  ELSE IF way # "mount at home" /\ \E n \in Meant : realm[n] = "retiring" THEN "retiring"
++  ELSE IF taken THEN "duplicate" ELSE "none"
++
++Init ==
++  /\ host = "open" /\ taken \in BOOLEAN /\ runs = TRUE
++  /\ realm \in [Lives -> {"none", "open"}] /\ \A n \in Lives : n > 1 => realm[n] = "none"
++  /\ way \in {"install", "mount", "mount at home"} /\ (way # "mount" => realm[1] = "open")
++  /\ brings \in BOOLEAN /\ fits \in BOOLEAN /\ (~brings => fits)
++  /\ step = "new" /\ known = "nothing" /\ why = "none"
++
++Refuse(reason) == step' = "refused" /\ why' = reason /\ UNCHANGED known
++(* Before it reads. Without a configuration there is nothing to read, and the look that counts is the only one. *)
++Look ==
++  /\ step = "new" /\ UNCHANGED <<others, given>>
++  /\ IF ~brings THEN step' = "read" /\ UNCHANGED <<known, why>>
++     ELSE IF Wrong = "none" THEN step' = "reads" /\ UNCHANGED <<known, why>>
++     ELSE IF Mutant = "goes-on-unread" THEN step' = "read" /\ UNCHANGED <<known, why>>
++     ELSE Refuse(Wrong)
++Read ==
++  /\ step = "reads" /\ UNCHANGED <<others, given>>
++  /\ IF Mutant = "config-first" /\ ~fits THEN Refuse("config")
++     ELSE step' = "read" /\ known' = (IF fits THEN "fits" ELSE "misfit") /\ UNCHANGED why
++(* The step that has the lock. *)
++Enter ==
++  /\ step = "read" /\ UNCHANGED <<others, given>>
++  /\ IF Wrong # "none" /\ Mutant # "one-look-in" THEN Refuse(Wrong)
++     ELSE IF known = "misfit" THEN Refuse("config")
++     ELSE step' = "in" /\ UNCHANGED <<known, why>>
++
++(* ---- everybody else ---- *)
++Same == UNCHANGED <<given, step, known, why>>
++Close == host = "open" /\ host' = "closing" /\ UNCHANGED <<realm, taken, runs>> /\ Same
++NameTaken == host = "open" /\ taken' = ~taken /\ UNCHANGED <<host, realm, runs>> /\ Same
++ParentEnds == runs /\ runs' = FALSE /\ UNCHANGED <<host, realm, taken>> /\ Same
++Open(n) == /\ host = "open" /\ realm[n] = "none" /\ (IF n = 1 THEN TRUE ELSE realm[n - 1] = "gone")
++           /\ realm' = [realm EXCEPT ![n] = "open"] /\ taken' = FALSE /\ UNCHANGED <<host, runs>> /\ Same
++Retire(n) == host = "open" /\ realm[n] = "open" /\ realm' = [realm EXCEPT ![n] = "retiring"] /\ UNCHANGED <<host, taken, runs>> /\ Same
++(* Not while a plugin is in it, as its parent is that mounts at home. *)
++Gone(n) == /\ host = "open" /\ realm[n] = "retiring" /\ ~taken /\ step # "in" /\ (way = "mount at home" => ~runs)
++           /\ realm' = [realm EXCEPT ![n] = "gone"] /\ UNCHANGED <<host, taken, runs>> /\ Same
++
++Next == Look \/ Read \/ Enter \/ Close \/ NameTaken \/ ParentEnds \/ \E n \in Lives : Open(n) \/ Retire(n) \/ Gone(n)
++Spec == Init /\ [][Next]_vars /\ WF_vars(Look) /\ WF_vars(Read) /\ WF_vars(Enter)
++
++(* What does not fit never comes in, whatever was in its way when it was looked at (BEH-BR-099). *)
++OnlyFitting == step = "in" => fits
++(* What comes in could, in that very step (BEH-BR-018, 121, 335). *)
++OnlyWhenOpen == [][step # "in" /\ step' = "in" => Wrong = "none"]_vars
++(* The reason that is told is the first one then, and the configuration is told only once nothing else is wrong. *)
++ToldIsTrue == [][step # "refused" /\ step' = "refused" => IF why' = "config" THEN Wrong = "none" /\ ~fits ELSE why' = Wrong]_vars
++Ends == <>(step \in {"in", "refused"})
++=============================================================================
+diff --git a/formal/check.sh b/formal/check.sh
+index bdb22e25..3c6477ab 100644
+--- a/formal/check.sh
++++ b/formal/check.sh
+@@ -78,6 +78,8 @@ if has smaller; then
+     module=RealmRetire; tlc retire retire.cfg 1 -coverage 1; tlc retire-closing retire-closing.cfg 1
+     for m in one-look from-outside early-find unseen-caller blind-end by-name reopens still-lent late-begin late-end; do mutant "$m" retire.cfg; tlc "$m" "$out/$m.cfg" 1; done
+     mutant no-limit retire-closing.cfg; tlc no-limit "$out/no-limit.cfg" 1
++    module=WayIn; tlc way-in way-in.cfg 1 -coverage 1
++    for m in goes-on-unread one-look-in config-first; do mutant "$m" way-in.cfg; tlc "$m" "$out/$m.cfg" 1; done
+   ) &
+   (
+     module=PortCall; tlc port-call port-call.cfg 1 -coverage 1
+@@ -126,10 +128,10 @@ if has stop-protocol; then
+   breaks patient-revoke "Temporal properties were violated"
+ fi
+ if has smaller; then
+-  for case in turns turns-two turns-limited build-work retire retire-closing port-call member-call member-again late-plugins late-realms aftermath aftermath-held; do passes "$case"; done
++  for case in turns turns-two turns-limited build-work retire retire-closing way-in port-call member-call member-again late-plugins late-realms aftermath aftermath-held; do passes "$case"; done
+   never="$(comm -12 <(idle turns-two) <(idle turns-limited))"
+   [ -z "$never" ] || bad turns-two "actions that never happen: $never"
+-  for case in build-work retire port-call member-call late-plugins late-realms aftermath; do [ -z "$(idle "$case")" ] || bad "$case" "actions that never happen: $(idle "$case")"; done
++  for case in build-work retire way-in port-call member-call late-plugins late-realms aftermath; do [ -z "$(idle "$case")" ] || bad "$case" "actions that never happen: $(idle "$case")"; done
+   breaks blind-queue "Temporal properties were violated"
+   breaks no-refusal "Temporal properties were violated"
+   breaks no-look-ahead "Invariant WholeSeesItself is violated"
+@@ -149,6 +151,9 @@ if has smaller; then
+   breaks late-begin "Action property ClosedStays is violated"
+   breaks late-end "Action property ClosedStays is violated"
+   breaks no-limit "Temporal properties were violated"
++  breaks goes-on-unread "Invariant OnlyFitting is violated"
++  breaks one-look-in "Action property OnlyWhenOpen is violated"
++  breaks config-first "Action property ToldIsTrue is violated"
+   breaks late-counts "Action property Once is violated"
+   breaks defect-passes "Invariant OnlyYes is violated"
+   breaks hasty "Invariant OnlyApproved is violated"
+diff --git a/formal/way-in.cfg b/formal/way-in.cfg
+new file mode 100644
+index 00000000..46db84f2
+--- /dev/null
++++ b/formal/way-in.cfg
+@@ -0,0 +1,7 @@
++SPECIFICATION Spec
++CONSTANTS
++  Lives = {1, 2}
++  Mutant = "none"
++INVARIANTS OnlyFitting
++PROPERTIES OnlyWhenOpen ToldIsTrue Ends
++CHECK_DEADLOCK FALSE
+diff --git a/packages/core/src/Children.ts b/packages/core/src/Children.ts
+index abf47569..8b8d345b 100644
+--- a/packages/core/src/Children.ts
++++ b/packages/core/src/Children.ts
+@@ -1,29 +1,22 @@
+ // The plugins that a plugin mounts: how a child comes, and how it goes before its parent does (references/core behaviour 14). `fateOf` says whether it has to go, and `Stops` stops it.
+-import { Effect, Option, Scope, Stream } from "effect"
+-import { decidedChild, type AccessPolicyShape } from "./AccessPolicy.js"
++import { Effect, Scope, Stream } from "effect"
+ import { correlated, correlation, CurrentActor, following, type OperationContext, type Origin } from "./Attribution.js"
+ import type { Builds } from "./Builds.js"
+ import { heldHere } from "./CodeContext.js"
+-import { ownOf, type Configurations } from "./Configuration.js"
+-import { ChildNotAllowed, HostClosed, UnknownPlugin, WouldDeadlock, ConfigInvalid, type ChildInstallError } from "./Errors.js"
++import { ownOf } from "./Configuration.js"
++import { HostClosed, UnknownPlugin, WouldDeadlock } from "./Errors.js"
+ import { INSTALL, type ChildHandle } from "./Handle.js"
+ import type { PluginHandle } from "./PluginHandle.js"
++import type { Installing } from "./Installing.js"
+ import { checkNames, type Names } from "./internal/options.js"
+-import type { HostLink } from "./HostLink.js"
+-import { checkDefinition } from "./internal/definition.js"
+ import { only } from "./internal/only.js"
+ import { present } from "./internal/present.js"
+ import { onItsOwn, rescued } from "./internal/rescued.js"
+-import { reasonOf } from "./Observation.js"
+ import type * as Plugin from "./Plugin.js"
+-import { policyWithin } from "./Policy.js"
+-import { realmNamed, whenOpen } from "./Realm.js"
+-import { conflict, isBusy, isOver, leakOf, nameOf, untilAtRest, type Owner, type Registration } from "./Registration.js"
+-import { refusalOf, refusedDigest, type RefusalListShape } from "./RefusalList.js"
+-import { checkInstall, closesAfter, fateOf, isClosing, isInstalled, type Registry } from "./Resolver.js"
+-import type { Revisions, UnderLock, Writer } from "./Revisions.js"
++import { isBusy, leakOf, nameOf, untilAtRest, type Owner, type Registration } from "./Registration.js"
++import { closesAfter, fateOf, isInstalled, type Registry } from "./Resolver.js"
++import type { Revisions } from "./Revisions.js"
+ import type { Scheduler } from "./Scheduler.js"
+-import type { PluginId } from "./Snapshot.js"
+ import type { Stops } from "./Stops.js"
+ import { identified } from "./Telemetry.js"
+ import type { Transitions } from "./Transitions.js"
+@@ -36,82 +29,34 @@ const { context: _, onFailure: __, ...MOUNTED } = INSTALL
+ /** A mount names nobody and does not wait, so it has neither `context` nor `onFailure`. */
+ const MOUNT: Names<Plugin.MountOptions> = { ...MOUNTED, realm: true }
+ 
+-export const makeChildren = ({ access, builds, configurations, handleOf, link, nextId, nextRecordId, refusalList, registry, revisions, scheduler, stops: { alone, seeOff }, transitions: { note, register, turnAway } }: {
+-  readonly access: AccessPolicyShape | undefined
+-  readonly refusalList: RefusalListShape | undefined
++export const makeChildren = ({ builds, handleOf, installing, nextId, nextRecordId, registry, revisions, scheduler, stops: { alone, seeOff }, transitions: { note } }: {
++  readonly installing: Pick<Installing, "mount">
+   readonly registry: Registry
+   readonly revisions: Revisions
+-  readonly transitions: Transitions
++  readonly transitions: Pick<Transitions, "note">
+   readonly stops: Stops
+   readonly scheduler: Scheduler
+-  readonly builds: Pick<Builds, "firstStatus" | "lend" | "leave">
++  readonly builds: Pick<Builds, "lend" | "leave">
+   readonly nextId: Effect.Effect<string>
+   /** Nothing when nobody records. */
+   readonly nextRecordId: Effect.Effect<string | undefined>
+-  readonly link: HostLink
+   readonly handleOf: (r: Registration) => PluginHandle
+-  readonly configurations: Pick<Configurations, "fits">
+ }): Children => {
+-  /** Why a plugin may not mount one that its code calls `id`, and the host `child`, if it may not. */
+-  const forbids = (owner: Owner, id: string, child: Plugin.Any, childRealm: string): Effect.Effect<string | undefined> => {
+-    const { def: { manifest }, policy } = owner.registration
+-    if (!policy.allowChildren) return Effect.succeed("allowChildren: false")
+-    // One that says nothing of its children is held to nothing.
+-    if (manifest?.mounts && !manifest.mounts.includes(id)) return Effect.succeed("undeclared child")
+-    if (!access) return Effect.undefined
+-    const definition = { ...only("version", child.meta?.version), ...only("digest", child.meta?.digest) }
+-    return Effect.map(decidedChild(access, owner, { childId: child.id, childRealm, definition }), (decision) => decision === "allow" ? undefined : decision.deny)
+-  }
+-  const refused = Effect.fnUntraced(function* ({ report }: UnderLock, parentId: PluginId, childId: PluginId, reason: string, told: (w: Writer) => void = () => {}) {
+-    yield* Effect.logWarning(`Bridger: plugin ${parentId.id} may not mount ${childId.id}`).pipe(identified(parentId))
+-    yield* report((w) => {
+-      told(w)
+-      w.event({ type: "child-refused", plugin: parentId, childId })
+-    })
+-    return yield* new ChildNotAllowed({ parentId, childId, reason })
+-  })
+-  const mount: Children["mount"] = (owner, cause) => (def, { config, disabled = false, interceptions, realm: into = owner.registration.realm.id, ...own } = {}) => Effect.uninterruptible(Effect.gen(function* () {
++  const mount: Children["mount"] = (owner, cause) => (def, { config, disabled = false, interceptions, realm = owner.registration.realm.id, ...own } = {}) => Effect.uninterruptible(Effect.gen(function* () {
+     checkNames(`plugin ${owner.registration.def.id} mounts ${def.id}`, MOUNT, own)
+-    const { registration: parent, running } = owner, given = ownOf(config), { override } = given, childId = `${parent.def.id}/${def.id}`
+-    const wraps: Registration["interceptions"] = interceptions ? { source: "install", list: [...interceptions] } : { source: "inherited", list: parent.interceptions.list }
+-    const policy = policyWithin(parent.policy, own)
++    const given = { def, config: ownOf(config), disabled, owner, realm, interceptions: interceptions && [...interceptions], policy: own, cause }
+     const mounted: Origin = { correlationId: cause.correlationId, recordId: yield* nextRecordId }
+-    // Outside the lock, which it would hold up. What else is wrong with the child is told below, and first.
+-    const home = registry.realms.get(into)
+-    const misfit = home && !checkDefinition(def) ? yield* Effect.option(Effect.flip(configurations.fits({ def: { ...def, id: childId }, realm: home, link }, given))) : Option.none()
+     // Before it is there: it has to go also when the news of its mount is lost.
+     let child: Registration | undefined
+     yield* Scope.addFinalizer(yield* Effect.scope, Effect.suspend(() => child ? unmounted(child) : Effect.void))
+-    const { handle, r } = yield* following(mounted)(revisions.locked((under): Effect.Effect<{ readonly handle: PluginHandle; readonly r: Registration }, ChildInstallError> => {
+-      if (isClosing(registry)) return Effect.fail(new HostClosed())
+-      if (isOver(owner)) {
+-        // One that is gone keeps the status of its last stop.
+-        const why = isInstalled(registry, parent) && parent.status.state === "stopping" && parent.status.running === running ? reasonOf(registry, parent, parent.status) : "activation-over"
+-        return Effect.fail(why === "shutdown" ? new HostClosed() : conflict(parent, why === "idle" || why === "refused-digest" ? "activation-over" : why))
++    const r = yield* following(mounted)(installing.mount({
++      ...given, mounted,
++      comes: (w, r) => {
++        note(w, "system-start", r, cause, {}, mounted.recordId)
++        child = r
+       }
+-      // One of its own plugins may still mount what it needs to finish: that goes with it.
+-      const takesIt = Effect.flatMap(realmNamed(registry, into), (realm) => realm === owner.registration.realm ? Effect.succeed(realm) : whenOpen(realm))
+-      return Effect.flatMap(takesIt, (realm): Effect.Effect<{ readonly handle: PluginHandle; readonly r: Registration }, ChildInstallError> => {
+-        const invalid = checkDefinition(def)
+-        if (invalid) return Effect.fail(invalid)
+-        const named = { ...def, id: childId }, error = checkInstall(registry, { realm, parent: owner }, named, disabled)
+-        if (error) return Effect.fail(error)
+-        return Effect.flatMap(forbids(owner, def.id, named, realm.id), (forbidden): Effect.Effect<{ readonly handle: PluginHandle; readonly r: Registration }, ConfigInvalid | ChildNotAllowed> => {
+-          if (forbidden !== undefined) return refused(under, nameOf(parent), { id: named.id, realm: realm.id }, forbidden)
+-          const digestRefused = refusalOf(refusalList, { def: named, realm: realm.id })
+-          if (digestRefused !== undefined) return refused(under, nameOf(parent), { id: named.id, realm: realm.id }, refusedDigest(digestRefused), (w) => { turnAway(w, { def: named, realm }, digestRefused, cause) })
+-          if (Option.isSome(misfit)) return Effect.fail(new ConfigInvalid({ ...nameOf({ def: named, realm }), reason: misfit.value.reason }))
+-          const r: Registration = { def: named, realm, parent: { ...owner, mounted, bond: { state: "kept" } }, interceptions: wraps, policy, link, discardedFailures: 0, ...(override && { override }), status: builds.firstStatus(realm, named, disabled) }
+-          return under.commit((w) => Effect.sync(() => {
+-            note(w, "system-start", r, cause, {}, mounted.recordId)
+-            child = r
+-            register(w, r)
+-            return { handle: handleOf(r), r }
+-          }))
+-        })
+-      })
+     }))
+-    const { replace: _, ...asked } = handle
++    const { replace: _, ...asked } = handleOf(r)
+     return { ...asked, requireActive: (options) => builds.leave(owner)(asked.requireActive(options)), unmount: unmount(r) }
+   }))
+   /** The scope that a child was mounted in has closed. */
+diff --git a/packages/core/src/Host.ts b/packages/core/src/Host.ts
+index fde294a3..80621586 100644
+--- a/packages/core/src/Host.ts
++++ b/packages/core/src/Host.ts
+@@ -5,7 +5,7 @@ import { makeCaptures } from "./Captures.js"
+ import { HashSet, Clock, Deferred, Duration, Effect, Equal, Exit, Option, Scope, Stream, Context, identity } from "effect"
+ import type { AccessPolicyShape } from "./AccessPolicy.js"
+ import { makeAftermaths, type Aftermath } from "./Aftermath.js"
+-import { type AuditUnavailable, type ConfigFingerprintUnavailable, ConfigInvalid, HostClosed, InvalidDefinition, NotActive, RealmInUse, RealmMismatch, RealmRetiring, type RuleMissing, ServiceUnavailable, SettleTimeout, UnknownPlugin, UnknownRealm, WouldDeadlock, type DefinitionError, type InstallError, InvalidRealm, type LeaseError, type Refusal, type UseError } from "./Errors.js"
++import { type AuditUnavailable, HostClosed, InvalidDefinition, NotActive, RealmInUse, RealmMismatch, RealmRetiring, type RuleMissing, ServiceUnavailable, SettleTimeout, UnknownPlugin, UnknownRealm, WouldDeadlock, type InstallError, InvalidRealm, type LeaseError, type Refusal, type UseError } from "./Errors.js"
+ import { Annotation, withinDeadline } from "./Annotations.js"
+ import { makeBuilds, type Builds } from "./Builds.js"
+ import { makeClose, type Close } from "./Close.js"
+@@ -20,13 +20,14 @@ import type { Arrangement } from "./Arrangement.js"
+ import { CONTRIBUTORS, LINK_WAKE, WAKE, type HostLink, type WakeOptions, type WakeReport } from "./HostLink.js"
+ import { CurrentInjection } from "./Injection.js"
+ import { Plugins } from "./Installed.js"
++import { makeInstalling, type Installation } from "./Installing.js"
+ import { makeLateWarnings } from "./LateWarnings.js"
+ import { contributorsToCome, declaredIn, listenersToCome, makeLazies, type Lazies } from "./Lazy.js"
+ import { HeldPlugins, makeLeases, stillHeld, type LeaseOptions, type ServiceOptions } from "./Lease.js"
+ import { CurrentCorrelation, type AttributionPolicy, type OperationContext, type OperationOptions } from "./Attribution.js"
+ import type { ConfigFingerprinter } from "./ConfigFingerprinter.js"
+ import type { ConfigSource } from "./ConfigSource.js"
+-import { makeConfigurations, nextOf, ownAsFound, ownOf, toldOf, type Found, type ToldConfig } from "./Configuration.js"
++import { makeConfigurations, nextOf, ownAsFound, ownOf, toldOf, type ToldConfig } from "./Configuration.js"
+ import type { AuditRecord } from "./Audit.js"
+ import { showing, type AuditWriter } from "./AuditWriter.js"
+ import { only } from "./internal/only.js"
+@@ -47,7 +48,7 @@ import type { DesiredPlugin } from "./Desired.js"
+ import { inactiveAmong, inspectionOf, isAsListed, isComingBack, isIn, isHeldUp, isUnsettled, listensTo, owesRule, snapshotOf, standingOf, withMembers, withThoseAfter, type Named } from "./Observation.js"
+ import * as Plugin from "./Plugin.js"
+ import { makeRuntime } from "./PluginRuntime.js"
+-import { defaultRealm, hears, isDefined, REALM, realmNamed, standing, whenOpen, type Realm, type RealmOptions } from "./Realm.js"
++import { defaultRealm, hears, isDefined, REALM, realmNamed, standing, type Realm, type RealmOptions } from "./Realm.js"
+ import { makeRealms, type Realms } from "./Realms.js"
+ import { failingFor, makeReconcile, RECONCILE, type OnListFailure, type ReconcileFailure, type ReconcileOptions, type ReconcileReport } from "./Reconcile.js"
+ import { policyWithin, UNBOUND } from "./Policy.js"
+@@ -55,7 +56,7 @@ import type { Wired } from "./Port.js"
+ import { callingRealm, callingOwner } from "./Principal.js"
+ import { ActivePlugin, nameOf, type Outcome, type Own, type Owner, type Registration } from "./Registration.js"
+ import { refusalOf, type RefusalListShape } from "./RefusalList.js"
+-import { absentProvider, available, checkInstall, find, inactiveOf, isClosing, isInstalled, type BaseServices, type Life, type Registry, resolve, unprovidedIn, untilLimit, withService } from "./Resolver.js"
++import { absentProvider, available, find, inactiveOf, isClosing, isInstalled, type BaseServices, type Life, type Registry, resolve, unprovidedIn, untilLimit, withService } from "./Resolver.js"
+ import { makeRevisions, type Revisions, type Writer } from "./Revisions.js"
+ import { CurrentScheduler } from "./Scheduler.js"
+ import { makeSettling } from "./Settling.js"
+@@ -441,25 +442,9 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
+ 
+   /** What it is given is read at once, not when it runs. `scope` is that of the `reconcile` that installs it. */
+   const installs = <E>(into: Pick<Target<E>, "id" | "realm">, def: Plugin.Installable, given: Own, { disabled = false, interceptions = [], ...own }: Omit<InstallOptions, "config">, scope?: string) => {
+-    const list = [...interceptions], policy = policyWithin(UNBOUND, own), target: PluginId = { id: def.id, realm: into.id }
+-    const home = Effect.flatMap(into.realm, whenOpen)
+-    const check = Effect.flatMap(home, (realm): Effect.Effect<Found, DefinitionError | ConfigInvalid | ConfigFingerprintUnavailable> => {
+-      const error = checkInstall(registry, { realm }, def, disabled)
+-      return error ? Effect.fail(error) : configurations.ofInstall({ def, realm, link }, given)
+-    })
+-    // `check` is asked only of a call that somebody approves or records.
+-    const fits = Effect.flatMap(home, (realm) => checkInstall(registry, { realm }, def, disabled) ? Effect.void : configurations.fits({ def, realm, link }, given))
+-    return (ask: Ask) => ask("install", { target, installed: installedAs(() => find(registry, target)), def, policy, check, ...(!disabled && { starts: () => ({ def, realm: into.id }) }) }, (call) => Effect.map(Effect.tap(Effect.andThen(fits, revisions.commit((w): Effect.Effect<Registration, DefinitionError | E | RealmRetiring | ConfigInvalid | ConfigFingerprintUnavailable | HostClosed> => {
+-      if (isClosing(registry)) return Effect.fail(new HostClosed())
+-      return Effect.flatMap(home, (realm) => {
+-        const error = checkInstall(registry, { realm }, def, disabled), { override } = ownAsFound(given, call)
+-        if (error) return Effect.fail(error)
+-        const r: Registration = { def, realm, interceptions: { source: "install", list }, policy, ...only("scope", scope), discardedFailures: 0, ...(override && { override }), link, status: builds.firstStatus(realm, def, disabled) }
+-        transitions.register(w, r)
+-        return Effect.succeed(r)
+-      })
+-      // What has waited for it is on its way from here on: also a lazy one starts for that in the same revision.
+-    })), (r) => { const { finds } = call; return finds ? revisions.between(() => Effect.sync(() => finds(r))) : Effect.void }), (r) => done(handleOf(r)))).pipe(Effect.tap(() => {
++    const target: PluginId = { id: def.id, realm: into.id }, policy = policyWithin(UNBOUND, own), coming: Installation<E> = { def, config: given, disabled, realm: into.realm, interceptions: [...interceptions], policy, scope }
++    return (ask: Ask) => ask("install", { target, installed: installedAs(() => find(registry, target)), def, policy, check: installing.check(coming), ...(!disabled && { starts: () => ({ def, realm: into.id }) }) }, (call) => Effect.map(
++      Effect.tap(installing.install({ ...coming, config: ownAsFound(given, call) }), (r) => { const { finds } = call; return finds ? revisions.between(() => Effect.sync(() => finds(r))) : Effect.void }), (r) => done(handleOf(r)))).pipe(Effect.tap(() => {
+       const unread = Plugin.isLazy(def) ? unreadIn(def.manifest) : []
+       return unread.length === 0 ? Effect.void : Effect.logWarning(`Bridger: the manifest of plugin ${def.id} has ${unread.join(", ")}, which this version does not read: is the name the right one?`).pipe(identified(target))
+     }))
+@@ -648,7 +633,8 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
+     runtimeOf: (owner, cause, watch) => makeRuntime(owner.registration, owner.running, watch, leasesIn(owner.registration.realm, deliveryTo(owner)), Stream.concat(changes, Stream.never), children.mount(owner, cause))
+   })
+   const lazies: Lazies = makeLazies({ registry, revisions, transitions, stops, builds, clock: yield* Clock.Clock, nextId: options.nextId, nextRecordId, deliver, timers: (timer) => Effect.asVoid(Effect.forkIn(timer, activationScopes)) })
+-  const children: Children = makeChildren({ access: options.access, refusalList: options.refusalList, link, registry, revisions, scheduler, transitions, stops, builds, nextId: options.nextId, nextRecordId, handleOf, configurations })
++  const installing = makeInstalling({ access: options.access, refusalList: options.refusalList, link, registry, revisions, transitions, builds, configurations })
++  const children: Children = makeChildren({ installing, registry, revisions, scheduler, transitions, stops, builds, nextId: options.nextId, nextRecordId, handleOf })
+   const operations: Operations = makeOperations({ registry, settling, revisions, scheduler, transitions, stops, configurations, undoing: oversight.undoing, drainTimeout: options.drainTimeout, land: builds.land, enter: builds.enter, lending: lendingHere })
+   const reconcile = makeReconcile({
+     registry, settling, between: revisions.between, byList: oversight.byList, operate: operations.operate, revive: operations.revive,
+diff --git a/packages/core/src/Installing.ts b/packages/core/src/Installing.ts
+new file mode 100644
+index 00000000..a4ee02f6
+--- /dev/null
++++ b/packages/core/src/Installing.ts
+@@ -0,0 +1,170 @@
++// The one way in for a plugin: all that lies between a definition, with where it is to go and on which terms, and its registration in one revision, or the reason why not (references/core behaviours 03 and 14, BEH-BR-018, 122, 263 and 267).
++import { Effect, Option } from "effect"
++import { decidedChild, type AccessPolicyShape } from "./AccessPolicy.js"
++import type { Origin } from "./Attribution.js"
++import type { Builds } from "./Builds.js"
++import type { Configurations, Found } from "./Configuration.js"
++import { ChildNotAllowed, Conflict, HostClosed, type ChildInstallError, type ConfigFingerprintUnavailable, type ConfigInvalid, type DefinitionError, type RealmRetiring } from "./Errors.js"
++import type { HostLink } from "./HostLink.js"
++import type { Interceptions } from "./Interception.js"
++import { checkDefinition } from "./internal/definition.js"
++import { only } from "./internal/only.js"
++import { reasonOf } from "./Observation.js"
++import type * as Plugin from "./Plugin.js"
++import { policyWithin, type InstallPolicy, type Policy } from "./Policy.js"
++import { realmNamed, whenOpen, type Realm } from "./Realm.js"
++import { conflict, isOver, nameOf, type Own, type Owner, type Registration } from "./Registration.js"
++import { refusalOf, refusedDigest, type RefusalListShape } from "./RefusalList.js"
++import { checkInstall, isClosing, isInstalled, type Registry, type Site } from "./Resolver.js"
++import type { Revisions, UnderLock, Writer } from "./Revisions.js"
++import { identified } from "./Telemetry.js"
++import type { Transitions } from "./Transitions.js"
++
++/** What somebody installs, or a list. `E` is how that fails when its realm is gone. */
++export interface Installation<E> {
++  readonly def: Plugin.Installable
++  readonly config: Own
++  readonly disabled: boolean
++  readonly realm: Effect.Effect<Realm, E>
++  readonly interceptions: Interceptions
++  readonly policy: Policy
++  /** That of the `reconcile` that installs it. */
++  readonly scope: string | undefined
++}
++/** What a run of a plugin mounts. */
++export interface Mount {
++  /** As the code of the parent calls it. The host lists it with the id of the parent in front. */
++  readonly def: Plugin.Any
++  readonly config: Own
++  readonly disabled: boolean
++  readonly owner: Owner
++  readonly realm: string
++  /** In place of those of the parent. */
++  readonly interceptions: Interceptions | undefined
++  /** What it adds to that of the parent. */
++  readonly policy: InstallPolicy
++  /** What the mount follows from, and its own record. */
++  readonly cause: Origin
++  readonly mounted: Origin
++  /** Runs in the change that brings it, just before it is there. */
++  readonly comes: (w: Writer, r: Registration) => void
++}
++
++type InstallRefused<E> = HostClosed | E | RealmRetiring | DefinitionError | ConfigInvalid
++export interface Installing {
++  /** Whether it could come now, for a call that is still to be approved or recorded, and what the records say of its configuration. */
++  readonly check: <E>(coming: Installation<E>) => Effect.Effect<Found, InstallRefused<E> | ConfigFingerprintUnavailable>
++  /** One that the refusal list keeps from starting comes in all the same, as `disabled`. */
++  readonly install: <E>(coming: Installation<E>) => Effect.Effect<Registration, InstallRefused<E>>
++  /** One that the refusal list keeps from starting stays out, as does one that its parent may not mount: `ChildNotAllowed`, which is told of besides. */
++  readonly mount: (coming: Mount) => Effect.Effect<Registration, ChildInstallError>
++}
++
++/** The definition under the name that the host will know it by, and where it goes. */
++interface Place extends Site { readonly def: Plugin.Installable }
++/** What is asked of each that comes, and answered in its own way. */
++interface Coming<E, F> extends Pick<Registration, "interceptions" | "policy" | "scope"> {
++  /** Of a child. */
++  readonly parent?: Registration["parent"]
++  readonly config: Own
++  readonly disabled: boolean
++  /** Fails when whoever brings it cannot do so any more. */
++  readonly place: Effect.Effect<Place, E>
++  /** Once nothing is wrong with the definition. Asked once, in the step that brings it: it tells of a refusal. */
++  readonly allowed: (under: UnderLock, place: Place) => Effect.Effect<void, F>
++  readonly comes: Mount["comes"]
++}
++
++export const makeInstalling = ({ access, builds, configurations, link, refusalList, registry, revisions, transitions: { register, turnAway } }: {
++  readonly access: AccessPolicyShape | undefined
++  readonly refusalList: RefusalListShape | undefined
++  readonly registry: Registry
++  readonly revisions: Pick<Revisions, "between" | "locked">
++  readonly transitions: Pick<Transitions, "register" | "turnAway">
++  readonly builds: Pick<Builds, "firstStatus">
++  readonly configurations: Pick<Configurations, "fits" | "ofInstall">
++  readonly link: HostLink
++}): Installing => {
++  /** Where it can come as things are, or the first reason why it cannot (BEH-BR-018). */
++  const placeOf = <E>(place: Effect.Effect<Place, E>, disabled: boolean) => Effect.suspend((): Effect.Effect<Place, HostClosed | E | DefinitionError> => isClosing(registry) ? Effect.fail(new HostClosed()) : Effect.flatMap(place, (place) => {
++    const error = checkInstall(registry, place, place.def, disabled)
++    return error ? Effect.fail(error) : Effect.succeed(place)
++  }))
++  const enter = <E, F>({ allowed, comes, config, disabled, interceptions, parent, place, policy, scope }: Coming<E, F>): Effect.Effect<Registration, HostClosed | E | DefinitionError | F | ConfigInvalid> => Effect.gen(function* () {
++    const now = placeOf(place, disabled), { override } = config
++    // Outside the lock, which it would hold up, and told last. It stays true, as the value and the definition do not change. What cannot come now is refused
++    // now: to go on without having read would let it in unread if by then nothing else is wrong.
++    const misfit = override === undefined ? Option.none() : yield* Effect.flatMap(revisions.between(() => now), ({ def, realm }) => Effect.option(Effect.flip(configurations.fits({ def, realm, link }, config))))
++    return yield* revisions.locked((under) => Effect.gen(function* () {
++      const there = yield* now, { def, realm } = there
++      yield* allowed(under, there)
++      if (Option.isSome(misfit)) return yield* misfit.value
++      // What has waited for it is on its way from here on: also a lazy one starts for that in the same revision.
++      return yield* under.commit((w) => Effect.sync(() => {
++        const r: Registration = { def, realm, interceptions, policy, link, discardedFailures: 0, ...only("parent", parent), ...only("scope", scope), ...only("override", override), status: builds.firstStatus(realm, def, disabled) }
++        comes(w, r)
++        register(w, r)
++        return r
++      }))
++    }))
++  })
++
++  const installation = <E>({ def, realm }: Installation<E>): Effect.Effect<Place, E | RealmRetiring> => Effect.map(Effect.flatMap(realm, whenOpen), (realm) => ({ def, realm }))
++
++  /** Whether the run may still mount something, and why not. */
++  const mounting = (owner: Owner) => Effect.suspend((): Effect.Effect<void, HostClosed | Conflict> => {
++    const { registration: parent, running } = owner
++    if (!isOver(owner)) return Effect.void
++    // One that is gone keeps the status of its last stop.
++    const why = isInstalled(registry, parent) && parent.status.state === "stopping" && parent.status.running === running ? reasonOf(registry, parent, parent.status) : "activation-over"
++    return Effect.fail(why === "shutdown" ? new HostClosed() : conflict(parent, why === "idle" || why === "refused-digest" ? "activation-over" : why))
++  })
++  /** Why a plugin may not mount one that its code calls `id`, and the host `child`, if it may not. */
++  const forbids = (owner: Owner, id: string, { def: child, realm }: Place): Effect.Effect<string | undefined> => {
++    const { def: { manifest }, policy } = owner.registration
++    if (!policy.allowChildren) return Effect.succeed("allowChildren: false")
++    // One that says nothing of its children is held to nothing.
++    if (manifest?.mounts && !manifest.mounts.includes(id)) return Effect.succeed("undeclared child")
++    if (!access) return Effect.undefined
++    const definition = { ...only("version", child.meta?.version), ...only("digest", child.meta?.digest) }
++    return Effect.map(decidedChild(access, owner, { childId: child.id, childRealm: realm.id, definition }), (decision) => decision === "allow" ? undefined : decision.deny)
++  }
++
++  return {
++    check: (coming) => Effect.flatMap(revisions.between(() => placeOf(installation(coming), coming.disabled)), ({ def, realm }) => configurations.ofInstall({ def, realm, link }, coming.config)),
++    install: (coming) => {
++      const { config, disabled, interceptions, policy, scope } = coming
++      // The refusal list was asked before the gate, for whoever installs it; since then only its first state depends on that.
++      return enter({ config, disabled, policy, ...only("scope", scope), interceptions: { source: "install", list: interceptions }, place: installation(coming), allowed: () => Effect.void, comes: () => {} })
++    },
++    mount: ({ cause, comes, config, def, disabled, interceptions, mounted, owner, policy, realm: into }) => {
++      const parent = owner.registration
++      return enter({
++        config, disabled, comes, policy: policyWithin(parent.policy, policy), parent: { ...owner, mounted, bond: { state: "kept" } },
++        interceptions: interceptions ? { source: "install", list: interceptions } : { source: "inherited", list: parent.interceptions.list },
++        place: Effect.gen(function* () {
++          yield* mounting(owner)
++          const realm = yield* realmNamed(registry, into)
++          // One of its own plugins may still mount what it needs to finish: that goes with it.
++          if (realm !== parent.realm) yield* whenOpen(realm)
++          // Before it is copied: a definition that is none may not even let itself be read.
++          const invalid = checkDefinition(def)
++          if (invalid) return yield* invalid
++          return { def: { ...def, id: `${parent.def.id}/${def.id}` }, realm, parent: owner }
++        }),
++        allowed: Effect.fnUntraced(function* ({ report }, child) {
++          const { def: named, realm } = child, forbidden = yield* forbids(owner, def.id, child), digest = forbidden === undefined ? refusalOf(refusalList, { def: named, realm: realm.id }) : undefined
++          const reason = forbidden ?? (digest === undefined ? undefined : refusedDigest(digest))
++          if (reason === undefined) return
++          const parentId = nameOf(parent), childId = nameOf(child)
++          yield* Effect.logWarning(`Bridger: plugin ${parentId.id} may not mount ${childId.id}`).pipe(identified(parentId))
++          yield* report((w) => {
++            if (digest !== undefined) turnAway(w, child, digest, cause)
++            w.event({ type: "child-refused", plugin: parentId, childId })
++          })
++          return yield* new ChildNotAllowed({ parentId, childId, reason })
++        })
++      })
++    }
++  }
++}
+diff --git a/packages/core/test/child-removal.test.ts b/packages/core/test/child-removal.test.ts
+index f9a4a469..0b8c80fb 100644
+--- a/packages/core/test/child-removal.test.ts
++++ b/packages/core/test/child-removal.test.ts
+@@ -6,6 +6,7 @@ import { CurrentOrigin } from "../src/Attribution.js"
+ import { makeChildren } from "../src/Children.js"
+ import { leasing } from "../src/Lease.js"
+ import { HostLink } from "../src/HostLink.js"
++import { makeInstalling } from "../src/Installing.js"
+ import { keyOf } from "../src/Realm.js"
+ import { nameOf, runOf, type Registration } from "../src/Registration.js"
+ import { isInstalled } from "../src/Resolver.js"
+@@ -19,12 +20,16 @@ const made = Effect.gen(function* () {
+   /** The record that each change followed from. */
+   const causes: Array<string | undefined> = []
+   const { add, log, plugins, registry, revisions, stops, transitions } = yield* wired({ complete: () => Effect.map(CurrentOrigin, ({ recordId }) => { causes.push(recordId) }) })
++  const installing = makeInstalling({
++    access: undefined, refusalList: undefined, link: HostLink.none, registry, revisions, transitions,
++    configurations: { fits: () => Effect.void, ofInstall: () => Effect.succeed({}) },
++    // It is up at once.
++    builds: { firstStatus: () => world().add("kid", B).status }
++  })
+   const { mount } = makeChildren({
+-    access: undefined, refusalList: undefined,
+-    link: HostLink.none, registry, revisions, scheduler: atOnce, transitions, stops, nextId: Effect.succeed("x"), nextRecordId: Effect.succeed("record"),
+-    configurations: { fits: () => Effect.void },
+-    // It is up at once, and no build has a place to lend.
+-    builds: { firstStatus: () => world().add("kid", B).status, lend: () => identity, leave: () => identity },
++    installing, registry, revisions, scheduler: atOnce, transitions, stops, nextId: Effect.succeed("x"), nextRecordId: Effect.succeed("record"),
++    // No build has a place to lend.
++    builds: { lend: () => identity, leave: () => identity },
+     handleOf: (r): PluginHandle => ({ ...nameOf(r), state: Effect.succeed("active"), requireActive: () => Effect.void, remove: () => Effect.void, replace: () => Effect.die("not asked"), reconfigure: () => Effect.void, restart: () => Effect.void, disable: () => Effect.void, enable: () => Effect.void, retry: () => Effect.void, abort: () => Effect.void, retryCleanup: () => Effect.void, inspect: Effect.die("not asked") })
+   })
+   const parent = add("app", A), scope = yield* Scope.make(), mounted = Scope.provide(mount({ registration: parent, running: the(runOf(parent)) }, origin)(service("kid", B, [])), scope)
+diff --git a/packages/core/test/installing.test.ts b/packages/core/test/installing.test.ts
+new file mode 100644
+index 00000000..74f4013f
+--- /dev/null
++++ b/packages/core/test/installing.test.ts
+@@ -0,0 +1,188 @@
++// The one way in for a plugin (BEH-BR-018, 122, 263, 267), without a host: what comes in, on which terms, and which of several reasons keeps one out.
++import { describe, expect } from "@effect/vitest"
++import { Context, Effect, Exit, Fiber, Layer, Option, References, Schema } from "effect"
++import { ChildNotAllowed, Interception, InvalidDefinition, MandatoryInterception, Plugin } from "../src/index.js"
++import type { AccessPolicyShape } from "../src/AccessPolicy.js"
++import type { Configurations } from "../src/Configuration.js"
++import { ConfigInvalid, UnknownRealm } from "../src/Errors.js"
++import { HostLink } from "../src/HostLink.js"
++import { makeInstalling, type Installation, type Mount } from "../src/Installing.js"
++import { UNBOUND } from "../src/Policy.js"
++import { defaultRealm, realmOf, standing } from "../src/Realm.js"
++import { nameOf, OFF, type Owner } from "../src/Registration.js"
++import type { RefusalListShape } from "../src/RefusalList.js"
++import { A, B, id, installed, service, the } from "./support.js"
++import { it } from "./watched.js"
++import { wired } from "./wired.js"
++import { drive, origin, PUT, stopForGood } from "./world.js"
++
++const given = (size: unknown) => ({ override: { raw: { size } } })
++const sized = (name: string): Plugin.Any => Plugin.fromLayer({ id: name, requires: [], provides: [], config: Schema.Struct({ size: Schema.Number }), meta: { version: "1.0.0", digest: `of ${name}` } }, () => Layer.empty)
++const interception = Interception.make(B, () => ({}))
++/** `reads`: what happens while a configuration is read. "many" fits nothing. */
++const made = ({ access, refusalList, reads = () => {} }: { readonly access?: AccessPolicyShape; readonly refusalList?: RefusalListShape; readonly reads?: () => void } = {}) => Effect.gen(function* () {
++  const { add, log, plugins, realms, registry, revisions, transitions } = yield* wired(), read: Array<string> = []
++  const fits: Configurations["fits"] = ({ def, realm }, { override }) => Effect.suspend(() => {
++    read.push(def.id)
++    reads()
++    return JSON.stringify(override?.raw).includes("many") ? Effect.fail(new ConfigInvalid({ ...nameOf({ def, realm }), reason: "size" })) : Effect.void
++  })
++  const installing = makeInstalling({
++    access, refusalList, registry, revisions, transitions, link: HostLink.none, configurations: { fits, ofInstall: (coming, own) => Effect.as(fits(coming, own), { configChange: { paths: ["size"] } }) },
++    builds: { firstStatus: (_realm, _def, disabled) => disabled ? OFF : { state: "waiting" } }
++  })
++  const parent = add("parent", A), owner: Owner = { registration: parent, running: the(parent.status.state === "active" ? parent.status.running : undefined) }
++  const install = (def: Plugin.Installable, more: Partial<Installation<UnknownRealm>> = {}) => {
++    const coming: Installation<UnknownRealm> = { def, config: { override: undefined }, disabled: false, realm: standing(registry, defaultRealm), interceptions: [], policy: UNBOUND, scope: undefined, ...more }
++    return { coming, call: installing.install(coming), check: installing.check(coming) }
++  }
++  const mount = (def: Plugin.Any, more: Partial<Mount> = {}) => installing.mount({ def, config: { override: undefined }, disabled: false, owner, realm: "default", interceptions: undefined, policy: {}, cause: origin, mounted: origin, comes: () => {}, ...more })
++  return { add, install, installing, log, mount, owner, parent, plugins, read, realms, registry, revisions }
++})
++
++describe("what comes in", () => {
++  it.effect("an installation has its own terms, and the state that it begins with", () => Effect.gen(function* () {
++    const { install, log, registry, revisions } = yield* made(), policy = { mandatoryInterceptions: [], allowChildren: false }
++    const r = yield* install(sized("p"), { config: given(1), disabled: true, interceptions: [interception], policy, scope: "tenants" }).call
++    expect(r).toMatchObject({ def: { id: "p" }, realm: defaultRealm, scope: "tenants", policy, interceptions: { source: "install", list: [interception] }, override: { raw: { size: 1 } }, status: OFF })
++    expect([r.parent, registry.plugins.get(JSON.stringify(["default", "p"])) === r, revisions.current(), log]).toEqual([undefined, true, 1, ["plugin-installed p"]])
++  }))
++  it.effect("BEH-BR-122, 260: a child has the id of its parent in front, its policy and its interceptions, and its own come on top or instead", () => Effect.gen(function* () {
++    const { mount, owner, parent } = yield* made(), mandatory = MandatoryInterception.make(A, () => ({})), own = MandatoryInterception.make(B, () => ({}))
++    Object.assign(parent, { policy: { allowChildren: true, mandatoryInterceptions: [mandatory] }, interceptions: { source: "install", list: [interception] } })
++    const came: Array<string> = [], plain = yield* mount(sized("c"), { comes: (_w, r) => { came.push(r.def.id) } })
++    expect(plain).toMatchObject({ def: { id: "parent/c" }, interceptions: { source: "inherited", list: [interception] }, policy: { allowChildren: true, mandatoryInterceptions: [mandatory] }, parent: { ...owner, mounted: origin, bond: { state: "kept" } } })
++    expect(yield* mount(sized("d"), { interceptions: [], policy: { allowChildren: false, mandatoryInterceptions: [own] } })).toMatchObject({ interceptions: { source: "install", list: [] }, policy: { allowChildren: false, mandatoryInterceptions: [mandatory, own] } })
++    expect(came).toEqual(["parent/c"])
++  }))
++  it.effect("before an approval it is only looked at", () => Effect.gen(function* () {
++    const { install, registry, revisions } = yield* made(), size = registry.plugins.size
++    expect(yield* install(sized("p"), { config: given(1) }).check).toEqual({ configChange: { paths: ["size"] } })
++    expect((yield* Effect.flip(install(sized("p"), { config: given("many") }).check))._tag).toBe("ConfigInvalid")
++    expect((yield* Effect.flip(install(service("parent", B, []), { config: given("many") }).check))._tag).toBe("DuplicatePlugin")
++    expect([registry.plugins.size, revisions.current()]).toEqual([size, 0])
++  }))
++})
++
++/** Undoes the first reason after each call, so that the next one shows. */
++const reasons = Effect.fnUntraced(function* (call: Effect.Effect<unknown, { readonly _tag: string }>, undo: ReadonlyArray<() => void>) {
++  const told: Array<string> = []
++  for (const undoes of undo) { told.push((yield* Effect.flip(call))._tag); undoes() }
++  yield* call
++  return told
++})
++describe("BEH-BR-018: the first of several reasons is told, and nothing has come in", () => {
++  it.effect("of an installation", () => Effect.gen(function* () {
++    let isUnread = false
++    const { install, log, realms, registry, revisions } = yield* made(), realm = realmOf("acme", { isolate: [B] }), wrong: { size: unknown } = { size: "many" }, def = { ...sized("p"), provides: [A] }
++    const { life } = registry
++    Object.assign(registry, { life: { ...life, state: "closing" } })
++    realm.state = "retiring"
++    const told = yield* reasons(Effect.suspend(() => install({ ...def }, { realm: standing(registry, realm), config: { override: { raw: wrong } } }).call), [
++      () => { Object.assign(registry, { life }) }, () => { realms.set("acme", realm) }, () => { realm.state = "open" }, () => { def.provides = [] }, () => { isUnread = revisions.current() === 0 && log.length === 0; wrong.size = 1 }
++    ])
++    expect(told).toEqual(["HostClosed", "UnknownRealm", "RealmRetiring", "InvalidDefinition", "ConfigInvalid"])
++    expect([isUnread, log]).toEqual([true, ["plugin-installed p"]])
++  }))
++  it.effect("of a mount: that the parent is over comes before its realm, what the parent may before the refusal list, and the configuration last", () => Effect.gen(function* () {
++    let isRefused = true, denies = true
++    const { log, mount, owner, parent, realms, registry } = yield* made({ access: { decide: () => denies ? { deny: "policy" } : "allow" }, refusalList: { refused: () => isRefused ? Option.some("revoked") : Option.none() } })
++    const { life } = registry, { status } = parent, realm = realmOf("acme", { isolate: [] }), wrong: { size: unknown } = { size: "many" }, def = { ...sized("c"), provides: [A] }, seen: Array<unknown> = []
++    Object.assign(registry, { life: { ...life, state: "closing" } })
++    stopForGood(parent, drive())
++    realm.state = "retiring"
++    const call = Effect.tapError(Effect.suspend(() => mount({ ...def }, { realm: "acme", owner, config: { override: { raw: wrong } } })), (error) => Effect.sync(() => { if (error instanceof ChildNotAllowed) seen.push(error.reason) }))
++    const told = yield* reasons(call, [
++      () => { Object.assign(registry, { life }) }, () => { Object.assign(parent, { status }) }, () => { realms.set("acme", realm) }, () => { realm.state = "open" }, () => { def.provides = [] },
++      () => { denies = false }, () => { isRefused = false }, () => { wrong.size = 1 }
++    ])
++    expect(told).toEqual(["HostClosed", "Conflict", "UnknownRealm", "RealmRetiring", "InvalidDefinition", "ChildNotAllowed", "ChildNotAllowed", "ConfigInvalid"])
++    expect([seen, log]).toEqual([["policy", "refused-digest: revoked"], ["child-refused parent", "child-refused parent", "plugin-installed parent/c"]])
++  }))
++  it.effect("BEH-BR-263: a parent that allows none, or does not name it, mounts none, and nobody else is asked", () => Effect.gen(function* () {
++    let asked = 0
++    const { mount, parent } = yield* made({ access: { decide: () => { asked++; return "allow" } } })
++    const why = Effect.map(Effect.flip(mount(sized("c"))), (error) => error instanceof ChildNotAllowed && [error.parentId, error.childId, error.reason])
++    Object.assign(parent, { policy: { ...UNBOUND, allowChildren: false } })
++    expect(yield* why).toEqual([id("parent"), id("parent/c"), "allowChildren: false"])
++    Object.assign(parent, { policy: UNBOUND, def: { ...parent.def, manifest: { id: "parent", version: "1.0.0", mounts: ["d"] } } })
++    expect([yield* why, asked]).toEqual([[id("parent"), id("parent/c"), "undeclared child"], 0])
++  }))
++  it.effect("a child whose own id is none says so by that id", () => Effect.gen(function* () {
++    const { mount } = yield* made(), error = yield* Effect.flip(mount({ ...sized("c"), id: "" }))
++    expect(error instanceof InvalidDefinition && error.id).toBe("")
++  }))
++})
++
++it.effect("BEH-BR-335: a realm that is being retired still takes the children of its own plugins, and nothing else", () => Effect.gen(function* () {
++  const { add, install, mount, owner, registry } = yield* made(), realm = realmOf("acme", { isolate: [A, B] }), inside = add("inside", B, [], { realm })
++  realm.state = "retiring"
++  const own: Owner = { registration: inside, running: the(inside.status.state === "active" ? inside.status.running : undefined) }
++  expect((yield* mount(sized("c"), { owner: own, realm: "acme" })).def.id).toBe("inside/c")
++  expect((yield* Effect.flip(mount(sized("c"), { owner, realm: "acme" })))._tag).toBe("RealmRetiring")
++  expect((yield* Effect.flip(install(sized("p"), { realm: standing(registry, realm) }).call))._tag).toBe("RealmRetiring")
++}))
++
++describe("BEH-BR-099: a configuration is read before the plugin comes, without the lock", () => {
++  it.effect("and what has changed meanwhile counts, for either way in", () => Effect.gen(function* () {
++    let meanwhile = () => {}
++    const { add, install, mount, parent, plugins, read, realms, registry } = yield* made({ reads: () => { meanwhile() } }), ends: Array<string> = [], realm = realmOf("acme", { isolate: [B] })
++    const during = (change: () => void, call: Effect.Effect<unknown, { readonly _tag: string }>) => Effect.andThen(Effect.sync(() => { meanwhile = change }), Effect.map(Effect.flip(call), ({ _tag }) => { ends.push(_tag) }))
++    const { life } = registry, { status } = parent
++    for (const size of [1, "many"]) {
++      realms.set("acme", realm)
++      yield* during(() => { add("p", B) }, install(sized("p"), { config: given(size) }).call)
++      plugins.delete(JSON.stringify(["default", "p"]))
++      yield* during(() => { realms.delete("acme") }, install(sized("p"), { config: given(size), realm: standing(registry, realm) }).call)
++      yield* during(() => { stopForGood(parent, drive()) }, mount(sized("c"), { config: given(size) }))
++      Object.assign(parent, { status })
++      yield* during(() => { Object.assign(registry, { life: { ...life, state: "closing" } }) }, mount(sized("c"), { config: given(size) }))
++      Object.assign(registry, { life })
++    }
++    const each = ["DuplicatePlugin", "UnknownRealm", "Conflict", "HostClosed"]
++    expect([ends, read]).toEqual([[...each, ...each], ["p", "p", "parent/c", "parent/c", "p", "p", "parent/c", "parent/c"]])
++  }))
++  it.effect("and not at all for one that cannot come, nor for one that brings none", () => Effect.gen(function* () {
++    const { add, install, mount, parent, read } = yield* made()
++    add("p", B)
++    yield* Effect.flip(install(sized("p"), { config: given(1) }).call)
++    yield* install(sized("q")).call
++    Object.assign(parent, { status: PUT.broken() })
++    yield* Effect.flip(mount(sized("c"), { config: given(1) }))
++    expect(read).toEqual([])
++  }))
++})
++
++/** Gives way to others after so many steps. */
++const interleaved = (steps: number) => <X, E, R>(effect: Effect.Effect<X, E, R>) => Effect.forkChild(Effect.andThen(Effect.withFiber((fiber) => Effect.sync(() => fiber.setContext(Context.add(fiber.context, References.MaxOpsBeforeYield, steps)))), effect))
++/** How `bring` ends when it begins 0, 1, 2 and so on turns after a change that takes what refuses it out of its way. */
++const endsWhile = <E extends { readonly _tag: string }>(race: Effect.Effect<{ readonly change: Effect.Effect<unknown, unknown>; readonly bring: Effect.Effect<unknown, E> }>) => Effect.gen(function* () {
++  const ends = new Set<string>()
++  // Not every pace of the two meets the moment between the look and the lock.
++  for (const steps of [1, 2, 3]) for (let turns = 0; turns < 50; turns++) {
++    const { bring, change } = yield* race, changing = yield* interleaved(1)(change)
++    const bringing = yield* interleaved(steps)(Effect.andThen(Effect.repeat(Effect.yieldNow, { times: turns }), Effect.match(bring, { onFailure: ({ _tag }) => _tag, onSuccess: () => "came in" })))
++    ends.add(yield* Fiber.join(bringing))
++    expect(Exit.isSuccess(yield* Fiber.await(changing))).toBe(true)
++  }
++  // Both orders came up, or this has shown nothing.
++  return [...ends].sort()
++})
++describe("BEH-BR-099: one that was refused as it was looked at does not come in unread once the reason is gone", () => {
++  it.effect("into the place of a plugin that is just going", () => Effect.gen(function* () {
++    const { host } = yield* installed([])
++    expect(yield* endsWhile(Effect.gen(function* () {
++      const old = yield* Effect.orDie(host.install(sized("p"), { config: { size: 1 } }))
++      return { change: old.remove(), bring: host.install(sized("p"), { config: { size: "many" }, onFailure: "report" }) }
++    }))).toEqual(["ConfigInvalid", "DuplicatePlugin"])
++  }), { timeout: 30_000 })
++  it.effect("into a realm that is just being opened", () => Effect.gen(function* () {
++    const { host } = yield* installed([]), mounts: Array<Plugin.RuntimeShape["mount"]> = []
++    yield* host.install(Plugin.fromLayer({ id: "parent", requires: [], provides: [] }, () => Layer.effectDiscard(Effect.map(Plugin.Runtime, ({ mount }) => { mounts.push(mount) }))))
++    let realm = 0
++    expect(yield* endsWhile(Effect.sync(() => {
++      const name = `r${++realm}`
++      return { change: host.realms.open(name, { isolate: [] }), bring: Effect.scoped(the(mounts[0])(sized("p"), { config: { size: "many" }, realm: name })) }
++    }))).toEqual(["ConfigInvalid", "UnknownRealm"])
++  }), { timeout: 30_000 })
++})
+diff --git a/packages/core/test/wired.ts b/packages/core/test/wired.ts
+index e01fe364..f847eb82 100644
+--- a/packages/core/test/wired.ts
++++ b/packages/core/test/wired.ts
+@@ -16,12 +16,12 @@ export const wired = ({ complete = () => Effect.void, follows = () => {}, fulfil
+   readonly follows?: (w: Writer, r: Registration, status: Status) => void
+   readonly fulfil?: (transitions: Transitions, log: Array<string>, ...end: Parameters<Parameters<typeof makeStops>[0]["fulfil"]>) => ReturnType<Parameters<typeof makeStops>[0]["fulfil"]>
+ } = {}) => Effect.gen(function* () {
+-  const { add, plugins, registry } = world(), log: Array<string> = []
++  const { add, plugins, realms, registry } = world(), log: Array<string> = []
+   const revisions = yield* makeRevisions({
+     hostId: "h", eventBuffer: 16, audit: undefined, complete, observe: (event) => Effect.sync(() => { log.push(brief(event)) }),
+     snapshotAt: (revision): HostSnapshot => ({ hostId: "h", revision, plugins: [], availableServiceIds: [], realms: [], audit: { state: "unwired" } })
+   })
+   const transitions = makeTransitions({ registry, plugins, revision: revisions.current, redacted: (_tag, message) => ({ _tag, message }), follows })
+   const stops = makeStops({ registry, revisions, scheduler: atOnce, transitions, telemetry: { time: () => () => {} }, nextRecordId: Effect.undefined, ...limits, fulfil: (...end) => fulfil(transitions, log, ...end) })
+-  return { add, log, plugins, registry, revisions, stops, transitions }
++  return { add, log, plugins, realms, registry, revisions, stops, transitions }
+ })
+diff --git a/packages/core/test/world.ts b/packages/core/test/world.ts
+index bb06d735..89f0a40c 100644
+--- a/packages/core/test/world.ts
++++ b/packages/core/test/world.ts
+@@ -40,7 +40,7 @@ export const world = () => {
+     plugins.set(keyOf({ id: name, realm: realm.id }), r)
+     return r
+   }
+-  return { registry, plugins, add }
++  return { registry, plugins, realms, add }
+ }
+ /** Without a host there is no lock to hold. */
+ export const unlocked: Locked = { assertLocked: () => {} }

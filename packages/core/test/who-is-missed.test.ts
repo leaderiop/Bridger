@@ -394,3 +394,12 @@ it.effect("BEH-BR-159: a list that is in place writes no record with `onUnchange
   expect(yield* visit("skip")).toMatchObject({ enabled: [id("a")] })
   expect((yield* next(records)).length).toBeGreaterThan(0)
 }))
+it.effect("BEH-BR-159: with \"undo\" a list is in place also while a lazy plugin of it sleeps", () => Effect.gen(function* () {
+  const { records, wired } = audit(), { host } = yield* Effect.scoped(Effect.suspend(() => installed([]))).pipe(wired), code = { ...service("a", A, []), meta: { version: "1.0.0" } }
+  const visit = host.reconcile("app", [{ plugin: Plugin.lazy({ manifest: Manifest.of(code, {}), load: Effect.succeed(code) }) }], { onFailure: "undo", onUnchanged: "skip" })
+  yield* visit
+  expect(states(yield* host.snapshot)).toEqual({ a: "dormant" })
+  expect((yield* next(records)).length).toBeGreaterThan(0)
+  expect(yield* visit).toMatchObject({ unchanged: [id("a")] })
+  expect(yield* next(records)).toEqual([])
+}))

@@ -23,6 +23,8 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/README.md`
 
+- 0.145 (2026-12-30): CCR-BR-157 registered (CCR-BR-157)
+- 0.144 (2026-12-30): CCR-BR-156 registered (CCR-BR-156)
 - 0.143 (2026-12-30): CCR-BR-155 registered (CCR-BR-155)
 - 0.142 (2026-12-30): CCR-BR-154 registered (CCR-BR-154)
 - 0.141 (2026-12-30): CCR-BR-153 registered (CCR-BR-153)
@@ -1318,6 +1320,8 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/behaviors/32-generic-gate-and-plan.md`
 
+- 0.17 (2026-12-29): BEH-BR-317 to 319, 323 and 326: a plan is of one realm (CCR-BR-112); `drain` and `onDrainTimeout` in place of `pruneDrain` and `pruneForce`, and a forward action out of time is undone unless it was to park (CCR-BR-109, CCR-BR-110)
+- 0.16 (2026-12-29): BEH-BR-315: maps to and from `GateRefused` (CCR-BR-081)
 - 0.15 (2026-12-29): BEH-BR-317: the paths of a `replace` with `config` (CCR-BR-076)
 - 0.14 (2026-12-28): Source: the diff exists, without `plan`, `expect` and `atomic` (CCR-BR-069)
 - 0.13 (2026-11-22): BEH-BR-327 each plan entry and gate request carries its reversibility; BEH-BR-328 an atomic apply runs what it cannot take back last (improvement report 06, R4)

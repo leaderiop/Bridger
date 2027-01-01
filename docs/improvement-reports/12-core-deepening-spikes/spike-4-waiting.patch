@@ -1,0 +1,457 @@
+diff --git a/formal/WaitFor.tla b/formal/WaitFor.tla
+new file mode 100644
+index 00000000..b4181781
+--- /dev/null
++++ b/formal/WaitFor.tla
+@@ -0,0 +1,78 @@
++------------------------------ MODULE WaitFor ------------------------------
++(***************************************************************************)
++(* One call that takes several services at once and waits for those that    *)
++(* are missing, for a time (packages/core/src/ServiceWait.ts), while the   *)
++(* plugins that provide them come and go. To ask is one step: it takes all *)
++(* or none (`admit` in Lease.ts). Between two looks any number of changes  *)
++(* can pass unseen. The work of the call may itself lack a service.        *)
++(* Mutant leaves out one guard; "none" is what the code does, and          *)
++(* "first-missed" what it did before ServiceWait.ts was there.               *)
++(***************************************************************************)
++(* Code in packages/core/src, as scripts/check-formal-drift.ts reads it:
++   ServiceWait.ts: prospectOf, prospectOfAll, makeServiceWait
++   Lease.ts: makeLeases *)
++EXTENDS Naturals
++CONSTANTS
++  Services,  \* 1..n, in the order in which a missing one is named
++  Time,      \* how often the clock ticks before the time is up
++  Mutant
++
++VARIABLES
++  plugin,  \* service -> its provider: "none" | "coming" | "active" | "down" (failed, off, asleep, or it waits for one that is) | "held" (it stops, and waits for the caller)
++  call,    \* "asks" | "waits" | "asks last" | "works" | the outcome: "done" | "unavailable"
++  left,    \* the ticks that are left
++  begun,   \* how often the work has begun
++  lacked,  \* what was missing when it asked: a set of services
++  news,    \* whether anything has changed since it asked
++  reason   \* why it asks for the last time: "" | "time" | "nobody"
++vars == <<plugin, call, left, begun, lacked, news, reason>>
++
++Over == {"done", "unavailable"}
++Missing == {s \in Services : plugin[s] # "active"}
++First(S) == CHOOSE s \in S : \A t \in S : s <= t
++Init == plugin \in [Services -> {"none", "coming", "active", "down", "held"}] /\ call = "asks" /\ left = Time /\ begun = 0 /\ lacked = {} /\ news = FALSE /\ reason = ""
++
++(* ---- the plugins ---- *)
++Change(s, to) == plugin[s] # to /\ call \notin Over /\ plugin' = [plugin EXCEPT ![s] = to] /\ news' = TRUE /\ UNCHANGED <<call, left, begun, lacked, reason>>
++(* One that waits for the caller comes to nothing else before the call has ended. *)
++Others == \E s \in Services : plugin[s] # "held" /\ \E to \in {"none", "coming", "active", "down", "held"} : Change(s, to)
++
++(* ---- the call ---- *)
++Ask ==
++  /\ call \in {"asks", "asks last"}
++  /\ lacked' = Missing /\ news' = FALSE
++  /\ IF Missing = {} THEN call' = "works" /\ begun' = begun + 1
++     ELSE call' = (IF call = "asks" THEN "waits" ELSE "unavailable") /\ begun' = begun
++  /\ left' = IF Mutant = "new-time" /\ call' = "waits" THEN Time ELSE left
++  /\ UNCHANGED <<plugin, reason>>
++(* Which of them it looks at. *)
++Judged == IF Mutant = "first-missed" /\ lacked # {} THEN {First(lacked)} ELSE Services
++Brings(s) == plugin[s] \in {"none", "coming"} \/ (Mutant = "blind-to-holds" /\ plugin[s] = "held")
++Look ==
++  /\ call = "waits" /\ (Mutant = "only-news" => news)
++  /\ \/ (\A s \in Judged : plugin[s] = "active") /\ call' = "asks" /\ reason' = reason
++     \/ (\E s \in Judged : plugin[s] # "active" /\ ~Brings(s)) /\ call' = (IF Mutant = "old-answer" THEN "unavailable" ELSE "asks last") /\ reason' = "nobody"
++     \/ Mutant = "asks-anyhow" /\ call' = "asks" /\ reason' = reason
++  /\ UNCHANGED <<plugin, left, begun, lacked, news>>
++Tick == call = "waits" /\ left > 0 /\ left' = left - 1 /\ UNCHANGED <<plugin, call, begun, lacked, news, reason>>
++TimeUp == call = "waits" /\ left = 0 /\ reason' = "time" /\ call' = (IF Mutant = "old-answer" THEN "unavailable" ELSE "asks last") /\ UNCHANGED <<plugin, left, begun, lacked, news>>
++(* What the work fails with for want of another service looks the same from outside. *)
++WorkEnds == call = "works" /\ call' \in (IF Mutant = "begins-again" THEN {"done", "asks"} ELSE {"done"}) /\ UNCHANGED <<plugin, left, begun, lacked, news, reason>>
++
++Next == Others \/ Ask \/ Look \/ Tick \/ TimeUp \/ WorkEnds
++Spec == Init /\ [][Next]_vars /\ WF_vars(Ask) /\ WF_vars(Look) /\ WF_vars(WorkEnds)
++(* For the one property that needs time to pass: it does so however often the services come and go, so strong fairness. *)
++Timed == Spec /\ SF_vars(Tick) /\ SF_vars(TimeUp)
++
++BeginsOnce == begun <= 1
++(* It asks again only for a reason: something has changed, or it is the last time. *)
++NoIdleAsk == [][call = "waits" /\ call' = "asks" => news]_vars
++(* It gives up only when the time is up or nobody brings one of them. *)
++NotTooSoon == [][call = "waits" /\ call' = "asks last" => (reason' = "time" /\ left = 0) \/ (reason' = "nobody" /\ \E s \in Services : plugin[s] \in {"down", "held"})]_vars
++(* "unavailable" is so at that moment. *)
++SaysWhatIsSo == [][call # "unavailable" /\ call' = "unavailable" => Missing # {}]_vars
++(* No time has to pass for these two. *)
++HopelessEnds == \A s \in Services : <>[](plugin[s] \in {"down", "held"}) => <>(call \in Over)
++TakesWhatIsThere == <>[](Missing = {}) => <>(call \in Over)
++EndsInTime == <>(call \in Over)
++=============================================================================
+diff --git a/formal/check.sh b/formal/check.sh
+index bdb22e25..2618fc01 100644
+--- a/formal/check.sh
++++ b/formal/check.sh
+@@ -96,6 +96,14 @@ if has smaller; then
+     module=Aftermath; tlc aftermath aftermath.cfg 1 -coverage 1; tlc aftermath-held aftermath-held.cfg 1
+     for m in early-read one-step-lost any-stop-returns unseen-install early-revival no-revival; do mutant "$m" aftermath.cfg; tlc "$m" "$out/$m.cfg" 1; done
+     for m in stops-at-stuck waits-for-caller; do mutant "$m" aftermath-held.cfg; tlc "$m" "$out/$m.cfg" 1; done
++    module=WaitFor; tlc wait-for wait-for.cfg 1 -coverage 1; tlc wait-for-time wait-for-time.cfg 1
++    for m in begins-again old-answer asks-anyhow; do mutant "$m" wait-for.cfg; tlc "$m" "$out/$m.cfg" 1; done
++    # Each asked alone, as TLC does not name the one that fails.
++    while read -r m property; do
++      mutant "$m" wait-for.cfg; sed -i.bak "s/^PROPERTIES.*/PROPERTIES $property/" "$out/$m.cfg"; tlc "$m" "$out/$m.cfg" 1
++    done <<< $'first-missed HopelessEnds\nblind-to-holds HopelessEnds\nonly-news HopelessEnds'
++    mutant new-time wait-for-time.cfg; tlc new-time "$out/new-time.cfg" 1
++    module=Aftermath
+     # It breaks two of them, and TLC names the first that it finds.
+     mutant names-apart aftermath.cfg; sed -i.bak 's/^PROPERTIES.*/PROPERTIES NobodyMissed/' "$out/names-apart.cfg"
+     tlc names-apart "$out/names-apart.cfg" 1
+@@ -126,10 +134,10 @@ if has stop-protocol; then
+   breaks patient-revoke "Temporal properties were violated"
+ fi
+ if has smaller; then
+-  for case in turns turns-two turns-limited build-work retire retire-closing port-call member-call member-again late-plugins late-realms aftermath aftermath-held; do passes "$case"; done
++  for case in turns turns-two turns-limited build-work retire retire-closing port-call member-call member-again late-plugins late-realms aftermath aftermath-held wait-for wait-for-time; do passes "$case"; done
+   never="$(comm -12 <(idle turns-two) <(idle turns-limited))"
+   [ -z "$never" ] || bad turns-two "actions that never happen: $never"
+-  for case in build-work retire port-call member-call late-plugins late-realms aftermath; do [ -z "$(idle "$case")" ] || bad "$case" "actions that never happen: $(idle "$case")"; done
++  for case in build-work retire port-call member-call late-plugins late-realms aftermath wait-for; do [ -z "$(idle "$case")" ] || bad "$case" "actions that never happen: $(idle "$case")"; done
+   breaks blind-queue "Temporal properties were violated"
+   breaks no-refusal "Temporal properties were violated"
+   breaks no-look-ahead "Invariant WholeSeesItself is violated"
+@@ -173,6 +181,10 @@ if has smaller; then
+   breaks while-closing "Action property NothingOnceClosing is violated"
+   breaks first-only "Temporal properties were violated"
+   breaks host-only "Temporal properties were violated"
++  breaks begins-again "Invariant BeginsOnce is violated"
++  breaks old-answer "Action property SaysWhatIsSo is violated"
++  breaks asks-anyhow "Action property NoIdleAsk is violated"
++  for m in first-missed blind-to-holds only-news new-time; do breaks "$m" "Temporal properties were violated"; done
+   breaks early-read "Action property NobodyBlamed is violated"
+   breaks one-step-lost "Action property NobodyBlamed is violated"
+   breaks any-stop-returns "Action property NobodyBlamed is violated"
+diff --git a/formal/wait-for-time.cfg b/formal/wait-for-time.cfg
+new file mode 100644
+index 00000000..6bddc9cb
+--- /dev/null
++++ b/formal/wait-for-time.cfg
+@@ -0,0 +1,8 @@
++SPECIFICATION Timed
++CONSTANTS
++  Services = {1, 2}
++  Time = 2
++  Mutant = "none"
++INVARIANTS BeginsOnce
++PROPERTIES NoIdleAsk NotTooSoon SaysWhatIsSo EndsInTime
++CHECK_DEADLOCK FALSE
+diff --git a/formal/wait-for.cfg b/formal/wait-for.cfg
+new file mode 100644
+index 00000000..4f03939f
+--- /dev/null
++++ b/formal/wait-for.cfg
+@@ -0,0 +1,8 @@
++SPECIFICATION Spec
++CONSTANTS
++  Services = {1, 2}
++  Time = 2
++  Mutant = "none"
++INVARIANTS BeginsOnce
++PROPERTIES NoIdleAsk NotTooSoon SaysWhatIsSo HopelessEnds TakesWhatIsThere
++CHECK_DEADLOCK FALSE
+diff --git a/packages/core/src/Host.ts b/packages/core/src/Host.ts
+index fde294a3..cad17128 100644
+--- a/packages/core/src/Host.ts
++++ b/packages/core/src/Host.ts
+@@ -5,8 +5,7 @@ import { makeCaptures } from "./Captures.js"
+ import { HashSet, Clock, Deferred, Duration, Effect, Equal, Exit, Option, Scope, Stream, Context, identity } from "effect"
+ import type { AccessPolicyShape } from "./AccessPolicy.js"
+ import { makeAftermaths, type Aftermath } from "./Aftermath.js"
+-import { type AuditUnavailable, type ConfigFingerprintUnavailable, ConfigInvalid, HostClosed, InvalidDefinition, NotActive, RealmInUse, RealmMismatch, RealmRetiring, type RuleMissing, ServiceUnavailable, SettleTimeout, UnknownPlugin, UnknownRealm, WouldDeadlock, type DefinitionError, type InstallError, InvalidRealm, type LeaseError, type Refusal, type UseError } from "./Errors.js"
+-import { Annotation, withinDeadline } from "./Annotations.js"
++import { type AuditUnavailable, type ConfigFingerprintUnavailable, ConfigInvalid, HostClosed, InvalidDefinition, NotActive, RealmInUse, RealmMismatch, RealmRetiring, type RuleMissing, SettleTimeout, UnknownPlugin, UnknownRealm, WouldDeadlock, type DefinitionError, type InstallError, InvalidRealm, type LeaseError, type Refusal, type UseError } from "./Errors.js"
+ import { makeBuilds, type Builds } from "./Builds.js"
+ import { makeClose, type Close } from "./Close.js"
+ import { makeChildren, type Children } from "./Children.js"
+@@ -44,7 +43,7 @@ import type { Given } from "./Legality.js"
+ import { awaitWithin } from "./Lifecycle.js"
+ import { CurrentTransition, heldHere } from "./CodeContext.js"
+ import type { DesiredPlugin } from "./Desired.js"
+-import { inactiveAmong, inspectionOf, isAsListed, isComingBack, isIn, isHeldUp, isUnsettled, listensTo, owesRule, snapshotOf, standingOf, withMembers, withThoseAfter, type Named } from "./Observation.js"
++import { inactiveAmong, inspectionOf, isAsListed, isComingBack, isIn, isHeldUp, listensTo, owesRule, snapshotOf, standingOf, withMembers, withThoseAfter, type Named } from "./Observation.js"
+ import * as Plugin from "./Plugin.js"
+ import { makeRuntime } from "./PluginRuntime.js"
+ import { defaultRealm, hears, isDefined, REALM, realmNamed, standing, whenOpen, type Realm, type RealmOptions } from "./Realm.js"
+@@ -55,9 +54,10 @@ import type { Wired } from "./Port.js"
+ import { callingRealm, callingOwner } from "./Principal.js"
+ import { ActivePlugin, nameOf, type Outcome, type Own, type Owner, type Registration } from "./Registration.js"
+ import { refusalOf, type RefusalListShape } from "./RefusalList.js"
+-import { absentProvider, available, checkInstall, find, inactiveOf, isClosing, isInstalled, type BaseServices, type Life, type Registry, resolve, unprovidedIn, untilLimit, withService } from "./Resolver.js"
++import { available, checkInstall, find, inactiveOf, isClosing, isInstalled, type BaseServices, type Life, type Registry, unprovidedIn, untilLimit, withService } from "./Resolver.js"
+ import { makeRevisions, type Revisions, type Writer } from "./Revisions.js"
+ import { CurrentScheduler } from "./Scheduler.js"
++import { makeServiceWait } from "./ServiceWait.js"
+ import { makeSettling } from "./Settling.js"
+ import { makeStops, type Stops } from "./Stops.js"
+ import { identified, makeTelemetry } from "./Telemetry.js"
+@@ -469,33 +469,6 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
+   const lendingHere = <A, E>(wait: Effect.Effect<A, E>): Effect.Effect<A, E> => Effect.flatMap(Effect.zipWith(CurrentTransition, ActivePlugin, (step, owner) => Option.isSome(step) ? owner : Option.none()), Option.match({
+     onNone: () => wait, onSome: (owner) => builds.lend(owner)(wait)
+   }))
+-  /** For a call that found no provider: what is to come of waiting. `held`: what the caller keeps from ending. */
+-  const prospectOf = (realm: Realm, serviceId: string, held: HashSet.HashSet<PluginId>): "there" | "coming" | "nobody brings it" => {
+-    // The next try says that the host closes, or that the realm has gone.
+-    if (isClosing(registry) || !isDefined(registry, realm) || resolve(registry, realm, serviceId)) return "there"
+-    const provider = absentProvider(registry, realm, serviceId)
+-    // One of another id may be on its way in, as in the middle of a list.
+-    if (!provider) return "coming"
+-    return isUnsettled(registry)(provider) && !isHeldUp(registry, held)(provider) ? "coming" : "nobody brings it"
+-  }
+-  /** Makes `call` again when the service that it lacks has come, for as long as `waitFor` says. `call` tells when it has its services: what its work fails with later is its answer. */
+-  const patiently = <A, F, R, G, S>(realm: Effect.Effect<Realm, G, S>, waitFor: Duration.Input | undefined, call: (granted: () => void) => Effect.Effect<A, F, R>): Effect.Effect<A, F | G, R | S> => {
+-    if (waitFor === undefined) return call(() => {})
+-    return Effect.gen(function* () {
+-      const here = yield* realm, held = yield* heldHere, limit = yield* withinDeadline(yield* Annotation.current, waitFor), start = yield* Clock.currentTimeMillis
+-      const hasCome = (serviceId: string) => Effect.flatMap(Clock.currentTimeMillis, (now) => {
+-        const left = limit === "past" ? 0 : start + limit - now, prospect = () => prospectOf(here, serviceId, held)
+-        const decided = lendingHere(changes.pipe(Stream.map(prospect), Stream.filter((x) => x !== "coming"), Stream.runHead))
+-        return left <= 0 ? Effect.succeed(false) : Effect.map(Effect.timeoutOption(decided, left), (end) => Option.getOrUndefined(Option.flatten(end)) === "there")
+-      })
+-      const tried: Effect.Effect<A, F, R> = Effect.suspend(() => {
+-        let isGranted = false
+-        return Effect.catch(call(() => { isGranted = true }), (error) => !isGranted && error instanceof ServiceUnavailable && error.provider?.state !== "other-version"
+-          ? Effect.flatMap(hasCome(error.serviceId), (isThere) => isThere ? tried : call(() => {})) : Effect.fail(error))
+-      })
+-      return yield* tried
+-    })
+-  }
+   /** Gives the installation that it was done to. */
+   const doneTo = <R extends Given>(request: R, find: () => Registration | undefined, target: PluginId, options?: StopOptions, noted: Aftermath["of"] = identity) =>
+     withNames(request.operation, namesOf(request.operation), options)(operations.operate(noted(oversight.byCaller(options)), request, find, target, options))
+@@ -524,11 +497,11 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
+         const plugin = idOf(ref), meant = meantBy(ref, plugin)
+         return handleFor<Raw>(plugin, () => plugin.realm === into.id && !into.isThere() ? undefined : meant())
+       }),
+-      use: (key, run, options) => withNames("use", USE, options)(patiently(into.realm, options?.waitFor, (granted) => Effect.flatMap(leases, (from) =>
++      use: (key, run, options) => withNames("use", USE, options)(waitingFor({ realm: into.realm, keys: [key], waitFor: options?.waitFor }, (granted) => Effect.flatMap(leases, (from) =>
+         from.useAll("use", [key], (taking) => { granted(); return Effect.flatMap(taking, (get) => run(get(key))) }, options)))),
+-      useAll: (keys, run, options) => withNames("useAll", USE, options)(patiently(into.realm, options?.waitFor, (granted) => Effect.flatMap(leases, (from) =>
++      useAll: (keys, run, options) => withNames("useAll", USE, options)(waitingFor({ realm: into.realm, keys: Object.values(keys), waitFor: options?.waitFor }, (granted) => Effect.flatMap(leases, (from) =>
+         from.useAll("useAll", Object.values(keys), (taking) => { granted(); return Effect.flatMap(taking, (get) => run(servicesOf(keys, get))) }, options)))),
+-      lease: (keys, options) => withNames("lease", LEASE, options)(patiently(into.realm, options?.waitFor, () => Effect.flatMap(leases, (from) => leasedOrLost(Effect.map(from.lease(Object.values(keys)), (get) => servicesOf(keys, get)))))),
++      lease: (keys, options) => withNames("lease", LEASE, options)(waitingFor({ realm: into.realm, keys: Object.values(keys), waitFor: options?.waitFor }, () => Effect.flatMap(leases, (from) => leasedOrLost(Effect.map(from.lease(Object.values(keys)), (get) => servicesOf(keys, get)))))),
+       reconcile: <const Raws extends ReadonlyArray<unknown>, Mode extends OnListFailure = "fail">(name: string, desired: { readonly [I in keyof Raws]: DesiredPlugin<Raws[I]> }, options?: ReconcileOptions<Mode>) => {
+         // Read now, not when the effect runs.
+         const list = reconcile(name, desired, options), known = options?.onFailure === "report" ? RECONCILE.report : RECONCILE.waiting
+@@ -622,6 +595,7 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
+   const leasesIn = makeLeases(registry, link, () => telemetry.time("hold"), (serviceId, plugin) => revisions.report((w) => { w.event({ type: "lease-timeout", ...(plugin && { plugin }), serviceId }) }))
+   // Everything above uses it only once the host runs.
+   const revisions: Revisions = yield* makeRevisions({ hostId: options.hostId, eventBuffer: options.eventBuffer, audit, complete, snapshotAt, observe: telemetry.record })
++  const waitingFor = makeServiceWait({ registry, changes, lending: lendingHere })
+   const settling = makeSettling({ registry, revisions, lending: lendingHere })
+   const aftermathOfCall = makeAftermaths({ registry, settling })
+   const transitions = makeTransitions({ registry, plugins, revision: revisions.current, redacted, follows: (w, r, status) => { injection.isHere(nameOf(r)); warnings.follows(w, r, status); builds.follows(w, r, status); lazies.follows(w, r, status) } }), { installedAs }: Transitions = transitions
+diff --git a/packages/core/src/ServiceWait.ts b/packages/core/src/ServiceWait.ts
+new file mode 100644
+index 00000000..c5725428
+--- /dev/null
++++ b/packages/core/src/ServiceWait.ts
+@@ -0,0 +1,71 @@
++// How a call waits for services that are not there now (references/core BEH-BR-081). `Lease` takes them; this says whether and how long it is worth asking for them again.
++import { Clock, Effect, Option, Stream, type Duration, type HashSet } from "effect"
++import { Annotation, withinDeadline } from "./Annotations.js"
++import { heldHere } from "./CodeContext.js"
++import { ServiceUnavailable } from "./Errors.js"
++import { isHeldUp, isUnsettled } from "./Observation.js"
++import type * as Plugin from "./Plugin.js"
++import { isDefined, type Realm } from "./Realm.js"
++import { absentProvider, isClosing, resolve, type Registry } from "./Resolver.js"
++import type { Revisions } from "./Revisions.js"
++import type { PluginId } from "./Snapshot.js"
++
++/** What is to come of a service, or of several that are taken at once. "there" also when only the next try can say what is wrong. */
++type Prospect = "there" | "coming" | "nobody brings it"
++/** What a call takes, all at once, and how long it waits for that. */
++export interface Wanted<E, R> {
++  /** Looked up at each try. */
++  readonly realm: Effect.Effect<Realm, E, R>
++  readonly keys: Plugin.Keys
++  /** None: it asks once. */
++  readonly waitFor: Duration.Input | undefined
++}
++/**
++ * Makes `call`, and makes it again once all that it wants has come. It gives up when the time is over, and at once when nobody brings one of them by itself; then it asks a last
++ * time, and that is the answer. `call` tells when it has its services: what its work fails with later is its answer too.
++ */
++export type ServiceWait = <A, E, R, G, S>(wanted: Wanted<G, S>, call: (granted: () => void) => Effect.Effect<A, E, R>) => Effect.Effect<A, E | G, R | S>
++
++/** `held`: what the caller keeps from ending. */
++const prospectOf = (registry: Registry, realm: Realm, held: HashSet.HashSet<PluginId>) => (serviceId: string): Prospect => {
++  if (resolve(registry, realm, serviceId)) return "there"
++  const provider = absentProvider(registry, realm, serviceId)
++  // One of another id may be on its way in, as in the middle of a list.
++  if (!provider) return "coming"
++  return isUnsettled(registry)(provider) && !isHeldUp(registry, held)(provider) ? "coming" : "nobody brings it"
++}
++/** Of all of them: one that nobody brings is enough, whatever becomes of the others. */
++const prospectOfAll = (registry: Registry, realm: Realm, keys: Plugin.Keys, held: HashSet.HashSet<PluginId>): Prospect => {
++  // The next try says that the host closes, or that the realm has gone.
++  if (isClosing(registry) || !isDefined(registry, realm)) return "there"
++  const all = new Set(keys.map(({ key }) => prospectOf(registry, realm, held)(key)))
++  if (all.has("nobody brings it")) return "nobody brings it"
++  return all.has("coming") ? "coming" : "there"
++}
++/** Whether the call failed for want of a service that may still come. Another version of it is there, and stays. */
++const isMissing = (error: unknown): boolean => error instanceof ServiceUnavailable && error.provider?.state !== "other-version"
++
++export const makeServiceWait = ({ changes, lending, registry }: {
++  readonly registry: Registry
++  readonly changes: Revisions["changes"]
++  /** Runs a wait without the place of the build that the calling fiber is part of, if it is. */
++  readonly lending: <A, E>(wait: Effect.Effect<A, E>) => Effect.Effect<A, E>
++}): ServiceWait => <A, E, R, G, S>({ keys, realm, waitFor }: Wanted<G, S>, call: (granted: () => void) => Effect.Effect<A, E, R>) => {
++  const once = call(() => {})
++  if (waitFor === undefined) return once
++  return Effect.gen(function* () {
++    const here = yield* realm, held = yield* heldHere, limit = yield* withinDeadline(yield* Annotation.current, waitFor), start = yield* Clock.currentTimeMillis
++    /** `changes` begins with what is so now, so nothing is missed between a try and the wait. It ends with the host. */
++    const decided = lending(changes.pipe(Stream.map(() => prospectOfAll(registry, here, keys, held)), Stream.filter((x) => x !== "coming"), Stream.runHead))
++    /** All tries share one time. */
++    const haveCome = Effect.flatMap(Clock.currentTimeMillis, (now) => {
++      const left = limit === "past" ? 0 : start + limit - now
++      return left <= 0 ? Effect.succeed(false) : Effect.map(Effect.timeoutOption(decided, left), (end) => Option.getOrUndefined(Option.flatten(end)) === "there")
++    })
++    const tried: Effect.Effect<A, E, R> = Effect.suspend(() => {
++      let isGranted = false
++      return Effect.catch(call(() => { isGranted = true }), (error) => isGranted || !isMissing(error) ? Effect.fail(error) : Effect.flatMap(haveCome, (areThere) => areThere ? tried : once))
++    })
++    return yield* tried
++  })
++}
+diff --git a/packages/core/test/service-wait.test.ts b/packages/core/test/service-wait.test.ts
+new file mode 100644
+index 00000000..25e03f46
+--- /dev/null
++++ b/packages/core/test/service-wait.test.ts
+@@ -0,0 +1,107 @@
++// How long a call waits for services that are missing, and when it gives up (BEH-BR-081), with registrations as plain data: no host.
++import { expect } from "@effect/vitest"
++import { Effect, Fiber } from "effect"
++import { Annotation, HeldPlugins, HostClosed, ServiceUnavailable } from "../src/index.js"
++import { become, type Registration, type Status } from "../src/Registration.js"
++import { defaultRealm } from "../src/Realm.js"
++import { resolve } from "../src/Resolver.js"
++import { makeServiceWait } from "../src/ServiceWait.js"
++import { A, B, id, pass, settle } from "./support.js"
++import { it } from "./watched.js"
++import { wired } from "./wired.js"
++import { origin, PUT, unlimited, unlocked, type Standing } from "./world.js"
++
++const made = Effect.gen(function* () {
++  const { add, registry, revisions } = yield* wired(), log: Array<string> = []
++  const wait = makeServiceWait({ registry, changes: revisions.changes, lending: (wait) => Effect.andThen(Effect.sync(() => { log.push("lent") }), Effect.ensuring(wait, Effect.sync(() => { log.push("back") }))) })
++  const change = (step: () => void) => Effect.andThen(revisions.commit(() => Effect.sync(step)), settle)
++  const put = (r: Registration, to: Standing) => change(() => { const next: Status = PUT[to](r); become(unlocked, r, next) })
++  /** Takes both or neither, as `Lease` does, and then does `work`. */
++  const both = (granted: () => void, work: Effect.Effect<string, ServiceUnavailable> = Effect.succeed("done")): Effect.Effect<string, ServiceUnavailable | HostClosed> => Effect.suspend((): Effect.Effect<string, ServiceUnavailable | HostClosed> => {
++    log.push("asks")
++    if (registry.life.state !== "open") return Effect.fail(new HostClosed())
++    const lacking = [A, B].find(({ key }) => !resolve(registry, defaultRealm, key))
++    if (lacking) return Effect.fail(new ServiceUnavailable({ serviceId: lacking.key }))
++    granted()
++    return work
++  })
++  const wanted = { realm: Effect.succeed(defaultRealm), keys: [A, B], waitFor: "5 seconds" } as const
++  return { a: add("a", A), b: add("b", B), both, change, log, put, registry, wait, wanted }
++})
++const outcome = (fiber: Fiber.Fiber<string, ServiceUnavailable | HostClosed>) => Effect.match(Fiber.join(fiber), { onSuccess: (x) => x, onFailure: (e) => e._tag === "ServiceUnavailable" ? `no ${e.serviceId}` : e._tag })
++
++it.effect("it asks again once all have come, not for each, and lends the place of a build meanwhile", () => Effect.gen(function* () {
++  const { a, b, both, log, put, wait, wanted } = yield* made, active = a.status, activeB = b.status
++  yield* put(a, "building")
++  yield* put(b, "building")
++  const call = yield* Effect.forkScoped(wait(wanted, both))
++  yield* settle
++  become(unlocked, a, active)
++  yield* put(a, "active")
++  expect([call.pollUnsafe(), log]).toEqual([undefined, ["asks", "lent"]])
++  become(unlocked, b, activeB)
++  yield* put(b, "active")
++  expect([yield* outcome(call), log]).toEqual(["done", ["asks", "lent", "back", "asks"]])
++}).pipe(Effect.scoped))
++
++it.effect("one that nobody brings ends the wait at once, whichever is missed first, and in the middle of it", () => Effect.gen(function* () {
++  for (const [first, second] of [["building", "broken"], ["broken", "building"]] as const) for (const late of [false, true]) {
++    const { a, b, both, log, put, wait, wanted } = yield* made
++    yield* put(a, late ? "building" : first)
++    yield* put(b, late ? "building" : second)
++    const call = yield* Effect.forkScoped(wait(wanted, both))
++    yield* settle
++    if (late) {
++      expect(call.pollUnsafe()).toBeUndefined()
++      yield* put(first === "broken" ? a : b, "broken")
++    }
++    expect([yield* outcome(call), log]).toEqual(["no test/A", ["asks", "lent", "back", "asks"]])
++  }
++}).pipe(Effect.scoped))
++
++it.effect("who is off, asleep or refused is not on its way, nor is one that waits for the caller", () => Effect.gen(function* () {
++  for (const standing of ["disabled", "dormant", "refused", "parked", "leaked"] as const) {
++    const { a, both, put, wait, wanted } = yield* made
++    yield* put(a, standing)
++    expect([standing, yield* outcome(yield* Effect.forkScoped(wait(wanted, both)))]).toEqual([standing, "no test/A"])
++  }
++  const { a, both, put, wait, wanted } = yield* made
++  yield* put(a, "draining")
++  const free = yield* Effect.forkScoped(wait(wanted, both)), holds = yield* Effect.forkScoped(Effect.provideService(wait(wanted, both), HeldPlugins, [{ plugin: id("a"), isOver: () => false }]))
++  yield* settle
++  expect([free.pollUnsafe(), yield* outcome(holds)]).toEqual([undefined, "no test/A"])
++}).pipe(Effect.scoped))
++
++it.effect("all tries share one time, which the deadline of the caller can shorten, and the last answer is what is so then", () => Effect.gen(function* () {
++  const { a, b, both, put, wait, wanted } = yield* made, activeA = a.status, activeB = b.status
++  yield* put(a, "building")
++  const call = yield* Effect.forkScoped(wait(wanted, both)), short = yield* Effect.forkScoped(wait(wanted, both).pipe(Annotation.add(Annotation.Deadline, { at: 1000 })))
++  yield* pass("1 second")
++  expect(yield* outcome(short)).toBe("no test/A")
++  yield* pass("2 seconds")
++  // One comes and the other goes.
++  become(unlocked, a, activeA)
++  yield* put(b, "building")
++  yield* pass("1 second")
++  expect(call.pollUnsafe()).toBeUndefined()
++  yield* pass("1 second")
++  expect(yield* outcome(call)).toBe("no test/B")
++  become(unlocked, b, activeB)
++}).pipe(Effect.scoped))
++
++it.effect("work that lacks a service itself does not begin again, and without `waitFor` it asks once", () => Effect.gen(function* () {
++  const { a, both, log, put, wait, wanted } = yield* made
++  const lacks = Effect.fail(new ServiceUnavailable({ serviceId: "test/C" }))
++  expect([yield* outcome(yield* Effect.forkScoped(wait(wanted, (granted) => both(granted, lacks)))), log.splice(0)]).toEqual(["no test/C", ["asks"]])
++  yield* put(a, "building")
++  expect([yield* outcome(yield* Effect.forkScoped(wait({ ...wanted, waitFor: undefined }, both))), log]).toEqual(["no test/A", ["asks"]])
++}).pipe(Effect.scoped))
++
++it.effect("a close of the host ends the wait", () => Effect.gen(function* () {
++  const { a, both, change, put, registry, wait, wanted } = yield* made
++  yield* put(a, "building")
++  const call = yield* Effect.forkScoped(wait(wanted, both))
++  yield* settle
++  yield* change(() => { registry.life = { state: "closing", origin, limits: unlimited } })
++  expect(yield* outcome(call)).toBe("HostClosed")
++}).pipe(Effect.scoped))
+diff --git a/packages/core/test/wait-for.test.ts b/packages/core/test/wait-for.test.ts
+index 7449b0eb..3eb2c2a8 100644
+--- a/packages/core/test/wait-for.test.ts
++++ b/packages/core/test/wait-for.test.ts
+@@ -62,6 +62,15 @@ describe("BEH-BR-081: waitFor", () => {
+     yield* fork(Effect.andThen(Deferred.await(removal), host.plugin("a").restart({ onFailure: "report" })))
+     expect(yield* host.use(A, () => Effect.andThen(Effect.andThen(Deferred.succeed(removal, undefined), settle), errorOf(ask(host))))).toMatchObject({ provider: { state: "stopping" } })
+   }))
++  it.effect("fails at once when one of several is brought by nobody, whichever is missed first", () => Effect.gen(function* () {
++    const { host } = yield* installed([]), broken = Plugin.fromLayer({ id: "b", requires: [], provides: [B] }, () => Layer.effect(B, Effect.fail("no")))
++    yield* host.install(broken, { onFailure: "report" })
++    yield* host.install(slow("a", 3), { onFailure: "report" })
++    const calls = yield* fork(Effect.all([errorOf(host.useAll({ a: A, b: B }, Effect.succeed, { waitFor: "5 seconds" })), errorOf(Effect.scoped(host.lease({ a: A, b: B }, { waitFor: "5 seconds" })))], { concurrency: 2 }))
++    yield* settle
++    expect(calls.pollUnsafe()).toBeDefined()
++    expect(yield* joined(calls)).toMatchObject([{ _tag: "ServiceUnavailable" }, { _tag: "ServiceUnavailable" }])
++  }))
+   it.effect("does not begin the work again when that lacks a service", () => Effect.gen(function* () {
+     let runs = 0
+     const { host } = yield* installed([service("a", A, [])])

@@ -1,0 +1,1268 @@
+diff --git a/formal/Aftermath.tla b/formal/Aftermath.tla
+index ea620814..240b04c3 100644
+--- a/formal/Aftermath.tla
++++ b/formal/Aftermath.tla
+@@ -6,7 +6,8 @@
+ (* applied as a whole, takes it all back and starts again what has failed  *)
+ (* meanwhile (packages/core/src/Aftermath.ts: changeOf, brokenBy, rest;    *)
+ (* Operations.ts: guard, revive; Reconcile.ts: carryOut, applyWhole,       *)
+-(* giveUp, takeBack; Observation.ts: isUnsettled, isHeldUp, isComingBack). *)
++(* giveUp, takeBack; Observation.ts: isUnsettled, isComingBack;            *)
++(* Reentrancy.ts: holdsUp).                                                *)
+ (* A plugin has version 1, and 2 once it is replaced. A fussy one starts   *)
+ (* only beside providers of its own version.                               *)
+ (* Mutant leaves out one rule; "none" is what the code does. "names-apart",*)
+@@ -17,7 +18,8 @@
+    Aftermath.ts: changeOf, isDown, brokenBy, makeAftermaths
+    Operations.ts: guard, revive
+    Reconcile.ts: carryOut, applyWhole
+-   Observation.ts: isUnsettled, isHeldUp, isComingBack *)
++   Observation.ts: isUnsettled, isComingBack
++   Reentrancy.ts: callerHolding *)
+ EXTENDS Naturals, Sequences, FiniteSets
+ CONSTANTS
+   Plugins,
+diff --git a/formal/OwnWait.tla b/formal/OwnWait.tla
+new file mode 100644
+index 00000000..f2984b3e
+--- /dev/null
++++ b/formal/OwnWait.tla
+@@ -0,0 +1,198 @@
++------------------------------ MODULE OwnWait ------------------------------
++(***************************************************************************)
++(* One caller that keeps plugins from stopping, and waits for one of them  *)
++(* or for another (packages/core/src/Reentrancy.ts; `decide` in            *)
++(* Operations.ts, `dismiss` in Children.ts, `rest` in Settling.ts), while  *)
++(* others, who hold nothing, stop plugins, and builds end or fail          *)
++(* (Stops.ts). It holds leases, or is the build of a plugin, its finalizer *)
++(* or a cleanup that runs again.                                           *)
++(* No drain has a limit here: with one every wait ends, late. A stop is    *)
++(* not taken back either: that needs a limit, or a call for it.            *)
++(* A call that is refused goes on waiting here all the same, as "would":   *)
++(* so one sees whether it had to be. As things stand then: no build fails, *)
++(* and nobody stops anything else, which might free what the caller holds. *)
++(* Mutant swaps a question for another; "none" is what the code does.      *)
++(***************************************************************************)
++(* Code in packages/core/src, as scripts/check-formal-drift.ts reads it:
++   Reentrancy.ts: callerHolding
++   Children.ts: dismissOnce *)
++EXTENDS Naturals, FiniteSets
++CONSTANTS
++  N,           \* the plugins are 1..N; each uses only those with a lower number
++  Four,        \* TRUE: only the graphs in which 2 uses 1 and 4 is a child of 3: those that three plugins cannot show
++  MaxStops,    \* how many calls others make
++  Mutant
++
++Plugins == 1..N
++None == 0
++Run == {"building", "up", "draining", "ending", "clearing"}
++
++VARIABLES
++  uses,    \* plugin -> what it requires
++  parent,  \* plugin -> the one that has mounted it, or None
++  st,      \* plugin -> its state. "ending": nothing can undo its stop, its scope may be closing. "down": it stays where it is
++  root,    \* plugin -> the plugin whose call it drains for
++  goes,    \* those that are gone for good once they have stopped, and those whose build is thrown away
++  as,      \* "leases" | "build" | "finalizer" | "cleanup": how the caller holds what it holds
++  holds,   \* the plugins it holds
++  seen,    \* the same when it made its call
++  phase,   \* "works" | "waits" | "would" | "unsure" | "over"
++  wait,    \* "stop" | "removal" | "rest": for what it waits
++  of,      \* of which plugin
++  ended,   \* whether that one has stopped since
++  stops    \* how many calls others have made
++vars == <<uses, parent, st, root, goes, as, holds, seen, phase, wait, of, ended, stops>>
++graph == <<uses, parent, as>>
++call == <<holds, seen, phase, wait, of>>
++
++IsOver(p) == IF p = None THEN FALSE ELSE st[p] \notin {"building", "up"}        \* of a parent, if there is one
++(* It cannot come back. *)
++Lost(p) == IsOver(p) /\ st[p] # "draining"
++Deps(x) == {d \in Plugins : st[d] \in Run /\ (x \in uses[d] \/ parent[d] = x)}
++Cleaning(x) == {k \in Plugins : parent[k] = x /\ st[k] = "cleaning"}
++RECURSIVE Going(_)
++Going(x) == {x} \cup UNION {Going(d) : d \in Deps(x)}
++RECURSIVE Unsettled(_)
++Unsettled(x) ==
++  CASE st[x] \in {"building", "clearing", "draining", "ending"} -> TRUE
++    [] st[x] = "waiting" -> /\ IF IsOver(parent[x]) THEN Unsettled(parent[x]) ELSE TRUE
++                            /\ \A u \in uses[x] : st[u] = "up" \/ Unsettled(u)
++    [] OTHER -> FALSE
++
++(* ---- the questions of Reentrancy.ts ---- *)
++Held == LET h == IF Mutant = "stale" /\ phase = "waits" THEN seen ELSE holds IN IF Mutant = "steps-only" /\ as = "leases" THEN {} ELSE h
++RECURSIVE Closes(_)
++Closes(x) == x \in Held \/ \E d \in Deps(x) \cup (IF Mutant = "no-cleanup" THEN {} ELSE Cleaning(x)) : Closes(d)
++(* What goes with it and closes already has to be through with that, and what builds may have to: its build can fail. *)
++Drains(x) == IF Mutant = "drain-as-close" THEN Closes(x)
++             ELSE \E y \in Going(x) : y \in Held \/ (Mutant # "no-end" /\ st[y] \in {"building", "ending", "clearing"} /\ Closes(y))
++Stops(x) == Closes(x) \/ (st[x] = "draining" /\ Drains(root[x]))
++Removal(c) == Closes(c) \/ (parent[c] # None /\ st[parent[c]] = "draining" /\ Drains(root[parent[c]]))
++RECURSIVE Rest(_)
++Rest(x) ==
++  CASE st[x] = "waiting" -> (IsOver(parent[x]) /\ Rest(parent[x])) \/ \E u \in uses[x] : Rest(u)
++    [] st[x] = "building" -> x \in Held
++    [] st[x] = "clearing" -> IF Mutant = "no-clearing" THEN x \in Held ELSE Closes(x)
++    [] st[x] \in {"draining", "ending"} -> Stops(x)
++    [] OTHER -> FALSE
++(* Swapped, as "<what is about to be done>-asks-<another question>". *)
++HoldsUp(w, x) ==
++  CASE w = "stop" -> (CASE Mutant = "stop-asks-closes" -> Closes(x) [] Mutant = "stop-asks-removal" -> Removal(x) [] Mutant = "stop-asks-rest" -> Rest(x) [] OTHER -> Stops(x))
++    [] w = "removal" -> (CASE Mutant = "removal-asks-closes" -> Closes(x) [] Mutant = "removal-asks-stop" -> Stops(x) [] Mutant = "removal-asks-rest" -> Rest(x) [] OTHER -> Removal(x))
++    [] w = "rest" -> Unsettled(x) /\ (CASE Mutant = "rest-asks-closes" -> Closes(x) [] Mutant = "rest-asks-stop" -> Stops(x) [] Mutant = "rest-asks-removal" -> Removal(x) [] OTHER -> Rest(x))
++
++IsGraph(u, p) ==
++  /\ \A x \in Plugins : (\A y \in u[x] : y < x) /\ p[x] < x /\ p[x] \notin u[x]
++  /\ Four => u[2] = {1} /\ p[2] = None /\ p[3] = None /\ p[4] = 3 /\ u[4] = {}
++Init ==
++  /\ uses \in [Plugins -> SUBSET Plugins] /\ parent \in [Plugins -> Plugins \cup {None}] /\ IsGraph(uses, parent)
++  /\ st \in [Plugins -> {"up", "building", "waiting", "cleaning"}]
++  (* What runs has what it uses; a child is there only while its parent runs. *)
++  /\ \A x \in Plugins : /\ st[x] \in {"up", "building"} => \A u \in uses[x] : st[u] = "up"
++                        /\ st[x] = "waiting" => \E u \in uses[x] : st[u] # "up"
++                        /\ parent[x] # None => st[parent[x]] \in {"up", "building"}
++                        /\ st[x] = "cleaning" => parent[x] # None
++  /\ root = [x \in Plugins |-> None] /\ goes = {} /\ stops = 0
++  /\ \/ as = "leases" /\ holds \in SUBSET {x \in Plugins : st[x] = "up"}
++     \/ as = "build" /\ \E x \in Plugins : st[x] = "building" /\ holds = {x}
++     \/ as = "cleanup" /\ \E x \in Plugins : st[x] = "cleaning" /\ holds = {x}
++     \/ as = "finalizer" /\ holds = {}
++  /\ seen = {} /\ phase = "works" /\ wait = "none" /\ of = None /\ ended = FALSE
++
++(* ---- stops ---- *)
++Same == UNCHANGED graph /\ UNCHANGED call
++(* Nobody else removes a child by its name: an `unmount` that meets that is refused although it might end. *)
++(* A call stops `x`, and all that goes with it and is up; what builds is met when that has ended. *)
++Begins(x) == /\ st' = [p \in Plugins |-> IF p \in Going(x) /\ st[p] = "up" THEN "draining" ELSE st[p]]
++             /\ root' = [p \in Plugins |-> IF p \in Going(x) /\ st[p] = "up" THEN x ELSE root[p]]
++Elsewhere == /\ phase # "would" /\ stops < MaxStops /\ stops' = stops + 1 /\ UNCHANGED ended /\ Same
++             /\ \E x \in Plugins, gone \in BOOLEAN : (gone => parent[x] = None) /\ st[x] = "up" /\ Begins(x) /\ goes' = IF gone THEN goes \cup {x} ELSE goes
++(* A child that is at rest goes when its parent can no longer come back. *)
++Dropped(s, over) == [p \in Plugins |-> IF parent[p] \in over /\ s[p] \in {"waiting", "down"} THEN "gone" ELSE s[p]]
++(* All that goes with it has drained. *)
++Drained(x) ==
++  /\ st[x] = "draining" /\ root[x] = x
++  /\ \A d \in Going(x) : st[d] = "draining" /\ d \notin holds
++  /\ st' = Dropped([p \in Plugins |-> IF p \in Going(x) THEN "ending" ELSE st[p]], Going(x))
++  /\ UNCHANGED <<root, goes, stops, ended>> /\ Same
++(* What closes takes along what drains only for another plugin. That follows at once, so no call is decided in between: it would be refused although it ends. *)
++TakesAlong(x) ==
++  /\ st[x] \in {"ending", "clearing"}
++  /\ \E d \in Deps(x) : st[d] = "draining" /\ root[d] # d /\ st' = Dropped([st EXCEPT ![d] = "ending"], {d})
++  /\ UNCHANGED <<root, goes, stops, ended>> /\ Same
++TakesNone == \A x \in Plugins : st[x] \in {"ending", "clearing"} => \A d \in Deps(x) : ~(st[d] = "draining" /\ root[d] # d)
++Ready(x) == st[x] \in {"ending", "clearing"} /\ Deps(x) = {} /\ Cleaning(x) = {}
++AfterStop(x) == IF x \in goes \/ Lost(parent[x]) THEN "gone" ELSE IF st[x] = "clearing" THEN "down" ELSE "waiting"
++Close(x) ==
++  /\ Ready(x) /\ x \notin holds
++  /\ st' = [st EXCEPT ![x] = AfterStop(x)] /\ root' = [root EXCEPT ![x] = None] /\ goes' = goes \ {x}
++  /\ ended' = (ended \/ of = x) /\ UNCHANGED stops /\ Same
++Finalizer(x) ==
++  /\ as = "finalizer" /\ phase = "works" /\ holds = {} /\ st[x] = "ending" /\ Ready(x) /\ holds' = {x}
++  /\ UNCHANGED <<st, root, goes, stops, ended, seen, phase, wait, of>> /\ UNCHANGED graph
++Cleaned(x) ==
++  /\ st[x] = "cleaning" /\ x \notin holds
++  /\ st' = [st EXCEPT ![x] = IF x \in goes \/ Lost(parent[x]) THEN "gone" ELSE "down"] /\ goes' = goes \ {x}
++  /\ ended' = (ended \/ of = x) /\ UNCHANGED <<root, stops>> /\ Same
++
++(* ---- builds ---- *)
++Starts(x) == /\ st[x] = "waiting" /\ (\A u \in uses[x] : st[u] = "up") /\ ~IsOver(parent[x])
++             /\ st' = [st EXCEPT ![x] = "building"] /\ UNCHANGED <<root, goes, stops, ended>> /\ Same
++Above(x) == uses[x] \cup (IF parent[x] = None THEN {} ELSE {parent[x]})
++Stopping(x, to) == [p \in Plugins |-> IF p = x \/ (p \in Going(x) /\ st[p] = "up") THEN to ELSE st[p]]
++(* It joins the stop of what it uses, or is thrown away for that or for a call. *)
++Built(x) ==
++  /\ st[x] = "building" /\ x \notin holds
++  /\ LET lost == {u \in Above(x) : st[u] \in {"ending", "clearing"}} may == {u \in Above(x) : st[u] = "draining"} IN
++       IF x \in goes \/ lost # {} THEN st' = Dropped(Stopping(x, "ending"), {x}) /\ UNCHANGED root
++       ELSE IF may = {} THEN st' = [st EXCEPT ![x] = "up"] /\ UNCHANGED root
++       ELSE \E u \in may : st' = Stopping(x, "draining") /\ root' = [p \in Plugins |-> IF p = x \/ (p \in Going(x) /\ st[p] = "up") THEN root[u] ELSE root[p]]
++  /\ UNCHANGED <<goes, stops, ended>> /\ Same
++Fails(x) ==
++  /\ phase # "would" /\ st[x] = "building" /\ x \notin holds
++  /\ st' = Dropped([Stopping(x, "ending") EXCEPT ![x] = "clearing"], {x})
++  /\ UNCHANGED <<root, goes, stops, ended>> /\ Same
++
++(* ---- the caller ---- *)
++(* Another call, which does not wait for the caller, may take along what drains for one that does. And a build may end well whose failure would have waited for the caller. The code refuses then, and here nobody asks whether it had to. *)
++FreedElsewhere ==
++  \/ \E y \in Plugins : st[y] = "building" /\ Cleaning(y) \cap holds # {}
++  \/ \E y \in Plugins : st[y] = "draining" /\ root[y] = y /\ ~Drains(y) /\ \E x \in Going(y) : st[x] = "draining" /\ Drains(root[x])
++(* What the call changes. *)
++Changes(w, x) ==
++  CASE w = "rest" -> UNCHANGED <<st, root, goes, ended>>
++    [] w = "stop" -> /\ IF st[x] = "up" THEN Begins(x) ELSE UNCHANGED <<st, root>>
++                     /\ goes' = IF st[x] \in Run \cup {"cleaning"} THEN goes \cup {x} ELSE goes
++                     /\ ended' = (st[x] \notin Run \cup {"cleaning"})
++    [] w = "removal" -> IF st[parent[x]] = "draining" THEN UNCHANGED <<st, root, goes, ended>>
++                        ELSE /\ goes' = goes \cup {x} /\ UNCHANGED <<root, ended>>
++                             /\ st' = CASE st[x] \in {"waiting", "down"} -> [st EXCEPT ![x] = "gone"]
++                                        [] st[x] = "up" -> Dropped(Stopping(x, "ending"), {x})
++                                        [] st[x] = "draining" /\ root[x] # x -> Dropped([st EXCEPT ![x] = "ending"], {x})
++                                        [] OTHER -> st
++Calls(w, x) ==
++  /\ phase = "works" /\ TakesNone /\ holds # {} /\ st[x] # "gone" /\ (w = "removal" => parent[x] # None)
++  /\ phase' = (IF HoldsUp(w, x) THEN (IF FreedElsewhere THEN "unsure" ELSE "would") ELSE "waits") /\ wait' = w /\ of' = x /\ seen' = holds
++  /\ Changes(w, x) /\ UNCHANGED <<holds, stops>> /\ UNCHANGED graph
++(* A wait until it is at rest asks again after each change. *)
++GivesUp == /\ phase = "waits" /\ TakesNone /\ wait = "rest" /\ HoldsUp("rest", of)
++           /\ phase' = (IF FreedElsewhere THEN "unsure" ELSE "would") /\ UNCHANGED <<holds, seen, wait, of, st, root, goes, stops, ended>> /\ UNCHANGED graph
++Finished ==
++  CASE wait = "stop" -> ended
++    [] wait = "removal" -> st[of] = "gone"
++    [] wait = "rest" -> ~Unsettled(of)
++Ends == /\ phase = "waits" /\ Finished /\ phase' = "over" /\ holds' = {}
++        /\ UNCHANGED <<seen, wait, of, st, root, goes, stops, ended>> /\ UNCHANGED graph
++(* One of its leases was taken by whoever has forked it, and ends with that. *)
++LeaseEnds == /\ as = "leases" /\ phase \in {"works", "waits"} /\ \E x \in holds : holds' = holds \ {x}
++             /\ UNCHANGED <<seen, phase, wait, of, st, root, goes, stops, ended>> /\ UNCHANGED graph
++
++System == GivesUp \/ Ends \/ \E x \in Plugins : Drained(x) \/ TakesAlong(x) \/ Close(x) \/ Finalizer(x) \/ Cleaned(x) \/ Starts(x) \/ Built(x) \/ Fails(x)
++Next == Elsewhere \/ LeaseEnds \/ System \/ \E w \in {"stop", "removal", "rest"}, x \in Plugins : Calls(w, x)
++Spec == Init /\ [][Next]_vars
++
++(* No call that was let through waits for ever: something else can still happen without the caller. All of that comes to an end. *)
++Sound == phase = "waits" => ENABLED System
++(* No call was refused that would have ended. A wait until a plugin is at rest might also have ended as something else that it needs fails: it is refused once it can no longer come up. *)
++Precise == phase = "would" => IF wait = "rest" THEN st[of] # "up" ELSE ~Finished
++=============================================================================
+diff --git a/formal/README.md b/formal/README.md
+index 4b4238e2..ff16e6da 100644
+--- a/formal/README.md
++++ b/formal/README.md
+@@ -82,6 +82,9 @@ gives up on a cleanup that takes too long: here it ends. `disable` and
+ | `MemberCall.tla` | One fiber that calls listeners and contributions, which call each other, while one of them is removed (`internal/memberCall.ts`, `internal/blame.ts`; `blamed` and `invoke` in `EventBus.ts`). `member-call.cfg` has one call from outside with two inside it and one crash, `member-again.cfg` two with one inside and two crashes of the same value | `NoOneElse`: of a defect nobody hears twice, nor anybody but the one in whose work it arose, and nobody of one that was removed. `SomebodyHears`: that one does, once it has left the work (both BEH-BR-142, 168). `HeldWhileItRuns` (BEH-BR-166, 168). `CallsEnd`: also of one that only calls itself (BEH-BR-168) |
+ | `LateWarning.tla` | What the host tells of once `stallWarning` has passed (`LateWarnings.ts`). `late-plugins.cfg` has one id that is installed twice, with three status objects each: it waits, runs, stops, and comes back from a stop. `late-realms.cfg` has the host, and a realm name that is used twice, while providers come and go | `ToldIsTrue`: a warning is about what is there now, in the very stay or run that it was armed for, and lacks it now (BEH-BR-120, 151, 250, 265). `ToldOnce`: for a stall, for an activation whose stops were undone, for a realm. `NothingOnceClosing`. `TimersEnd`. `LastingIsTold`, `RealmsLookedAt`: what lasts is told of |
+ | `Aftermath.tla` | What a call or a list breaks among the plugins that need what it changes (`Aftermath.ts`; `guard` and `revive` in `Operations.ts`; `applyWhole` and `takeBack` in `Reconcile.ts`), while others restart, remove or disable a plugin, or one breaks. `aftermath.cfg` has a chain of three plugins and up to two changes, `aftermath-held.cfg` a plugin that the caller may hold | `NobodyMissed`: what ran when a change was decided, and is down once all is at rest, is told, unless it lacks what was taken away on purpose. `NobodyBlamed`: nobody else is. `InstallTells`: also what an `install` has brought up only to fail (BEH-BR-049, 068, 157, 322). `ToldAtRest`: that is told once only those still move that wait for the caller, and `CallsEnd` (BEH-BR-068). `UndoneRunsAgain`: after "rolled back" all that ran runs again (BEH-BR-049, 322) |
++| `OwnWait.tla` | One caller that holds plugins (by leases, or as a build, a finalizer or a cleanup that runs again) and waits for one to stop, to go or to come to rest (`callerHolding` in `Reentrancy.ts`; `dismissOnce` in `Children.ts`), while others stop plugins, and builds end or fail. `own-wait.cfg` has every graph of three plugins, `own-wait-four.cfg` those of four that three cannot show | `Sound`: no call that is let through waits for ever for its own caller (BEH-BR-088, 121, 126). `Precise`: none is refused that would have ended, but where another call may free what it waits for |
++
++`OwnWait` has no limit on a drain, no parked stop and none that is taken back, no groups and no realms. It asks its questions of the caller's own wait only: callers that wait for each other are in `ListTurns`.
+ 
+ `ListTurns` takes for granted that a caller lets go once its call has ended. It leaves out what a list installs, builds that call `reconcile`, and a
+ call that is interrupted: `packages/core/test/in-force.test.ts` has these. What needs a plugin that starts again is no plugin of its own there: a
+diff --git a/formal/RealmRetire.tla b/formal/RealmRetire.tla
+index afe14f41..78c754f4 100644
+--- a/formal/RealmRetire.tla
++++ b/formal/RealmRetire.tla
+@@ -69,7 +69,7 @@ Ask(c) ==
+   /\ UNCHANGED <<host, realm, in, used, todo, failed, installs>>
+ 
+ Found(n) == in[n] \cap Tops                                       \* children go with their parents
+-InTheWay(c) == \E p \in in[of[c]] : Kin(p) \cap holds[c] # {}     \* waitsForCaller, closesAfter
++InTheWay(c) == \E p \in in[of[c]] : Kin(p) \cap holds[c] # {}     \* `holdsUp("stop")` of Reentrancy.ts
+ (* The commit that closes the realm to anything new. The approval and the record of the request come before it, so the host may have closed. *)
+ Begin(c) ==
+   /\ retire[c] = "asked"
+diff --git a/formal/check.sh b/formal/check.sh
+index bdb22e25..92b05deb 100644
+--- a/formal/check.sh
++++ b/formal/check.sh
+@@ -79,6 +79,11 @@ if has smaller; then
+     for m in one-look from-outside early-find unseen-caller blind-end by-name reopens still-lent late-begin late-end; do mutant "$m" retire.cfg; tlc "$m" "$out/$m.cfg" 1; done
+     mutant no-limit retire-closing.cfg; tlc no-limit "$out/no-limit.cfg" 1
+   ) &
++  (
++    module=OwnWait; tlc own-wait own-wait.cfg 1 -coverage 1; tlc own-wait-four own-wait-four.cfg 1
++    for m in stop-asks-closes stop-asks-removal stop-asks-rest removal-asks-closes removal-asks-stop removal-asks-rest rest-asks-closes rest-asks-stop rest-asks-removal steps-only no-cleanup no-clearing stale drain-as-close; do mutant "$m" own-wait.cfg; tlc "$m" "$out/$m.cfg" 1; done
++    mutant no-end own-wait-four.cfg; tlc no-end "$out/no-end.cfg" 1
++  ) &
+   (
+     module=PortCall; tlc port-call port-call.cfg 1 -coverage 1
+     for m in late-counts defect-passes hasty stale-yes; do mutant "$m" port-call.cfg; tlc "$m" "$out/$m.cfg" 1; done
+@@ -126,10 +131,10 @@ if has stop-protocol; then
+   breaks patient-revoke "Temporal properties were violated"
+ fi
+ if has smaller; then
+-  for case in turns turns-two turns-limited build-work retire retire-closing port-call member-call member-again late-plugins late-realms aftermath aftermath-held; do passes "$case"; done
++  for case in turns turns-two turns-limited build-work retire retire-closing port-call member-call member-again late-plugins late-realms aftermath aftermath-held own-wait own-wait-four; do passes "$case"; done
+   never="$(comm -12 <(idle turns-two) <(idle turns-limited))"
+   [ -z "$never" ] || bad turns-two "actions that never happen: $never"
+-  for case in build-work retire port-call member-call late-plugins late-realms aftermath; do [ -z "$(idle "$case")" ] || bad "$case" "actions that never happen: $(idle "$case")"; done
++  for case in build-work retire port-call member-call late-plugins late-realms aftermath own-wait; do [ -z "$(idle "$case")" ] || bad "$case" "actions that never happen: $(idle "$case")"; done
+   breaks blind-queue "Temporal properties were violated"
+   breaks no-refusal "Temporal properties were violated"
+   breaks no-look-ahead "Invariant WholeSeesItself is violated"
+@@ -182,6 +187,8 @@ if has smaller; then
+   breaks no-revival "Action property UndoneRunsAgain is violated"
+   breaks stops-at-stuck "Action property ToldAtRest is violated"
+   breaks waits-for-caller "Temporal properties were violated"
++  for m in stop-asks-closes stop-asks-removal stop-asks-rest removal-asks-closes removal-asks-stop removal-asks-rest rest-asks-closes rest-asks-stop rest-asks-removal steps-only no-cleanup no-clearing no-end; do breaks "$m" "Invariant Sound is violated"; done
++  for m in stale drain-as-close; do breaks "$m" "Invariant Precise is violated"; done
+ fi
+ echo "formal: $fail failure(s)"
+ exit $((fail > 0))
+diff --git a/formal/own-wait-four.cfg b/formal/own-wait-four.cfg
+new file mode 100644
+index 00000000..7ab3ce28
+--- /dev/null
++++ b/formal/own-wait-four.cfg
+@@ -0,0 +1,8 @@
++SPECIFICATION Spec
++CONSTANTS
++  N = 4
++  Four = TRUE
++  MaxStops = 1
++  Mutant = "none"
++INVARIANTS Sound Precise
++CHECK_DEADLOCK FALSE
+diff --git a/formal/own-wait.cfg b/formal/own-wait.cfg
+new file mode 100644
+index 00000000..c6664599
+--- /dev/null
++++ b/formal/own-wait.cfg
+@@ -0,0 +1,8 @@
++SPECIFICATION Spec
++CONSTANTS
++  N = 3
++  Four = FALSE
++  MaxStops = 2
++  Mutant = "none"
++INVARIANTS Sound Precise
++CHECK_DEADLOCK FALSE
+diff --git a/packages/core/src/Children.ts b/packages/core/src/Children.ts
+index abf47569..5d4e9b63 100644
+--- a/packages/core/src/Children.ts
++++ b/packages/core/src/Children.ts
+@@ -3,7 +3,6 @@ import { Effect, Option, Scope, Stream } from "effect"
+ import { decidedChild, type AccessPolicyShape } from "./AccessPolicy.js"
+ import { correlated, correlation, CurrentActor, following, type OperationContext, type Origin } from "./Attribution.js"
+ import type { Builds } from "./Builds.js"
+-import { heldHere } from "./CodeContext.js"
+ import { ownOf, type Configurations } from "./Configuration.js"
+ import { ChildNotAllowed, HostClosed, UnknownPlugin, WouldDeadlock, ConfigInvalid, type ChildInstallError } from "./Errors.js"
+ import { INSTALL, type ChildHandle } from "./Handle.js"
+@@ -18,9 +17,10 @@ import { reasonOf } from "./Observation.js"
+ import type * as Plugin from "./Plugin.js"
+ import { policyWithin } from "./Policy.js"
+ import { realmNamed, whenOpen } from "./Realm.js"
++import { callerIn, nobodyIn, type Caller } from "./Reentrancy.js"
+ import { conflict, isBusy, isOver, leakOf, nameOf, untilAtRest, type Owner, type Registration } from "./Registration.js"
+ import { refusalOf, refusedDigest, type RefusalListShape } from "./RefusalList.js"
+-import { checkInstall, closesAfter, fateOf, isClosing, isInstalled, type Registry } from "./Resolver.js"
++import { checkInstall, fateOf, isClosing, isInstalled, type Registry } from "./Resolver.js"
+ import type { Revisions, UnderLock, Writer } from "./Revisions.js"
+ import type { Scheduler } from "./Scheduler.js"
+ import type { PluginId } from "./Snapshot.js"
+@@ -36,6 +36,9 @@ const { context: _, onFailure: __, ...MOUNTED } = INSTALL
+ /** A mount names nobody and does not wait, so it has neither `context` nor `onFailure`. */
+ const MOUNT: Names<Plugin.MountOptions> = { ...MOUNTED, realm: true }
+ 
++/** How a removal has ended for whoever waits for it: it is over, or cannot be before the caller has let go. */
++type Dismissed = "over" | "waits for the caller"
++
+ export const makeChildren = ({ access, builds, configurations, handleOf, link, nextId, nextRecordId, refusalList, registry, revisions, scheduler, stops: { alone, seeOff }, transitions: { note, register, turnAway } }: {
+   readonly access: AccessPolicyShape | undefined
+   readonly refusalList: RefusalListShape | undefined
+@@ -117,27 +120,27 @@ export const makeChildren = ({ access, builds, configurations, handleOf, link, n
+   /** The scope that a child was mounted in has closed. */
+   const unmounted = Effect.fnUntraced(function* (r: Registration) {
+     if (!isInstalled(registry, r)) return
+-    if (!closesAfter(registry, yield* heldHere)(r)) return yield* dismiss(r, "sub-scope")
++    if ((yield* dismiss(r, "sub-scope", yield* callerIn(registry))) === "over") return
+     yield* Effect.logWarning(`Bridger: the scope of plugin ${r.def.id} has closed, in code that itself keeps the plugin from stopping: it is removed later`).pipe(identified(nameOf(r)))
+-    yield* Effect.forkDetach(onItsOwn(dismiss(r, "sub-scope")), { startImmediately: true })
++    yield* Effect.forkDetach(onItsOwn(dismiss(r, "sub-scope", nobodyIn(registry))), { startImmediately: true })
+   })
+   const unmount = (r: Registration): ChildHandle["unmount"] => ({ context }) => Effect.gen(function* () {
+     const name = nameOf(r)
+     // While the host closes it waits like the end of a scope does.
+     if (registry.life.state === "closed") return yield* new HostClosed()
+     if (!isInstalled(registry, r)) return yield* new UnknownPlugin(name)
+-    if (closesAfter(registry, yield* heldHere)(r)) return yield* new WouldDeadlock(name)
+-    yield* correlated(context.correlationId, nextId)(dismiss(r, "unmount", context))
++    const end = yield* correlated(context.correlationId, nextId)(dismiss(r, "unmount", yield* callerIn(registry), context))
++    if (end === "waits for the caller") return yield* new WouldDeadlock(name)
+     const leak = leakOf(r)
+     if (leak) return yield* leak
+   })
+-  /** Removes a child before its parent stops, and waits until it has gone. Once the parent's stop has begun it only waits, unless that is taken back (BEH-BR-121). */
+-  const dismiss = (r: Registration, by: "sub-scope" | "unmount", asked?: OperationContext): Effect.Effect<void> => {
+-    const once = dismissOnce(r, by, asked)
++  /** Removes a child before its parent stops, and waits until it has gone. Once the parent's stop has begun it only waits, unless that is taken back (BEH-BR-121). Without a change or a wait if that would be one for `caller`. */
++  const dismiss = (r: Registration, by: "sub-scope" | "unmount", caller: Caller, asked?: OperationContext): Effect.Effect<Dismissed> => {
++    const once = dismissOnce(r, by, caller, asked)
+     // What it changed stands when it dies, so the second time it only waits. At last it waits for the run alone, which ends whatever can be told.
+-    return rescued(once, rescued(once, Effect.suspend(() => untilAtRest(r))))
++    return rescued(once, rescued(once, Effect.as(Effect.suspend(() => untilAtRest(r)), "over" as const)))
+   }
+-  const dismissOnce = Effect.fnUntraced(function* (r: Registration, by: "sub-scope" | "unmount", asked?: OperationContext): Effect.fn.Return<void> {
++  const dismissOnce = Effect.fnUntraced(function* (r: Registration, by: "sub-scope" | "unmount", caller: Caller, asked?: OperationContext): Effect.fn.Return<Dismissed> {
+     const stays = () => isInstalled(registry, r) && fateOf(registry, r).kind === "stays"
+     /** It is gone; or the closing host is through with it, leaked as it may be; or it stays after all, as its parent's stop was taken back. */
+     const isDecided = () => {
+@@ -149,7 +152,9 @@ export const makeChildren = ({ access, builds, configurations, handleOf, link, n
+       }
+     }
+     const parent = present(r.parent, "the parent of a child"), { mounted } = parent, actor = asked?.actor ?? (yield* CurrentActor), from: Origin = asked ? { correlationId: yield* correlation, recordId: yield* nextRecordId } : mounted
+-    yield* following(from)(revisions.locked(({ commit }) => stays() ? commit((w) => Effect.sync(() => {
++    // In one step with what follows from it. When the parent's stop is taken back another one may have begun by the next look.
++    const isHeldUp = () => isInstalled(registry, r) && caller.holdsUp("removal")(r)
++    const end = yield* following(from)(revisions.locked(({ commit }) => isHeldUp() ? Effect.succeed<Dismissed>("waits for the caller") : Effect.as(stays() ? commit((w) => Effect.sync(() => {
+       const drive = alone(from)
+       if (asked) {
+         const { display, id, kind } = actor, { reason } = asked
+@@ -157,10 +162,11 @@ export const makeChildren = ({ access, builds, configurations, handleOf, link, n
+       }
+       parent.bond = { state: "leaving", by, drive }
+       seeOff(w, r, drive)
+-    })) : Effect.void))
++    })) : Effect.void, "over")))
++    if (end === "waits for the caller") return end
+     // A removal waits for no place, so neither does what follows it.
+     yield* builds.lend(parent)(scheduler.waits(nameOf(r), nameOf(parent.registration), "remove", Stream.runDrain(Stream.takeUntil(revisions.changes, isDecided))))
+-    if (stays()) yield* dismiss(r, by, asked)
++    return stays() ? yield* dismiss(r, by, caller, asked) : "over"
+   })
+   return { mount }
+ }
+diff --git a/packages/core/src/CodeContext.ts b/packages/core/src/CodeContext.ts
+index f6e8de04..dbf9f960 100644
+--- a/packages/core/src/CodeContext.ts
++++ b/packages/core/src/CodeContext.ts
+@@ -6,17 +6,24 @@ import { HostLink } from "./HostLink.js"
+ import { CurrentWork, type Work } from "./internal/blame.js"
+ import { Carried } from "./internal/principal.js"
+ import { applicationContext, closedContext } from "./internal/closedContext.js"
+-import { HeldPlugins, ScopedPlugins, stillHeld, type Hold } from "./Lease.js"
++import { HeldPlugins, ScopedPlugins, type Hold } from "./Lease.js"
+ import type { PortRun, Wired } from "./Port.js"
+ import { ActivePlugin, nameOf, type Owner, type Registration } from "./Registration.js"
+ import type { PluginId } from "./Snapshot.js"
+ 
+ /** The plugin whose build or finalizer the fiber runs, if any: a wait for the host from there would never end. */
+ export const CurrentTransition = Context.Reference<Option.Option<PluginId>>("@bridger/core/CurrentTransition", { defaultValue: Option.none })
+-/** Nobody says when a step is over to a fiber that outlives it: such work belongs in `background` (BEH-BR-088). */
+-const heldBy = (step: Option.Option<PluginId>, held: ReadonlyArray<Hold>): ReadonlyArray<Hold> => [...held, ...Option.toArray(step).map((plugin) => ({ plugin, isOver: () => false }))]
+-/** The plugins that the calling fiber keeps from stopping now. */
+-export const heldHere = Effect.zipWith(CurrentTransition, HeldPlugins, (step, held) => stillHeld(heldBy(step, held)))
++/** Held by a step, and not by a lease. Nobody says when that is over to a fiber that outlives it: such work belongs in `background` (BEH-BR-088). */
++class OfStep implements Hold {
++  readonly plugin: PluginId
++  constructor(plugin: PluginId) { this.plugin = plugin }
++  readonly isOver = () => false
++}
++const heldBy = (step: Option.Option<PluginId>, held: ReadonlyArray<Hold>): ReadonlyArray<Hold> => [...held, ...Option.toArray(step).map((plugin) => new OfStep(plugin))]
++/** What the calling fiber keeps from stopping. A lease among them may end while the fiber goes on. */
++export const holdsHere = Effect.zipWith(CurrentTransition, HeldPlugins, heldBy)
++/** The plugins whose build, finalizer or configuration waits for the calling fiber: also of one that has called for the read which the fiber is part of. */
++export const stepsHere = Effect.map(holdsHere, (holds): ReadonlyArray<PluginId> => holds.filter((hold) => hold instanceof OfStep).map(({ plugin }) => plugin))
+ 
+ /** One kind of run of code that is not the host's. */
+ export type Run =
+diff --git a/packages/core/src/Host.ts b/packages/core/src/Host.ts
+index fde294a3..eedb126e 100644
+--- a/packages/core/src/Host.ts
++++ b/packages/core/src/Host.ts
+@@ -42,9 +42,9 @@ import { makeOperations, type Operations } from "./Operations.js"
+ import { DONE, done, makeOversight, NOOP, type Ask } from "./Oversight.js"
+ import type { Given } from "./Legality.js"
+ import { awaitWithin } from "./Lifecycle.js"
+-import { CurrentTransition, heldHere } from "./CodeContext.js"
++import { CurrentTransition } from "./CodeContext.js"
+ import type { DesiredPlugin } from "./Desired.js"
+-import { inactiveAmong, inspectionOf, isAsListed, isComingBack, isIn, isHeldUp, isUnsettled, listensTo, owesRule, snapshotOf, standingOf, withMembers, withThoseAfter, type Named } from "./Observation.js"
++import { inactiveAmong, inspectionOf, isAsListed, isComingBack, isIn, isUnsettled, listensTo, owesRule, snapshotOf, standingOf, withMembers, withThoseAfter, type Named } from "./Observation.js"
+ import * as Plugin from "./Plugin.js"
+ import { makeRuntime } from "./PluginRuntime.js"
+ import { defaultRealm, hears, isDefined, REALM, realmNamed, standing, whenOpen, type Realm, type RealmOptions } from "./Realm.js"
+@@ -53,6 +53,7 @@ import { failingFor, makeReconcile, RECONCILE, type OnListFailure, type Reconcil
+ import { policyWithin, UNBOUND } from "./Policy.js"
+ import type { Wired } from "./Port.js"
+ import { callingRealm, callingOwner } from "./Principal.js"
++import { callerIn, type Caller } from "./Reentrancy.js"
+ import { ActivePlugin, nameOf, type Outcome, type Own, type Owner, type Registration } from "./Registration.js"
+ import { refusalOf, type RefusalListShape } from "./RefusalList.js"
+ import { absentProvider, available, checkInstall, find, inactiveOf, isClosing, isInstalled, type BaseServices, type Life, type Registry, resolve, unprovidedIn, untilLimit, withService } from "./Resolver.js"
+@@ -399,16 +400,16 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
+     const isBack = isComingBack(registry), sleeping = listenersToCome(registry, eventId, realm)
+     const toCome = [...sleeping, ...Array.from(plugins.values()).filter((r) => (r.asked?.has(eventId) || listensTo(r, eventId)) && !sleeping.includes(r) && hears(r.realm.id, realm) && isBack(r))]
+     if (toCome.length === 0) return Effect.void
+-    const passedOver = Effect.flatMap(heldHere, (held) => Effect.forEach(toCome.filter((r) => isInstalled(registry, r) && isHeldUp(registry, held)(r)), (r) =>
++    const passedOver = Effect.flatMap(callerIn(registry), (caller) => Effect.forEach(toCome.filter((r) => isInstalled(registry, r) && caller.holdsUp("rest")(r)), (r) =>
+       Effect.logWarning(`Bridger: plugin ${r.def.id} does not hear this dispatch of ${eventId}: it can start only once the caller has ended`).pipe(identified(nameOf(r))), { discard: true }))
+     return Effect.catchTag(Effect.andThen(broughtUp(toCome, () => [{ _tag: "OnEvent", eventId }]), passedOver), "HostClosed", () => Effect.void)
+   })
+ 
+-  const activeOnceSettled = (named: ReadonlyArray<Named>, { dependents = false, timeout }: ActiveOptions) => Effect.flatMap(heldHere, (held) => {
++  const activeOnceSettled = (named: ReadonlyArray<Named>, { dependents = false, timeout }: ActiveOptions) => Effect.flatMap(callerIn(registry), (caller) => {
+     /** One that nobody asked for and that waits for the caller is not waited for: only what was asked for can be refused for that. */
+     const awaited = () => {
+       const own = new Set(named.flatMap(({ find }) => { const r = find(); return r ? withMembers(registry, r) : [] }))
+-      return withThoseAfter(registry, named).filter((r) => dependents || own.has(r) || !isHeldUp(registry, held)(r))
++      return withThoseAfter(registry, named).filter((r) => dependents || own.has(r) || !caller.holdsUp("rest")(r))
+     }
+     return Effect.flatMap(settling.rest(awaited, Effect.sync(() => inactiveAmong(registry, named, dependents)), { timeout }), (rest): Effect.Effect<void, NotActive | WouldDeadlock> => {
+       switch (rest.waited) {
+@@ -469,22 +470,22 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
+   const lendingHere = <A, E>(wait: Effect.Effect<A, E>): Effect.Effect<A, E> => Effect.flatMap(Effect.zipWith(CurrentTransition, ActivePlugin, (step, owner) => Option.isSome(step) ? owner : Option.none()), Option.match({
+     onNone: () => wait, onSome: (owner) => builds.lend(owner)(wait)
+   }))
+-  /** For a call that found no provider: what is to come of waiting. `held`: what the caller keeps from ending. */
+-  const prospectOf = (realm: Realm, serviceId: string, held: HashSet.HashSet<PluginId>): "there" | "coming" | "nobody brings it" => {
++  /** For a call that found no provider: what is to come of waiting. */
++  const prospectOf = (realm: Realm, serviceId: string, caller: Caller): "there" | "coming" | "nobody brings it" => {
+     // The next try says that the host closes, or that the realm has gone.
+     if (isClosing(registry) || !isDefined(registry, realm) || resolve(registry, realm, serviceId)) return "there"
+     const provider = absentProvider(registry, realm, serviceId)
+     // One of another id may be on its way in, as in the middle of a list.
+     if (!provider) return "coming"
+-    return isUnsettled(registry)(provider) && !isHeldUp(registry, held)(provider) ? "coming" : "nobody brings it"
++    return isUnsettled(registry)(provider) && !caller.holdsUp("rest")(provider) ? "coming" : "nobody brings it"
+   }
+   /** Makes `call` again when the service that it lacks has come, for as long as `waitFor` says. `call` tells when it has its services: what its work fails with later is its answer. */
+   const patiently = <A, F, R, G, S>(realm: Effect.Effect<Realm, G, S>, waitFor: Duration.Input | undefined, call: (granted: () => void) => Effect.Effect<A, F, R>): Effect.Effect<A, F | G, R | S> => {
+     if (waitFor === undefined) return call(() => {})
+     return Effect.gen(function* () {
+-      const here = yield* realm, held = yield* heldHere, limit = yield* withinDeadline(yield* Annotation.current, waitFor), start = yield* Clock.currentTimeMillis
++      const here = yield* realm, caller = yield* callerIn(registry), limit = yield* withinDeadline(yield* Annotation.current, waitFor), start = yield* Clock.currentTimeMillis
+       const hasCome = (serviceId: string) => Effect.flatMap(Clock.currentTimeMillis, (now) => {
+-        const left = limit === "past" ? 0 : start + limit - now, prospect = () => prospectOf(here, serviceId, held)
++        const left = limit === "past" ? 0 : start + limit - now, prospect = () => prospectOf(here, serviceId, caller)
+         const decided = lendingHere(changes.pipe(Stream.map(prospect), Stream.filter((x) => x !== "coming"), Stream.runHead))
+         return left <= 0 ? Effect.succeed(false) : Effect.map(Effect.timeoutOption(decided, left), (end) => Option.getOrUndefined(Option.flatten(end)) === "there")
+       })
+@@ -566,8 +567,8 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
+     return { ...(realm && { realm: realm.id }), serviceIds, unprovided: unprovidedIn(registry, serviceIds, realm) }
+   }
+ 
+-  /** It is not refused, as nothing may keep a host from closing (ADR-BR-016). */
+-  const warnOfOwnHold = Effect.flatMap(heldHere, (held) => HashSet.isEmpty(held) ? Effect.void
++  /** It is not refused, as nothing may keep a host from closing (ADR-BR-016), but for a build or a finalizer: that does not wait. */
++  const warnOfOwnHold = Effect.flatMap(Effect.zipWith(CurrentTransition, HeldPlugins, (step, holds) => stillHeld(Option.isSome(step) ? [] : holds)), (held) => HashSet.isEmpty(held) ? Effect.void
+     : Effect.logWarning(`Bridger: shutdown is called by code that itself uses ${Array.from(held, ({ id }) => `plugin ${id}`).join(", ")}: it waits for that until its limit, and then interrupts it`))
+   /** What does not depend on a realm. */
+   const everywhere: Omit<Host, keyof RealmOperations<never> | "awaitIdle"> = {
+diff --git a/packages/core/src/Observation.ts b/packages/core/src/Observation.ts
+index 22165d97..7fa60277 100644
+--- a/packages/core/src/Observation.ts
++++ b/packages/core/src/Observation.ts
+@@ -1,5 +1,4 @@
+ // What snapshots, `inspect` and handles tell of the plugins (references/core behaviours 04, 13 and 14). Reads the registry; changes nothing.
+-import { HashSet } from "effect"
+ import { providedBy, requiredBy } from "./Contract.js"
+ import type { NotActive } from "./Errors.js"
+ import { present } from "./internal/present.js"
+@@ -7,7 +6,7 @@ import { triggersOf } from "./internal/manifest.js"
+ import { originOf } from "./Configuration.js"
+ import * as Plugin from "./Plugin.js"
+ import { codeOf, holdersOf, incoming, isOver, isParked, isBuilding, nameOf, pendingIn, pendingOf, runOf, turnedOffBy, type Provider, type Registration, type Stopping, type Unnumbered } from "./Registration.js"
+-import { childrenOf, fateOf, find, holderOf, inactiveOf, isRequiredBy, missing, relyingOn, resolve, stopEndsAfter, type Registry } from "./Resolver.js"
++import { childrenOf, fateOf, find, holderOf, inactiveOf, missing, relyingOn, resolve, type Registry } from "./Resolver.js"
+ import { keyOf } from "./Realm.js"
+ import type { InactivePlugin, PluginId, PluginInspection, PluginSnapshot, ProviderId, StopNext, StopReason } from "./Snapshot.js"
+ import { interceptionsOf, serviceIdsOf } from "./Wrapping.js"
+@@ -197,22 +196,3 @@ export const isComingBack = (registry: Registry) => (r: Registration): boolean =
+     case "dormant": case "active": case "failed": case "disabled": return false
+   }
+ }
+-/** Whether what `r` does now, on its way up, waits for one of `held` to be let go: its build runs that code, its stop waits for it, or a provider or a member of it does (BEH-BR-088). To be asked again after each change; for several plugins at once, until one is. */
+-export const isHeldUp = (registry: Registry, held: HashSet.HashSet<PluginId>): (r: Registration) => boolean => {
+-  const isStopHeld = stopEndsAfter(registry, held), asked = new Set<Registration>()
+-  const isUpHeld = (x: Registration): boolean => {
+-    // Many ways can lead to one provider; it is asked once.
+-    if (asked.has(x)) return false
+-    asked.add(x)
+-    switch (x.status.state) {
+-      case "waiting": return (x.parent !== undefined && isOver(x.parent) && isUpHeld(x.parent.registration)) || Array.from(registry.plugins.values()).some((provider) => isRequiredBy(provider, x) && isUpHeld(provider))
+-      case "starting": return HashSet.has(held, nameOf(x))
+-      case "stopping": return isStopHeld(x)
+-      // Only a group waits for more once it is active.
+-      case "active": return codeOf(x)?.group !== undefined && childrenOf(registry, x).some(isUpHeld)
+-      // None comes up by itself, whoever is done.
+-      case "dormant": case "failed": case "disabled": return false
+-    }
+-  }
+-  return isUpHeld
+-}
+diff --git a/packages/core/src/Operations.ts b/packages/core/src/Operations.ts
+index 18b8633c..15ac0fc7 100644
+--- a/packages/core/src/Operations.ts
++++ b/packages/core/src/Operations.ts
+@@ -1,8 +1,8 @@
+ // How an operation on an installed plugin goes, from the check before its request is recorded to its outcome (references/core behaviours 07, 08 and 22). `Legality` says what it comes to, `Configuration` what becomes of the value it brings; `Stops` does what stops something for it.
+-import { Deferred, Effect, Equal, Exit, Fiber, type HashSet, Option, Stream, type Duration } from "effect"
++import { Deferred, Effect, Equal, Exit, Fiber, Option, Stream, type Duration } from "effect"
+ import { brokenBy, changeOf, type Change } from "./Aftermath.js"
+ import type { Builds } from "./Builds.js"
+-import { CurrentTransition, heldHere } from "./CodeContext.js"
++import { CurrentTransition, stepsHere } from "./CodeContext.js"
+ import { asFound, askedOf, broughtBack, keep, moveOf, type Configurations, type Found, type Reads } from "./Configuration.js"
+ import { ConfigInvalid, HostClosed, InvalidDefinition, OperationRejected, ReplaceRolledBack, UnknownPlugin, WouldDeadlock, whyBroken, whyDown, type ConfigFingerprintUnavailable, type Conflict, type DefinitionError, type OperationError, type Refusal } from "./Errors.js"
+ import type { StopOptions } from "./Handle.js"
+@@ -13,16 +13,17 @@ import { isStop, letsStart, verdictOn, verdictOnAbort, type Asked, type AtRest,
+ import { DONE, done, NOOP, outdated, type Ask, type Call, type Oversight } from "./Oversight.js"
+ import type * as Plugin from "./Plugin.js"
+ import { awaitBuild, become, canReturn, configOf, conflict, isOver, leakOf, nameOf, OFF, runOf, turnedOffBy, type Flight, type Leaked, type Outcome, type Registration, type Replacing, type Request } from "./Registration.js"
++import { callerIn, type Caller } from "./Reentrancy.js"
+ import type { Startable } from "./RefusalList.js"
+ import { present } from "./internal/present.js"
+-import { checkAgain, inactiveOf, isClosing, isInstalled, relyingOn, stopEndsAfter, type Registry } from "./Resolver.js"
++import { checkAgain, inactiveOf, isClosing, isInstalled, relyingOn, type Registry } from "./Resolver.js"
+ import type { Revisions, UnderLock, Why, Writer } from "./Revisions.js"
+ import type { Scheduler } from "./Scheduler.js"
+ import type { PluginId } from "./Snapshot.js"
+ import type { Settling } from "./Settling.js"
+ import { stepOf, type Stops } from "./Stops.js"
+ import { about, type Transitions } from "./Transitions.js"
+-import { isHeldUp, isUnsettled } from "./Observation.js"
++import { isUnsettled } from "./Observation.js"
+ 
+ export interface Operations {
+   /** Has an operation approved, recorded and carried out, whatever has to stop or be waited for first. `find` is asked again after every wait: by then the plugin may be gone, or be another installation. */
+@@ -100,7 +101,9 @@ export const makeOperations = ({ configurations, drainTimeout, enter, land, lend
+     readonly by: "operator" | "system"
+     /** The plugin whose build or finalizer makes the call. */
+     readonly step: Option.Option<PluginId>
+-    readonly waitsForCaller: (r: Registration) => boolean
++    /** With those that wait for that one in turn. */
++    readonly steps: ReadonlyArray<PluginId>
++    readonly caller: Caller
+     readonly outcome: Flight["outcome"]
+     /** Whose stop, begun by the host, or whose cleanup it has waited for. */
+     awaited: Registration | undefined
+@@ -208,7 +211,7 @@ export const makeOperations = ({ configurations, drainTimeout, enter, land, lend
+   const decide = Effect.fnUntraced(function* (call: Call, given: Given, find: () => Registration | undefined, asked: PluginId, { drain = drainTimeout, onDrainTimeout = "abort" }: StopOptions = {}, by: Asking["by"] = "operator") {
+     const { operation } = given
+     const asking: Asking = {
+-      call, given, limits: { drain, onDrainTimeout }, by, step: yield* CurrentTransition, waitsForCaller: stopEndsAfter(registry, yield* heldHere),
++      call, given, limits: { drain, onDrainTimeout }, by, step: yield* CurrentTransition, steps: yield* stepsHere, caller: yield* callerIn(registry),
+       outcome: Deferred.makeUnsafe(), awaited: undefined, found: undefined, reads: call, turn: undefined
+     }
+     const attempt: Attempt = Effect.flatten(revisions.locked((under): Decided => {
+@@ -224,7 +227,7 @@ export const makeOperations = ({ configurations, drainTimeout, enter, land, lend
+       const reason = outdated(call, r)
+       if (reason) return Effect.fail(new OperationRejected({ operation, target: nameOf(r), refusal: { by: "host", reason } }))
+       // Only code that its own source runs holds up the read: a lease does not, nor does the step of another plugin.
+-      if (r.configuring) return Option.exists(asking.step, (x) => Equal.equals(x, nameOf(r))) ? Effect.fail(new WouldDeadlock(nameOf(r))) : Effect.succeed(Effect.andThen(waits(Deferred.await(r.configuring)), attempt))
++      if (r.configuring) return asking.steps.some((x) => Equal.equals(x, nameOf(r))) ? Effect.fail(new WouldDeadlock(nameOf(r))) : Effect.succeed(Effect.andThen(waits(Deferred.await(r.configuring)), attempt))
+       const verdict = verdictOn(registry, r, request)
+       if (verdict.kind === "going") return Effect.fail(conflict(r, "remove"))
+       const refused = refusalOf(now, r)
+@@ -232,7 +235,7 @@ export const makeOperations = ({ configurations, drainTimeout, enter, land, lend
+       const settled = configured(under, now, r, verdict, attempt)
+       if (settled) return settled
+       // One that stops nothing waits only for a step that already runs.
+-      if ((isStop(request) || verdict.kind === "waits") && asking.waitsForCaller(r)) return Effect.fail(new WouldDeadlock(nameOf(r)))
++      if ((isStop(request) || verdict.kind === "waits") && asking.caller.holdsUp("stop")(r)) return Effect.fail(new WouldDeadlock(nameOf(r)))
+       if (verdict.kind !== "waits") return byVerdict(under, now, r, verdict)
+       asking.awaited = r
+       const { status } = verdict, over = status.state === "stopping" ? stepOf(r, status.running) : Deferred.await(status.over)
+@@ -273,20 +276,20 @@ export const makeOperations = ({ configurations, drainTimeout, enter, land, lend
+       case "dormant": case "starting": case "active": case "stopping": case "disabled": return undefined
+     }
+   }
+-  /** Whether it is still open how the first activation has begun. Never of a cleanup that runs again: it had failed before. `held`: what the caller keeps from ending, for which it cannot wait. */
+-  const isUndecided = (r: Registration, held: HashSet.HashSet<PluginId>): boolean => {
++  /** Whether it is still open how the first activation has begun. Never of a cleanup that runs again: it had failed before. It cannot wait for one that waits for `caller`. */
++  const isUndecided = (r: Registration, caller: Caller): boolean => {
+     const { status } = r
+     switch (status.state) {
+       case "starting": return true
+       // It was up, or came up only to stop with what it uses, which may stay parked for ever. Any other stop may be that of a build that was discarded, and ends.
+       case "stopping": return !canReturn(status)
+-      case "waiting": return isUnsettled(registry)(r) && !isHeldUp(registry, held)(r)
++      case "waiting": return isUnsettled(registry)(r) && !caller.holdsUp("rest")(r)
+       case "dormant": case "active": case "failed": case "disabled": return false
+     }
+   }
+   /** What the first activation with this definition comes to: its failure, if it is one. Also ends when the plugin gets another one, or goes. Only right after the swap: begun later, it takes what followed for that. */
+-  const restOf = (r: Registration, isStill: () => boolean, held: HashSet.HashSet<PluginId>): Effect.Effect<ReplaceRolledBack["failure"] | undefined> => revisions.changes.pipe(
+-    Stream.filter(() => !isInstalled(registry, r) || !isStill() || !isUndecided(r, held)), Stream.runHead,
++  const restOf = (r: Registration, isStill: () => boolean, caller: Caller): Effect.Effect<ReplaceRolledBack["failure"] | undefined> => revisions.changes.pipe(
++    Stream.filter(() => !isInstalled(registry, r) || !isStill() || !isUndecided(r, caller)), Stream.runHead,
+     Effect.map(() => isInstalled(registry, r) && isStill() ? failureOf(r) : undefined))
+   /** Once each: nobody else would, and it was no failure of theirs. */
+   const revive: Operations["revive"] = (ask, failed, rest) => Effect.andThen(rest, Effect.suspend(() => {
+@@ -296,7 +299,7 @@ export const makeOperations = ({ configurations, drainTimeout, enter, land, lend
+   }))
+   /** Follows a `replace` that names a fallback: should `def` fail to start, or break one of those that ran with the old one, that takes its place, once (BEH-BR-049). */
+   const guard = Effect.fnUntraced(function* (call: Call, r: Registration, { change, fallback: asked }: Guarded, limits: StopOptions): Effect.fn.Return<void, OperationError> {
+-    const isMine = () => r.fallback?.asked === asked, override = isMine() ? r.fallback?.override : undefined, held = yield* heldHere
++    const isMine = () => r.fallback?.asked === asked, override = isMine() ? r.fallback?.override : undefined, caller = yield* callerIn(registry)
+     /** The plugin has its outcome; this waits for what comes up after it (BEH-BR-049), unless the run is over. Without a run nothing does. One that waits for a plugin that the caller holds comes up only after the call. */
+     const followed = Effect.suspend(() => {
+       const running = runOf(r)
+@@ -310,7 +313,7 @@ export const makeOperations = ({ configurations, drainTimeout, enter, land, lend
+       const broke = broken()
+       return failureOf(r) ?? (broke.length > 0 ? { state: "active", broke: toldOf(broke) } : undefined)
+     }
+-    const own = yield* scheduler.waits(nameOf(r), nameOf(r), "replace", restOf(r, isMine, held))
++    const own = yield* scheduler.waits(nameOf(r), nameOf(r), "replace", restOf(r, isMine, caller))
+     // What another call has put in its place is not this one's to wait for.
+     if (!own && isMine()) yield* followed
+     const failure = own ?? (isMine() ? amiss() : undefined), free = () => { if (isMine()) delete r.fallback }
+@@ -320,7 +323,7 @@ export const makeOperations = ({ configurations, drainTimeout, enter, land, lend
+     const target = nameOf(r), find = () => isInstalled(registry, r) && isMine() && amiss() ? r : undefined
+     // The wait begins with the swap: until the outcome is on record the plugin may long have been up, and gone on from there.
+     const step = (call: Call) => Effect.flatMap(decide(call, { operation: "replace", def: asked.def, config: { override } }, find, target, limits, "system"),
+-      (outcome) => Effect.map(Effect.forkDetach(restOf(r, () => r.def === asked.def, held)), (rest) => ({ ...outcome, exit: Exit.map(outcome.exit, () => rest) })))
++      (outcome) => Effect.map(Effect.forkDetach(restOf(r, () => r.def === asked.def, caller)), (rest) => ({ ...outcome, exit: Exit.map(outcome.exit, () => rest) })))
+     // A change like any other, as the call that asked for it: else a `replace` that fails on purpose would bring in what no gate has seen.
+     const back = yield* Effect.exit(Effect.flatMap(
+       undoing(call)("replace", { target, installed: installedAs(() => r), def: asked.def, check: Effect.suspend(() => find() ? Effect.succeed(broughtBack(r, { override }, asked.def)) : Effect.fail(new UnknownPlugin(target))), starts: () => ({ def: asked.def, realm: target.realm }) }, step),
+diff --git a/packages/core/src/Realms.ts b/packages/core/src/Realms.ts
+index 3bfca41b..699363bb 100644
+--- a/packages/core/src/Realms.ts
++++ b/packages/core/src/Realms.ts
+@@ -1,7 +1,6 @@
+ // The life of a realm: how it is defined, and how it is taken apart with its plugins (references/core BEH-BR-145 and 335). `Realm` says how one stands, and nobody else changes that.
+ import { Effect } from "effect"
+ import type { OperationOptions } from "./Attribution.js"
+-import { heldHere } from "./CodeContext.js"
+ import { HostClosed, InvalidRealm, RealmInUse, RealmMismatch, WouldDeadlock, type RealmRetiring, type Refusal, type UnknownRealm } from "./Errors.js"
+ import { Events } from "./EventBus.js"
+ import type { PluginHandle } from "./PluginHandle.js"
+@@ -11,8 +10,9 @@ import { only } from "./internal/only.js"
+ import { done, type Oversight } from "./Oversight.js"
+ import { differingIn, HOST_SERVICE, realmOf, standing, whenOpen, type Realm, type RealmOptions } from "./Realm.js"
+ import { dependentsFirst, isOfList, wrongWith } from "./Reconcile.js"
++import { callerIn } from "./Reentrancy.js"
+ import { nameOf, type Outcome, type Registration } from "./Registration.js"
+-import { closesAfter, isClosing, type Registry } from "./Resolver.js"
++import { isClosing, type Registry } from "./Resolver.js"
+ import type { Revisions } from "./Revisions.js"
+ import { DEFAULT } from "./Snapshot.js"
+ 
+@@ -67,10 +67,10 @@ export const makeRealms = ({ byCaller, onDefined, registry, remove, revisions }:
+       // Also of one that somebody else has removed by now. That is not left in the end, so nobody hears of it.
+       const removes = (r: Registration) => Effect.map(wrongWith(remove(r, options)), (reason) => reason ? [{ r, reason }] : [])
+       return byCaller(asked)("retireRealm", { target, check }, () => Effect.gen(function* () {
+-        const waitsForCaller = closesAfter(registry, yield* heldHere)
++        const caller = yield* callerIn(registry)
+         // In one step with the last look at whether it can be: whatever was not in by now stays out, so what is found below is all there will ever be.
+         yield* change(() => {
+-          const stuck = inIt().filter(waitsForCaller)
++          const stuck = inIt().filter(caller.holdsUp("stop"))
+           if (stuck.length > 0) return Effect.fail(new RealmInUse({ id: realm.id, plugins: stuck.map((r) => ({ id: r.def.id, reason: new WouldDeadlock(nameOf(r)) })) }))
+           realm.state = "retiring"
+           return Effect.void
+diff --git a/packages/core/src/Reconcile.ts b/packages/core/src/Reconcile.ts
+index baa18525..919ed03d 100644
+--- a/packages/core/src/Reconcile.ts
++++ b/packages/core/src/Reconcile.ts
+@@ -2,7 +2,6 @@
+ import { Cause, Deferred, type Duration, Effect, Equal, Exit, Option, Result, SubscriptionRef } from "effect"
+ import { makeAftermaths, type Aftermath } from "./Aftermath.js"
+ import type { Origin } from "./Attribution.js"
+-import { heldHere } from "./CodeContext.js"
+ import { ownOf } from "./Configuration.js"
+ import { ENTRY, idOf, type DesiredPlugin } from "./Desired.js"
+ import { ActivationFailed, ApplyRolledBack, ChangedSinceApply, Conflict, InvalidDefinition, ListNotApplied, NotActive, NotOwned, OperationRejected, PartialApply, PolicyMismatch, RemovalHeldBack, UnknownRealm, HostClosed, type AuditUnavailable, type ConfigInvalid, type DefinitionError, type OperationError, type RealmRetiring, type ReasonRequired, type ReplaceRolledBack, type Superseded, type Unattributed, WouldDeadlock } from "./Errors.js"
+@@ -23,8 +22,9 @@ import { done, type Ask, type ListCall, type Oversight } from "./Oversight.js"
+ import * as Plugin from "./Plugin.js"
+ import { policyWithin, UNBOUND, type Policy } from "./Policy.js"
+ import { admitting, isOpen, keyOf, type Realm } from "./Realm.js"
++import { callerIn } from "./Reentrancy.js"
+ import { configOf, isSameConfig, nameOf, OFF, pendingOf, turnedOffBy, type Own, type Registration } from "./Registration.js"
+-import { checkAgain, checkInstall, childrenOf, closesAfter, find, inactiveOf, isClosing, isRequiredBy, type Defined, type Registry } from "./Resolver.js"
++import { checkAgain, checkInstall, childrenOf, find, inactiveOf, isClosing, isRequiredBy, type Defined, type Registry } from "./Resolver.js"
+ import type { Revisions } from "./Revisions.js"
+ import type { Settling } from "./Settling.js"
+ import type { PluginId } from "./Snapshot.js"
+@@ -473,13 +473,10 @@ export const makeReconcile = ({ between, byList, fits, install, operate, refusal
+     return refused
+   })
+   /** The first plugin that the list would stop, and that cannot close before the caller lets go of what it holds: nothing is begun then. */
+-  const heldAgainst = ({ steps }: Diff) => Effect.flatMap(heldHere, (held) => between(() => Effect.sync(() => {
+-    const isHeld = closesAfter(registry, held)
+-    return steps.find(({ actions, target }) => {
+-      const r = find(registry, target)
+-      return r !== undefined && actions.some(isStop) && isHeld(r)
+-    })?.target
+-  })))
++  const heldAgainst = ({ steps }: Diff) => Effect.flatMap(callerIn(registry), (caller) => between(() => Effect.sync(() => steps.find(({ actions, target }) => {
++    const r = find(registry, target)
++    return r !== undefined && actions.some(isStop) && caller.holdsUp("stop")(r)
++  })?.target)))
+   /** All of it, or as it was before (BEH-BR-322 to 326). */
+   const applyWhole = Effect.fnUntraced(function* (list: ListCall, found: Diff, domain: Domain, limits: StopOptions, watched: ReadonlyArray<PluginId>, timeout: Duration.Input | undefined) {
+     const wrong = [...found.rejected, ...refusedStarts(found, domain.realm)]
+diff --git a/packages/core/src/Reentrancy.ts b/packages/core/src/Reentrancy.ts
+new file mode 100644
+index 00000000..c41c7b66
+--- /dev/null
++++ b/packages/core/src/Reentrancy.ts
+@@ -0,0 +1,80 @@
++// Whether a wait for a plugin would be a wait for whoever makes it, and so for ever (references/core BEH-BR-088, 121 and 126; ADR-BR-016). Whoever is about to wait says for what; which plugins count, and by which way they are in it, is decided here alone.
++import { Effect, HashSet } from "effect"
++import { holdsHere } from "./CodeContext.js"
++import { reachable } from "./internal/ordered.js"
++import { present } from "./internal/present.js"
++import { stillHeld, type Hold } from "./Lease.js"
++import { isUnsettled } from "./Observation.js"
++import { canReturn, codeOf, isCleaning, isOver, nameOf, stopOf, type Registration } from "./Registration.js"
++import { childrenOf, dependentsIn, fateOf, isRequiredBy, type Registry } from "./Resolver.js"
++
++/** What a call is about to wait for, of one plugin. */
++export type Wait =
++  /** Until it has stopped, or what it does already has ended: that is what an operation on it waits for. */
++  | "stop"
++  /** Until it has gone, as a child that is removed before its parent stops, or with that. */
++  | "removal"
++  /** Until it does not change by itself any more: until it is up, or cannot be. */
++  | "rest"
++/** Whoever calls, with what it keeps from stopping. */
++export interface Caller {
++  /** Whether that wait would end only after the caller has let go of something. True only of what is so now: to be asked in the step that decides, and again after each change during a wait. */
++  readonly holdsUp: (wait: Wait) => (r: Registration) => boolean
++}
++
++export const callerHolding = (registry: Registry, holds: ReadonlyArray<Hold>): Caller => ({
++  holdsUp: (wait) => (r) => {
++    // Asked each time: a lease can end while its holder's work goes on.
++    const held = stillHeld(holds)
++    if (HashSet.isEmpty(held)) return false
++    const isHeld = (x: Registration) => HashSet.has(held, nameOf(x)), dependents = dependentsIn(registry), running = (x: Registration) => dependents(x).map(({ d }) => d)
++    /** A child whose cleanup runs again has no run, and yet its parent waits for it before it closes. */
++    const cleaning = (x: Registration) => childrenOf(registry, x).filter(({ status }) => isCleaning(status))
++    /** Whether one of `held` has to be let go before `x` can close. That another call has one of these drain does not count: what closes takes its dependents along (BEH-BR-079). */
++    const closes = (x: Registration): boolean => isHeld(x) || Array.from(reachable(x, (y) => [...running(y), ...cleaning(y)])).some(isHeld)
++    /** The same before all that goes with `x` has drained. What of that closes already has to be through with it, and what builds may have to: its build can fail. */
++    const drains = (x: Registration): boolean => isHeld(x) || Array.from(reachable(x, (y) => y.status.state === "active" || canReturn(y.status) ? running(y) : [...running(y), ...cleaning(y)])).some(isHeld)
++    /** The same before the stop of `x` cannot be undone any more, if it drains for a call: until all has drained that stops for that. */
++    const isFinalAfter = (x: Registration): boolean => {
++      const stop = stopOf(x)
++      return stop?.phase === "draining" && drains(stop.drive.target)
++    }
++    const stops = (x: Registration): boolean => closes(x) || isFinalAfter(x)
++    // Many ways can lead to one provider; it is asked once.
++    const asked = new Set<Registration>()
++    const comesUp = (x: Registration): boolean => {
++      if (asked.has(x)) return false
++      asked.add(x)
++      switch (x.status.state) {
++        case "waiting": return (x.parent !== undefined && isOver(x.parent) && comesUp(x.parent.registration)) || Array.from(registry.plugins.values()).some((provider) => isRequiredBy(provider, x) && comesUp(provider))
++        case "starting": switch (x.status.phase) {
++          case "queued": case "building": return isHeld(x)
++          // Its children stop first.
++          case "clearing": return closes(x)
++        }
++        case "stopping": return stops(x)
++        // Only a group waits for more once it is active.
++        case "active": return codeOf(x)?.group !== undefined && childrenOf(registry, x).some(comesUp)
++        // None comes up by itself, whoever is done.
++        case "dormant": case "failed": case "disabled": return false
++      }
++    }
++    switch (wait) {
++      case "stop": return stops(r)
++      case "removal": {
++        const fate = fateOf(registry, r)
++        switch (fate.kind) {
++          case "stays": case "removed": case "parent-ends": case "host-closes": return closes(r)
++          // It goes only once the stop of its parent is final. A parked one is not before somebody takes it up.
++          case "parent-stops": { const { registration: parent } = present(r.parent, "the parent that stops"); return closes(r) || drains(parent) || isFinalAfter(parent) }
++        }
++      }
++      // One that stays where it is ends the wait at once.
++      case "rest": return isUnsettled(registry)(r) && comesUp(r)
++    }
++  }
++})
++/** The caller that this fiber is. To be read before a fork that the caller does not wait for, or that starts without what it holds. */
++export const callerIn = (registry: Registry): Effect.Effect<Caller> => Effect.map(holdsHere, (holds) => callerHolding(registry, holds))
++/** For work that nobody waits for who holds anything. */
++export const nobodyIn = (registry: Registry): Caller => callerHolding(registry, [])
+diff --git a/packages/core/src/Resolver.ts b/packages/core/src/Resolver.ts
+index 38b23406..40cfd01c 100644
+--- a/packages/core/src/Resolver.ts
++++ b/packages/core/src/Resolver.ts
+@@ -1,5 +1,5 @@
+ // Who provides what, who goes with whom, and who may be installed (references/core behaviours 03, 05, 06, 14 and 17). Reads the registry; changes nothing.
+-import { Context, Deferred, Effect, HashSet, Option } from "effect"
++import { Context, Deferred, Effect, Option } from "effect"
+ import type { Origin } from "./Attribution.js"
+ import { isSameEvent, mismatchOf, providedBy, requiredBy } from "./Contract.js"
+ import { DependencyCycle, DuplicatePlugin, DuplicateProvider, IncompatibleContract, IncompatibleEvent, InvalidDefinition, type IncompatibleEngine, type DefinitionError, type OtherVersion } from "./Errors.js"
+@@ -11,7 +11,7 @@ import { isLazy, type Declared, type Installable } from "./Plugin.js"
+ import { keyOf, scopeOf, sharesSlot, type Realm } from "./Realm.js"
+ import { only } from "./internal/only.js"
+ import { present } from "./internal/present.js"
+-import { canReturn, codeOf, driveOf, incoming, isAtRest, isOver, isParked, nameOf, pendingOf, runOf, stopOf, type Activation, type Drive, type Lease, type Owner, type Provider, type Registration, type Returnable, type Status, type Stopping } from "./Registration.js"
++import { canReturn, codeOf, driveOf, incoming, isAtRest, isOver, isParked, nameOf, pendingOf, runOf, type Activation, type Drive, type Lease, type Owner, type Provider, type Registration, type Returnable, type Status, type Stopping } from "./Registration.js"
+ import { type Blocker, DEFAULT, type InactivePlugin, type PluginId } from "./Snapshot.js"
+ 
+ /** Closing from the change that stops everything, and closed with the one after which nothing runs any more. `over` is done when it is no longer open, `origin` the shutdown's. */
+@@ -307,7 +307,7 @@ export const childrenOf = ({ plugins }: Registry, r: Registration) => Array.from
+ export const familyOf = (registry: Registry, r: Registration): ReadonlyArray<Registration> => [r, ...childrenOf(registry, r).flatMap((child) => familyOf(registry, child))]
+ interface Dependent { readonly d: Registration; readonly running: Activation }
+ /** Answers `dependentsOf` for any plugin after one pass over all of them. Only until the next change. */
+-const dependentsIn = ({ plugins }: Registry): (r: Registration) => ReadonlyArray<Dependent> => {
++export const dependentsIn = ({ plugins }: Registry): (r: Registration) => ReadonlyArray<Dependent> => {
+   const dependents = new Map<Registration, Array<Dependent>>()
+   for (const d of plugins.values()) {
+     const running = runOf(d)
+@@ -353,22 +353,6 @@ export const successorOf = (registry: Registry, r: Registration): Registration |
+   const parent = r.parent && successorOf(registry, r.parent.registration)
+   return parent && now?.parent?.registration === parent ? now : undefined
+ }
+-/** Whether `r` cannot close before one of `held` does: it is one of them, or one of them depends on it. A call that has any of these drain does not count: what closes takes its dependents along (BEH-BR-079). */
+-export const closesAfter = (registry: Registry, held: HashSet.HashSet<PluginId>) => (r: Registration): boolean => {
+-  // Many ways can lead to one plugin; it is asked once.
+-  const asked = new Set<Registration>(), dependents = dependentsIn(registry)
+-  const waits = (x: Registration): boolean => {
+-    if (asked.has(x)) return false
+-    asked.add(x)
+-    return HashSet.has(held, nameOf(x)) || dependents(x).some(({ d }) => waits(d))
+-  }
+-  return waits(r)
+-}
+-/** Whether the stop of `r`, one that runs or one that is asked for, cannot end before one of `held` closes. One that drains for a call ends only once all has drained that stops for that call. */
+-export const stopEndsAfter = (registry: Registry, held: HashSet.HashSet<PluginId>) => (r: Registration): boolean => {
+-  const waits = closesAfter(registry, held), stop = stopOf(r)
+-  return waits(r) || (stop?.phase === "draining" && waits(stop.drive.target))
+-}
+ /** `r` and all that has to close before it does, in the order in which they can. */
+ export const goingWith = (registry: Registry, r: Registration): ReadonlyMap<Registration, Activation> => {
+   const all = new Map<Registration, Activation>(), seen = new Set<Registration>(), dependents = dependentsIn(registry)
+diff --git a/packages/core/src/Settling.ts b/packages/core/src/Settling.ts
+index 9293a517..1de152d5 100644
+--- a/packages/core/src/Settling.ts
++++ b/packages/core/src/Settling.ts
+@@ -1,8 +1,8 @@
+ // How a wait for plugins to come to rest ends (references/core behaviours 03, 04, 07 and 18; ADR-BR-016). `Observation` says what still changes by itself, and what the caller holds up; each caller says for which plugins it waits.
+-import { Effect, Option, Stream, type Duration, type HashSet } from "effect"
+-import { heldHere } from "./CodeContext.js"
++import { Effect, Option, Stream, type Duration } from "effect"
+ import { HostClosed, WouldDeadlock } from "./Errors.js"
+-import { isHeldUp, isUnsettled, standingOf } from "./Observation.js"
++import { isUnsettled, standingOf } from "./Observation.js"
++import { callerIn, type Caller } from "./Reentrancy.js"
+ import { nameOf, type Registration } from "./Registration.js"
+ import { isClosing, untilClosing, type Registry } from "./Resolver.js"
+ import type { Revisions } from "./Revisions.js"
+@@ -36,16 +36,16 @@ export const makeSettling = ({ lending, registry, revisions: { between, changes
+   readonly lending: <A, E>(wait: Effect.Effect<A, E>) => Effect.Effect<A, E>
+ }): Settling => {
+   const movingOf = (these: ReadonlyArray<Registration>) => these.filter(isUnsettled(registry))
+-  const stuckOf = (moving: ReadonlyArray<Registration>, held: HashSet.HashSet<PluginId>, onStuck: "end" | "pass over") => {
++  const stuckOf = (moving: ReadonlyArray<Registration>, caller: Caller, onStuck: "end" | "pass over") => {
+     switch (onStuck) {
+-      case "end": return moving.find(isHeldUp(registry, held))
+-      case "pass over": return moving.every((r) => isHeldUp(registry, held)(r)) ? moving[0] : undefined
++      case "end": return moving.find(caller.holdsUp("rest"))
++      case "pass over": return moving.every(caller.holdsUp("rest")) ? moving[0] : undefined
+     }
+   }
+-  const rest: Settling["rest"] = <A>(these: () => ReadonlyArray<Registration>, tell: Effect.Effect<A>, { onStuck = "end", timeout }: NonNullable<Parameters<Settling["rest"]>[2]> = {}) => lending(Effect.flatMap(heldHere, (held) => {
++  const rest: Settling["rest"] = <A>(these: () => ReadonlyArray<Registration>, tell: Effect.Effect<A>, { onStuck = "end", timeout }: NonNullable<Parameters<Settling["rest"]>[2]> = {}) => lending(Effect.flatMap(callerIn(registry), (caller) => {
+     const look = <B>(whileMoving: (moving: ReadonlyArray<PluginId>) => Effect.Effect<B>) => between((): Effect.Effect<Rest<A> | B, HostClosed> => {
+       if (isClosing(registry)) return Effect.fail(new HostClosed())
+-      const moving = movingOf(these()), stuck = stuckOf(moving, held, onStuck)
++      const moving = movingOf(these()), stuck = stuckOf(moving, caller, onStuck)
+       if (stuck) return Effect.map(tell, (told) => ({ waited: "deadlock", stuck: nameOf(stuck), told }))
+       return moving.length > 0 ? whileMoving(moving.map(nameOf)) : Effect.map(tell, (told) => ({ waited: "settled", told }))
+     })
+@@ -56,8 +56,8 @@ export const makeSettling = ({ lending, registry, revisions: { between, changes
+   return {
+     rest,
+     restOfFree: (these) => Effect.asVoid(rest(these, Effect.void, { onStuck: "pass over" })),
+-    stuckOn: (ids) => Effect.flatMap(heldHere, (held) => Stream.zipLatestWith(changes, ids, (_, now) => now).pipe(
+-      Stream.mapEffect((now) => between(() => Effect.sync(() => stuckOf(movingOf(standingOf(registry, now)), held, "end")))),
++    stuckOn: (ids) => Effect.flatMap(callerIn(registry), (caller) => Stream.zipLatestWith(changes, ids, (_, now) => now).pipe(
++      Stream.mapEffect((now) => between(() => Effect.sync(() => stuckOf(movingOf(standingOf(registry, now)), caller, "end")))),
+       Stream.filter((r) => r !== undefined), Stream.runHead, Effect.flatMap(Option.match({ onNone: () => Effect.never, onSome: (r) => Effect.fail(new WouldDeadlock(nameOf(r))) }))))
+   }
+ }
+diff --git a/packages/core/src/internal/rescued.ts b/packages/core/src/internal/rescued.ts
+index 088f9dfe..c1364c97 100644
+--- a/packages/core/src/internal/rescued.ts
++++ b/packages/core/src/internal/rescued.ts
+@@ -6,4 +6,4 @@ const logDeath = (cause: Cause.Cause<unknown>) => Effect.ignoreCause(Effect.logE
+ /** For a step that nobody joins: what kills it is a fault of the host, which would otherwise be seen by nobody (BEH-BR-116). */
+ export const onItsOwn = <A, E>(step: Effect.Effect<A, E>) => Effect.tapCauseIf(step, Cause.hasDies, logDeath)
+ /** A step that others wait for: when it dies, `rescue` does what they still need. */
+-export const rescued = <R>(step: Effect.Effect<void, never, R>, rescue: Effect.Effect<void, never, R>): Effect.Effect<void, never, R> => Effect.catchCause(step, (cause) => Cause.hasDies(cause) ? Effect.andThen(logDeath(cause), rescue) : Effect.failCause(cause))
++export const rescued = <A, R>(step: Effect.Effect<A, never, R>, rescue: Effect.Effect<A, never, R>): Effect.Effect<A, never, R> => Effect.catchCause(step, (cause) => Cause.hasDies(cause) ? Effect.andThen(logDeath(cause), rescue) : Effect.failCause(cause))
+diff --git a/packages/core/test/own-wait.test.ts b/packages/core/test/own-wait.test.ts
+new file mode 100644
+index 00000000..69f000fa
+--- /dev/null
++++ b/packages/core/test/own-wait.test.ts
+@@ -0,0 +1,235 @@
++// Calls that would wait for their own caller, by what each is about to do (BEH-BR-088, 121, 126, 335; ADR-BR-016): refused at once if it would, and only then.
++import { expect, test } from "@effect/vitest"
++import { Deferred, Effect, Exit, Fiber, Layer, Logger, Schema, Scope } from "effect"
++import { Bridger, Plugin, RealmInUse, WouldDeadlock, type ChildHandle } from "../src/index.js"
++import { callerHolding } from "../src/Reentrancy.js"
++import { become, type Registration } from "../src/Registration.js"
++import { A, B, C, D, closable, failureOf, fork, id, installed, pass, rising, service, settle, states } from "./support.js"
++import { it } from "./watched.js"
++import { drive, flight, PUT, stop, unlocked, world, type Standing } from "./world.js"
++
++const context = { actor: { id: "ada", kind: "user" as const } }
++const deadlock = (name: string) => ({ _tag: "WouldDeadlock", ...id(name) })
++/** What has become of it, once nothing moves: "waits" if it has not ended. */
++const seen = (fiber: Fiber.Fiber<Exit.Exit<unknown, unknown>>) => Effect.map(settle, () => { const end = fiber.pollUnsafe(); return end === undefined ? "waits" : Exit.isSuccess(end) ? failureOf(end.value) ?? "done" : "ended" })
++/** Provides `A`, and mounts "kid" with its runtime. */
++const parent = (requires: Plugin.Keys = []) => {
++  const at: { runtime?: Plugin.RuntimeShape } = {}
++  const def: Plugin.Any = { ...Plugin.fromLayer({ id: "app", requires: [], provides: [A] }, () => Layer.effect(A, Effect.gen(function* () { at.runtime = yield* Plugin.Runtime; return "app" }))), requires }
++  return { def, mount: (kid: Plugin.Any) => Effect.suspend(() => at.runtime ? at.runtime.mount(kid) : Effect.die("not built")) }
++}
++const kid = service("kid", C, [])
++
++it.effect("BEH-BR-126: an unmount by whoever uses the parent is refused while that stops: the child goes only with it", () => Effect.gen(function* () {
++  const app = parent(), { host } = yield* installed([app.def]), scope = yield* Scope.make(), go = yield* Deferred.make<void>()
++  const child: ChildHandle = yield* Scope.provide(app.mount(kid), scope)
++  yield* host.awaitIdle()
++  const call = yield* fork(host.use(A, () => Effect.andThen(Deferred.await(go), child.unmount({ context }))))
++  yield* fork(host.plugin("app").restart({ drain: "forever" }))
++  yield* Deferred.succeed(go, undefined)
++  yield* pass("10 minutes")
++  expect(yield* seen(call)).toMatchObject(deadlock("app/kid"))
++}))
++
++it.effect("BEH-BR-121: a scope that closes in a call which uses the parent does not wait for the stop of that", () => Effect.gen(function* () {
++  const app = parent(), { host } = yield* installed([app.def]), go = yield* Deferred.make<void>()
++  const call = yield* fork(host.use(A, () => Effect.scoped(Effect.andThen(app.mount(kid), Deferred.await(go)))))
++  const stop = yield* fork(host.plugin("app").restart({ drain: "forever" }))
++  yield* Deferred.succeed(go, undefined)
++  yield* pass("10 minutes")
++  expect([yield* seen(call), yield* seen(stop)]).toEqual(["done", "done"])
++}))
++
++it.effect("BEH-BR-121, 086: nor does it keep a stop that takes the lease back", () => Effect.gen(function* () {
++  const app = parent(), { host } = yield* installed([app.def])
++  const call = yield* fork(host.use(A, () => Effect.scoped(Effect.andThen(app.mount(kid), Effect.never))))
++  const stop = yield* fork(host.plugin("app").restart({ drain: "1 second", onDrainTimeout: "revoke" }))
++  yield* pass("1 second")
++  expect([yield* seen(call), yield* seen(stop)]).toMatchObject([{ _tag: "LeaseRevoked" }, "done"])
++}))
++
++it.effect("BEH-BR-126: an unmount is refused while the parent stops for a call that waits for the caller", () => Effect.gen(function* () {
++  const app = parent([D]), { host } = yield* installed([service("db", D, []), app.def, service("user", B, [D])]), scope = yield* Scope.make(), go = yield* Deferred.make<void>()
++  const child = yield* Scope.provide(app.mount(kid), scope)
++  yield* host.awaitIdle()
++  const call = yield* fork(host.use(B, () => Effect.andThen(Deferred.await(go), child.unmount({ context }))))
++  yield* fork(host.plugin("db").restart({ drain: "forever" }))
++  yield* Deferred.succeed(go, undefined)
++  yield* pass("10 minutes")
++  expect(yield* seen(call)).toMatchObject(deadlock("app/kid"))
++}))
++
++it.effect("BEH-BR-335: a realm stays open when one of its plugins stops for a call that waits for the caller", () => Effect.gen(function* () {
++  const { host } = yield* installed([service("db", D, []), service("user", B, [D])]), tenant = yield* host.realms.open("tenant", { isolate: [A] })
++  yield* tenant.install(service("own", A, [D]))
++  const go = yield* Deferred.make<void>()
++  const call = yield* fork(host.use(B, () => Effect.andThen(Deferred.await(go), tenant.retire())))
++  yield* fork(host.plugin("db").restart({ drain: "forever" }))
++  yield* Deferred.succeed(go, undefined)
++  expect(yield* seen(call)).toEqual(new RealmInUse({ id: "tenant", plugins: [{ id: "own", reason: new WouldDeadlock({ id: "own", realm: "tenant" }) }] }))
++  expect((yield* host.snapshot).realms).toMatchObject([{}, { state: "open" }])
++}))
++
++it.effect("BEH-BR-326: a list that is to stop such a plugin is refused before it changes anything", () => Effect.gen(function* () {
++  const { host } = yield* installed([service("db", D, []), service("user", B, [D])]), one = service("one", A, [D]), two = service("two", C, [])
++  yield* host.reconcile("x", [{ plugin: one }, { plugin: two }])
++  const go = yield* Deferred.make<void>()
++  const call = yield* fork(host.use(B, () => Effect.andThen(Deferred.await(go), host.reconcile("x", [], { onFailure: "undo" }))))
++  yield* fork(host.plugin("db").restart({ drain: "forever" }))
++  yield* Deferred.succeed(go, undefined)
++  expect(yield* seen(call)).toMatchObject(deadlock("one"))
++}))
++
++it.effect("BEH-BR-088: a build that has failed waits for its children, so whoever uses one does not wait for it", () => Effect.gen(function* () {
++  const { host } = yield* closable({ timeouts: { drain: "1 hour" } }), fail = yield* Deferred.make<void>()
++  const app = yield* host.install(Plugin.fromLayer({ id: "app", requires: [], provides: [] }, () => Layer.effectDiscard(Effect.gen(function* () {
++    yield* (yield* Plugin.Runtime).mount(kid)
++    yield* Deferred.await(fail)
++    return yield* Effect.fail("boom")
++  }))), { onFailure: "report" })
++  yield* settle
++  const call = yield* fork(host.use(C, () => app.requireActive()))
++  expect(yield* seen(call)).toBe("waits")
++  yield* Deferred.succeed(fail, undefined)
++  yield* pass("30 minutes")
++  expect(yield* seen(call)).toMatchObject(deadlock("app"))
++}))
++
++it.effect("BEH-BR-088: a finalizer that runs again cannot remove the parent of its plugin", () => Effect.gen(function* () {
++  const app = parent(), { host } = yield* installed([app.def], { timeouts: { close: "1 hour" } }), scope = yield* Scope.make(), ends: Array<unknown> = []
++  let tries = 0
++  const leaky = Plugin.fromLayer({ id: "kid", requires: [], provides: [] }, () => Layer.effectDiscard(Effect.addFinalizer(() => Effect.suspend(() => tries++ === 0 ? Effect.die("stuck") : Effect.flatMap(Effect.exit(host.plugin("app").remove()), (exit) => Effect.sync(() => { ends.push(failureOf(exit)) }))))))
++  yield* Scope.provide(app.mount(leaky), scope)
++  yield* host.awaitIdle()
++  yield* fork(host.plugin("app/kid").disable())
++  expect(states(yield* host.snapshot)).toMatchObject({ "app/kid": "failed" })
++  yield* fork(host.plugin("app/kid").retryCleanup())
++  yield* pass("30 minutes")
++  expect(ends).toMatchObject([deadlock("app")])
++}))
++
++it.effect("BEH-BR-088: a lease that ends during a wait counts no more in it", () => Effect.gen(function* () {
++  const go = yield* Deferred.make<void>(), done = yield* Deferred.make<void>(), { host } = yield* installed([service("a", A, [])])
++  yield* host.install(rising("slow", B, Deferred.await(go)), { onFailure: "report" })
++  const left = yield* Deferred.make<Fiber.Fiber<Exit.Exit<unknown, unknown>>>()
++  yield* fork(host.use(A, () => Effect.andThen(Effect.flatMap(Effect.forkDetach(Effect.exit(host.requireActive(["a", "slow"]))), (x) => Deferred.succeed(left, x)), Deferred.await(done))))
++  yield* Deferred.succeed(done, undefined)
++  yield* settle
++  const outside = yield* fork(host.use(A, () => Effect.sleep("1 second")))
++  yield* fork(host.plugin("a").restart({ drain: "forever" }))
++  const call = yield* Deferred.await(left)
++  expect(yield* seen(call)).toBe("waits")
++  yield* pass("1 second")
++  yield* Deferred.succeed(go, undefined)
++  yield* Fiber.join(outside)
++  expect(yield* seen(call)).toBe("done")
++}))
++
++it.effect("BEH-BR-088: the read of a source waits also for that of another plugin that it has begun", () => Effect.gen(function* () {
++  const configured = (name: string) => Plugin.fromLayer({ id: name, requires: [], provides: [], config: Schema.String }, () => Layer.empty), at: { armed: boolean; host?: Bridger.Host; end?: unknown } = { armed: false }
++  const { host } = yield* installed([configured("a"), configured("b")], { timeouts: { build: "1 hour" }, config: (query: { readonly id: string }) => Effect.suspend(() => {
++    if (!at.armed || !at.host) return Effect.succeed("x")
++    if (query.id === "a") return Effect.as(Effect.exit(at.host.plugin("b").reconfigure({ configFrom: "source" })), "y")
++    at.armed = false // else the restarts would call too
++    return Effect.as(Effect.flatMap(Effect.exit(at.host.plugin("a").restart()), (exit) => Effect.sync(() => { at.end = failureOf(exit) })), "y")
++  }) })
++  Object.assign(at, { host, armed: true })
++  const call = yield* fork(host.plugin("a").reconfigure({ configFrom: "source" }))
++  yield* pass("30 minutes")
++  expect([at.end, yield* seen(call)]).toMatchObject([deadlock("a"), "done"])
++}))
++
++it.effect("BEH-BR-105: a shutdown that a build is refused does not say that it waits", () => Effect.gen(function* () {
++  const said: Array<string> = [], { host } = yield* installed([]), ends: Array<unknown> = []
++  yield* host.install(Plugin.fromLayer({ id: "p", requires: [], provides: [] }, () => Layer.effectDiscard(Effect.flatMap(Effect.flip(host.shutdown()), (e) => Effect.sync(() => { ends.push(e) }))))).pipe(Effect.provide(Logger.layer([Logger.make(({ message }) => { said.push(String(message)) })])))
++  expect(ends).toMatchObject([deadlock("p")])
++  expect(said.filter((text) => text.includes("shutdown is called"))).toEqual([])
++}))
++
++it.effect("BEH-BR-088: a call by a build does not wait for a service that comes only after that build", () => Effect.gen(function* () {
++  const ends: Array<unknown> = [], { host } = yield* installed([], { timeouts: { build: "1 hour" } }), go = yield* Deferred.make<void>()
++  yield* host.install(rising("a", A, Effect.andThen(Deferred.await(go), Effect.flatMap(Effect.exit(host.use(B, Effect.succeed, { waitFor: "30 minutes" })), (exit) => Effect.sync(() => { ends.push(failureOf(exit)) })))), { onFailure: "report" })
++  yield* host.install(service("b", B, [A]), { onFailure: "report" })
++  yield* Deferred.succeed(go, undefined)
++  yield* settle
++  expect(ends).toMatchObject([{ _tag: "ServiceUnavailable" }])
++}))
++
++it.effect("BEH-BR-049, 088: a replacement with a rollback does not wait for a start that waits for its caller", () => Effect.gen(function* () {
++  const { host } = yield* installed([service("db", D, [])]), go = yield* Deferred.make<void>(), broken = rising("x", A, Effect.die("broken"))
++  yield* host.install(broken, { onFailure: "report" })
++  yield* settle
++  expect(states(yield* host.snapshot)).toMatchObject({ x: "failed" })
++  const call = yield* fork(host.use(D, () => Effect.andThen(Deferred.await(go), host.plugin("x").replace(service("x", A, [D]), { configFrom: "source", rollback: broken }))))
++  yield* fork(host.plugin("db").restart({ drain: "forever" }))
++  yield* Deferred.succeed(go, undefined)
++  yield* pass("10 minutes")
++  expect(yield* seen(call)).toBe("done")
++}))
++
++// ---- the questions, asked of plain data
++/** db is used by app, which has the child kid, and by user. */
++const family = () => {
++  const { add, registry } = world(), db = add("db", D), app = add("app", A, [D]), kid = add("app/kid", C, [], { parent: app }), user = add("user", B, [D])
++  const put = (r: Registration, to: Standing) => { become(unlocked, r, PUT[to](r)) }
++  const all = flight(db, { operation: "restart" }, drive()), drain = (...rs: ReadonlyArray<Registration>) => { for (const r of rs) stop(r, all) }
++  const waits = (r: Registration, ...held: ReadonlyArray<string>) => {
++    const caller = callerHolding(registry, held.map((name) => ({ plugin: id(name), isOver: () => false })))
++    return (["stop", "removal", "rest"] as const).filter((wait) => caller.holdsUp(wait)(r))
++  }
++  return { add, db, app, kid, user, put, drain, waits }
++}
++
++test("each wait is one for the caller by a way of its own", () => {
++  const up = family()
++  // Nothing moves, so the third has nothing to wait for.
++  expect(up.waits(up.app, "app/kid")).toEqual(["stop", "removal"])
++  expect(up.waits(up.kid, "app")).toEqual([])
++  const all = family()
++  all.drain(all.db, all.app, all.kid, all.user)
++  expect(all.waits(all.kid, "user")).toEqual(["stop", "removal", "rest"])
++  expect(all.waits(all.kid)).toEqual([])
++  const child = family()
++  // The removal takes it along while its parent stays, and an operation does not.
++  child.drain(child.db, child.kid, child.user)
++  expect(child.waits(child.kid, "user")).toEqual(["stop", "rest"])
++  const still = family()
++  // It does not run, so an operation on it is done at once; but it goes only with its parent.
++  still.put(still.kid, "broken")
++  still.drain(still.db, still.app, still.user)
++  expect(still.waits(still.kid, "user")).toEqual(["removal"])
++  const failed = family()
++  failed.put(failed.app, "clearing")
++  expect(failed.waits(failed.app, "app/kid")).toEqual(["stop", "removal", "rest"])
++})
++
++test("a cleanup that runs again keeps the parent from closing, and not from draining", () => {
++  const { add, app, db, drain, kid, put, user, waits } = family(), sibling = add("app/other", C, [], { parent: app })
++  put(kid, "cleaning")
++  expect(waits(app, "app/kid")).toEqual(["stop", "removal"])
++  put(sibling, "broken")
++  drain(db, app, user)
++  expect(waits(app, "app/kid")).toEqual(["stop", "removal", "rest"])
++  // It goes once its parent has drained.
++  expect(waits(sibling, "app/kid")).toEqual([])
++  expect(waits(user, "app/kid")).toEqual([])
++  put(app, "ending")
++  expect(waits(user, "app/kid")).toEqual(["stop", "rest"])
++})
++
++test("whoever uses a parent whose stop is parked would wait for itself with the child", () => {
++  const { app, kid, put, waits } = family()
++  put(kid, "broken")
++  put(app, "parked")
++  expect(waits(kid, "app")).toEqual(["removal"])
++  expect(waits(kid, "user")).toEqual([])
++})
++
++test("one that cannot come up is at rest, whatever else it needs", () => {
++  const { add, db, put, user, waits } = family(), both = add("both", A, [D, B])
++  put(both, "waiting")
++  put(db, "building")
++  expect(waits(both, "db")).toEqual(["rest"])
++  put(user, "broken")
++  expect(waits(both, "db")).toEqual([])
++})
+diff --git a/packages/core/test/resolver.test.ts b/packages/core/test/resolver.test.ts
+index a267c8b7..fb0dbe04 100644
+--- a/packages/core/test/resolver.test.ts
++++ b/packages/core/test/resolver.test.ts
+@@ -4,10 +4,14 @@ import { Effect, HashSet, Option } from "effect"
+ import { snapshotOf } from "../src/Observation.js"
+ import { realmOf } from "../src/Realm.js"
+ import { become, pendingOf, runOf, type Lease, type Registration } from "../src/Registration.js"
+-import { available, dependentsOf, fateOf, goingWith, heldUpBy, isRequiredBy, lossOf, missing, returnsWith, closesAfter, stopEndsAfter } from "../src/Resolver.js"
++import type { PluginId } from "../src/Snapshot.js"
++import { available, dependentsOf, fateOf, goingWith, heldUpBy, isRequiredBy, lossOf, missing, returnsWith, type Registry } from "../src/Resolver.js"
++import { callerHolding } from "../src/Reentrancy.js"
+ import { A, B, C, D, id, the } from "./support.js"
+ import { ask, drive, elsewhere, everywhere, flight, origin, stop, stopForGood, unlimited, unlocked, world } from "./world.js"
+ 
++const asking = (wait: "removal" | "stop") => (registry: Registry, held: HashSet.HashSet<PluginId>) => callerHolding(registry, Array.from(held, (plugin) => ({ plugin, isOver: () => false }))).holdsUp(wait)
++const closesAfter = asking("removal"), stopEndsAfter = asking("stop")
+ const names = (rs: Iterable<Registration>) => Array.from(rs, ({ def }) => def.id)
+ const diamond = () => {
+   const { add, registry } = world()
+diff --git a/references/core/invariants.md b/references/core/invariants.md
+index a303e1a6..97d64675 100644
+--- a/references/core/invariants.md
++++ b/references/core/invariants.md
+@@ -229,7 +229,7 @@ its own cleanup has completed.
+ **Source**: `packages/core/src/Stops.ts` — all that a call stops drains
+ first, and nothing of it closes; from then on each plugin closes after its
+ dependents and children, in reverse dependency order, over the resolved edges
+-computed by `packages/core/src/Resolver.ts` (`goingWith`, `closesAfter`).
++computed by `packages/core/src/Resolver.ts` (`goingWith`).
+ A plugin waits also for a dependent or child that stops for another call. Scopes
+ along one dependency path close one after another, and only independent subtrees
+ close concurrently; `packages/core/src/Lifecycle.ts` closes one scope. The
+@@ -791,7 +791,7 @@ dispatcher's fiber context, so both references follow the call; `emit` and
+ references for `remove`, `replace`, `restart`, `disable`, `reconfigure` of P
+ or of a provider whose stopping would first stop P — also where P, or a plugin
+ that has to close before it, drains for another call that waits for the one named
+-(`stopEndsAfter` in `packages/core/src/Resolver.ts`) — and for `retry` and
++(`packages/core/src/Reentrancy.ts`) — and for `retry` and
+ `enable` of P while a system stop of P is running, at step 7 of the call
+ order (BEH-BR-188): before the call waits for anything, and again at the
+ linearization point before the intent, where a join — and so a wait for the
+@@ -806,7 +806,7 @@ the start of a sub-scope finalizer it reads the closing fiber's
+ (BEH-BR-121, BEH-BR-126; CCR-BR-039). For
+ `awaitIdle`, which is not a mutating call, `packages/core/src/Host.ts` checks both references when the
+ call is made, and for `requireActive` after every change as well, by a question in
+-`packages/core/src/Observation.ts`. For `shutdown` it reads `CurrentTransition` only, after
++`packages/core/src/Reentrancy.ts`. For `shutdown` it reads `CurrentTransition` only, after
+ attribution and before the `requested` record (BEH-BR-105, BEH-BR-188).
+ 
+ **Implication**: a lease callback, a build or a finalizer that asks the host
