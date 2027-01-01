@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-BEH-12                                               |
-> | Revision       | 0.41                                                         |
+> | Revision       | 0.42                                                         |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.41 (2026-12-31): BEH-BR-107: a close begins also when the trail or the clock is broken (CCR-BR-170)<br>0.40 (2026-12-31): the operations have their places (ADR-BR-059) (CCR-BR-167)<br>0.39 (2026-12-31): BEH-BR-107: what uses a plugin, and its children, go first also when steps of the host die (CCR-BR-166)<br>0.38 (2026-12-31): BEH-BR-107: a stop that has died twice waits for every lease, also one that somebody else has taken back (CCR-BR-164)<br>0.37 (2026-12-30): BEH-BR-109: `awaitSettled` is gone (CCR-BR-161)<br>0.36 (2026-12-30): BEH-BR-105: what an interrupted build fails with is no failure of a cleanup (CCR-BR-160)<br>0.35 (2026-12-30): BEH-BR-105: a build is interrupted when the shutdown begins (CCR-BR-159)<br>0.34 (2026-12-30): BEH-BR-105, 107: `shutdownTimeout` bounds the whole shutdown (CCR-BR-158)<br>0.33 (2026-12-30): BEH-BR-105: a shutdown by code that holds a plugin says so (CCR-BR-156)<br>0.32 (2026-12-29): `requireActive` ends with `HostClosed` (CCR-BR-128)<br>0.31 (2026-12-29): BEH-BR-105: no stop is undone once shutdown has begun, and what is not in use closes at once; the base is a build (CCR-BR-113) (CCR-BR-109)<br>0.30 (2026-12-29): Source: `Close.ts` (CCR-BR-097)<br>0.29 (2026-12-29): Source: `Stops.ts` (CCR-BR-092)<br>0.28 (2026-12-29): BEH-BR-106, 108, 110: `audit` is one state with its last number (CCR-BR-081)<br>0.27 (2026-12-29): BEH-BR-107: a child whose repeated cleanup dies still goes (CCR-BR-075)<br>0.26 (2026-12-28): Source: `Oversight.ts`, `Revisions.ts` and `internal/rescued.ts` (CCR-BR-070)<br>0.25 (2026-12-28): Source: BEH-BR-108 a shutdown waits for a running `reconcile` (CCR-BR-069)<br>0.24 (2026-12-28): BEH-BR-107 a shutdown ends although a step of the host dies (CCR-BR-066)<br>0.23 (2026-12-28): `durationMs` and the one limit do not follow a wall clock that is set (CCR-BR-065)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-12) |
+> | Change History | 0.42 (2027-01-01): BEH-BR-107: the limit of a cleanup is begun again when the clock fails (CCR-BR-188)<br>0.41 (2026-12-31): BEH-BR-107: a close begins also when the trail or the clock is broken (CCR-BR-170)<br>0.40 (2026-12-31): the operations have their places (ADR-BR-059) (CCR-BR-167)<br>0.39 (2026-12-31): BEH-BR-107: what uses a plugin, and its children, go first also when steps of the host die (CCR-BR-166)<br>0.38 (2026-12-31): BEH-BR-107: a stop that has died twice waits for every lease, also one that somebody else has taken back (CCR-BR-164)<br>0.37 (2026-12-30): BEH-BR-109: `awaitSettled` is gone (CCR-BR-161)<br>0.36 (2026-12-30): BEH-BR-105: what an interrupted build fails with is no failure of a cleanup (CCR-BR-160)<br>0.35 (2026-12-30): BEH-BR-105: a build is interrupted when the shutdown begins (CCR-BR-159)<br>0.34 (2026-12-30): BEH-BR-105, 107: `shutdownTimeout` bounds the whole shutdown (CCR-BR-158)<br>0.33 (2026-12-30): BEH-BR-105: a shutdown by code that holds a plugin says so (CCR-BR-156)<br>0.32 (2026-12-29): `requireActive` ends with `HostClosed` (CCR-BR-128)<br>0.31 (2026-12-29): BEH-BR-105: no stop is undone once shutdown has begun, and what is not in use closes at once; the base is a build (CCR-BR-113) (CCR-BR-109)<br>0.30 (2026-12-29): Source: `Close.ts` (CCR-BR-097)<br>0.29 (2026-12-29): Source: `Stops.ts` (CCR-BR-092)<br>0.28 (2026-12-29): BEH-BR-106, 108, 110: `audit` is one state with its last number (CCR-BR-081)<br>0.27 (2026-12-29): BEH-BR-107: a child whose repeated cleanup dies still goes (CCR-BR-075)<br>0.26 (2026-12-28): Source: `Oversight.ts`, `Revisions.ts` and `internal/rescued.ts` (CCR-BR-070)<br>0.25 (2026-12-28): Source: BEH-BR-108 a shutdown waits for a running `reconcile` (CCR-BR-069)<br>0.24 (2026-12-28): BEH-BR-107 a shutdown ends although a step of the host dies (CCR-BR-066)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-12) |
 
 ---
 
@@ -446,6 +446,11 @@ REQUIREMENT: When a step of the host dies of a defect, of its own or of what
              - the children of a build that has failed or is discarded go
                before it does, and whoever removes a child waits until it has
                gone, as if nothing had died (CCR-BR-166);
+             - a limit on the wait for a cleanup is begun again, once, so
+               that no provider closes under finalizers that still run as the
+               clock has failed; when that dies too, the wait is over, as a
+               cleanup that never ends would else keep the host open
+               (CCR-BR-188);
              - a build is cleared like one that has failed, with code
                "RuntimeFailed";
              - a run whose close has died, and a cleanup that is run again,

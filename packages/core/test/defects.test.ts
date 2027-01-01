@@ -218,3 +218,32 @@ for (const { closes, name, story } of [
   }
   expect(wrong).toEqual([])
 }), 20_000)
+
+for (const how of ["remove", "shutdown"] as const) it.effect(`BEH-BR-107: wherever the clock fails once in a ${how}, a provider waits for the finalizers of what uses it`, () => Effect.gen(function* () {
+  const clock = yield* Clock.Clock
+  const story = (at: number) => Effect.gen(function* () {
+    const log: Array<string> = [], gate = yield* Deferred.make<void>()
+    let uses = -Infinity
+    const sleep: typeof clock.sleep = (time) => Effect.suspend(() => {
+      if (++uses === at) throw new Error("out of order")
+      return clock.sleep(time)
+    })
+    return yield* Effect.gen(function* () {
+      const { host } = yield* closable()
+      yield* host.install(service("a", A, [], log))
+      yield* host.install(service("b", B, [A], log, Deferred.await(gate)))
+      uses = 0
+      yield* fork<unknown, unknown, never>(how === "remove" ? host.plugin("a").remove() : host.shutdown())
+      yield* pass("1 second")
+      const early = [...log]
+      yield* Deferred.succeed(gate, undefined)
+      yield* settle
+      return { early, log, uses }
+    }).pipe(Effect.provideService(Clock.Clock, changed(clock, { sleep })))
+  })
+  // One of these failures is in a fiber that nobody joins.
+  if (how === "remove") yield* plants("defects")
+  const { uses } = yield* story(Infinity)
+  expect(uses).toBeGreaterThan(0)
+  for (let at = 1; at <= uses; at++) expect(yield* story(at), `at ${at}`).toMatchObject({ early: [], log: ["b closed before a", "a closed"] })
+}))

@@ -13,6 +13,7 @@ import { limitOf } from "./internal/duration.js"
 import { only } from "./internal/only.js"
 import { present } from "./internal/present.js"
 import { keepFinalizers } from "./internal/keepFinalizers.js"
+import { rescued } from "./internal/rescued.js"
 import { watchedContext } from "./internal/watchedContext.js"
 import { OptionalLookup, undeclared } from "./internal/optional.js"
 import * as Plugin from "./Plugin.js"
@@ -49,10 +50,13 @@ export interface CleanupLimits { readonly each: Duration.Duration; readonly shar
 /** How a cleanup of the plugin ended, or why nobody waits for it any more. */
 const endOfCleanup = <A, E>(r: Registration, fiber: Fiber.Fiber<A, E>, { each, share }: CleanupLimits): Effect.Effect<Exit.Exit<A, E> | { readonly late: string }> => {
   const own = codeOf(r)?.closeTimeout, limit = own === undefined ? each : limitOf(own)
-  return Effect.raceFirst(
-    Effect.map(awaitWithin(fiber, limit), Option.getOrElse(() => ({ late: `a finalizer is still running after ${Duration.toMillis(limit)} ms` }))),
-    Effect.as(share, { late: "a finalizer is still running, and the shutdown has to go on" })
-  )
+  /** A clock that fails once must not end the wait early; one that is broken for good must not keep it from ending. */
+  const passes = (timer: Effect.Effect<void>, late: string) => Effect.as(rescued(timer, timer), { late })
+  return Effect.raceAllFirst([
+    Fiber.await(fiber),
+    passes(Effect.sleep(limit), `a finalizer is still running after ${Duration.toMillis(limit)} ms`),
+    passes(share, "a finalizer is still running, and the shutdown has to go on")
+  ])
 }
 
 /** What an activation leaves behind: a plugin that may run again, one that nobody needs, one that may not start, one that has failed, or one that may still hold something. */
