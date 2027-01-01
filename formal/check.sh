@@ -65,7 +65,7 @@ if has smaller; then
   (
     module=ListTurns; tlc turns-two turns-two.cfg 1 -coverage 1
     # Two callers and one plugin are enough for these.
-    for m in blind-queue no-refusal no-look-ahead waits-for-own; do mutant "$m" turns.cfg; sed -i.bak 's/c1, c2, c3/c1, c2/' "$out/$m.cfg"; tlc "$m" "$out/$m.cfg" 1; done
+    for m in blind-queue blind-to-stop no-refusal no-look-ahead waits-for-own; do mutant "$m" turns.cfg; sed -i.bak 's/c1, c2, c3/c1, c2/' "$out/$m.cfg"; tlc "$m" "$out/$m.cfg" 1; done
     mutant first-stuck turns-two.cfg; sed -i.bak 's/^PROPERTIES.*/PROPERTIES ToldAtRest/' "$out/first-stuck.cfg"; tlc first-stuck "$out/first-stuck.cfg" 1
     # No mutant: the code does this.
     sed -e 's/^INVARIANTS.*/INVARIANTS NoListInCircle/' -e '/^PROPERTIES/d' turns-two.cfg >"$out/circle.cfg"; tlc circle "$out/circle.cfg" 1
@@ -151,7 +151,7 @@ if has smaller; then
   never="$(comm -12 <(idle turns-two) <(idle turns-limited))"
   [ -z "$never" ] || bad turns-two "actions that never happen: $never"
   for case in build-work retire port-call member-call late-plugins late-realms aftermath own-wait wait-for way-in wanted; do [ -z "$(idle "$case")" ] || bad "$case" "actions that never happen: $(idle "$case")"; done
-  breaks blind-queue "Temporal properties were violated"
+  for m in blind-queue blind-to-stop; do breaks "$m" "Temporal properties were violated"; done
   breaks no-refusal "Temporal properties were violated"
   breaks no-look-ahead "Invariant WholeSeesItself is violated"
   breaks waits-for-own "Temporal properties were violated"

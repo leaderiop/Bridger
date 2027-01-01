@@ -1,7 +1,7 @@
 // Calls that would wait for their own caller, by what each is about to do (BEH-BR-088, 121, 126, 335; ADR-BR-016): refused at once if it would, and only then.
-import { expect, test } from "@effect/vitest"
+import { describe, expect, test } from "@effect/vitest"
 import { Deferred, Effect, Exit, Fiber, Layer, Logger, Schema, Scope } from "effect"
-import { Bridger, Plugin, RealmInUse, WouldDeadlock, type ChildHandle } from "../src/index.js"
+import { Bridger, Plugin, RealmInUse, WouldDeadlock, type ChildHandle, type DesiredPlugin } from "../src/index.js"
 import { callerHolding } from "../src/Reentrancy.js"
 import { become, type Registration } from "../src/Registration.js"
 import { A, B, C, D, closable, failureOf, fork, id, installed, pass, rising, service, settle, states } from "./support.js"
@@ -232,4 +232,62 @@ test("one that cannot come up is at rest, whatever else it needs", () => {
   expect(waits(both, "db")).toEqual(["rest"])
   put(user, "broken")
   expect(waits(both, "db")).toEqual([])
+})
+
+describe("BEH-BR-156: a finalizer that runs again, and applies a list while another has its turn", () => {
+  /** `leaky` has failed to close, and its finalizer runs again: it waits for `go`, and then applies a list of its own. */
+  const cleaned = Effect.gen(function* () {
+    const { host } = yield* installed([], { timeouts: { close: "1 hour" } }), go = yield* Deferred.make<void>(), ends: Array<unknown> = []
+    let tries = 0
+    const mine = host.reconcile("mine", [{ plugin: service("other", D, []) }])
+    const leaky = { ...Plugin.fromLayer({ id: "leaky", requires: [], provides: [] }, () => Layer.effectDiscard(Effect.addFinalizer(() => Effect.suspend(() => tries++ === 0 ? Effect.die("stuck")
+      : Effect.flatMap(Effect.exit(Effect.andThen(Deferred.await(go), mine)), (exit) => Effect.sync(() => { ends.push(failureOf(exit)) })))))), meta: { version: "1.0.0" } }
+    yield* host.reconcile("x", [{ plugin: leaky }])
+    yield* fork(host.plugin("leaky").restart())
+    yield* fork(host.plugin("leaky").retryCleanup())
+    return { ends, go, host, leaky, mine }
+  })
+  it.effect.each(["removes", "turns off"] as const)("is refused when that list waits for the cleanup: one that %s the plugin", (does) => Effect.gen(function* () {
+    const { ends, go, host, leaky, mine } = yield* cleaned
+    const list: ReadonlyArray<DesiredPlugin> = does === "removes" ? [] : [{ plugin: leaky, disabled: true }]
+    const first = yield* fork(host.reconcile("x", list))
+    yield* settle
+    expect(first.pollUnsafe()).toBeUndefined()
+    yield* Deferred.succeed(go, undefined)
+    yield* settle
+    expect(ends).toMatchObject([deadlock("leaky")])
+    expect(Exit.isSuccess(yield* Fiber.join(first))).toBe(true)
+    yield* mine
+    expect(states(yield* host.awaitIdle())).toMatchObject({ other: "active" })
+  }))
+  it.effect("waits when that list only waits for plugins to come up, as the cleanup is not in its way", () => Effect.gen(function* () {
+    const { ends, go, host, leaky } = yield* cleaned, up = yield* Deferred.make<void>()
+    const first = yield* fork(host.reconcile("x", [{ plugin: leaky }, { plugin: rising("slow", C, Deferred.await(up)) }], { onFailure: "undo" }))
+    yield* Deferred.succeed(go, undefined)
+    yield* settle
+    expect([ends, first.pollUnsafe()]).toEqual([[], undefined])
+    yield* Deferred.succeed(up, undefined)
+    yield* Fiber.join(first)
+    yield* settle
+    expect(ends).toEqual([undefined])
+  }))
+  it.effect("is refused when that list is undone, and starts the plugin again", () => Effect.gen(function* () {
+    const { host } = yield* installed([], { timeouts: { close: "1 hour" } }), go = yield* Deferred.make<void>(), fails = yield* Deferred.make<void>(), ends: Array<unknown> = []
+    let tries = 0
+    const provider = (version: string): Plugin.Any => ({ ...service("a", A, []), meta: { version } }), slow = { ...service("slow", C, []), build: Layer.effect(C, Effect.andThen(Deferred.await(fails), Effect.fail("boom"))) }
+    yield* host.reconcile("x", [{ plugin: provider("1.0.0") }])
+    yield* host.install(Plugin.fromLayer({ id: "leaky", requires: [A], provides: [] }, () => Layer.effectDiscard(Effect.addFinalizer(() => Effect.suspend(() => tries++ === 0 ? Effect.die("stuck")
+      : Effect.flatMap(Effect.exit(Effect.andThen(Deferred.await(go), host.reconcile("mine", [{ plugin: service("other", D, []) }]))), (exit) => Effect.sync(() => { ends.push(failureOf(exit)) })))))))
+    yield* host.awaitIdle()
+    const first = yield* fork(host.reconcile("x", [{ plugin: provider("2.0.0") }, { plugin: slow }], { onFailure: "undo" }))
+    expect(states(yield* host.snapshot)).toMatchObject({ leaky: "failed", slow: "starting" })
+    yield* fork(host.plugin("leaky").retryCleanup())
+    yield* Deferred.succeed(fails, undefined)
+    yield* settle
+    expect(first.pollUnsafe()).toBeUndefined()
+    yield* Deferred.succeed(go, undefined)
+    yield* settle
+    expect(ends).toMatchObject([deadlock("leaky")])
+    expect(failureOf(yield* Fiber.join(first))).toMatchObject({ failed: [{ id: "slow" }, { id: "leaky" }] })
+  }))
 })
