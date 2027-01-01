@@ -1,11 +1,11 @@
 // The graph questions, asked of plain data: no host, no clock and no fibers.
 import { expect, it } from "@effect/vitest"
-import { Effect, HashSet, Option } from "effect"
+import { Context, Effect, HashSet, Option } from "effect"
 import { snapshotOf } from "../src/Observation.js"
-import { realmOf } from "../src/Realm.js"
-import { become, pendingOf, runOf, type Lease, type Registration } from "../src/Registration.js"
+import { keyOf, realmOf } from "../src/Realm.js"
+import { become, define, pendingOf, runOf, type Lease, type Registration } from "../src/Registration.js"
 import type { PluginId } from "../src/Snapshot.js"
-import { available, dependentsOf, fateOf, goingWith, heldUpBy, isRequiredBy, lossOf, missing, returnsWith, type Registry } from "../src/Resolver.js"
+import { available, dependentsOf, fateOf, goingWith, heldUpBy, isRequiredBy, lossOf, missing, relyingIn, returnsWith, type Registry } from "../src/Resolver.js"
 import { callerHolding } from "../src/Reentrancy.js"
 import { A, B, C, D, id, the } from "./support.js"
 import { ask, drive, elsewhere, everywhere, flight, origin, stop, stopForGood, unlimited, unlocked, world } from "./world.js"
@@ -144,4 +144,41 @@ it("BEH-BR-072, 079: the operation in flight is the one the plugin stops under, 
   expect(pendingOf(a)).toBe(own)
   become(unlocked, a, active)
   expect(pendingOf(a)).toBeUndefined()
+})
+
+it("one pass over all finds the same as a search for each: what comes up after a plugin, and what that has left without a service", () => {
+  /** The rule as it reads, whatever it costs. */
+  const searched = ({ plugins, ...rest }: Registry, r: Registration) => {
+    const registry = { plugins, ...rest }, upAfter = (from: Registration) => {
+      const found = new Set([from])
+      for (const first of found) for (const x of plugins.values()) if (x.parent?.registration === first || isRequiredBy(first, x)) found.add(x)
+      return found
+    }
+    const found = upAfter(r)
+    for (const x of found) for (const y of plugins.values()) if (missing(registry, y.realm, y.def).some((key) => { const from = y.ranWith?.get(key); return from !== undefined && keyOf(from) === keyOf(id(x.def.id)) })) for (const z of upAfter(y)) found.add(z)
+    return names(found)
+  }
+  let seed = 7, leftBehind = 0
+  const below = (n: number) => { seed = (seed * 48271) % 2147483647; return seed % n }
+  for (let round = 0; round < 150; round++) {
+    const { add, registry } = world(), keys = Array.from({ length: 9 }, (_, i) => Context.Service<never, string>(`test/${i}`)), all: Array<Registration> = []
+    for (const [i, key] of keys.entries()) {
+      const requires = keys.slice(0, i).filter(() => below(4) === 0), parent = i > 0 && below(4) === 0 ? all[below(i)] : undefined
+      const r = add(`p${i}`, key, requires, parent && { parent })
+      r.ranWith = new Map(requires.map(({ key }) => [key, id(`p${key.slice(5)}`)]))
+      all.push(r)
+    }
+    for (const r of all) {
+      if (below(3) === 0) become(unlocked, r, { state: "waiting" })
+      // A version that no longer provides it.
+      if (below(4) === 0) define(unlocked, r, { ...r.def, provides: [] })
+    }
+    const relyingOn = relyingIn(registry)
+    for (const r of all) {
+      const expected = searched(registry, r)
+      expect(names(relyingOn(r))).toEqual(expected)
+      if (r.def.provides.length === 0 && expected.length > 1) leftBehind++
+    }
+  }
+  expect(leftBehind).toBeGreaterThan(50)
 })
