@@ -38,10 +38,13 @@ export interface Aftermath {
 }
 
 /** To be asked when the change is decided, right before it; of an `install` right after it, as nothing needs the plugin before. */
-export const changeOf = (registry: Registry, r: Registration, operation: Mutation): Change => ({
-  ran: relyingOn(registry, r).filter((x) => x !== r && (x.status.state === "active" || isComingBack(registry)(x))),
-  takesAway: operation === "remove" || operation === "disable" ? familyOf(registry, r) : []
-})
+export const changeOf = (registry: Registry, r: Registration, operation: Mutation): Change => {
+  const isBack = isComingBack(registry)
+  return {
+    ran: relyingOn(registry, r).filter((x) => x !== r && (x.status.state === "active" || isBack(x))),
+    takesAway: operation === "remove" || operation === "disable" ? familyOf(registry, r) : []
+  }
+}
 /** Whether it should run and does not. Not of one that was turned off, by an operator or the refusal list: no change of another plugin brings that back. */
 const isDown = ({ status }: Registration): boolean => {
   switch (status.state) {

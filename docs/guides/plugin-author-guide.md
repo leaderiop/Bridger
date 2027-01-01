@@ -595,6 +595,14 @@ The mail comes last because nobody waited for it; the host did when it closed.
 `ask` answers `Option.none()`, `parallel` gives an empty list, and `waterfall`
 runs the operation as it is.
 
+**A listener that hangs holds up whoever dispatches**, for every kind but `emit`.
+Give the event a `timeout`, such as `Event.check("billing/posting", { timeout: "5 seconds" })`,
+to limit what each listener may take for itself; the time inside `next` does not
+count. Then the dispatch ends with a defect that names the plugin, and a `check`
+lets nothing pass. `Effect.timeout` around the dispatch is enough only while every
+listener can be interrupted: one that cannot keeps you waiting until it ends. With
+a `timeout` on the event you wait a second longer at most.
+
 An event is not always the right tool:
 
 - **To know how an operation ended, and change nothing:** `events.observe` on a
@@ -605,6 +613,45 @@ An event is not always the right tool:
   point](#letting-other-plugins-extend-a-service).
 - **To follow plugins as they start, stop and fail:** `host.events`, which is
   not this bus.
+
+**A loop through an event is yours to end.** A build says that something is wrong,
+a listener restarts the plugin, and the build says it again. The host stops a loop
+of events inside events (`limits.emitDepthCap`), but not this one: each restart is
+a new run, and looks like that of a supervisor whose upstream is down. The same
+holds for a listener that installs another plugin, or starts the work again that
+told it. Nobody is warned. Restarts show in the `activation` of the plugin, which
+keeps rising, and in the audit trail; work that only starts itself again shows in
+neither. So wait between two tries, and give up at some point:
+
+```ts product
+// supervisor.ts
+import { Bridger, Event, Plugin } from "@bridger/core"
+import { Effect } from "effect"
+
+/** Another plugin says that it cannot go on. */
+export const Down = Event.emit<{ readonly id: string }>("example/down")
+
+export const supervisor = Plugin.define({
+  id: "example/supervisor",
+  requires: [Bridger.Events, Bridger.Host]
+}, Effect.fnUntraced(function* () {
+  const events = yield* Bridger.Events
+  const host = yield* Bridger.Host
+  const tries = new Map<string, number>()
+  yield* events.on(Down, ({ id }) => Effect.suspend(() => {
+    const n = (tries.get(id) ?? 0) + 1
+    tries.set(id, n)
+    return n > 5 ? Effect.logError(`${id} is down, and 5 restarts did not help`)
+      : Effect.andThen(Effect.sleep(`${n} seconds`), host.plugin(id).restart())
+  }))
+}))
+```
+
+Forget the count once the plugin is well again. If only a part of the plugin has to
+run again, you need no event: use `background` with `onFailure: "restart"` and a
+`schedule`. And do not install a plugin from a listener that a build waits for: the
+build keeps its place meanwhile, and once `limits.concurrency` of them do so, all
+stand still until `timeouts.build` fails them.
 
 ### Letting other plugins refuse
 

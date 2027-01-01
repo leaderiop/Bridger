@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-ADR-057                                              |
-> | Revision       | 0.2                                                          |
+> | Revision       | 0.3                                                          |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Proposed — withdraws ADR-BR-046; amends ADR-BR-050           |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Architecture Decision Record                                 |
-> | Change History | 0.2 (2026-12-30): a code has details (CCR-BR-155)<br>0.1 (2026-12-30): Initial draft (CCR-BR-148) |
+> | Change History | 0.3 (2027-01-01): `timeout` of an event is no decision (CCR-BR-208)<br>0.2 (2026-12-30): a code has details (CCR-BR-155)<br>0.1 (2026-12-30): Initial draft (CCR-BR-148) |
 
 ---
 
@@ -36,7 +36,7 @@ That is most of what a decision needs. Reviewers of the package who had to take 
 ## Alternatives considered
 
 - **Build hook points as specified.** Rejected: see Context. Its options beyond this decision serve needs that no caller has shown.
-- **`Event.check` with a time limit.** Rejected: a listener has no version, no copy of the payload and no name in the result, and `check` stops at the first refusal.
+- **`Event.check` with a time limit.** Rejected: a listener has no version, no copy of the payload and no name in the result, and `check` stops at the first refusal. This is about what takes a decision, and stands. An event may have a `timeout` since CCR-BR-208, which only keeps a listener that hangs from holding up the dispatcher.
 - **An option that lets a rule fail open.** Rejected: whether an outage may block is a property of the list, so it is said by which function asks it. A flag per rule is easy to set and hard to see.
 
 ## Consequences

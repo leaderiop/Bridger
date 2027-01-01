@@ -7,15 +7,27 @@ export const reachable = <X>(from: X, next: (x: X) => ReadonlyArray<X>): Readonl
   for (const x of found) for (const y of next(x)) found.add(y)
   return found
 }
+/** By item, and by all that `next` leads to from there, the one that stands for its cycle: the same for two that lead to each other, and itself for one on none. Looks at each once (Tarjan). */
+const cyclesAmong = <X>(items: ReadonlyArray<X>, next: (x: X) => ReadonlyArray<X>): ReadonlyMap<X, X> => {
+  const cycles = new Map<X, X>(), found = new Map<X, number>(), open: Array<X> = []
+  /** The first found of those without a cycle yet that it leads back to. */
+  const visit = (x: X): number => {
+    const own = found.size
+    let first = own
+    found.set(x, own)
+    open.push(x)
+    for (const y of next(x)) if (!cycles.has(y)) first = Math.min(first, found.get(y) ?? visit(y))
+    if (first === own) for (const y of open.splice(open.lastIndexOf(x))) cycles.set(y, x)
+    return first
+  }
+  for (const x of items) if (!found.has(x)) visit(x)
+  return cycles
+}
 /** Which of them go before each. Those on a cycle do not wait for each other. */
 export const waitsAmong = <X>(items: ReadonlyArray<X>, before: (x: X) => ReadonlyArray<X>): ReadonlyMap<X, ReadonlyArray<X>> => {
-  const all = new Map<X, ReadonlySet<X>>()
-  const allBefore = (x: X) => {
-    const known = all.get(x) ?? reachable(x, before)
-    all.set(x, known)
-    return known
-  }
-  return new Map(items.map((x) => [x, before(x).filter((y) => !allBefore(y).has(x))]))
+  // To tell what goes before one may take a look at all of them.
+  const all = new Map(items.map((x) => [x, before(x)])), cycles = cyclesAmong(items, (x) => all.get(x) ?? before(x))
+  return new Map(Array.from(all, ([x, those]) => [x, those.filter((y) => cycles.get(y) !== cycles.get(x))]))
 }
 /** Each after those that go before it, which are brought forward for that, and otherwise as they were. */
 export const ordered = <X>(items: ReadonlyArray<X>, before: (x: X) => ReadonlyArray<X>): ReadonlyArray<X> => {

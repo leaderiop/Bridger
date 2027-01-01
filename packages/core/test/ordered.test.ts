@@ -1,0 +1,26 @@
+// Orders by what goes before what, on plain numbers (references/core behaviours 05 and 18).
+import { expect, it } from "vitest"
+import { ordered, reachable, waitsAmong } from "../src/internal/ordered.js"
+
+it("each waits for those before it but the ones on a cycle with it, whatever leads where", () => {
+  let seed = 11, onCycle = 0
+  const below = (n: number) => { seed = (seed * 48271) % 2147483647; return seed % n }
+  for (let round = 0; round < 400; round++) {
+    // The last two are not among the items, and yet lead on.
+    const all = Array.from({ length: 9 }, (_, i) => i), edges = all.map(() => all.filter(() => below(5) === 0)), before = (x: number) => edges[x] ?? [], items = all.slice(0, 7)
+    const expected = items.map((x) => [x, before(x).filter((y) => !reachable(y, before).has(x))] as const)
+    expect([...waitsAmong(items, before)]).toEqual(expected)
+    onCycle += expected.filter(([x, waits]) => waits.length < before(x).length).length
+  }
+  expect(onCycle).toBeGreaterThan(200)
+})
+
+it("looks at each item of a chain as often in a long one as in a short one", () => {
+  const asked = (length: number) => {
+    let times = 0
+    const items = Array.from({ length }, (_, i) => length - 1 - i)
+    expect(ordered(items, (x) => { times++; return x > 0 ? [x - 1] : [] })).toEqual(items.toReversed())
+    return times / length
+  }
+  expect(asked(500)).toBe(asked(5))
+})

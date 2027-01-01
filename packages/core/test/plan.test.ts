@@ -1,6 +1,6 @@
 // What a list needs (behaviour 18; 32), asked of registrations as plain data: no host, and no operation.
 import { expect, it } from "@effect/vitest"
-import { Effect } from "effect"
+import { Context, Effect } from "effect"
 import { ConfigInvalid, OperationRejected, Plugin, type DesiredPlugin } from "../src/index.js"
 import { planAhead, planOf, refusedStart, undoOf, type Checks, type Domain, type Plan, type PlanOptions, type Refused } from "../src/Plan.js"
 import { defaultRealm, realmOf } from "../src/Realm.js"
@@ -184,4 +184,17 @@ it("BEH-BR-317: a plan changes nothing, and is the same when asked again", () =>
   const first = plan(registry, list), { expectedActive, rejected, steps, unchanged } = plan(registry, list)
   expect({ expectedActive, rejected, steps, unchanged }).toEqual({ expectedActive: first.expectedActive, rejected: first.rejected, steps: first.steps, unchanged: first.unchanged })
   expect([{ ...a }, [...registry.plugins.values()]]).toEqual([before, [a]])
+})
+
+it("BEH-BR-156: a list of plugins that each need the one before is in order, and what each needs is not looked up again for all that come after it", () => {
+  /** How often the plan reads what the plugins require, for each pair of them. */
+  const readsOf = (length: number) => {
+    let reads = 0
+    const keys = Array.from({ length }, (_, i) => Context.Service<never, string>(`test/${i}`))
+    const defs = keys.map((key, i): Plugin.Any => { const def = service(`p${i}`, key, keys.slice(Math.max(0, i - 1), i)); return { ...def, get requires() { reads++; return def.requires } } })
+    expect(planned(world().registry, defs.toReversed().map((def) => listing(def)))).toEqual({ calls: defs.map(({ id }) => `install ${id}`) })
+    return reads / length ** 2
+  }
+  // With the third power it would be four times as much.
+  expect(readsOf(80)).toBeLessThan(1.5 * readsOf(20))
 })

@@ -46,7 +46,7 @@ describe("an option that does not exist", () => {
   }))
   it.effect("is refused in an event, a listener, a contribution and what a plugin starts", () => Effect.gen(function* () {
     const guard: object = { requireFrom: ["limits"] }, Told = Event.emit<number>("test/told")
-    expect(() => Event.check<number>("test/rule", guard)).toThrow('event test/rule: the option "requireFrom" is none of digest, error, payload, realm, requiredFrom, success, version')
+    expect(() => Event.check<number>("test/rule", guard)).toThrow('event test/rule: the option "requireFrom" is none of digest, error, payload, realm, requiredFrom, success, timeout, version')
     const host = yield* Bridger.make(), menu = yield* ContributionRegistry.make<string>({ name: "menu" })
     expect(yield* said(host.use(Bridger.Events, (events) => Effect.scoped(events.on(Told, () => Effect.void, misspelt))))).toContain("a listener of test/told: the option")
     expect(yield* said(Effect.scoped(menu.add("x", "X", misspelt)))).toContain("registry menu, x: the option")

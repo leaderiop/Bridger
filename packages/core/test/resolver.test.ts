@@ -1,13 +1,14 @@
 // The graph questions, asked of plain data: no host, no clock and no fibers.
 import { expect, it } from "@effect/vitest"
 import { Context, Effect, HashSet, Option } from "effect"
+import type { Plugin } from "../src/index.js"
 import { snapshotOf } from "../src/Observation.js"
 import { keyOf, realmOf } from "../src/Realm.js"
 import { become, define, pendingOf, runOf, type Lease, type Registration } from "../src/Registration.js"
 import type { PluginId } from "../src/Snapshot.js"
-import { available, dependentsOf, fateOf, goingWith, heldUpBy, isRequiredBy, lossOf, missing, relyingIn, returnsWith, type Registry } from "../src/Resolver.js"
+import { available, checkInstall, dependentsOf, fateOf, goingWith, heldUpBy, isRequiredBy, lossOf, missing, relyingInTurn, relyingOn, returnsWith, type Registry } from "../src/Resolver.js"
 import { callerHolding } from "../src/Reentrancy.js"
-import { A, B, C, D, id, the } from "./support.js"
+import { A, B, C, D, id, service, the } from "./support.js"
 import { ask, drive, elsewhere, everywhere, flight, origin, stop, stopForGood, unlimited, unlocked, world } from "./world.js"
 
 const asking = (wait: "removal" | "stop") => (registry: Registry, held: HashSet.HashSet<PluginId>) => callerHolding(registry, Array.from(held, (plugin) => ({ plugin, isOver: () => false }))).holdsUp(wait)
@@ -173,12 +174,27 @@ it("one pass over all finds the same as a search for each: what comes up after a
       // A version that no longer provides it.
       if (below(4) === 0) define(unlocked, r, { ...r.def, provides: [] })
     }
-    const relyingOn = relyingIn(registry)
+    const inTurn = relyingInTurn(registry), given = new Set<string>()
     for (const r of all) {
       const expected = searched(registry, r)
-      expect(names(relyingOn(r))).toEqual(expected)
+      expect(names(relyingOn(registry, r))).toEqual(expected)
+      // Of several in turn, each gives what those before it have not, in the same order.
+      expect(names(inTurn(r))).toEqual(expected.filter((x) => !given.has(x)))
+      for (const x of expected) given.add(x)
       if (r.def.provides.length === 0 && expected.length > 1) leftBehind++
     }
   }
   expect(leftBehind).toBeGreaterThan(50)
+})
+
+it("BEH-BR-020: the path of a cycle is the first that leads back, without the ways that do not", () => {
+  const { add, plugins, registry } = world(), rest = Context.Service<never, string>("test/rest"), ofA = (requires: Plugin.Keys) => checkInstall(registry, { realm: everywhere }, service("a", A, requires), false)
+  add("a", A)
+  add("d", D)
+  add("rest", rest)
+  add("b", B, [D, A])
+  add("c", C, [rest, B])
+  plugins.delete(keyOf(id("a")))
+  expect(ofA([D, C])).toMatchObject({ _tag: "DependencyCycle", path: [id("a"), id("c"), id("b")] })
+  expect(ofA([D, rest])).toBeUndefined()
 })

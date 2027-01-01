@@ -6,7 +6,7 @@ import { withMembers } from "./Observation.js"
 import { callerIn } from "./Reentrancy.js"
 import type { Named } from "./Reference.js"
 import { codeOf, turnedOffBy, type Registration } from "./Registration.js"
-import { childrenOf, inactiveOf, relyingIn, type Registry } from "./Resolver.js"
+import { childrenOf, inactiveOf, relyingInTurn, type Registry } from "./Resolver.js"
 import type { Rest, Settling } from "./Settling.js"
 import type { InactivePlugin } from "./Snapshot.js"
 
@@ -58,24 +58,30 @@ const shortIn = (registry: Registry, enough: Enough, r: Registration): ReadonlyA
     case "in place or waits": return unless((x) => x.status.state === "waiting" || isInPlace(x))
   }
 }
+/** For each of the named in turn: it, and what needs it. What several lead to comes with the first of them. */
+const withDependents = (registry: Registry): (r: Registration) => ReadonlyArray<Registration> => {
+  const relyingOn = relyingInTurn(registry)
+  // One that is named counts also when nobody would wait for it as a dependent.
+  return (r) => [r, ...relyingOn(r).filter((x) => x !== r && isAwaited(x))]
+}
 /** Those that the call waits for. All that `shortOf` judges is among them. */
 export const awaitedOf = (registry: Registry, { dependents, named }: Wanted): ReadonlyArray<Registration> => {
-  const withDependents = (): (r: Registration) => ReadonlyArray<Registration> => {
+  const waitedFor = (): (r: Registration) => ReadonlyArray<Registration> => {
     switch (dependents) {
       case "left alone": return (r) => [r]
       // Those that stopped with it come back after it.
-      case "awaited": case "judged": { const relyingOn = relyingIn(registry); return (r) => [r, ...relyingOn(r).filter(isAwaited)] }
+      case "awaited": case "judged": return withDependents(registry)
     }
   }
   // Several of the named may lead to one.
-  const all = new Set(named.flatMap(({ find }) => find() ?? []).flatMap(withDependents()))
+  const all = new Set(named.flatMap(({ find }) => find() ?? []).flatMap(waitedFor()))
   return [...new Set([...all].flatMap((x) => withMembers(registry, x)))]
 }
 /** Those that are not as they are wanted now, each once, and why. Of any that still move a wait has to end first. */
 export const shortOf = (registry: Registry, { dependents, enough, named }: Wanted): NotActive["plugins"] => {
   const judgedWith = (): (r: Registration) => ReadonlyArray<Registration> => {
     switch (dependents) {
-      case "judged": { const relyingOn = relyingIn(registry); return (r) => [r, ...relyingOn(r).filter(isAwaited)] }
+      case "judged": return withDependents(registry)
       case "awaited": case "left alone": return (r) => [r]
     }
   }

@@ -199,18 +199,22 @@ export const holderOf = ({ plugins }: Registry, realm: Realm, serviceId: string,
 /** The plugins along a cycle that `def` would close, as a child also depends on its parent. The registered plugins have none, so every new cycle passes through `def`. */
 const cycleThrough = (registry: Registry, site: Site, def: Declared): ReadonlyArray<PluginId> | undefined => {
   const own = nameOf({ def, realm: site.realm }), name = keyOf(own), seen = new Set<string>()
-  const visit = (at: ReadonlyArray<Declared>, { parent, realm }: Site, path: ReadonlyArray<PluginId>): ReadonlyArray<PluginId> | undefined => {
+  /** Those that follow on the one that is asked about. Put together on the way back, as most ways lead to no cycle. */
+  const visit = (at: ReadonlyArray<Declared>, { parent, realm }: Site): ReadonlyArray<PluginId> | undefined => {
     const required = at.flatMap(({ requires }) => requires)
-    if ((parent && keyOf(nameOf(parent.registration)) === name) || required.some(({ key }) => sharesSlot(realm, site.realm, key) && def.provides.some((k) => k.key === key))) return path
+    if ((parent && keyOf(nameOf(parent.registration)) === name) || required.some(({ key }) => sharesSlot(realm, site.realm, key) && def.provides.some((k) => k.key === key))) return []
     for (const next of [...required.map(({ key }) => holderOf(registry, realm, key, name)), parent?.registration]) {
-      if (next === undefined || seen.has(keyOf(nameOf(next)))) continue
-      seen.add(keyOf(nameOf(next)))
-      const cycle = visit(held(next), next, [...path, nameOf(next)])
-      if (cycle) return cycle
+      if (next === undefined) continue
+      const known = nameOf(next), key = keyOf(known)
+      if (seen.has(key)) continue
+      seen.add(key)
+      const rest = visit(held(next), next)
+      if (rest) return [known, ...rest]
     }
     return undefined
   }
-  return visit([def], site, [own])
+  const others = visit([def], site)
+  return others && [own, ...others]
 }
 
 /** Why `dependent` cannot use what `provider` offers. */
@@ -333,8 +337,11 @@ export const needsIn = ({ plugins }: Registry): (r: Registration) => ReadonlyArr
     return needs
   }
 }
-/** Answers `relyingOn` for any plugin after one pass over all of them. Only until the next change. */
-export const relyingIn = (registry: Registry): (r: Registration) => ReadonlyArray<Registration> => {
+/**
+ * Answers `relyingOn` for several plugins in turn, after one pass over all of them: of each what none of those before it has led to. Only until the next change.
+ * What one leads to, all of that leads to is given with it, so nothing is missed behind what is left out.
+ */
+export const relyingInTurn = (registry: Registry): (r: Registration) => ReadonlyArray<Registration> => {
   const all = [...registry.plugins.values()], consumers = new Map<string, Array<Registration>>(), members = new Map<Registration, Array<Registration>>()
   /** By the name of a plugin, those that ran with a service of it, and lack it since: it was replaced by a version without it, and nobody else provides it. Nothing else shows that they were its dependents. */
   const left = new Map<string, Array<Registration>>()
@@ -356,21 +363,23 @@ export const relyingIn = (registry: Registry): (r: Registration) => ReadonlyArra
     next.set(first, made)
     return made
   }
+  const given = new Set<Registration>()
   /** `r` and all that comes up after it, whether that runs or not. */
   const upAfter = (r: Registration) => {
-    const found = new Set([r])
+    const found = new Set([r].filter((x) => !given.has(x)))
     // The loop also reaches what it adds.
-    for (const first of found) for (const x of nextOf(first)) found.add(x)
+    for (const first of found) for (const x of nextOf(first)) if (!given.has(x)) found.add(x)
     return found
   }
   return (r) => {
     const found = upAfter(r)
     for (const x of found) for (const y of left.get(keyOf(nameOf(x))) ?? []) for (const z of upAfter(y)) found.add(z)
+    for (const x of found) given.add(x)
     return [...found]
   }
 }
 /** `r` and all that needs it to run, also what it has left without a service. */
-export const relyingOn = (registry: Registry, r: Registration): ReadonlyArray<Registration> => relyingIn(registry)(r)
+export const relyingOn = (registry: Registry, r: Registration): ReadonlyArray<Registration> => relyingInTurn(registry)(r)
 /** What stands where `r` did: itself, or for a child the one that its parent has mounted again under that name. */
 export const successorOf = (registry: Registry, r: Registration): Registration | undefined => {
   const now = find(registry, nameOf(r))

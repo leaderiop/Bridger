@@ -147,17 +147,26 @@ export const wantedIn = (registry: Registry): ReadonlySet<Registration> => {
     case "closing": case "closed": return life.wanted
   }
 }
-/** Whether it has stopped, or does, only to run again. */
-export const isComingBack = (registry: Registry) => (r: Registration): boolean => {
+/** Answers whether a plugin has stopped, or does, only to run again. Only until the next change. */
+export const isComingBack = (registry: Registry): (r: Registration) => boolean => {
+  const known = new Map<Registration, boolean>(), isMoving = isUnsettled(registry)
   // A stop of what it needs may be for good.
-  const needsComeBack = () => r.def.requires.every(({ key }) => {
+  const needsComeBack = (r: Registration) => r.def.requires.every(({ key }) => {
     const provider = holderOf(registry, r.realm, key, keyOf(nameOf(r)))
-    return provider ? isToStay(registry, provider) && (provider.status.state === "active" || isComingBack(registry)(provider)) : resolve(registry, r.realm, key) !== undefined
+    return provider ? isToStay(registry, provider) && (provider.status.state === "active" || isBack(provider)) : resolve(registry, r.realm, key) !== undefined
   })
-  switch (r.status.state) {
-    case "starting": return true
-    case "waiting": return isUnsettled(registry)(r) && needsComeBack()
-    case "stopping": return isUnsettled(registry)(r) && r.status.course.kind === "asked" && isToStay(registry, r) && needsComeBack()
-    case "dormant": case "active": case "failed": case "disabled": return false
+  const asked = (r: Registration): boolean => {
+    switch (r.status.state) {
+      case "starting": return true
+      case "waiting": return isMoving(r) && needsComeBack(r)
+      case "stopping": return isMoving(r) && r.status.course.kind === "asked" && isToStay(registry, r) && needsComeBack(r)
+      case "dormant": case "active": case "failed": case "disabled": return false
+    }
   }
+  const isBack = (r: Registration): boolean => {
+    const answer = known.get(r) ?? asked(r)
+    known.set(r, answer)
+    return answer
+  }
+  return isBack
 }
