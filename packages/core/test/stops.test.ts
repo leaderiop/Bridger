@@ -174,7 +174,7 @@ it.effect("BEH-BR-107: on a closing host a stop whose step dies twice gives up o
   const { add, stops, registry, revisions } = yield* made, a = add("a", A), gate = yield* Deferred.make<void>(), run = the(runOf(a))
   yield* Effect.forkScoped(leasing(() => ({ on: new Map([[run, { of: { kind: "service" as const, id: "s" } }]]), use: (leased) => leased(Effect.uninterruptible(Deferred.await(gate)), Fiber.await) })))
   yield* settle
-  registry.life = { state: "closing", origin, limits: { half: Effect.sleep("1 second"), share: Effect.sleep("1 second") } }
+  registry.life = { state: "closing", origin, limits: { half: Effect.sleep("1 second"), share: Effect.sleep("1 second") }, wanted: new Set() }
   yield* plants("defects")
   yield* revisions.commit((w) => Effect.sync(() => {
     if (a.status.state === "active") stops.beginStop(w, a, a.status, { ...drive(), expiry: Effect.die("no clock") }, true, { trigger: "system" })

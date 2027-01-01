@@ -102,6 +102,6 @@ it.effect("a close of the host ends the wait", () => Effect.gen(function* () {
   yield* put(a, "building")
   const call = yield* Effect.forkScoped(wait(wanted, both))
   yield* settle
-  yield* change(() => { registry.life = { state: "closing", origin, limits: unlimited } })
+  yield* change(() => { registry.life = { state: "closing", origin, limits: unlimited, wanted: new Set() } })
   expect(yield* outcome(call)).toBe("HostClosed")
 }).pipe(Effect.scoped))

@@ -4,7 +4,7 @@ import { present } from "./internal/present.js"
 import { triggersOf } from "./internal/manifest.js"
 import { originOf } from "./Configuration.js"
 import * as Plugin from "./Plugin.js"
-import { codeOf, holdersOf, incoming, isOver, isParked, isBuilding, nameOf, pendingIn, pendingOf, runOf, type Provider, type Registration, type Stopping, type Unnumbered } from "./Registration.js"
+import { codeOf, holdersOf, incoming, isOver, isParked, isBuilding, nameOf, pendingIn, pendingOf, runOf, turnedOffBy, type Provider, type Registration, type Stopping, type Unnumbered } from "./Registration.js"
 import { childrenOf, fateOf, find, holderOf, missing, resolve, type Registry } from "./Resolver.js"
 import { keyOf } from "./Realm.js"
 import type { PluginId, PluginInspection, PluginSnapshot, ProviderId, StopNext, StopReason } from "./Snapshot.js"
@@ -133,10 +133,18 @@ export const isUnsettled = (registry: Registry) => {
   }
   return isComing
 }
-/** Nobody has asked for it to go, or to be off. */
+/** Nobody has asked for it to go, or to be off, and the host stays open. */
 export const isToStay = (registry: Registry, r: Registration): boolean => {
   const asked = pendingOf(r)?.request.operation
   return asked !== "remove" && asked !== "disable" && fateOf(registry, r).kind === "stays"
+}
+/** Those that nobody has asked to go, or to be off. The end of the host is no such request: from then on it is those of whom that was so as it began. */
+export const wantedIn = (registry: Registry): ReadonlySet<Registration> => {
+  const { life, plugins } = registry
+  switch (life.state) {
+    case "open": return new Set(Array.from(plugins.values()).filter((r) => turnedOffBy(r.status) !== "operator" && isToStay(registry, r)))
+    case "closing": case "closed": return life.wanted
+  }
 }
 /** Whether it has stopped, or does, only to run again. */
 export const isComingBack = (registry: Registry) => (r: Registration): boolean => {

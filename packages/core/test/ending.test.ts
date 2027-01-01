@@ -16,7 +16,7 @@ const given = (standing: Standing, fate: Fate["kind"]) => {
   become(unlocked, kid, PUT[standing](kid))
   switch (fate) {
     case "stays": break
-    case "host-closes": registry.life = { state: "closing", origin, limits: unlimited }; break
+    case "host-closes": registry.life = { state: "closing", origin, limits: unlimited, wanted: new Set() }; break
     case "removed": the(kid.parent).bond = { state: "leaving", by: "unmount", drive: going }; break
     case "parent-stops": stop(app, going); break
     case "parent-ends": stopForGood(app, going); break
@@ -32,7 +32,7 @@ describe("BEH-BR-039, 091, 125: a build that made what it should", () => {
   const building = (fate: Fate["kind"]) => {
     const { add, registry } = world(), app = add("app", A), a = add("a", C), kid = add("kid", B, [C], { parent: app }), running = the(runOf(kid)), going = { ...elsewhere(), origin: theirs }
     become(unlocked, kid, PUT.building(kid))
-    if (fate === "host-closes") registry.life = { state: "closing", origin: theirs, limits: unlimited }
+    if (fate === "host-closes") registry.life = { state: "closing", origin: theirs, limits: unlimited, wanted: new Set() }
     if (fate === "removed") the(kid.parent).bond = { state: "leaving", by: "unmount", drive: going }
     if (fate === "parent-stops") stop(app, going, { seq: 7 })
     if (fate === "parent-ends") stopForGood(app, going, { seq: 7 })
@@ -187,7 +187,7 @@ describe("BEH-BR-047, 073, 074, 105, 125: a run that ended", () => {
       const { kid, registry } = given("closing", "stays"), own = { correlationId: "own", recordId: undefined }, closing = { correlationId: "close", recordId: undefined }
       stopForGood(kid, { ...drive(), origin: own }, { phase: "closing" })
       if (fate === "removed") the(kid.parent).bond = { state: "leaving", by: "unmount", drive: drive() }
-      if (fate === "host-closes") registry.life = { state: "closing", origin: closing, limits: unlimited }
+      if (fate === "host-closes") registry.life = { state: "closing", origin: closing, limits: unlimited, wanted: new Set() }
       expect(verdictOnEnd(registry, kid, clean).origin).toBe(fate === "host-closes" ? closing : own)
     }
   })

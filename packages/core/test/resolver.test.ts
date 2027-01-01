@@ -38,7 +38,7 @@ it("a child stays, goes with its parent's drive, with its own removal, or with t
   expect(fateOf(registry, child)).toEqual({ kind: "parent-ends", drive: ending })
   the(child.parent).bond = { state: "leaving", by: "unmount", drive: removal }
   expect(fateOf(registry, child)).toEqual({ kind: "removed", by: "unmount", drive: removal })
-  registry.life = { state: "closing", origin, limits: unlimited }
+  registry.life = { state: "closing", origin, limits: unlimited, wanted: new Set() }
   expect(fateOf(registry, child)).toEqual({ kind: "host-closes", origin })
 })
 
@@ -51,7 +51,7 @@ it("BEH-BR-027: a stop says what it is for and what follows, whoever drives it n
   }
   stop(b, own, { system: true })
   expect(snapshotOf(registry, b, 3)).toMatchObject({ reason: "dependency-loss", next: "waiting" })
-  registry.life = { state: "closing", origin, limits: unlimited }
+  registry.life = { state: "closing", origin, limits: unlimited, wanted: new Set() }
   expect(snapshotOf(registry, a, 3)).toMatchObject({ reason: "shutdown", next: "gone" })
 })
 

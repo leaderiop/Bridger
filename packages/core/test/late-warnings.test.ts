@@ -27,7 +27,7 @@ const made = ({ after = "10 seconds", arrange = [], mandatory = [] }: { readonly
     plugins.redefine(unlocked, r, Plugin.lazy({ manifest: { manifestVersion: 1, id: r.def.id, version: "1.0.0", provides: [], requires: [], ...fields }, load: Effect.never }))
   }
   /** The host has begun to close, and its scope is still open. */
-  const closes = () => { registry.life = { state: "closing", origin, limits: unlimited } }
+  const closes = () => { registry.life = { state: "closing", origin, limits: unlimited, wanted: new Set() } }
   return { add, closes, enters, lazily, log, plugins, warnings }
 })
 /** Its stop is taken back: the same run is active again. */

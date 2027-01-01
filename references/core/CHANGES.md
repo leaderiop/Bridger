@@ -23,6 +23,8 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/README.md`
 
+- 0.155 (2026-12-31): CCR-BR-167 registered (CCR-BR-167)
+- 0.154 (2026-12-31): CCR-BR-166 registered (CCR-BR-166)
 - 0.153 (2026-12-31): CCR-BR-165 registered (CCR-BR-165)
 - 0.152 (2026-12-31): CCR-BR-164 registered (CCR-BR-164)
 - 0.151 (2026-12-31): CCR-BR-163 registered (CCR-BR-163)
@@ -301,6 +303,9 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/roadmap.md`
 
+- 0.146 (2026-12-31): CCR-BR-163 row (CCR-BR-163)
+- 0.145 (2026-12-30): CCR-BR-162 row (CCR-BR-162)
+- 0.144 (2026-12-30): CCR-BR-161 row (CCR-BR-161)
 - 0.143 (2026-12-30): CCR-BR-160 row (CCR-BR-160)
 - 0.142 (2026-12-30): CCR-BR-159 row (CCR-BR-159)
 - 0.141 (2026-12-30): CCR-BR-158 row (CCR-BR-158)
@@ -1189,6 +1194,8 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/behaviors/23-audit-sink-and-record.md`
 
+- 0.33 (2026-12-28): Source: `Oversight.ts` and `Revisions.ts` (CCR-BR-070)
+- 0.32 (2026-12-28): Source: BEH-BR-201 and `children` exist, without the undo actions of `atomic` (CCR-BR-069)
 - 0.31 (2026-12-28): BEH-BR-197 the path of a value without fields (CCR-BR-064)
 - 0.30 (2026-12-28): Source: `requestedBy`, "unmount-requested" and "leak-acknowledged" exist (CCR-BR-063)
 - 0.29 (2026-12-28): Source: `annotations` and `annotationsOmitted` exist (CCR-BR-060)

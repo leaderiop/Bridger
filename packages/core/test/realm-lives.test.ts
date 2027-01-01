@@ -34,7 +34,7 @@ const made = ({ approval = Effect.void, failing = () => undefined, meanwhile = (
       for (const [key, x] of plugins) if (x === r || x.parent?.registration === r) plugins.delete(key)
     })
   })
-  const close = Effect.sync(() => { registry.life = { state: "closing", origin, limits: unlimited } })
+  const close = Effect.sync(() => { registry.life = { state: "closing", origin, limits: unlimited, wanted: new Set() } })
   const within = (name: string, key: Parameters<typeof add>[1], requires?: Plugin.Keys, parent?: Registration) => add(name, key, requires, { realm: tenant, ...(parent && { parent }) })
   return { add, close, defined, lives, log, plugins, realms, registry: own, revisions, tenant, within }
 })

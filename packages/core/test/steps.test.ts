@@ -115,7 +115,7 @@ it.effect("BEH-BR-157: what concerns the whole list ends it, and a fault of the 
   const last = making(registry, undefined, Effect.suspend(() => ++asked > 2 ? Effect.fail(unavailable) : Effect.void))
   expect(yield* errorOf(last.reconcile([]))).toEqual(unavailable)
   expect(last.calls).toEqual(["remove a", "remove b"])
-  expect(yield* errorOf(making({ ...registry, life: { state: "closing", origin, limits: unlimited } }).reconcile([]))).toEqual(new HostClosed())
+  expect(yield* errorOf(making({ ...registry, life: { state: "closing", origin, limits: unlimited, wanted: new Set() } }).reconcile([]))).toEqual(new HostClosed())
 }))
 
 it.effect("BEH-BR-153, 155: the list is read at the call, and each step that stops a plugin gets its limits", () => Effect.gen(function* () {

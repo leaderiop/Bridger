@@ -651,7 +651,9 @@ ends the `check` with a defect, so nothing passes by mistake.
 that the plugin has one; without it the rule is refused. While that plugin has failed, or waits
 for something, `check` fails with `RuleMissing`, which names it and says why. A
 [lazy](./lazy-plugins.md) plugin is started and asked first. When an operator removes the plugin or
-turns it off, its rule no longer counts.
+turns it off, its rule no longer counts. The close of the host is no such request: from then on
+`check` fails with `RuleMissing` for each rule that has stopped. If your cleanup has to ask a rule, require
+a service of the plugin that has it, so that it stops after yours.
 
 `requiredFrom` names the plugins that the event cannot do without, installed or
 not. Leave it out for rules that an application may or may not have: `check`
