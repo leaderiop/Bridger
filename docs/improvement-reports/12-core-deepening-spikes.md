@@ -38,6 +38,8 @@ Found and not fixed: a list that waits for its turn, called by a finalizer that 
 
 ## To decide
 
+Decided in CCR-BR-189: 1 and 2 stay as they are, and BEH-BR-322 says so; in 3 the list is no longer skipped.
+
 1. A plugin that the undo starts again, and that then waits because somebody else has turned off its provider: `ApplyRolledBack` (today, and what `Aftermath.tla` allows) or `PartialApply` (the letter of BEH-BR-322)?
 2. A listed plugin that somebody removes during the wait: "undo" succeeds, "fail" fails. BEH-BR-322 is silent.
 3. "undo" with `onUnchanged: "skip"` accepts a lazy plugin that has failed before, "undo" alone rolls back. 159 says so, 322 does not.
@@ -67,7 +69,6 @@ Spike 1 has none: it is about which object carries what, not about an order of s
 
 ## Left open
 
-- The three questions above.
 - The hang of a list that waits for its turn (spike 5).
 - Not measured: the cost of walking the dependents at each question of spike 5, and of the second look of spike 2.
 - `Precise` of `OwnWait` is narrower than its name: some calls are refused that another call might have freed.
