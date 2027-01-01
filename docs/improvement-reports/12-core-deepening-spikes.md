@@ -69,5 +69,5 @@ Spike 1 has none: it is about which object carries what, not about an order of s
 
 ## Left open
 
-- Not measured: the cost of walking the dependents at each question of spike 5, and of the second look of spike 2.
+- Measured since, with up to 400 plugins (chains up to 100): installs, lists and a refused restart take as long as before the spikes, also for a caller that holds a plugin. Mounts and `unmount` were not measured. A list took long before and after them, for another reason: CCR-BR-191.
 - `Precise` of `OwnWait` is narrower than its name: some calls are refused that another call might have freed.
