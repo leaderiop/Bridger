@@ -17,8 +17,8 @@ import { rescued } from "./internal/rescued.js"
 import { watchedContext } from "./internal/watchedContext.js"
 import { OptionalLookup, undeclared } from "./internal/optional.js"
 import * as Plugin from "./Plugin.js"
-import { codeOf, isUnderOtherKey, nameOf, type Activation, type Broken, type Building, type Built, type Course, type Leaked, type Leak, type Owner, type Registration, type Woken, type TurnedOff } from "./Registration.js"
-import { accepts, misfit } from "./Resolver.js"
+import { codeOf, nameOf, type Activation, type Broken, type Building, type Built, type Course, type Leaked, type Leak, type Owner, type Registration, type Woken, type TurnedOff } from "./Registration.js"
+import { incompatible, idOfProvider } from "./Resolver.js"
 import type { PluginFailure } from "./Snapshot.js"
 import { MADE_BY } from "./internal/pointName.js"
 import { isMadeByPoint } from "./Contract.js"
@@ -140,12 +140,14 @@ export const build = (
   const wrapped: Array<Context.Context<unknown>> = []
   for (const key of def.requires) {
     const provider = present(providers.get(key.key), `the provider of ${key.key}`)
-    const keys = options.delivery.keysFor(key)
-    if (keys.some((used) => isUnderOtherKey(provider, used))) return yield* activation("KeyMismatch", new KeyMismatch({ serviceId: key.key }).message)
-    // Compared before either was installed, but for code that a lazy plugin has loaded since, whose manifest need not have the schemas.
-    const unfit = misfit(nameOf(registration), key, provider.owner === "base" ? "base" : nameOf(provider.owner.registration), provider.key)
-    if (unfit) return yield* activation("IncompatibleContract", unfit.message)
-    if (!keys.every((used) => accepts(used, provider))) return yield* activation("InterceptionFailed", `an interception of ${key.key} is for another version than its provider has`)
+    const fit = options.delivery.fitOf([key], provider)
+    switch (fit.state) {
+      case "fits": break
+      case "other key": return yield* activation("KeyMismatch", new KeyMismatch({ serviceId: key.key }).message)
+      // That of the consumer was compared before either was installed, but for code that a lazy plugin has loaded since, whose manifest need not have the schemas.
+      case "other version": return yield* fit.by === "consumer" ? activation("IncompatibleContract", incompatible(nameOf(registration), idOfProvider(provider), fit).message)
+        : activation("InterceptionFailed", `an interception of ${key.key} is for another version than its provider has`)
+    }
     const given = yield* Effect.exit(Effect.map(options.delivery.deliver(key, provider, "required", scope), (service) => Context.make(key, service)))
     const refusal = Option.getOrUndefined(Exit.findErrorOption(given))
     if (refusal) return yield* activation("ResolutionRefused", refusal.message)

@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-BEH-17                                               |
-> | Revision       | 0.47                                                         |
+> | Revision       | 0.49                                                         |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.47 (2026-12-31): BEH-BR-151: an activation whose stop is undone is not told of again (CCR-BR-181)<br>0.46 (2026-12-31): BEH-BR-151: `Interception.make` names the members that it changes, `every` stands in front of all, `replace` gives another service (CCR-BR-177)<br>0.45 (2026-12-31): BEH-BR-151: the warning also for mandatory interceptions of an installation (CCR-BR-172)<br>0.44 (2026-12-31): BEH-BR-145: `realms.open` of a realm that is retiring (CCR-BR-170)<br>0.43 (2026-12-30): BEH-BR-145: `RealmMismatch` says what counts as the same (CCR-BR-168)<br>0.42 (2026-12-31): BEH-BR-145: `realms.open` gives the realm that is there, `RealmMismatch`; BEH-BR-147: `realms.get`, `plugin` (CCR-BR-167)<br>0.41 (2026-12-30): BEH-BR-147: `awaitSettled` is gone (CCR-BR-161)<br>0.40 (2026-12-30): BEH-BR-145: `CurrentRealm`; BEH-BR-151: a wrapper adds no member (CCR-BR-160)<br>0.39 (2026-12-30): BEH-BR-145: `arrange` of a realm (CCR-BR-159)<br>0.38 (2026-12-30): BEH-BR-147: `PluginRef` takes a definition (CCR-BR-158)<br>0.37 (2026-12-30): BEH-BR-146: refusals say what to do; BEH-BR-147: a handle ends with its realm; BEH-BR-151: a service cannot be changed (CCR-BR-157)<br>0.36 (2026-12-30): BEH-BR-149: the snapshot of one realm; BEH-BR-151: an interception that wraps nothing (CCR-BR-156)<br>0.35 (2026-12-30): BEH-BR-145: the id of a realm is a name, and each of the two options of `defineRealm` is checked by itself (CCR-BR-153)<br>0.34 (2026-12-30): BEH-BR-151: a copy of what `wrap` is given is complete (CCR-BR-151)<br>0.33 (2026-12-30): BEH-BR-147: `requireApplied` and `wake` act in the realm they are called on (CCR-BR-149)<br>0.32 (2026-12-30): BEH-BR-145: the host acts in the realm of whoever has it (CCR-BR-140)<br>0.31 (2026-12-29): BEH-BR-151: a plugin extends through `Extensible` (CCR-BR-137)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-17) |
+> | Change History | 0.49 (2027-01-01): BEH-BR-147: a call whose realm is replaced meanwhile; Source: `Reference.ts` (CCR-BR-196)<br>0.48 (2027-01-01): BEH-BR-152: another key object goes before another version (CCR-BR-195)<br>0.47 (2026-12-31): BEH-BR-151: an activation whose stop is undone is not told of again (CCR-BR-181)<br>0.46 (2026-12-31): BEH-BR-151: `Interception.make` names the members that it changes, `every` stands in front of all, `replace` gives another service (CCR-BR-177)<br>0.45 (2026-12-31): BEH-BR-151: the warning also for mandatory interceptions of an installation (CCR-BR-172)<br>0.44 (2026-12-31): BEH-BR-145: `realms.open` of a realm that is retiring (CCR-BR-170)<br>0.43 (2026-12-30): BEH-BR-145: `RealmMismatch` says what counts as the same (CCR-BR-168)<br>0.42 (2026-12-31): BEH-BR-145: `realms.open` gives the realm that is there, `RealmMismatch`; BEH-BR-147: `realms.get`, `plugin` (CCR-BR-167)<br>0.41 (2026-12-30): BEH-BR-147: `awaitSettled` is gone (CCR-BR-161)<br>0.40 (2026-12-30): BEH-BR-145: `CurrentRealm`; BEH-BR-151: a wrapper adds no member (CCR-BR-160)<br>0.39 (2026-12-30): BEH-BR-145: `arrange` of a realm (CCR-BR-159)<br>0.38 (2026-12-30): BEH-BR-147: `PluginRef` takes a definition (CCR-BR-158)<br>0.37 (2026-12-30): BEH-BR-146: refusals say what to do; BEH-BR-147: a handle ends with its realm; BEH-BR-151: a service cannot be changed (CCR-BR-157)<br>0.36 (2026-12-30): BEH-BR-149: the snapshot of one realm; BEH-BR-151: an interception that wraps nothing (CCR-BR-156)<br>0.35 (2026-12-30): BEH-BR-145: the id of a realm is a name, and each of the two options of `defineRealm` is checked by itself (CCR-BR-153)<br>0.34 (2026-12-30): BEH-BR-151: a copy of what `wrap` is given is complete (CCR-BR-151)<br>0.33 (2026-12-30): BEH-BR-147: `requireApplied` and `wake` act in the realm they are called on (CCR-BR-149)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-17) |
 
 ---
 
@@ -29,7 +29,8 @@ This file owns BEH-BR-145–152 and uses all eight.
 Source: `packages/core/src/Realm.ts` (what a realm is, `scopeOf` and the
 canonical key), `packages/core/src/Resolver.ts` (the provider of a service, the
 slots and the cycle check) and `packages/core/src/Host.ts` (`defineRealm`,
-`realm`, `RealmHandle` and the snapshot) implement BEH-BR-145 to 150.
+`realm`, `RealmHandle` and the snapshot) implement BEH-BR-145 to 150, with
+`packages/core/src/Reference.ts` for what a reference to a plugin means in a realm.
 `packages/core/src/Interception.ts` (the type), `packages/core/src/Wrapping.ts`
 (what applies to a plugin, and in which order),
 `packages/core/src/Lifecycle.ts` (required services) and
@@ -409,6 +410,15 @@ REQUIREMENT: A `RealmHandle` MUST be bound to the definition of the realm that i
              given for. Once that is retired each of its members MUST fail with
              `UnknownRealm`, also when a realm of that id is defined again
              (CCR-BR-157).
+```
+
+```
+REQUIREMENT: That MUST hold at each step of a call, and not only when it begins: a
+             `requireActive`, a `wake` or a `reconcile` whose realm is retired
+             meanwhile MUST NOT start, change, wait for or answer by a plugin of a
+             later realm of that id. The same MUST hold for a `Host` that code of a
+             retired realm has kept (CCR-BR-196). A `requireActive` that was waiting
+             then MAY say so with `NotActive`, whose plugins are "uninstalled".
 ```
 
 ## BEH-BR-148: Duplicate-provider and cycle checks run per resolution scope
@@ -802,7 +812,8 @@ REQUIREMENT: On an optional or reactive capture, an interception under
              `KeyMismatch` and a `whenAvailable` run fail under its
              `onFailure` policy; with one for a contract version that the
              provider does not have, the service MUST count as not there
-             (15, BEH-BR-131, BEH-BR-134; CCR-BR-113).
+             (15, BEH-BR-131, BEH-BR-134; CCR-BR-113). When both are so, the key
+             object decides (CCR-BR-195).
 ```
 
 ```

@@ -23,12 +23,13 @@ import * as Plugin from "./Plugin.js"
 import { policyWithin, UNBOUND, type Policy } from "./Policy.js"
 import { admitting, isOpen, keyOf, type Realm } from "./Realm.js"
 import { callerIn } from "./Reentrancy.js"
+import { namedIn } from "./Reference.js"
 import { configOf, isSameConfig, nameOf, OFF, pendingOf, turnedOffBy, type Own, type Registration } from "./Registration.js"
-import { checkAgain, checkInstall, childrenOf, find, isClosing, isRequiredBy, type Defined, type Registry } from "./Resolver.js"
+import { checkAgain, checkInstall, childrenOf, isClosing, isRequiredBy, type Defined, type Registry } from "./Resolver.js"
 import type { Revisions } from "./Revisions.js"
 import type { Awaited, Settling } from "./Settling.js"
 import type { PluginId } from "./Snapshot.js"
-import { makeWanting, shortOf, type Named, type Wanted } from "./Wanted.js"
+import { makeWanting, shortOf, type Wanted } from "./Wanted.js"
 import { identified } from "./Telemetry.js"
 
 /**
@@ -242,7 +243,7 @@ const diff = (registry: Registry, desired: ReadonlyArray<DesiredPlugin>, domain:
   const withRetry = (r: Registration, actions: ReadonlyArray<Action>): ReadonlyArray<Action> =>
     retryFailed && actions.length === 0 && verdictOn(registry, r, { operation: "retry" }).kind === "starts" ? [{ do: "retry" }] : actions
   for (const entry of desired) {
-    const target = { id: idOf(entry), realm: realm.id }, r = find(registry, target), reason = refusalOf(entry, target, r) ?? refused.get(target.id), { config, disabled = false, plugin: def } = entry
+    const target = { id: idOf(entry), realm: realm.id }, r = namedIn(registry, realm, target.id).find(), reason = refusalOf(entry, target, r) ?? refused.get(target.id), { config, disabled = false, plugin: def } = entry
     if (reason) {
       rejected.push({ ...target, reason })
       refusedEntries.push({ target, actions: [], leaves: { def, disabled, policy: UNBOUND } })
@@ -379,11 +380,11 @@ interface Turns {
 /** `reconcile` of a realm, but for the place of a build that calls it. */
 export const makeReconcile = ({ between, byList, fits, install, operate, refusal, registry, revive, settling, tell }: Hosting) => {
   const wanting = makeWanting({ registry, settling })
-  const byName = (id: PluginId): Named => ({ id, find: () => find(registry, id) })
+  const thereIn = (realm: Realm) => ({ id }: PluginId) => namedIn(registry, realm, id).find()
   /** What a list asks for that is not to be taken back. */
-  const toRun = ({ expectedActive }: Pick<ReconcileReport, "expectedActive">): Wanted => ({ named: expectedActive.map(byName), enough: "runs", dependents: "awaited" })
+  const toRun = (realm: Realm, { expectedActive }: Pick<ReconcileReport, "expectedActive">): Wanted => ({ named: expectedActive.map(({ id }) => namedIn(registry, realm, id)), enough: "runs", dependents: "awaited" })
   /** What a list asks for that is taken back otherwise: also of those that it does not ask to run. */
-  const toStand = (listed: ReadonlyArray<PluginId>): Wanted => ({ named: listed.map(byName), enough: "in place", dependents: "left alone" })
+  const toStand = (realm: Realm, listed: ReadonlyArray<PluginId>): Wanted => ({ named: listed.map(({ id }) => namedIn(registry, realm, id)), enough: "in place", dependents: "left alone" })
   /** One list of a realm at a time: two would each act on what the other is changing. Other realms do not wait for a call, or an approval, that holds this one up. */
   const turns = new WeakMap<Realm, Turns>()
   const turnsOf = (realm: Realm) => Effect.suspend(() => {
@@ -415,7 +416,7 @@ export const makeReconcile = ({ between, byList, fits, install, operate, refusal
   /** The operation that a caller would use for it. */
   const perform = (ask: Ask, target: PluginId, action: Action, domain: Domain, limits: StopOptions, isMeant: (r: Registration) => boolean = () => true): Effect.Effect<unknown, OperationError> => {
     // By now somebody else may have installed another one under that name, which is not the list's to change.
-    const own = () => { const r = find(registry, target); return r && isPartOf(domain)(r) && isMeant(r) ? r : undefined }
+    const own = () => { const r = thereIn(domain.realm)(target); return r && isPartOf(domain)(r) && isMeant(r) ? r : undefined }
     switch (action.do) {
       case "install": return install(ask, domain, action.def, action.config, { disabled: action.disabled, ...action.policy })
       case "replace": return awaiting(domain.realm, "stop", [target])(operate(ask, { operation: "replace", def: action.def, config: action.config }, own, target, limits))
@@ -472,7 +473,7 @@ export const makeReconcile = ({ between, byList, fits, install, operate, refusal
   })
   /** What is wrong with an entry that is to take the place of a plugin which goes: asked before that one does. What a gate says, or the build comes to, nobody knows until then. */
   const refusedSuccessors = Effect.fnUntraced(function* (found: Diff, realm: Realm) {
-    const going = found.steps.filter(({ leaves }) => leaves === "nothing").flatMap(({ target }) => find(registry, target) ?? [])
+    const going = found.steps.filter(({ leaves }) => leaves === "nothing").flatMap(({ target }) => thereIn(realm)(target) ?? [])
     const successors = found.steps.filter((step) => going.some((r) => takesPlaceOf(r, step)))
     const refused = new Map<string, EntryError>(refusedStarts({ ...found, steps: successors }, realm).map(({ id, reason }) => [id, reason]))
     for (const { actions, leaves, target } of successors) for (const action of actions) if (leaves !== "nothing" && "config" in action && !refused.has(target.id)) {
@@ -482,15 +483,15 @@ export const makeReconcile = ({ between, byList, fits, install, operate, refusal
     return refused
   })
   /** The first plugin that the list would stop, and that cannot close before the caller lets go of what it holds: nothing is begun then. */
-  const heldAgainst = ({ steps }: Diff) => Effect.flatMap(callerIn(registry), (caller) => between(() => Effect.sync(() => steps.find(({ actions, target }) => {
-    const r = find(registry, target)
+  const heldAgainst = ({ steps }: Diff, realm: Realm) => Effect.flatMap(callerIn(registry), (caller) => between(() => Effect.sync(() => steps.find(({ actions, target }) => {
+    const r = thereIn(realm)(target)
     return r !== undefined && actions.some(isStop) && caller.holdsUp("stop")(r)
   })?.target)))
   /** All of it, or as it was before (BEH-BR-322 to 326). */
   const applyWhole = Effect.fnUntraced(function* (list: ListCall, found: Diff, domain: Domain, limits: StopOptions, watched: ReadonlyArray<PluginId>, timeout: Duration.Input | undefined) {
     const wrong = [...found.rejected, ...refusedStarts(found, domain.realm)]
     if (wrong.length > 0) return yield* new ApplyRolledBack({ failed: wrong, undone: [] })
-    const stuck = yield* heldAgainst(found)
+    const stuck = yield* heldAgainst(found, domain.realm)
     if (stuck) return yield* new WouldDeadlock(stuck)
     const wants = wanting.ofCall(), ranBefore = yield* between(() => Effect.sync(() => [...registry.plugins.values()].filter(({ status }) => status.state === "active")))
     const applied: Array<Applied> = []
@@ -518,7 +519,7 @@ export const makeReconcile = ({ between, byList, fits, install, operate, refusal
       let change: Applied | undefined
       // Read when it is approved: that may take long, and others go on meanwhile.
       const ask: Ask = (operation, subject, run) => list.ask(operation, subject, (call) => Effect.suspend(() => {
-        const r = find(registry, target)
+        const r = thereIn(domain.realm)(target)
         change = { target, action, before: r && shapeOf(r), made: call.origin }
         return run(call)
       }))
@@ -526,7 +527,7 @@ export const makeReconcile = ({ between, byList, fits, install, operate, refusal
       if (!reason) { applied.push(present(change, "the change that was made")); continue }
       return yield* giveUp([{ ...target, reason }], isHalfDone(reason) ? [{ ...target, action: action.do, reason }] : [])
     }
-    const rest = awaiting(domain.realm, "rest", [...watched, ...wants.ran().map(nameOf)])(wants.met(toStand(watched), timeout)), last = applied.at(-1)
+    const rest = awaiting(domain.realm, "rest", [...watched, ...wants.ran().map(nameOf)])(wants.met(toStand(domain.realm, watched), timeout)), last = applied.at(-1)
     const end = yield* Effect.result(Effect.tap(rest, ({ waited }) => waited === "deadlock" ? Effect.void : list.mayGoOn))
     if (Result.isFailure(end)) return yield* last ? giveUp([{ ...last.target, reason: end.failure }]) : end.failure
     // One that somebody has removed meanwhile is no failure of the list here (BEH-BR-322). With "fail" it is.
@@ -550,12 +551,13 @@ export const makeReconcile = ({ between, byList, fits, install, operate, refusal
       const domain = { realm, scope }, now = (refused: HowToDiffer["refused"] = new Map()) => diff(registry, desired, domain, { prune, retryFailed, refused })
       const applied = <A extends object>(apply: (list: ListCall, found: Diff) => Effect.Effect<A, ReconcileError | UnknownRealm | WouldDeadlock | ApplyError>) => byList<A, ReconcileError | UnknownRealm | WouldDeadlock | ApplyError>(options, { realm: realm.id, scope }, () => operations(now()), (list) => inTurn(realm, list, Effect.gen(function* () {
         if (isClosing(registry)) return yield* new HostClosed()
-        yield* admitting(registry, realm) // the wait for its turn may have been long
-        const first = yield* between(() => Effect.sync(() => now())), refused = yield* refusedSuccessors(first, realm)
-        const found = refused.size === 0 ? first : yield* between(() => Effect.sync(() => now(refused)))
+        // In one step with the realm: the wait for its turn may have been long, and another realm of that name has plugins of its own.
+        const look = (refused?: HowToDiffer["refused"]) => between(() => Effect.map(admitting(registry, realm), () => now(refused)))
+        const first = yield* look(), refused = yield* refusedSuccessors(first, realm)
+        const found = refused.size === 0 ? first : yield* look(refused)
         yield* list.reasonFor(operations(found))
         for (const { actions, target } of found.steps) for (const action of actions) {
-          const r = find(registry, target)
+          const r = thereIn(realm)(target)
           if (r && action.do === "replace" && isUnidentified(r.def, action.def)) yield* identified(target)(Effect.logWarning(`Bridger: a list replaces plugin ${target.id}, as nothing tells whether it is the same: give it a meta.version and a meta.digest`))
         }
         return done(yield* apply(list, found))
@@ -563,8 +565,8 @@ export const makeReconcile = ({ between, byList, fits, install, operate, refusal
       const listed = desired.map((entry): PluginId => ({ id: idOf(entry), realm: realm.id }))
       const wantedOf = (found: Diff): Wanted => {
         switch (onFailure) {
-          case "fail": case "report": return toRun(found)
-          case "undo": return toStand(listed)
+          case "fail": case "report": return toRun(realm, found)
+          case "undo": return toStand(realm, listed)
         }
       }
       /** The report on a list that leaves nothing to do or to wait for. */
@@ -585,7 +587,7 @@ export const makeReconcile = ({ between, byList, fits, install, operate, refusal
       switch (onFailure) {
         case "report": return unlessInPlace(Effect.map(carriedOut, ({ report }) => report))
         case "fail": return unlessInPlace(Effect.flatMap(carriedOut, ({ report, wants }) => Effect.gen(function* () {
-          const { told, waited } = yield* wants.met(toRun(report), timeout), down = [...told.own, ...told.others]
+          const { told, waited } = yield* wants.met(toRun(realm, report), timeout), down = [...told.own, ...told.others]
           return report.rejected.length + down.length === 0 ? report : yield* new ListNotApplied({ list: scope, realm: realm.id, report, inactive: down, waited })
         })))
         case "undo": return unlessInPlace(applied((list, found) => applyWhole(list, found, domain, limits, listed, timeout)))

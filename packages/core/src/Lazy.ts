@@ -1,18 +1,18 @@
 // When a plugin that was installed by its manifest starts, and when it gives its code back (references/core behaviour 27; ADR-BR-042 and 050).
 import { Clock, Deferred, Duration, Effect, Option } from "effect"
+import { declaredTo, isMeantBy, startedByEmit } from "./Audience.js"
 import { following, origin, type Origin } from "./Attribution.js"
 import type { Builds } from "./Builds.js"
 import { HostClosed } from "./Errors.js"
 import type { DeclaredContribution } from "./Arrangement.js"
-import type { Wake } from "./HostLink.js"
+import type { WakeOptions, WakeReport } from "./HostLink.js"
 import { byCodeUnit } from "./internal/byCodeUnit.js"
 import { only } from "./internal/only.js"
 import { onItsOwn } from "./internal/rescued.js"
-import { isSameTrigger, type LazyTrigger } from "./internal/manifest.js"
-import { listensTo } from "./Observation.js"
+import type { LazyTrigger } from "./internal/manifest.js"
 import * as Plugin from "./Plugin.js"
-import { actingOwner, callingRealm, refOf } from "./Principal.js"
-import { hears, realmNamed, sharesSlot, type Realm } from "./Realm.js"
+import { actingOwner, refOf } from "./Principal.js"
+import { sharesSlot, type Realm } from "./Realm.js"
 import { become, isIdling, nameOf, turnedOffBy, type Activation, type Active, type HeldEvent, type Owner, type Registration, type Status, type Woken } from "./Registration.js"
 import { childrenOf, isClosing, neededBy, type Registry } from "./Resolver.js"
 import type { Revisions, UnderLock, Writer } from "./Revisions.js"
@@ -21,15 +21,14 @@ import type { Stops } from "./Stops.js"
 import { about, type Transitions } from "./Transitions.js"
 
 /** Whether the trigger, as somebody means it in `realm`, is one of the plugin's. */
-const isNamedBy = (trigger: LazyTrigger, realm: Realm) => ({ def: { manifest }, realm: own }: Registration): boolean => {
-  if (!manifest) return false
+const isNamedBy = (trigger: LazyTrigger, realm: Realm) => (r: Registration): boolean => {
+  const { def: { manifest }, realm: own } = r
   switch (trigger._tag) {
-    case "OnService": return manifest.provides.some(({ serviceId }) => serviceId === trigger.serviceId) && sharesSlot(own, realm, trigger.serviceId)
-    case "OnContribution": return own === realm && (manifest.contributions ?? []).some(({ id, registry }) => id === trigger.id && registry === trigger.registry)
-    case "OnEvent": return own === realm && (isWokenByEvent(trigger.eventId)({ def: { manifest } }) || (manifest.listens ?? []).includes(trigger.eventId))
+    case "OnService": return (manifest?.provides ?? []).some(({ serviceId }) => serviceId === trigger.serviceId) && sharesSlot(own, realm, trigger.serviceId)
+    case "OnContribution": return own === realm && declaredTo(r, trigger.registry, trigger.id).length > 0
+    case "OnEvent": return own === realm && isMeantBy(r, trigger.eventId)
   }
 }
-const isWokenByEvent = (eventId: string) => ({ def: { manifest } }: { readonly def: Pick<Plugin.Declared, "manifest"> }) => (manifest?.activation ?? []).some((x) => isSameTrigger(x, { _tag: "OnEvent", eventId }))
 /** What a trigger does with it. One that stops because it was idle keeps the first, and starts once it is dormant. */
 const verdictOnTrigger = (r: Registration): "starts" | "starts later" | "ignores" => {
   switch (r.status.state) {
@@ -45,23 +44,6 @@ const keepFor = (lock: Pick<UnderLock, "assertLocked">, r: Registration, woken: 
   else if (status.state === "stopping") become(lock, r, { ...status, course: { kind: "idle", woken } })
 }
 
-/** Whether it is asleep, or on its way up from there: what it contributes comes once it runs. */
-const isComingUp = (r: Registration): boolean => {
-  if (!Plugin.isLazy(r.def)) return false
-  switch (r.status.state) {
-    case "dormant": case "waiting": case "starting": return true
-    case "stopping": return isIdling(r)
-    case "active": case "failed": case "disabled": return false
-  }
-}
-/** The lazy plugins that do not run yet and declare something for that registry, or this entry of it, for whoever asks it in that realm. */
-export const contributorsToCome = ({ plugins }: Registry, registry: string, realm: string, id?: string): ReadonlyArray<Registration> => Array.from(plugins.values()).filter((r) =>
-  isComingUp(r) && hears(r.realm.id, realm) && (r.def.manifest?.contributions ?? []).some((x) => x.registry === registry && (id === undefined || x.id === id)))
-
-/** The lazy plugins that do not run yet and say that they listen to that event, for a dispatch that concerns `realm` and waits for whoever hears it. */
-export const listenersToCome = ({ plugins }: Registry, eventId: string, realm: string | undefined): ReadonlyArray<Registration> =>
-  Array.from(plugins.values()).filter((r) => isComingUp(r) && hears(r.realm.id, realm) && (isWokenByEvent(eventId)(r) || listensTo(r, eventId)))
-
 const statusOf = (r: Registration): DeclaredContribution["status"] => {
   switch (r.status.state) {
     case "active": return "active"
@@ -74,7 +56,7 @@ const statusOf = (r: Registration): DeclaredContribution["status"] => {
 }
 /** What the manifests of the plugins say of a registry, by realm, plugin and id (BEH-BR-250). */
 export const declaredIn = ({ plugins }: Registry, registry: string): ReadonlyArray<DeclaredContribution> => Array.from(plugins.values()).flatMap((r) =>
-  (r.def.manifest?.contributions ?? []).filter((x) => x.registry === registry).map((x) => ({ ...x, owner: nameOf(r), status: statusOf(r) }))
+  declaredTo(r, registry).map((x) => ({ ...x, owner: nameOf(r), status: statusOf(r) }))
 ).sort((a, b) => byCodeUnit(a.owner.realm, b.owner.realm) || byCodeUnit(a.owner.id, b.owner.id) || byCodeUnit(a.id, b.id))
 
 export interface Lazies {
@@ -82,7 +64,8 @@ export interface Lazies {
   readonly startNeeded: (w: Writer) => Effect.Effect<void>
   /** Hands a plugin that is active now the event that woke it, and watches for when nothing needs it any more. */
   readonly follows: (w: Writer, r: Registration, status: Status) => void
-  readonly wake: Wake
+  /** Starts those that the trigger names in the realm, which is asked for in the same step. */
+  readonly wake: <E>(trigger: LazyTrigger, into: Effect.Effect<Realm, E>, options?: WakeOptions) => Effect.Effect<WakeReport, HostClosed | E>
   /** For an `emit`, which does not wait for what this begins. */
   readonly dispatched: (event: HeldEvent) => Effect.Effect<void>
 }
@@ -158,13 +141,13 @@ export const makeLazies = ({ builds, clock, deliver, nextId, nextRecordId, regis
     return starting.filter(({ status }) => turnedOffBy(status) === undefined).map(nameOf)
   })
   const correlationOf = (given: string | undefined) => given ? Effect.succeed(given) : nextId
-  const wake: Lazies["wake"] = (trigger, { context, realm: given } = {}) => Effect.flatMap(given === undefined ? callingRealm : Effect.succeed(given), (id) => Effect.flatMap(actingOwner, (owner) => revisions.locked((under) => Effect.gen(function* () {
+  const wake: Lazies["wake"] = (trigger, into, { context } = {}) => Effect.flatMap(actingOwner, (owner) => revisions.locked((under) => Effect.gen(function* () {
     if (isClosing(registry)) return yield* new HostClosed()
-    const realm = yield* realmNamed(registry, id)
+    const realm = yield* into
     return { triggered: yield* applied(under, Array.from(plugins.values()).filter(isNamedBy(trigger, realm)), trigger, yield* correlationOf(context?.correlationId), owner) }
-  }))))
+  })))
   const dispatched: Lazies["dispatched"] = (event) => Effect.suspend(() => {
-    const named = () => Array.from(plugins.values()).filter((r) => hears(r.realm.id, event.realm) && isWokenByEvent(event.key.id)(r))
+    const named = () => startedByEmit(registry, event.key.id, event.realm)
     if (named().every((r) => verdictOnTrigger(r) === "ignores")) return Effect.void
     const trigger: LazyTrigger = { _tag: "OnEvent", eventId: event.key.id }
     return Effect.flatMap(actingOwner, (owner) => Effect.asVoid(Effect.forkDetach(onItsOwn(revisions.locked((under) => isClosing(registry) ? Effect.void

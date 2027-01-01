@@ -1,0 +1,741 @@
+diff --git a/packages/core/src/Audience.ts b/packages/core/src/Audience.ts
+new file mode 100644
+index 00000000..5266f8cd
+--- /dev/null
++++ b/packages/core/src/Audience.ts
+@@ -0,0 +1,105 @@
++// Who takes part before somebody asks (references/core behaviours 16, 19 and 27): which plugins hear an event or add to a registry, which of them have to be woken or waited for first, and whose rule is missing. How a plugin is woken is in `Lazy`, how a wait ends in `Settling`.
++import { Effect, Option } from "effect"
++import { CurrentCorrelation } from "./Attribution.js"
++import type { HostClosed, RuleMissing } from "./Errors.js"
++import type { Wake } from "./HostLink.js"
++import { only } from "./internal/only.js"
++import { isSameTrigger, type LazyTrigger } from "./internal/manifest.js"
++import { isComingBack, isToStay } from "./Observation.js"
++import { isLazy } from "./Plugin.js"
++import { hears } from "./Realm.js"
++import { callerIn } from "./Reentrancy.js"
++import { isIdling, nameOf, turnedOffBy, type Registration } from "./Registration.js"
++import { inactiveOf, type Registry } from "./Resolver.js"
++import type { Settling } from "./Settling.js"
++import { DEFAULT, type PluginId } from "./Snapshot.js"
++import { identified } from "./Telemetry.js"
++
++// ---- what a plugin says of itself
++/** Whether its definition says that it listens to the event. That of a lazy plugin is its manifest, which its code has to agree with (BEH-BR-246). */
++export const listensTo = ({ def: { listens = [], manifest } }: Registration, eventId: string): boolean => listens.some(({ id }) => id === eventId) || (manifest?.listens ?? []).includes(eventId)
++/** Whether any dispatch of the event starts it, also an `emit`, which waits for nobody. */
++const isStartedBy = ({ def: { manifest } }: Registration, eventId: string): boolean => (manifest?.activation ?? []).some((x) => isSameTrigger(x, { _tag: "OnEvent", eventId }))
++/** Whether whoever asks for the event by name, or waits for its listeners, means it too while it sleeps. */
++export const isMeantBy = (r: Registration, eventId: string): boolean => isStartedBy(r, eventId) || listensTo(r, eventId)
++/** What its manifest says that it adds to the registry, or this entry of it. */
++export const declaredTo = ({ def: { manifest } }: Registration, registry: string, id?: string) => (manifest?.contributions ?? []).filter((x) => x.registry === registry && (id === undefined || x.id === id))
++
++// ---- who is on its way
++/** Whether only a trigger brings it up. */
++const isAsleep = (r: Registration): boolean => r.status.state === "dormant" || isIdling(r)
++/** Whether it is asleep, or on its way up from there. */
++const isComingUp = (r: Registration): boolean => {
++  switch (r.status.state) {
++    case "dormant": return true
++    case "waiting": case "starting": return isLazy(r.def)
++    case "stopping": return isIdling(r)
++    case "active": case "failed": case "disabled": return false
++  }
++}
++const all = ({ plugins }: Registry) => Array.from(plugins.values())
++/** Those that an `emit` starts, of the plugins that hear what concerns `realm`, or every realm when that is undefined. */
++export const startedByEmit = (registry: Registry, eventId: string, realm: string | undefined): ReadonlyArray<Registration> =>
++  all(registry).filter((r) => hears(r.realm.id, realm) && isStartedBy(r, eventId))
++/** Those that do not listen now, and will: they sleep and say that they do, or come back and say so or have listened before. A dispatch that waits for its listeners waits for them. */
++export const listenersToCome = (registry: Registry, eventId: string, realm: string | undefined): ReadonlyArray<Registration> => {
++  const isBack = isComingBack(registry)
++  return all(registry).filter((r) => hears(r.realm.id, realm)
++    && ((isMeantBy(r, eventId) && isComingUp(r)) || ((listensTo(r, eventId) || r.asked?.has(eventId) === true) && isBack(r))))
++}
++/** The lazy plugins that do not run yet and declare something for that registry, or this entry of it, for whoever asks it in that realm. One that only restarts is not waited for (BEH-BR-168). */
++export const contributorsToCome = (registry: Registry, name: string, realm: string, id?: string): ReadonlyArray<Registration> =>
++  all(registry).filter((r) => hears(r.realm.id, realm) && declaredTo(r, name, id).length > 0 && isComingUp(r))
++
++// ---- whose rule is missing
++/** Whether nothing may pass a `check` of the event without the rule of this plugin: it has said that it has one, and nobody has asked for the plugin to go, or to be off. */
++const owesRule = (registry: Registry, r: Registration, eventId: string): boolean => listensTo(r, eventId) && turnedOffBy(r.status) !== "operator" && isToStay(registry, r)
++/** The plugins without which a `check` must not pass and which are not among those that hear it, each once, and why. `requiredFrom`: also these, by their ids. */
++export const missingFrom = (registry: Registry, { id: eventId, requiredFrom = [] }: { readonly id: string; readonly requiredFrom?: ReadonlyArray<string> | undefined }, realm: string | undefined, hearing: ReadonlySet<Registration>): RuleMissing["plugins"] => {
++  const concerned = all(registry).filter((r) => hears(r.realm.id, realm)), heard = new Set(Array.from(hearing, ({ def }) => def.id))
++  const owing = concerned.filter((r) => !hearing.has(r) && owesRule(registry, r, eventId))
++  const required = [...new Set(requiredFrom)].filter((id) => !heard.has(id)).flatMap((id): ReadonlyArray<Registration | PluginId> => {
++    const there = concerned.filter(({ def }) => def.id === id)
++    return there.length > 0 ? there : [{ id, realm: realm ?? DEFAULT }]
++  })
++  return Array.from(new Set([...owing, ...required]), (x): RuleMissing["plugins"][number] => "status" in x ? inactiveOf(registry, x) ?? { ...nameOf(x), state: "active" } : { ...x, state: "uninstalled" })
++}
++
++/** Starts who sleeps, and waits until all who take part are there or cannot be. A closing host starts nobody. */
++export interface Audience {
++  /** Before a dispatch takes the list of its listeners. One that comes up only after the caller is passed over, with a warning. */
++  readonly listenersUp: (eventId: string, realm: string | undefined) => Effect.Effect<void>
++  /** Before somebody asks the registry, or this entry of it, in that realm. */
++  readonly contributorsUp: (name: string, realm: string, id?: string) => Effect.Effect<void, HostClosed>
++}
++export const makeAudience = ({ registry, settling, wake }: { readonly registry: Registry; readonly settling: Pick<Settling, "restOfFree">; readonly wake: Wake }): Audience => {
++  /** `toCome` is asked again after each change: others can stop, or fall asleep, while this waits for the first. */
++  const broughtUp = (toCome: () => ReadonlyArray<Registration>, triggerOf: (r: Registration) => LazyTrigger | undefined): Effect.Effect<void, HostClosed> => Effect.flatMap(CurrentCorrelation.get, (correlationId) => {
++    const wakes = new Map<Registration, number>()
++    // Once more, as it can fall asleep again while others start. Those that always do before the others are there would go round for ever.
++    const isToWake = (r: Registration) => isAsleep(r) && (wakes.get(r) ?? 0) < 2
++    const woken = (r: Registration) => {
++      wakes.set(r, (wakes.get(r) ?? 0) + 1)
++      const trigger = triggerOf(r)
++      return trigger ? Effect.catchTag(wake(trigger, { realm: r.realm.id, context: only("correlationId", Option.getOrUndefined(correlationId)) }), "UnknownRealm", () => Effect.void) : Effect.void
++    }
++    const round: Effect.Effect<void, HostClosed> = Effect.suspend(() => {
++      const now = toCome()
++      if (now.length === 0) return Effect.void
++      return Effect.andThen(Effect.forEach(now.filter(isToWake), woken, { discard: true }), Effect.andThen(settling.restOfFree(toCome), Effect.suspend(() => toCome().some(isToWake) ? round : Effect.void)))
++    })
++    return round
++  })
++  return {
++    listenersUp: (eventId, realm) => {
++      const toCome = () => listenersToCome(registry, eventId, realm)
++      const passedOver = Effect.flatMap(callerIn(registry), (caller) => Effect.forEach(toCome().filter(caller.holdsUp("rest")), (r) =>
++        Effect.logWarning(`Bridger: plugin ${r.def.id} does not hear this dispatch of ${eventId}: it can start only once the caller has ended`).pipe(identified(nameOf(r))), { discard: true }))
++      return broughtUp(toCome, () => ({ _tag: "OnEvent", eventId })).pipe(Effect.andThen(passedOver), Effect.catchTag("HostClosed", () => Effect.void))
++    },
++    contributorsUp: (name, realm, id) => broughtUp(() => contributorsToCome(registry, name, realm, id), (r) => {
++      const [entry] = declaredTo(r, name, id)
++      return entry && { _tag: "OnContribution", registry: name, id: entry.id }
++    })
++  }
++}
+diff --git a/packages/core/src/ContributionRegistry.ts b/packages/core/src/ContributionRegistry.ts
+index 27686713..550af112 100644
+--- a/packages/core/src/ContributionRegistry.ts
++++ b/packages/core/src/ContributionRegistry.ts
+@@ -183,7 +183,10 @@ interface Contribution<Entry> extends Held {
+ type Shown<Entry> = Pick<Contribution<Entry>, "entry"> & { readonly state: "listed" | "hidden" }
+ /** One that can have another value: how the registry shows it then. */
+ interface Changing<A, Entry> extends Contribution<Entry> { readonly shownWith: (value: A) => Shown<Entry> }
+-/** Whether callers find it: not once its plugin has begun to stop, which can be undone. */
++/**
++ * Whether callers find it: not once its plugin has begun to stop, which can be undone. One that reports itself broken while it builds stays until that build
++ * ends, unlike its listeners: of a plugin a registry reads only whether it stops (BEH-BR-162), and nobody tells it of more.
++ */
+ const isThere = ({ plugin, state }: Contribution<RegistryEntry<unknown>>) => state === "listed" && !(plugin && isOver(plugin))
+ /** Whoever uses an entry holds its plugin too, as a caller of `Host.use` does: so the limits of a stop, and its undoing, count for both. */
+ const holding = (all: ReadonlyArray<Contribution<RegistryEntry<unknown>>>): Lease["on"] => new Map(all.flatMap((x): ReadonlyArray<readonly [Held, LeasedOn]> => {
+diff --git a/packages/core/src/EventBus.ts b/packages/core/src/EventBus.ts
+index fd110109..7e0e34db 100644
+--- a/packages/core/src/EventBus.ts
++++ b/packages/core/src/EventBus.ts
+@@ -3,6 +3,7 @@ import { Cause, Context, Deferred, Effect, Equal, Exit, Fiber, Option, Scope, ty
+ import { permitted, type AccessPolicyShape } from "./AccessPolicy.js"
+ import { Annotation, Annotations } from "./Annotations.js"
+ import { CurrentCorrelation } from "./Attribution.js"
++import { listensTo, missingFrom } from "./Audience.js"
+ import { runAs } from "./CodeContext.js"
+ import { eventDescriptor, isSameEvent, type ContractVersion, type EventDescriptor, type EventIdentity } from "./Contract.js"
+ import type { HostEvent } from "./Events.js"
+@@ -15,9 +16,9 @@ import { checkNames, type Names } from "./internal/options.js"
+ import { RuleMissing } from "./Errors.js"
+ import { giveUp, holdingAs, holdingNothing, leasing, noLeases, reserve, revoke, type Reserved } from "./Lease.js"
+ import { messagesOf } from "./Lifecycle.js"
+-import { ActivePlugin, isOver, nameOf, type Activation, type Held, type HeldEvent, type Lease, type Owner, type Registration } from "./Registration.js"
+-import { listensTo } from "./Observation.js"
++import { ActivePlugin, isOver, nameOf, type Activation, type Held, type HeldEvent, type Lease, type Owner } from "./Registration.js"
+ import { hears } from "./Realm.js"
++import type { Registry } from "./Resolver.js"
+ import { DEFAULT } from "./Snapshot.js"
+ import { identified } from "./Telemetry.js"
+ import type { IsWork, Whole } from "./internal/work.js"
+@@ -295,23 +296,19 @@ const outdated = ({ key, owner }: Listener, dispatched: EventIdentity): RuleMiss
+ const isConcerned = ({ owner }: Listener, realm: string | undefined) => hears(owner?.registration.realm.id ?? DEFAULT, realm)
+ 
+ /** `scope` is that of the host: its end interrupts what `emit` started. */
+-export const makeBus = ({ dispatched, drainTimeout, emitDepthCap, isRealm, link, listenerConcurrency, listenersUp, policy, scope, silent, tell, unheard }: {
++export const makeBus = ({ dispatched, drainTimeout, emitDepthCap, link, listenerConcurrency, listenersUp, policy, registry, scope, tell }: {
++  readonly registry: Registry
+   readonly policy: AccessPolicyShape | undefined
+   readonly link: HostLink
+   /** Told of every `emit`, for the plugins that it wakes: they hear it once they run. */
+   readonly dispatched: (event: HeldEvent) => Effect.Effect<void>
+-  /** Starts whoever sleeps and listens to the event, and waits for them and for whoever listened to it and is on its way back: else a rule would be passed over while its plugin restarts. */
++  /** Until all who listen to the event are there or cannot be (`Audience`): else a rule would be passed over while its plugin restarts. */
+   readonly listenersUp: (eventId: string, realm: string | undefined) => Effect.Effect<void>
+   readonly listenerConcurrency: number
+   readonly emitDepthCap: number
+   readonly drainTimeout: Duration.Duration
+-  readonly isRealm: (id: string) => boolean
+   readonly scope: Scope.Scope
+   readonly tell: Tell
+-  /** The plugins named `id` that would hear what concerns `realm`, of which none listens, and why; or that there is none. */
+-  readonly unheard: (id: string, realm: string | undefined) => RuleMissing["plugins"]
+-  /** The installed plugins whose rule has to be heard in what concerns `realm`, but for those that `has` one, and why it is not. */
+-  readonly silent: (eventId: string, realm: string | undefined, has: (r: Registration) => boolean) => RuleMissing["plugins"]
+ }): {
+   readonly bus: EventBus
+   /**
+@@ -392,7 +389,7 @@ export const makeBus = ({ dispatched, drainTimeout, emitDepthCap, isRealm, link,
+     claim(key, `\`${mode}\``, [mode])
+     yield* permitted(policy, { kind: "emit", event: key.id, mode })
+     const realm = key.realm?.(...args)
+-    if (realm !== undefined && !isRealm(realm)) throw new Error(`event ${key.id} concerns realm "${realm}", which is not defined`)
++    if (realm !== undefined && !registry.realms.has(realm)) throw new Error(`event ${key.id} concerns realm "${realm}", which is not defined`)
+     const dispatch: Dispatch = { chain, annotations: Annotations.filter(yield* Annotation.current, "events"), correlationId: yield* CurrentCorrelation.get }
+     if (mode !== "emit") yield* listenersUp(key.id, realm)
+     const listeners = of(key.id).filter((listener) => isConcerned(listener, realm))
+@@ -486,10 +483,9 @@ export const makeBus = ({ dispatched, drainTimeout, emitDepthCap, isRealm, link,
+     }),
+     check: (event, ...args) => Effect.gen(function* () {
+       const { dispatch, listeners: heard, realm } = yield* begin(event, "check", args), listeners = heard.filter(isOn(event))
+-      const has = (r: Registration) => heard.some(({ owner }) => owner?.registration === r)
+-      const absent = [...heard.flatMap((x) => outdated(x, event) ?? []), ...silent(event.id, realm, has), ...(event.requiredFrom ?? []).flatMap((id) => heard.some(({ owner }) => owner?.registration.def.id === id) ? [] : unheard(id, realm))]
+-      // One can be missed for two reasons.
+-      const plugins = absent.filter((x, i) => absent.findIndex(({ id, realm }) => id === x.id && realm === x.realm) === i)
++      // A plugin that has several listeners is told once.
++      const unfit = new Map(heard.flatMap((x) => { const why = outdated(x, event); return x.owner && why ? [[x.owner.registration, why] as const] : [] }))
++      const plugins = [...unfit.values(), ...missingFrom(registry, event, realm, new Set(heard.flatMap(({ owner }) => owner ? [owner.registration] : [])))]
+       if (plugins.length > 0) return yield* new RuleMissing({ event: event.id, plugins })
+       for (const listener of listeners) {
+         const returned = yield* blamed(listener)(() => invoke(dispatch, listener, () => listener.run(args)))
+diff --git a/packages/core/src/Host.ts b/packages/core/src/Host.ts
+index 1be5da98..8547fb0a 100644
+--- a/packages/core/src/Host.ts
++++ b/packages/core/src/Host.ts
+@@ -1,11 +1,12 @@
+ // The host: its members, and how plugins are installed and closed (references/core behaviours 03 and 04, 13 for events and `inspect`, and 12 for the close of its scope).
+ import { NO_CALLS, type CallLogWriter } from "./CallLogWriter.js"
+ import type { CapabilityPolicyShape } from "./Capability.js"
++import { makeAudience, type Audience } from "./Audience.js"
+ import { makeCaptures } from "./Captures.js"
+ import { HashSet, Clock, Deferred, Duration, Effect, Equal, Exit, Option, Scope, Stream, Context, identity } from "effect"
+ import type { AccessPolicyShape } from "./AccessPolicy.js"
+ import type { Aftermath } from "./Aftermath.js"
+-import { type AuditUnavailable, HostClosed, InvalidDefinition, NotActive, RealmInUse, RealmMismatch, RealmRetiring, type RuleMissing, SettleTimeout, UnknownPlugin, UnknownRealm, WouldDeadlock, type InstallError, InvalidRealm, type LeaseError, type Refusal, type UseError } from "./Errors.js"
++import { type AuditUnavailable, HostClosed, InvalidDefinition, NotActive, RealmInUse, RealmMismatch, RealmRetiring, SettleTimeout, UnknownPlugin, UnknownRealm, WouldDeadlock, type InstallError, InvalidRealm, type LeaseError, type Refusal, type UseError } from "./Errors.js"
+ import { makeBuilds, type Builds } from "./Builds.js"
+ import { makeClose, type Close } from "./Close.js"
+ import { makeChildren, type Children } from "./Children.js"
+@@ -21,15 +22,14 @@ import { CurrentInjection } from "./Injection.js"
+ import { Plugins } from "./Installed.js"
+ import { makeInstalling, type Installation } from "./Installing.js"
+ import { makeLateWarnings } from "./LateWarnings.js"
+-import { contributorsToCome, declaredIn, listenersToCome, makeLazies, type Lazies } from "./Lazy.js"
++import { declaredIn, makeLazies, type Lazies } from "./Lazy.js"
+ import { HeldPlugins, makeLeases, stillHeld, type LeaseOptions, type ServiceOptions } from "./Lease.js"
+-import { CurrentCorrelation, type AttributionPolicy, type OperationContext, type OperationOptions } from "./Attribution.js"
++import { type AttributionPolicy, type OperationContext, type OperationOptions } from "./Attribution.js"
+ import type { ConfigFingerprinter } from "./ConfigFingerprinter.js"
+ import type { ConfigSource } from "./ConfigSource.js"
+ import { makeConfigurations, nextOf, ownAsFound, ownOf, toldOf, type ToldConfig } from "./Configuration.js"
+ import type { AuditRecord } from "./Audit.js"
+ import { showing, type AuditWriter } from "./AuditWriter.js"
+-import { only } from "./internal/only.js"
+ import type { ErrorOf } from "./internal/operationErrors.js"
+ import { checkNames, withNames, type Names } from "./internal/options.js"
+ import { giving } from "./internal/members.js"
+@@ -44,19 +44,18 @@ import type { Given } from "./Legality.js"
+ import { awaitWithin } from "./Lifecycle.js"
+ import { CurrentTransition } from "./CodeContext.js"
+ import type { DesiredPlugin } from "./Desired.js"
+-import { inspectionOf, isComingBack, listensTo, owesRule, snapshotOf, standingOf } from "./Observation.js"
++import { inspectionOf, snapshotOf, standingOf } from "./Observation.js"
+ import * as Plugin from "./Plugin.js"
+ import { makeRuntime } from "./PluginRuntime.js"
+-import { defaultRealm, hears, isDefined, REALM, realmNamed, standing, type Realm, type RealmOptions } from "./Realm.js"
++import { defaultRealm, isDefined, REALM, realmNamed, standing, type Realm, type RealmOptions } from "./Realm.js"
+ import { makeRealms, type Realms } from "./Realms.js"
+ import { failingFor, makeReconcile, RECONCILE, type OnListFailure, type ReconcileFailure, type ReconcileOptions, type ReconcileReport } from "./Reconcile.js"
+ import { policyWithin, UNBOUND } from "./Policy.js"
+ import type { Wired } from "./Port.js"
+ import { callingRealm, callingOwner } from "./Principal.js"
+-import { callerIn } from "./Reentrancy.js"
+ import { ActivePlugin, nameOf, type Outcome, type Own, type Owner, type Registration } from "./Registration.js"
+ import { refusalOf, type RefusalListShape } from "./RefusalList.js"
+-import { available, find, inactiveOf, isClosing, isInstalled, type BaseServices, type Life, type Registry, unprovidedIn, untilLimit, withService } from "./Resolver.js"
++import { available, find, isClosing, isInstalled, type BaseServices, type Life, type Registry, unprovidedIn, untilLimit, withService } from "./Resolver.js"
+ import { makeRevisions, type Revisions, type Writer } from "./Revisions.js"
+ import { CurrentScheduler } from "./Scheduler.js"
+ import { makeServiceWait } from "./ServiceWait.js"
+@@ -325,11 +324,7 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
+     declaredChanges: (name) => Stream.catch(Stream.mapEffect(Stream.suspend(() => revisions.changes), () => link.declaredContributions(name)), () => Stream.empty),
+     declaredContributions: (name) => revisions.between(() => isClosing(registry) ? Effect.fail(new HostClosed()) : Effect.succeed(declaredIn(registry, name))),
+     wake: (trigger, options) => withNames("wake", LINK_WAKE, options)(lazies.wake(trigger, options)),
+-    awaitContributors: (name, options = {}) => withNames("awaitContributors", CONTRIBUTORS, options)(Effect.flatMap(options.realm === undefined ? callingRealm : Effect.succeed(options.realm), (realm) => Effect.suspend(() => {
+-      const toCome = contributorsToCome(registry, name, realm, options.id)
+-      if (toCome.length === 0) return Effect.void
+-      return broughtUp(toCome, (r) => (r.def.manifest?.contributions ?? []).filter((x) => x.registry === name).slice(0, 1).map(({ id }) => ({ _tag: "OnContribution", registry: name, id })))
+-    })))
++    awaitContributors: (name, options = {}) => withNames("awaitContributors", CONTRIBUTORS, options)(Effect.flatMap(options.realm === undefined ? callingRealm : Effect.succeed(options.realm), (realm) => audience.contributorsUp(name, realm, options.id)))
+   }
+   const changes: Host["changes"] = Stream.suspend(() => revisions.changes)
+ 
+@@ -387,21 +382,6 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
+     return handle
+   }
+ 
+-  /** Starts those that sleep, each by the first of its triggers here, and waits until all of them run or cannot. A closing host starts nobody. */
+-  const broughtUp = (toCome: ReadonlyArray<Registration>, triggers: (r: Registration) => ReadonlyArray<LazyTrigger>) => {
+-    const wakes = Effect.flatMap(CurrentCorrelation.get, (correlationId) => Effect.forEach(toCome, (r) => Effect.forEach(triggers(r), (trigger) =>
+-      Effect.catchTag(lazies.wake(trigger, { realm: r.realm.id, context: only("correlationId", Option.getOrUndefined(correlationId)) }), "UnknownRealm", () => Effect.void)), { discard: true }))
+-    return Effect.andThen(wakes, settling.restOfFree(() => toCome.filter((r) => isInstalled(registry, r))))
+-  }
+-  const listenersUp = (eventId: string, realm: string | undefined) => Effect.suspend(() => {
+-    const isBack = isComingBack(registry), sleeping = listenersToCome(registry, eventId, realm)
+-    const toCome = [...sleeping, ...Array.from(plugins.values()).filter((r) => (r.asked?.has(eventId) || listensTo(r, eventId)) && !sleeping.includes(r) && hears(r.realm.id, realm) && isBack(r))]
+-    if (toCome.length === 0) return Effect.void
+-    const passedOver = Effect.flatMap(callerIn(registry), (caller) => Effect.forEach(toCome.filter((r) => isInstalled(registry, r) && caller.holdsUp("rest")(r)), (r) =>
+-      Effect.logWarning(`Bridger: plugin ${r.def.id} does not hear this dispatch of ${eventId}: it can start only once the caller has ended`).pipe(identified(nameOf(r))), { discard: true }))
+-    return Effect.catchTag(Effect.andThen(broughtUp(toCome, () => [{ _tag: "OnEvent", eventId }]), passedOver), "HostClosed", () => Effect.void)
+-  })
+-
+   const activeOnceSettled = (named: ReadonlyArray<Named>, { dependents = false, timeout }: ActiveOptions) =>
+     Effect.flatMap(wanting.met({ named, enough: "runs", dependents: dependents ? "judged" : "awaited" }, timeout), (rest): Effect.Effect<void, NotActive | WouldDeadlock> => {
+       switch (rest.waited) {
+@@ -551,21 +531,20 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
+   // Closed after the plugins have stopped, as a scope closes last in, first out; like theirs, its cleanup may not hold up the host for ever.
+   const busScope = yield* Scope.make()
+   yield* Effect.addFinalizer(() => Effect.flatMap(Effect.forkDetach(Scope.close(busScope, Exit.void)), (closing) => awaitWithin(closing, options.closeTimeout)))
+-  const whyUnheard = (r: Registration): RuleMissing["plugins"][number] => inactiveOf(registry, r) ?? { ...nameOf(r), state: "active" }
+-  const { bus, deliver } = makeBus({ ...options, isRealm: (id) => realms.has(id), policy: options.access, link, scope: busScope, dispatched: (event) => lazies.dispatched(event), listenersUp, tell: (event) => revisions.report((w) => { w.event(event) }),
+-    unheard: (id, realm) => {
+-      const there = [...plugins.values()].filter((r) => r.def.id === id && hears(r.realm.id, realm))
+-      return there.length === 0 ? [{ id, realm: realm ?? DEFAULT, state: "uninstalled" }] : there.map(whyUnheard)
+-    },
+-    silent: (eventId, realm, has) => [...plugins.values()].filter((r) => !has(r) && hears(r.realm.id, realm) && owesRule(registry, r, eventId)).map(whyUnheard) })
+-  const base = withService(options.base(host), Events, bus), inRealms = new WeakMap<Realm, BaseServices["services"]>([[defaultRealm, base.services]])
+   /** One for each realm, so that the plugins of one share it. */
+   const baseFor = (realm: Realm) => {
+     const services = inRealms.get(realm) ?? Context.merge(base.services, options.base(hostIn(realm)).services)
+     inRealms.set(realm, services)
+     return services
+   }
+-  const registry: Registry & { life: Life; readonly realms: Map<string, Realm> } = { base, baseFor, realms, interceptions: options.interceptions, mandatoryInterceptions: options.mandatoryInterceptions, catalog: options.catalog, shared: options.shared, requireDigest: options.requireDigest, plugins, life: { state: "open", over: Deferred.makeUnsafe() } }
++  const registry: Registry & { life: Life; readonly realms: Map<string, Realm> } = {
++    /** It has the bus, which reads the registry. */
++    get base() { return base },
++    baseFor, realms, interceptions: options.interceptions, mandatoryInterceptions: options.mandatoryInterceptions, catalog: options.catalog, shared: options.shared, requireDigest: options.requireDigest, plugins, life: { state: "open", over: Deferred.makeUnsafe() }
++  }
++  const { bus, deliver } = makeBus({ ...options, registry, policy: options.access, link, scope: busScope, tell: (event) => revisions.report((w) => { w.event(event) }),
++    dispatched: (event) => lazies.dispatched(event), listenersUp: (...dispatch) => audience.listenersUp(...dispatch) })
++  const base = withService(options.base(host), Events, bus), inRealms = new WeakMap<Realm, BaseServices["services"]>([[defaultRealm, base.services]])
+   const oversight = makeOversight({ ...options, redacted, registry })
+   const captures = makeCaptures({ log, nextId: options.nextId, policy: options.capabilities, resolutionTimeout: options.resolutionTimeout, tell: (refused) => revisions.report((w) => { w.event({ type: "resolution-refused", ...refused }) }) })
+   const leasesIn = makeLeases(registry, link, () => telemetry.time("hold"), (serviceId, plugin) => revisions.report((w) => { w.event({ type: "lease-timeout", ...(plugin && { plugin }), serviceId }) }))
+@@ -598,6 +577,7 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
+     runtimeOf: (owner, cause, watch) => makeRuntime(owner.registration, owner.running, watch, leasesIn(owner.registration.realm, deliveryTo(owner)), Stream.concat(changes, Stream.never), children.mount(owner, cause))
+   })
+   const lazies: Lazies = makeLazies({ registry, revisions, transitions, stops, builds, clock: yield* Clock.Clock, nextId: options.nextId, nextRecordId, deliver, timers: (timer) => Effect.asVoid(Effect.forkIn(timer, activationScopes)) })
++  const audience: Audience = makeAudience({ registry, settling, wake: lazies.wake })
+   const installing = makeInstalling({ access: options.access, refusalList: options.refusalList, link, registry, revisions, transitions, builds, configurations })
+   const children: Children = makeChildren({ installing, registry, revisions, scheduler, transitions, stops, builds, nextId: options.nextId, nextRecordId, handleOf })
+   const operations: Operations = makeOperations({ registry, settling, revisions, scheduler, transitions, stops, configurations, undoing: oversight.undoing, drainTimeout: options.drainTimeout, land: builds.land, enter: builds.enter, lending: lendingHere })
+diff --git a/packages/core/src/Lazy.ts b/packages/core/src/Lazy.ts
+index 45418832..41bd1a54 100644
+--- a/packages/core/src/Lazy.ts
++++ b/packages/core/src/Lazy.ts
+@@ -1,5 +1,6 @@
+ // When a plugin that was installed by its manifest starts, and when it gives its code back (references/core behaviour 27; ADR-BR-042 and 050).
+ import { Clock, Deferred, Duration, Effect, Option } from "effect"
++import { declaredTo, isMeantBy, startedByEmit } from "./Audience.js"
+ import { following, origin, type Origin } from "./Attribution.js"
+ import type { Builds } from "./Builds.js"
+ import { HostClosed } from "./Errors.js"
+@@ -8,11 +9,10 @@ import type { Wake } from "./HostLink.js"
+ import { byCodeUnit } from "./internal/byCodeUnit.js"
+ import { only } from "./internal/only.js"
+ import { onItsOwn } from "./internal/rescued.js"
+-import { isSameTrigger, type LazyTrigger } from "./internal/manifest.js"
+-import { listensTo } from "./Observation.js"
++import type { LazyTrigger } from "./internal/manifest.js"
+ import * as Plugin from "./Plugin.js"
+ import { actingOwner, callingRealm, refOf } from "./Principal.js"
+-import { hears, realmNamed, sharesSlot, type Realm } from "./Realm.js"
++import { realmNamed, sharesSlot, type Realm } from "./Realm.js"
+ import { become, isIdling, nameOf, turnedOffBy, type Activation, type Active, type HeldEvent, type Owner, type Registration, type Status, type Woken } from "./Registration.js"
+ import { childrenOf, isClosing, neededBy, type Registry } from "./Resolver.js"
+ import type { Revisions, UnderLock, Writer } from "./Revisions.js"
+@@ -21,15 +21,14 @@ import type { Stops } from "./Stops.js"
+ import { about, type Transitions } from "./Transitions.js"
+ 
+ /** Whether the trigger, as somebody means it in `realm`, is one of the plugin's. */
+-const isNamedBy = (trigger: LazyTrigger, realm: Realm) => ({ def: { manifest }, realm: own }: Registration): boolean => {
+-  if (!manifest) return false
++const isNamedBy = (trigger: LazyTrigger, realm: Realm) => (r: Registration): boolean => {
++  const { def: { manifest }, realm: own } = r
+   switch (trigger._tag) {
+-    case "OnService": return manifest.provides.some(({ serviceId }) => serviceId === trigger.serviceId) && sharesSlot(own, realm, trigger.serviceId)
+-    case "OnContribution": return own === realm && (manifest.contributions ?? []).some(({ id, registry }) => id === trigger.id && registry === trigger.registry)
+-    case "OnEvent": return own === realm && (isWokenByEvent(trigger.eventId)({ def: { manifest } }) || (manifest.listens ?? []).includes(trigger.eventId))
++    case "OnService": return (manifest?.provides ?? []).some(({ serviceId }) => serviceId === trigger.serviceId) && sharesSlot(own, realm, trigger.serviceId)
++    case "OnContribution": return own === realm && declaredTo(r, trigger.registry, trigger.id).length > 0
++    case "OnEvent": return own === realm && isMeantBy(r, trigger.eventId)
+   }
+ }
+-const isWokenByEvent = (eventId: string) => ({ def: { manifest } }: { readonly def: Pick<Plugin.Declared, "manifest"> }) => (manifest?.activation ?? []).some((x) => isSameTrigger(x, { _tag: "OnEvent", eventId }))
+ /** What a trigger does with it. One that stops because it was idle keeps the first, and starts once it is dormant. */
+ const verdictOnTrigger = (r: Registration): "starts" | "starts later" | "ignores" => {
+   switch (r.status.state) {
+@@ -45,23 +44,6 @@ const keepFor = (lock: Pick<UnderLock, "assertLocked">, r: Registration, woken:
+   else if (status.state === "stopping") become(lock, r, { ...status, course: { kind: "idle", woken } })
+ }
+ 
+-/** Whether it is asleep, or on its way up from there: what it contributes comes once it runs. */
+-const isComingUp = (r: Registration): boolean => {
+-  if (!Plugin.isLazy(r.def)) return false
+-  switch (r.status.state) {
+-    case "dormant": case "waiting": case "starting": return true
+-    case "stopping": return isIdling(r)
+-    case "active": case "failed": case "disabled": return false
+-  }
+-}
+-/** The lazy plugins that do not run yet and declare something for that registry, or this entry of it, for whoever asks it in that realm. */
+-export const contributorsToCome = ({ plugins }: Registry, registry: string, realm: string, id?: string): ReadonlyArray<Registration> => Array.from(plugins.values()).filter((r) =>
+-  isComingUp(r) && hears(r.realm.id, realm) && (r.def.manifest?.contributions ?? []).some((x) => x.registry === registry && (id === undefined || x.id === id)))
+-
+-/** The lazy plugins that do not run yet and say that they listen to that event, for a dispatch that concerns `realm` and waits for whoever hears it. */
+-export const listenersToCome = ({ plugins }: Registry, eventId: string, realm: string | undefined): ReadonlyArray<Registration> =>
+-  Array.from(plugins.values()).filter((r) => isComingUp(r) && hears(r.realm.id, realm) && (isWokenByEvent(eventId)(r) || listensTo(r, eventId)))
+-
+ const statusOf = (r: Registration): DeclaredContribution["status"] => {
+   switch (r.status.state) {
+     case "active": return "active"
+@@ -74,7 +56,7 @@ const statusOf = (r: Registration): DeclaredContribution["status"] => {
+ }
+ /** What the manifests of the plugins say of a registry, by realm, plugin and id (BEH-BR-250). */
+ export const declaredIn = ({ plugins }: Registry, registry: string): ReadonlyArray<DeclaredContribution> => Array.from(plugins.values()).flatMap((r) =>
+-  (r.def.manifest?.contributions ?? []).filter((x) => x.registry === registry).map((x) => ({ ...x, owner: nameOf(r), status: statusOf(r) }))
++  declaredTo(r, registry).map((x) => ({ ...x, owner: nameOf(r), status: statusOf(r) }))
+ ).sort((a, b) => byCodeUnit(a.owner.realm, b.owner.realm) || byCodeUnit(a.owner.id, b.owner.id) || byCodeUnit(a.id, b.id))
+ 
+ export interface Lazies {
+@@ -164,7 +146,7 @@ export const makeLazies = ({ builds, clock, deliver, nextId, nextRecordId, regis
+     return { triggered: yield* applied(under, Array.from(plugins.values()).filter(isNamedBy(trigger, realm)), trigger, yield* correlationOf(context?.correlationId), owner) }
+   }))))
+   const dispatched: Lazies["dispatched"] = (event) => Effect.suspend(() => {
+-    const named = () => Array.from(plugins.values()).filter((r) => hears(r.realm.id, event.realm) && isWokenByEvent(event.key.id)(r))
++    const named = () => startedByEmit(registry, event.key.id, event.realm)
+     if (named().every((r) => verdictOnTrigger(r) === "ignores")) return Effect.void
+     const trigger: LazyTrigger = { _tag: "OnEvent", eventId: event.key.id }
+     return Effect.flatMap(actingOwner, (owner) => Effect.asVoid(Effect.forkDetach(onItsOwn(revisions.locked((under) => isClosing(registry) ? Effect.void
+diff --git a/packages/core/src/Observation.ts b/packages/core/src/Observation.ts
+index c6aac566..759c660e 100644
+--- a/packages/core/src/Observation.ts
++++ b/packages/core/src/Observation.ts
+@@ -4,7 +4,7 @@ import { present } from "./internal/present.js"
+ import { triggersOf } from "./internal/manifest.js"
+ import { originOf } from "./Configuration.js"
+ import * as Plugin from "./Plugin.js"
+-import { codeOf, holdersOf, incoming, isOver, isParked, isBuilding, nameOf, pendingIn, pendingOf, runOf, turnedOffBy, type Provider, type Registration, type Stopping, type Unnumbered } from "./Registration.js"
++import { codeOf, holdersOf, incoming, isOver, isParked, isBuilding, nameOf, pendingIn, pendingOf, runOf, type Provider, type Registration, type Stopping, type Unnumbered } from "./Registration.js"
+ import { childrenOf, fateOf, find, holderOf, missing, resolve, type Registry } from "./Resolver.js"
+ import { keyOf } from "./Realm.js"
+ import type { PluginId, PluginInspection, PluginSnapshot, ProviderId, StopNext, StopReason } from "./Snapshot.js"
+@@ -134,17 +134,10 @@ export const isUnsettled = (registry: Registry) => {
+   return isComing
+ }
+ /** Nobody has asked for it to go, or to be off. */
+-const isToStay = (registry: Registry, r: Registration): boolean => {
++export const isToStay = (registry: Registry, r: Registration): boolean => {
+   const asked = pendingOf(r)?.request.operation
+   return asked !== "remove" && asked !== "disable" && fateOf(registry, r).kind === "stays"
+ }
+-/** Whether its definition says that it listens to the event. Of code that is not loaded, its manifest does. */
+-export const listensTo = (r: Registration, eventId: string): boolean => {
+-  const { listens = [], manifest } = codeOf(r) ?? r.def
+-  return listens.some(({ id }) => id === eventId) || (manifest?.listens ?? []).includes(eventId)
+-}
+-/** Whether nothing may pass a `check` of the event without the rule of this plugin: it has said that it has one, and nobody has asked for the plugin to go, or to be off. */
+-export const owesRule = (registry: Registry, r: Registration, eventId: string): boolean => listensTo(r, eventId) && turnedOffBy(r.status) !== "operator" && isToStay(registry, r)
+ /** Whether it has stopped, or does, only to run again. */
+ export const isComingBack = (registry: Registry) => (r: Registration): boolean => {
+   // A stop of what it needs may be for good.
+diff --git a/packages/core/test/audience-wait.test.ts b/packages/core/test/audience-wait.test.ts
+new file mode 100644
+index 00000000..804bcf2d
+--- /dev/null
++++ b/packages/core/test/audience-wait.test.ts
+@@ -0,0 +1,83 @@
++// Who is waited for before somebody asks, as it comes and goes during the wait (references/core BEH-BR-140, 141, 142, 168, 245), against a host.
++import { describe, expect } from "@effect/vitest"
++import { Cause, Context, Deferred, Effect, Fiber, Layer } from "effect"
++import { Bridger, ContributionRegistry, Event, Manifest, Plugin } from "../src/index.js"
++import { installed, pass, recorder, settle, states } from "./support.js"
++import { it } from "./watched.js"
++
++const May = Event.check<number, string>("test/may"), Sum = Event.parallel<number, string>("test/sum"), Loud = Event.emit<number>("test/loud")
++/** Answers both, once `ready` lets each of its builds go on. */
++const answering = (name: string, ready: () => Effect.Effect<void> = () => Effect.void): Plugin.Any => Plugin.define({ id: name, requires: [Bridger.Events], listens: [May, Sum], meta: { version: "1.0.0" } }, () => Effect.gen(function* () {
++  yield* ready()
++  const events = yield* Bridger.Events
++  yield* events.on(May, () => Effect.void)
++  yield* events.on(Sum, () => Effect.succeed(name))
++}))
++const lazily = (code: Plugin.Any, options: Partial<Plugin.LazyOptions> = {}) => Plugin.lazy({ manifest: Manifest.of(code, { activation: [{ _tag: "OnEvent", eventId: May.id }, { _tag: "OnEvent", eventId: Sum.id }] }), load: Effect.succeed(code), ...options })
++const ways = { check: (host: Bridger.Host) => host.use(Bridger.Events, (events) => Effect.as(events.check(May, 1), ["a", "b"])), parallel: (host: Bridger.Host) => host.use(Bridger.Events, (events) => events.parallel(Sum, 1)) }
++
++describe("BEH-BR-141, 142: a dispatch waits for all who listen and are on their way when it takes the list", () => {
++  /** `a` restarts, and a dispatch waits for it. */
++  const waiting = (way: keyof typeof ways, b: Plugin.Installable, isAsleep = false) => Effect.gen(function* () {
++    const go = yield* Deferred.make<void>(), { host } = yield* installed([answering("a")])
++    let builds = 0
++    yield* host.plugin("a").replace(answering("a", () => ++builds === 1 ? Effect.void : Deferred.await(go)), { configFrom: "source" })
++    yield* host.install(b)
++    if (!isAsleep) yield* ways[way](host)
++    yield* Effect.forkChild(host.plugin("a").restart())
++    yield* settle
++    const asking = yield* Effect.forkChild(Effect.exit(ways[way](host)))
++    yield* settle
++    expect([asking.pollUnsafe(), states(yield* host.snapshot)]).toMatchObject([undefined, { a: "starting" }])
++    return { asking, go, host }
++  })
++  it.effect.each(["check", "parallel"] as const)("also one that restarts only after the wait has begun: %s", (way) => Effect.gen(function* () {
++    const until = yield* Deferred.make<void>()
++    let builds = 0
++    const { asking, go, host } = yield* waiting(way, answering("b", () => ++builds === 1 ? Effect.void : Deferred.await(until)))
++    yield* Effect.forkChild(host.plugin("b").restart())
++    yield* settle
++    yield* Deferred.succeed(go, undefined)
++    yield* settle
++    expect(asking.pollUnsafe()).toBeUndefined()
++    yield* Deferred.succeed(until, undefined)
++    expect(yield* Effect.flatten(Fiber.join(asking))).toEqual(["a", "b"])
++  }))
++  it.effect.each([["check", false], ["parallel", false], ["check", true], ["parallel", true]] as const)("also one that falls asleep during it: %s, asleep at first: %s", ([way, isAsleep]) => Effect.gen(function* () {
++    const { asking, go, host } = yield* waiting(way, lazily(answering("b"), { idle: "10 seconds" }), isAsleep)
++    // It was woken for the dispatch, or for the one before.
++    expect(states(yield* host.snapshot)).toMatchObject({ b: "active" })
++    yield* pass("10 seconds")
++    yield* pass("10 seconds")
++    expect(states(yield* host.snapshot)).toMatchObject({ a: "starting", b: "dormant" })
++    yield* Deferred.succeed(go, undefined)
++    expect(yield* Effect.flatten(Fiber.join(asking))).toEqual(["a", "b"])
++  }))
++})
++
++it.effect("BEH-BR-168, 248: `open` starts a plugin by the contribution that it asks for", () => Effect.gen(function* () {
++  class Menu extends Context.Service<Menu, ContributionRegistry.Registry<string>>()("test/Menu") {}
++  const menu = yield* ContributionRegistry.make<string>({ name: "test/menu" }), { host } = yield* installed([], { base: Bridger.base({ provides: [Menu], build: Layer.succeed(Menu, menu) }) })
++  const code = Plugin.define({ id: "items", requires: [Menu], meta: { version: "1.0.0" } }, () => Effect.gen(function* () { const all = yield* Menu; yield* all.add("one", "1"); yield* all.add("two", "2") }))
++  yield* host.install(Plugin.lazy({ manifest: Manifest.of(code, { contributions: [{ registry: "test/menu", id: "one" }, { registry: "test/menu", id: "two" }] }), load: Effect.succeed(code) }))
++  const seen = yield* recorder(host)
++  expect(yield* host.use(Menu, () => ContributionRegistry.open(menu, "two", Effect.succeed))).toBe("2")
++  yield* settle
++  expect(seen.flatMap((e) => e.type === "plugin-triggered" ? [e.trigger] : [])).toEqual([{ _tag: "OnContribution", registry: "test/menu", id: "two" }])
++}))
++it.effect("BEH-BR-140, 162: of a plugin that reports itself broken while it builds no listener is called, and what it has added stays until the build ends", () => Effect.gen(function* () {
++  const until = yield* Deferred.make<void>(), menu = yield* ContributionRegistry.make<string>({ name: "test/menu" }), { host } = yield* installed([]), heard: Array<number> = []
++  yield* host.install(Plugin.fromLayer({ id: "p", requires: [Bridger.Events], provides: [] }, () => Layer.effectDiscard(Effect.gen(function* () {
++    yield* menu.add("one", "1")
++    yield* (yield* Bridger.Events).on(Loud, (n) => Effect.sync(() => { heard.push(n) }))
++    yield* (yield* Plugin.Runtime).reportFailure(Cause.fail("no"))
++    yield* Deferred.await(until)
++  }))), { onFailure: "report" })
++  yield* settle
++  yield* host.use(Bridger.Events, (events) => events.emit(Loud, 1))
++  yield* settle
++  expect([(yield* menu.view).entries.map((e) => e.id), heard]).toEqual([["one"], []])
++  yield* Deferred.succeed(until, undefined)
++  yield* settle
++  expect((yield* menu.view).entries).toEqual([])
++}))
+diff --git a/packages/core/test/audience.test.ts b/packages/core/test/audience.test.ts
+new file mode 100644
+index 00000000..a78b7130
+--- /dev/null
++++ b/packages/core/test/audience.test.ts
+@@ -0,0 +1,193 @@
++// Who takes part before somebody asks (BEH-BR-140, 141, 142, 168, 245), with registrations as plain data: no host.
++import { describe, expect } from "@effect/vitest"
++import { type Context, Effect, Fiber } from "effect"
++import { contributorsToCome, listenersToCome, makeAudience, missingFrom, startedByEmit } from "../src/Audience.js"
++import type { Wake } from "../src/HostLink.js"
++import { CurrentCorrelation, Event, HeldPlugins, Manifest, Plugin, UnknownRealm } from "../src/index.js"
++import { realmOf } from "../src/Realm.js"
++import { become, define, type Registration, type Status } from "../src/Registration.js"
++import { makeSettling } from "../src/Settling.js"
++import { A, B, C, D, errorOf, id, logged, service, settle } from "./support.js"
++import { it } from "./watched.js"
++import { wired } from "./wired.js"
++import { ask, origin, PUT, unlimited, unlocked, world } from "./world.js"
++
++const May = Event.check<number, string>("test/may"), EVENT = May.id
++const STATES = { ...PUT, idling: (r) => ({ ...PUT.ending(r), course: { kind: "idle" } }), removing: (r) => { PUT.draining(r); ask(r, { operation: "remove" }); return r.status }, off: PUT.disabled } satisfies Record<string, (r: Registration) => Status>
++type State = keyof typeof STATES
++/** What a plugin has to do with the event, or with the registry. */
++const KINDS = {
++  eager: (r) => { define(unlocked, r, { ...r.def, listens: [May] }) },
++  heard: (r) => { r.asked = new Set([EVENT]) },
++  lazy: (r) => { define(unlocked, r, lazily(r, { listens: [EVENT] })) },
++  "on event": (r) => { define(unlocked, r, lazily(r, { activation: [{ _tag: "OnEvent", eventId: EVENT }] })) },
++  contributor: (r) => { define(unlocked, r, lazily(r, { contributions: [{ registry: "menu", id: "one" }, { registry: "menu", id: "two" }] })) },
++  // Its manifest says so too, and it starts without anybody asking.
++  "eager contributor": (r) => { define(unlocked, r, { ...r.def, manifest: lazily(r, { contributions: [{ registry: "menu", id: "one" }] }).manifest }) }
++} satisfies Record<string, (r: Registration) => void>
++const lazily = (r: Registration, more: Partial<Manifest.PluginManifest>) => Plugin.lazy({ manifest: { ...Manifest.of({ ...service(r.def.id, A, []), meta: { version: "1.0.0" } }), ...more }, load: Effect.die("loaded") })
++const put = (r: Registration, state: State) => { const to: Status = STATES[state](r); become(unlocked, r, to); return r }
++const names = (all: ReadonlyArray<Registration>) => all.map(({ def, realm }) => realm.id === "default" ? def.id : `${realm.id}/${def.id}`)
++
++describe("one plugin in each state: started by an emit, waited for by a dispatch, missing from a check, waited for by a registry", () => {
++  const answers = (kind: keyof typeof KINDS, state: State) => {
++    const { add, registry } = world(), r = add("x", A)
++    KINDS[kind](r)
++    put(r, state)
++    return [startedByEmit(registry, EVENT, undefined), listenersToCome(registry, EVENT, undefined), missingFrom(registry, { id: EVENT }, undefined, new Set()), contributorsToCome(registry, "menu", "default")].map((x) => x.length > 0 ? "x" : "-").join("")
++  }
++  const all: ReadonlyArray<State> = ["dormant", "waiting", "queued", "building", "clearing", "active", "draining", "ending", "closing", "parked", "idling", "removing", "broken", "leaked", "cleaning", "off", "refused"]
++  const table = (kind: keyof typeof KINDS) => Object.fromEntries(all.map((state) => [state, answers(kind, state)]))
++  const owing = { dormant: "-xx-", waiting: "-xx-", queued: "-xx-", building: "-xx-", clearing: "-xx-", active: "--x-", draining: "-xx-", ending: "-xx-", closing: "-xx-", parked: "--x-", idling: "-xx-", removing: "----", broken: "--x-", leaked: "--x-", cleaning: "--x-", off: "----", refused: "--x-" }
++  it("BEH-BR-142: an eager one owes its rule in every state but those that somebody asked for, and is waited for on its way", () => {
++    expect(table("eager")).toEqual(owing)
++  })
++  it("BEH-BR-142: one that has listened before and does not say so is waited for, and not missed", () => {
++    const back = ["waiting", "queued", "building", "clearing", "draining", "ending", "closing"]
++    expect(table("heard")).toEqual(Object.fromEntries(all.map((state) => [state, back.includes(state) ? "-x--" : "----"])))
++  })
++  it("BEH-BR-245: one that lists the event is waited for also while it sleeps; an emit starts only one that names it in `activation`", () => {
++    expect(table("lazy")).toEqual(owing)
++    expect(table("on event")).toMatchObject({ dormant: "xx--", waiting: "xx--", building: "xx--", idling: "xx--", active: "x---", broken: "x---", draining: "x---" })
++  })
++  it("BEH-BR-168: a contributor counts while it sleeps and comes up from there, and not while it only restarts", () => {
++    const up = ["dormant", "waiting", "queued", "building", "clearing", "idling"]
++    expect(table("contributor")).toEqual(Object.fromEntries(all.map((state) => [state, up.includes(state) ? "---x" : "----"])))
++    const { add, registry } = world(), r = add("x", A)
++    KINDS.contributor(r)
++    put(r, "dormant")
++    expect(["two", "three"].map((entry) => names(contributorsToCome(registry, "menu", "default", entry)))).toEqual([["x"], []])
++    expect(table("eager contributor")).toMatchObject({ waiting: "----", building: "----", draining: "----" })
++  })
++})
++
++describe("the realm", () => {
++  const three = () => {
++    const w = world(), acme = realmOf("acme", { isolate: [] }), other = realmOf("other", { isolate: [] })
++    for (const r of [w.add("a", A), w.add("b", B, [], { realm: acme }), w.add("c", C, [], { realm: other })]) {
++      define(unlocked, r, lazily(r, { listens: [EVENT], activation: [{ _tag: "OnEvent", eventId: EVENT }], contributions: [{ registry: "menu", id: "one" }] }))
++      put(r, "dormant")
++    }
++    return w.registry
++  }
++  it("BEH-BR-140: what concerns a realm is for its plugins and those of the default realm, in every question", () => {
++    const registry = three()
++    for (const [realm, who] of [[undefined, ["a", "acme/b", "other/c"]], ["acme", ["a", "acme/b"]], ["default", ["a"]]] as const) {
++      expect([startedByEmit, listenersToCome].map((f) => names(f(registry, EVENT, realm)))).toEqual([who, who])
++      expect(missingFrom(registry, { id: EVENT }, realm, new Set()).map((x) => x.realm === "default" ? x.id : `${x.realm}/${x.id}`)).toEqual(who)
++      if (realm) expect(names(contributorsToCome(registry, "menu", realm))).toEqual(who)
++    }
++  })
++})
++
++describe("BEH-BR-142: requiredFrom", () => {
++  it("names each that no listener is from once, in its order, and why", () => {
++    const { add, registry } = world(), rule = add("rule", A), mute = add("mute", B), off = add("off", C), fine = add("fine", D)
++    KINDS.eager(rule)
++    put(rule, "broken")
++    put(off, "off")
++    const missing = missingFrom(registry, { id: EVENT, requiredFrom: ["gone", "off", "rule", "mute", "gone", "fine"] }, undefined, new Set([fine]))
++    expect(missing).toMatchObject([{ ...id("rule"), state: "failed" }, { ...id("gone"), state: "uninstalled" }, { ...id("off"), state: "disabled" }, { ...id("mute"), state: "active" }])
++    expect(missing).toHaveLength(4)
++    expect(missingFrom(registry, { id: EVENT, requiredFrom: ["gone"] }, "acme", new Set([rule]))).toEqual([{ id: "gone", realm: "acme", state: "uninstalled" }])
++    expect(missingFrom(registry, { id: EVENT, requiredFrom: ["mute"] }, undefined, new Set([rule, mute]))).toEqual([])
++  })
++})
++
++const made = Effect.gen(function* () {
++  const { add, registry, revisions } = yield* wired(), log: Array<string> = [], ran = new Map<Registration, Status>()
++  const change = (step: () => void) => Effect.andThen(revisions.commit(() => Effect.sync(step)), settle)
++  /** Each step begins with a run, as only that can stop or sleep. */
++  const step = (r: Registration, state: State) => { become(unlocked, r, ran.get(r) ?? r.status); return put(r, state) }
++  const adds = <I>(name: string, key: Context.Key<I, string>, kind: keyof typeof KINDS, state: State, requires: Plugin.Keys = []) => {
++    const r = add(name, key, requires)
++    KINDS[kind](r)
++    ran.set(r, r.status)
++    return put(r, state)
++  }
++  /** Each that it wakes comes to `state`. */
++  const waking = (state: State): Wake => (trigger, { context, realm } = {}) => Effect.gen(function* () {
++    log.push([trigger._tag === "OnContribution" ? trigger.id : trigger._tag, realm, context?.correlationId].join(" "))
++    yield* change(() => { for (const r of registry.plugins.values()) if (r.status.state === "dormant") step(r, state) })
++    return { triggered: [] }
++  })
++  const settling = makeSettling({ registry, revisions, lending: (wait) => wait })
++  const up = (wake: Wake = waking("building")) => makeAudience({ registry, settling, wake })
++  return { adds, log, registry, to: (r: Registration, state: State) => change(() => { step(r, state) }), up, waking }
++})
++
++describe("the wait before somebody asks", () => {
++  it.effect("BEH-BR-141: wakes those that sleep, as part of the request, and waits for them and for those that come back", () => Effect.gen(function* () {
++    const { adds, log, to, up } = yield* made, x = adds("x", A, "eager", "building"), y = adds("y", B, "on event", "dormant")
++    const waiting = yield* Effect.forkScoped(CurrentCorrelation.with("r-1")(up().listenersUp(EVENT, undefined)))
++    yield* settle
++    yield* to(x, "active")
++    expect([waiting.pollUnsafe(), y.status.state, log]).toEqual([undefined, "starting", ["OnEvent default r-1"]])
++    yield* to(y, "active")
++    yield* Fiber.join(waiting)
++  }).pipe(Effect.scoped))
++  it.effect("BEH-BR-141, 142: also for one that stops, falls asleep or comes only during the wait", () => Effect.gen(function* () {
++    const { adds, log, to, up } = yield* made, x = adds("x", A, "eager", "building"), y = adds("y", B, "eager", "active"), z = adds("z", C, "lazy", "active")
++    const waiting = yield* Effect.forkScoped(up().listenersUp(EVENT, undefined))
++    yield* settle
++    yield* to(y, "draining")
++    yield* to(z, "dormant")
++    const late = adds("late", D, "eager", "building")
++    yield* to(x, "active")
++    expect(waiting.pollUnsafe()).toBeUndefined()
++    yield* to(y, "active")
++    yield* to(late, "broken")
++    expect([waiting.pollUnsafe(), z.status.state, log]).toEqual([undefined, "starting", ["OnEvent default "]])
++    yield* to(z, "active")
++    yield* Fiber.join(waiting)
++  }).pipe(Effect.scoped))
++  it.effect("BEH-BR-252: a trigger reaches one that is about to fall asleep before it does", () => Effect.gen(function* () {
++    const { adds, log, to, up } = yield* made, x = adds("x", A, "lazy", "idling")
++    const waiting = yield* Effect.forkScoped(up().listenersUp(EVENT, undefined))
++    yield* settle
++    expect([x.status.state, log]).toEqual(["stopping", ["OnEvent default "]])
++    yield* to(x, "active")
++    yield* Fiber.join(waiting)
++  }).pipe(Effect.scoped))
++  it.effect("ends also for one that always falls asleep again, and for a realm that goes", () => Effect.gen(function* () {
++    const { adds, log, up, waking } = yield* made
++    adds("x", A, "lazy", "dormant")
++    yield* up(waking("dormant")).listenersUp(EVENT, undefined)
++    expect(log).toEqual(["OnEvent default ", "OnEvent default "])
++    yield* up(() => Effect.fail(new UnknownRealm({ id: "default" }))).listenersUp(EVENT, undefined)
++  }))
++  it.effect("BEH-BR-141: passes over one that comes only after the caller, with a warning, and waits for the others", () => Effect.gen(function* () {
++    const { layer, lines } = logged(), { adds, to, up } = yield* made, x = adds("x", B, "eager", "building")
++    const held = adds("held", A, "heard", "active")
++    adds("user", C, "eager", "waiting", [A])
++    // Nobody brings what it needs, which has nothing to do with the caller.
++    const stuck = adds("stuck", D, "lazy", "active")
++    define(unlocked, stuck, lazily(stuck, { listens: [EVENT], requires: [{ serviceId: "test/Nobody" }] }))
++    put(stuck, "waiting")
++    yield* to(held, "ending")
++    const waiting = yield* Effect.forkScoped(up().listenersUp(EVENT, undefined).pipe(Effect.provideService(HeldPlugins, [{ plugin: id("held"), isOver: () => false }]), Effect.provide(layer)))
++    yield* settle
++    expect(waiting.pollUnsafe()).toBeUndefined()
++    yield* to(x, "active")
++    yield* Fiber.join(waiting)
++    expect(lines.filter((line) => line.includes("does not hear this dispatch of test/may")).map((line) => /plugin (\w+) does/.exec(line)?.[1])).toEqual(["held", "user"])
++  }).pipe(Effect.scoped))
++  it.effect("BEH-BR-168: starts a contributor by the entry that is asked for, or by the first", () => Effect.gen(function* () {
++    const { adds, log, to, up, waking } = yield* made, x = adds("x", A, "contributor", "dormant"), audience = up(waking("active"))
++    yield* audience.contributorsUp("menu", "default", "two")
++    yield* to(x, "dormant")
++    yield* audience.contributorsUp("menu", "default")
++    yield* to(x, "dormant")
++    yield* audience.contributorsUp("other", "default")
++    yield* audience.contributorsUp("menu", "default", "three")
++    expect(log).toEqual(["two default ", "one default "])
++  }))
++  it.effect("a host that closes starts nobody: a dispatch goes on, and who asks a registry is told", () => Effect.gen(function* () {
++    const { adds, registry, up } = yield* made, audience = up()
++    adds("x", A, "lazy", "parked")
++    adds("y", B, "contributor", "building")
++    registry.life = { state: "closing", origin, limits: unlimited }
++    yield* audience.listenersUp(EVENT, undefined)
++    expect(yield* errorOf(audience.contributorsUp("menu", "default"))).toMatchObject({ _tag: "HostClosed" })
++  }))
++})

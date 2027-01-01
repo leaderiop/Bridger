@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-INV                                                  |
-> | Revision       | 0.79                                                         |
+> | Revision       | 0.81                                                         |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.79 (2026-12-31): INV-BR-005, 016: Source: `Reentrancy.ts` (CCR-BR-183)<br>0.78 (2026-12-31): INV-BR-044: its source is `Realms.ts` (CCR-BR-178)<br>0.77 (2026-12-31): `mount` of `Plugin.Runtime` (CCR-BR-172)<br>0.76 (2026-12-31): the operations have their places (ADR-BR-059) (CCR-BR-167)<br>0.75 (2026-12-30): INV-BR-012: `ReplaceError` is gone (CCR-BR-158)<br>0.74 (2026-12-30): `DefinitionError` in place of `InstallError` (CCR-BR-154)<br>0.73 (2026-12-30): INV-BR-016: a lease that has ended does not count (CCR-BR-152)<br>0.72 (2026-12-30): INV-BR-046: also a veto that a running plugin has not added (CCR-BR-149)<br>0.71 (2026-12-30): decisions with `Proposals.decide` in place of hook points (CCR-BR-148)<br>0.70 (2026-12-30): `requireActive` of a handle (CCR-BR-146)<br>0.69 (2026-12-29): `interceptions`, `mandatoryInterceptions`, `interceptionCatalog`, `mandatoryInterceptionIds` (CCR-BR-136)<br>0.68 (2026-12-29): INV-BR-031: the schemas fit (CCR-BR-135)<br>0.67 (2026-12-29): INV-BR-047: the lease that closes the gap before delivery (CCR-BR-125)<br>0.66 (2026-12-29): INV-BR-048 is implemented (CCR-BR-122)<br>0.65 (2026-12-29): INV-BR-005, 006, 009, 017, 030: a stop drains, then ends; INV-BR-012, 013, 022, 027, 028: what a record tells of a configuration; INV-BR-015, 031: keys of the base; INV-BR-016: `check` and `ask`; INV-BR-021: a list is that of one realm; the introduction: part of it is implemented (CCR-BR-109 to CCR-BR-116)<br>0.64 (2026-12-29): Sources of INV-BR-038 and 052 (CCR-BR-108)<br>0.63 (2026-12-29): Sources of INV-BR-035, 036, 037 and 050 (CCR-BR-107)<br>0.62 (2026-12-29): Sources of INV-BR-032 to 034, 046 and 047 (CCR-BR-106)<br>0.61 (2026-12-29): Source: `Contract.ts` exists (CCR-BR-105)<br>0.60 (2026-12-29): Source: `Generation.ts` exists (CCR-BR-104)<br>0.59 (2026-12-29): Source: `ContributionRegistry.ts` exists (CCR-BR-103)<br>0.58 (2026-12-29): INV-BR-024: `TestHost.ts` exists (CCR-BR-102)<br>Earlier revisions: [CHANGES.md](CHANGES.md#bridger-inv) |
+> | Change History | 0.81 (2027-01-01): INV-BR-052: Source (CCR-BR-197)<br>0.80 (2027-01-01): INV-BR-015: Source (CCR-BR-195)<br>0.79 (2026-12-31): INV-BR-005, 016: Source: `Reentrancy.ts` (CCR-BR-183)<br>0.78 (2026-12-31): INV-BR-044: its source is `Realms.ts` (CCR-BR-178)<br>0.77 (2026-12-31): `mount` of `Plugin.Runtime` (CCR-BR-172)<br>0.76 (2026-12-31): the operations have their places (ADR-BR-059) (CCR-BR-167)<br>0.75 (2026-12-30): INV-BR-012: `ReplaceError` is gone (CCR-BR-158)<br>0.74 (2026-12-30): `DefinitionError` in place of `InstallError` (CCR-BR-154)<br>0.73 (2026-12-30): INV-BR-016: a lease that has ended does not count (CCR-BR-152)<br>0.72 (2026-12-30): INV-BR-046: also a veto that a running plugin has not added (CCR-BR-149)<br>0.71 (2026-12-30): decisions with `Proposals.decide` in place of hook points (CCR-BR-148)<br>0.70 (2026-12-30): `requireActive` of a handle (CCR-BR-146)<br>0.69 (2026-12-29): `interceptions`, `mandatoryInterceptions`, `interceptionCatalog`, `mandatoryInterceptionIds` (CCR-BR-136)<br>0.68 (2026-12-29): INV-BR-031: the schemas fit (CCR-BR-135)<br>0.67 (2026-12-29): INV-BR-047: the lease that closes the gap before delivery (CCR-BR-125)<br>0.66 (2026-12-29): INV-BR-048 is implemented (CCR-BR-122)<br>0.65 (2026-12-29): INV-BR-005, 006, 009, 017, 030: a stop drains, then ends; INV-BR-012, 013, 022, 027, 028: what a record tells of a configuration; INV-BR-015, 031: keys of the base; INV-BR-016: `check` and `ask`; INV-BR-021: a list is that of one realm; the introduction: part of it is implemented (CCR-BR-109 to CCR-BR-116)<br>0.64 (2026-12-29): Sources of INV-BR-038 and 052 (CCR-BR-108)<br>0.63 (2026-12-29): Sources of INV-BR-035, 036, 037 and 050 (CCR-BR-107)<br>0.62 (2026-12-29): Sources of INV-BR-032 to 034, 046 and 047 (CCR-BR-106)<br>0.61 (2026-12-29): Source: `Contract.ts` exists (CCR-BR-105)<br>0.60 (2026-12-29): Source: `Generation.ts` exists (CCR-BR-104)<br>Earlier revisions: [CHANGES.md](CHANGES.md#bridger-inv) |
 
 ---
 
@@ -706,7 +706,7 @@ the version and method-name check of
 **Source**: `packages/core/src/Resolver.ts` — the provider table
 is keyed by `ServiceId` and leads to the key object each provider declared;
 capture, lease and interception compare the key object they were given with that
-object by reference. A definition keeps the key objects that it declares, and
+object by reference, in `packages/core/src/Fit.ts`. A definition keeps the key objects that it declares, and
 `packages/core/src/Bridger.ts` those of the base. No shape comparison or coercion is performed.
 
 **Implication**: two copies of a package — typically after dynamic loading —
@@ -2433,8 +2433,8 @@ Effect delivers its outcome to the consumer only after `record` accepted its
 entry; otherwise the call dies with `CallLogUnavailable`, and a member is
 never run without a reserved queue slot.
 
-**Source**: `packages/core/src/CallLogWriter.ts` (`reserve`) and
-`packages/core/src/Calls.ts` — the slot is taken before the member runs, and
+**Source**: `packages/core/src/CallLogWriter.ts` (`during`), which
+`packages/core/src/Calls.ts` calls — the slot is taken before the member runs, and
 its outcome is held until `record` is done.
 
 **Implication**: a fail-closed data-access log cannot be bypassed by a slow

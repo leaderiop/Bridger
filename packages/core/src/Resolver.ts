@@ -1,8 +1,9 @@
 // Who provides what, who goes with whom, and who may be installed (references/core behaviours 03, 05, 06, 14 and 17). Reads the registry; changes nothing.
 import { Context, Deferred, Effect, Option } from "effect"
 import type { Origin } from "./Attribution.js"
-import { isSameEvent, mismatchOf, providedBy, requiredBy } from "./Contract.js"
+import { isSameEvent, providedBy, requiredBy, type Required } from "./Contract.js"
 import { DependencyCycle, DuplicatePlugin, DuplicateProvider, IncompatibleContract, IncompatibleEvent, InvalidDefinition, type IncompatibleEngine, type DefinitionError, type OtherVersion } from "./Errors.js"
+import { shortfallOf, type Shortfall } from "./Fit.js"
 import type { Installed } from "./Installed.js"
 import { byCodeUnit } from "./internal/byCodeUnit.js"
 import { checkDefinition } from "./internal/definition.js"
@@ -98,20 +99,10 @@ export const absentProvider = ({ plugins }: Registry, realm: Realm, serviceId: s
 /** Whether the host has the service for this realm, be it of a plugin that is not active now. */
 export const isOffered = (registry: Registry, realm: Realm, serviceId: string): boolean =>
   resolve(registry, realm, serviceId) !== undefined || absentProvider(registry, realm, serviceId) !== undefined
-/** Whether the version of the provider, if it declares one, will do for whoever asks with `key`. */
-export const accepts = (key: Context.Key<unknown, unknown>, provider: Provider): boolean => {
-  const required = requiredBy(key)
-  return required === undefined || mismatchOf(required, providedBy(provider.key)) === undefined
-}
-/** What the key asks for, and what there is. */
-export const versionsOf = (key: Context.Key<unknown, unknown>, { key: own, owner }: Provider): OtherVersion => ({
-  state: "other-version", of: owner === "base" ? owner : nameOf(owner.registration), required: requiredBy(key)?.range ?? "", ...only("provided", providedBy(own)?.version)
-})
-/** As `resolve`, for whoever asks with a key: a provider of a version that the key does not accept is none to them (BEH-BR-229). */
-export const resolveKey = (registry: Registry, realm: Realm, key: Context.Key<unknown, unknown>): Provider | undefined => {
-  const provider = resolve(registry, realm, key.key)
-  return provider && accepts(key, provider) ? provider : undefined
-}
+/** What an error calls a provider. */
+export const idOfProvider = ({ owner }: Pick<Provider, "owner">): PluginId | "base" => owner === "base" ? owner : nameOf(owner.registration)
+/** What is asked for, and what there is. */
+export const versionsOf = ({ range }: Required, provider: Provider): OtherVersion => ({ state: "other-version", of: idOfProvider(provider), required: range, ...only("provided", providedBy(provider.key)?.version) })
 
 export const missing = (registry: Registry, realm: Realm, def: Declared): ReadonlyArray<string> =>
   def.requires.map((key) => key.key).filter((id) => resolve(registry, realm, id) === undefined)
@@ -219,10 +210,13 @@ const cycleThrough = (registry: Registry, site: Site, def: Declared): ReadonlyAr
   return visit([def], site, [own])
 }
 
-/** Why who requires `key` cannot use what `provider` offers, if the versions of both do not fit. */
-export const misfit = (dependent: PluginId, key: Context.Key<unknown, unknown>, provider: PluginId | "base", offered: Context.Key<unknown, unknown>): IncompatibleContract | undefined => {
-  const required = requiredBy(key), mismatch = required && mismatchOf(required, providedBy(offered))
-  return mismatch && new IncompatibleContract({ serviceId: required.contract.serviceId, dependent, provider, required: required.range, ...mismatch })
+/** Why `dependent` cannot use what `provider` offers. */
+export const incompatible = (dependent: PluginId, provider: PluginId | "base", { mismatch, required }: Shortfall): IncompatibleContract =>
+  new IncompatibleContract({ serviceId: required.contract.serviceId, dependent, provider, required: required.range, ...mismatch })
+/** The same, if the versions of both do not fit. */
+const misfit = (dependent: PluginId, key: Context.Key<unknown, unknown>, provider: PluginId | "base", offered: Context.Key<unknown, unknown>): IncompatibleContract | undefined => {
+  const shortfall = shortfallOf(key, offered)
+  return shortfall && incompatible(dependent, provider, shortfall)
 }
 /**
  * The first pair of `def` with another plugin, or with the base, whose versions do not fit: as the one that requires, in its order,
@@ -297,11 +291,11 @@ const unlikeEvent = (registry: Registry, { realm }: Site, def: Declared): Incomp
 }
 
 // ---- who goes with whom
-export const find = ({ plugins }: Registry, name: PluginId) => plugins.get(keyOf(name))
+export const find = ({ plugins }: Pick<Registry, "plugins">, name: PluginId) => plugins.get(keyOf(name))
 /** What `r` is, in its place among the others. */
 export type Placed = Pick<Registration, "def" | "realm">
 /** Neither gone, nor followed by another installation of its name. */
-export const isInstalled = <P extends Placed>(registry: Registry, r: P | Registration): r is Registration => find(registry, nameOf(r)) === r
+export const isInstalled = <P extends Placed>(registry: Pick<Registry, "plugins">, r: P | Registration): r is Registration => find(registry, nameOf(r)) === r
 export const childrenOf = ({ plugins }: Registry, r: Registration) => Array.from(plugins.values()).filter(({ parent }) => parent?.registration === r)
 /** `r` and all that is there as a part of it, at any depth: it goes when `r` does. */
 export const familyOf = (registry: Registry, r: Registration): ReadonlyArray<Registration> => [r, ...childrenOf(registry, r).flatMap((child) => familyOf(registry, child))]

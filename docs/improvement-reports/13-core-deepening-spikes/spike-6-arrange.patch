@@ -1,0 +1,358 @@
+diff --git a/packages/core/src/Arrangement.ts b/packages/core/src/Arrangement.ts
+index 0b750783..10b20427 100644
+--- a/packages/core/src/Arrangement.ts
++++ b/packages/core/src/Arrangement.ts
+@@ -1,5 +1,5 @@
+-// What an entry of a registry is, and what an application makes of those that plugins add (references/core behaviour 19).
+-import type { Option } from "effect"
++// What an entry of a registry is, and what its maker, the application and a realm make of those that plugins add (references/core behaviour 19).
++import { Option } from "effect"
+ import type { PluginManifest } from "./internal/manifest.js"
+ import type { PluginId } from "./Snapshot.js"
+ 
+@@ -39,3 +39,35 @@ export interface Arrangement<A = unknown> {
+   /** Where a list shows what a sleeping plugin only declares, or nothing to hide it. Its value is not there yet. Default: as the manifest says. */
+   readonly declared?: (entry: DeclaredContribution & EntryPlace) => Option.Option<EntryPlace>
+ }
++/** One that arranges a registry, and whose it is. */
++interface Level<A> { readonly whose: "registry" | "host" | "realm"; readonly by: Arrangement<A> }
++/** The compiler cannot know which registry has that name: whoever wrote the arrangement has said of what it is. */
++const isOf = <A>(registry: string) => (x: Arrangement): x is Arrangement<A> => x.registry === registry
++/** Those among these that arrange that registry, in their order: each is given what the one before has made. */
++export const levelsOf = <A>(name: string, { host = [], realm = [], registry = [] }: { readonly [Whose in Level<A>["whose"]]?: ReadonlyArray<Arrangement> }): ReadonlyArray<Level<A>> =>
++  ([["registry", registry], ["host", host], ["realm", realm]] as const).flatMap(([whose, all]) => all.filter(isOf<A>(name)).map((by) => ({ whose, by })))
++const through = <A, X>(levels: ReadonlyArray<Level<A>>, first: X, make: (now: X, level: Level<A>) => Option.Option<X>) =>
++  levels.reduce<Option.Option<X>>((shown, level) => Option.flatMap(shown, (now) => make(now, level)), Option.some(first))
++/** What one makes of it, with what `more` takes of the answer besides the place. Whoever adds the entry or looks fails with a mistake in that, so the error has to say whose it is. */
++const made = <X extends { readonly id: string }, Answer extends EntryPlace>({ by: { registry }, whose }: Level<unknown>, now: X, ask: (now: X) => Option.Option<Answer>, more: (answer: Answer) => object): Option.Option<X> => {
++  const asked = () => { try { return ask(now) } catch (cause) { throw new Error(`registry ${registry}: arrange of the ${whose} throws for ${now.id}: ${cause instanceof Error ? cause.message : String(cause)}`, { cause }) } }
++  return Option.map(asked(), (answer) => {
++    const { after, before, priority } = answer
++    if (!Number.isFinite(priority)) throw new Error(`registry ${registry}: arrange of the ${whose} gives ${now.id} a priority that is no finite number`)
++    // What it leaves out is gone for the next one too.
++    return { ...now, ...more(answer), priority, before, after }
++  })
++}
++/** What the levels make of an entry; nothing when one hides it. Each is asked once: the same entry is the same to it until its value is another. `fits` throws for a value that the registry does not take. */
++export const makeArranged = <A, Entry extends RegistryEntry<A>>(fits: (what: string, value: A) => void) => {
++  const answers = new WeakMap<Arrangement<A>, WeakMap<Entry, Option.Option<Entry>>>()
++  return (levels: ReadonlyArray<Level<A>>, entry: Entry): Option.Option<Entry> => through(levels, entry, (now, level) => {
++    const { by, whose } = level, known = answers.get(by) ?? new WeakMap<Entry, Option.Option<Entry>>()
++    const shown = known.get(now) ?? made(level, now, (x) => by.arrange(x), ({ value }) => { fits(`what arrange of the ${whose} makes of ${now.id}`, value); return { value } })
++    answers.set(by, known.set(now, shown))
++    return shown
++  })
++}
++/** The same for one that is only declared, with its place. */
++export const arrangedDeclared = (levels: ReadonlyArray<Level<unknown>>, one: DeclaredContribution): Option.Option<DeclaredContribution & EntryPlace> =>
++  through(levels, { priority: 0, ...one }, (now, level) => level.by.declared ? made(level, now, level.by.declared, () => ({})) : Option.some(now))
+diff --git a/packages/core/src/ContributionRegistry.ts b/packages/core/src/ContributionRegistry.ts
+index 27686713..f5e0ffe7 100644
+--- a/packages/core/src/ContributionRegistry.ts
++++ b/packages/core/src/ContributionRegistry.ts
+@@ -2,7 +2,7 @@
+ import { type Context, type Duration, Effect, Option, Result, Schema, type Scope, Stream } from "effect"
+ import { AccessPolicy, permitted } from "./AccessPolicy.js"
+ import { compatibleWith, isEarlier, isLocal, isPoint, mismatchOf, pointed, rangeProblem, referenceProblem, satisfies, undeclared, type Contract, type ContractClaim, type ContractRange, type ContractVersion, type Members, type Mismatch } from "./Contract.js"
+-import type { Arranged, Arrangement, DeclaredContribution, EntryPlace, RegistryEntry } from "./Arrangement.js"
++import { arrangedDeclared, levelsOf, makeArranged, type Arranged, type Arrangement, type DeclaredContribution, type EntryPlace, type RegistryEntry } from "./Arrangement.js"
+ import { type HostClosed, AccessDenied, ContributionUnavailable, DuplicateContribution, IncompatibleContract, type Leased, type LeaseRevoked, type LeaseTimeout } from "./Errors.js"
+ import { HostLink } from "./HostLink.js"
+ import { addressed, type Addressed, type Declaring, type ManifestEntry } from "./internal/addressed.js"
+@@ -202,8 +202,6 @@ const inOrder = <X>(all: ReadonlyArray<X>, placeOf: (x: X) => Place): ReadonlyAr
+   const asks = ({ place: { after, before } }: (typeof sorted)[number]) => before !== undefined || after !== undefined
+   return (sorted.some(asks) ? placed(sorted, asks, (one) => sorted.filter((other) => other !== one && comesFirst(other.place, one.place))) : sorted).map(({ x }) => x)
+ }
+-/** The compiler cannot know which registry has that name: whoever wrote the arrangement has said of what it is. */
+-const isOf = <A>(registry: string) => (x: Arrangement): x is Arrangement<A> => x.registry === registry
+ /** Whose it is; what the application adds is for all, as what the default realm does. */
+ const realmOf = ({ owner }: RegistryEntry<unknown>): string => owner?.realm ?? DEFAULT
+ 
+@@ -212,6 +210,7 @@ const forbidden = ({ def, parent }: Registration, withheld: ReadonlySet<string>,
+   ...[...def.requires, ...def.optional ?? []].filter((key) => (isClosed && isLocal(key) && !isPoint(key)) || withheld.has(key.key)).map(({ key }) => key), ...(parent ? forbidden(parent.registration, withheld, isClosed) : [])
+ ]
+ 
++const linkOr = Option.getOrElse(() => HostLink.none)
+ /** The names that are taken now, by host. */
+ const namesIn = new WeakMap<HostLink, Set<string>>()
+ /** What a registry is, whatever its entries say of themselves. */
+@@ -263,26 +262,22 @@ const opened = Effect.fnUntraced(function*<A, Entry extends RegistryEntry<A>>({
+     if (ofId?.size === 0) contributions.delete(id)
+   })
+ 
+-  /** What a realm makes of each entry, asked once: the same entry is the same to it until its value is another. */
+-  const ofRealms = new WeakMap<Arrangement, WeakMap<Entry, Option.Option<Entry>>>()
+-  const arrangedBy = (arrangement: Arrangement<A>, entry: Entry): Option.Option<Entry> => {
+-    const known = ofRealms.get(arrangement) ?? new WeakMap<Entry, Option.Option<Entry>>(), shown = known.get(entry) ?? arrangedOnce(entry, "of the realm", (now) => arrangement.arrange(now))
+-    ofRealms.set(arrangement, known.set(entry, shown))
+-    return shown
++  const fits = (what: string, value: A) => {
++    const found = schema && Schema.decodeUnknownResult(Schema.toType(schema))(value)
++    if (found && Result.isFailure(found)) throw new Error(`registry ${name}: ${what} does not fit: ${found.failure.message}`)
+   }
++  const arranged = makeArranged<A, Entry>(fits), ofMaker = arrange ? [{ registry: name, arrange }] : []
+   /** One that is there, and as whoever asks sees it. */
+   interface Found { readonly contribution: Contribution<Entry>; readonly entry: Entry }
+   /** Who asks: from which realm, and what that makes of the entries. */
+-  interface Asking { readonly realm: string; readonly by: ReadonlyArray<Arrangement<A>> }
+-  /** What there is for the realm that `from` says, as if there were only those that `isIn` lets through. */
+-  /** Every reader is made here, with what else it has as `more`: so each is known by its realm. */
++  interface Asking { readonly realm: string; readonly by: ReturnType<typeof levelsOf<A>> }
++  /** What there is for the realm that `from` says, as if there were only those that `isIn` lets through. Every reader is made here, with what else it has as `more`: so each is known by its realm. */
+   const reading = <More extends object>(from: Effect.Effect<string>, more: More, isIn: (entry: Entry) => boolean = () => true): RegistryReader<A, Entry> & More => {
+-    const asked: Effect.Effect<Asking> = Effect.zipWith(from, HostLink.reference, (realm, link) => ({ realm, by: Option.match(link, { onNone: () => [], onSome: ({ arrangementsOf }) => arrangementsOf(realm).filter(isOf<A>(name)) }) }))
+-    const shownTo = (entry: Entry, by: Asking["by"]) => by.reduce<Option.Option<Entry>>((shown, arrangement) => Option.flatMap(shown, (now) => arrangedBy(arrangement, now)), Option.some(entry))
++    const asked: Effect.Effect<Asking> = Effect.zipWith(from, HostLink.reference, (realm, link) => ({ realm, by: levelsOf<A>(name, { realm: linkOr(link).arrangementsOf(realm) }) }))
+     const found = (id: string, { by, realm }: Asking): Found | undefined => {
+       const contribution = taken(id, realm)
+       if (!contribution || !isThere(contribution) || !isIn(contribution.entry)) return undefined
+-      return Option.getOrUndefined(Option.map(shownTo(contribution.entry, by), (entry) => ({ contribution, entry })))
++      return Option.getOrUndefined(Option.map(arranged(by, contribution.entry), (entry) => ({ contribution, entry })))
+     }
+     const using = <B, E, R>(id: string, there: () => Found | undefined, run: (value: A) => Effect.Effect<B, E, R>, timeout: UseOptions["timeout"]) => leasing((): Leasing<B, E | ContributionUnavailable | LeaseRevoked | LeaseTimeout, R> | Effect.Effect<never, ContributionUnavailable> => {
+       const now = there()
+@@ -301,7 +296,7 @@ const opened = Effect.fnUntraced(function*<A, Entry extends RegistryEntry<A>>({
+     const isFor = (realm: string) => (entry: Entry) => hears(realmOf(entry), realm) && isIn(entry)
+     const only = ({ entries, revision }: RegistryView<A, Entry>, { by, realm }: Asking): RegistryView<A, Entry> => {
+       const its = entries.filter(isFor(realm))
+-      return { revision, entries: by.length === 0 ? its : inOrder(its.flatMap((entry) => Option.toArray(shownTo(entry, by))), (entry) => entry) }
++      return { revision, entries: by.length === 0 ? its : inOrder(its.flatMap((entry) => Option.toArray(arranged(by, entry))), (entry) => entry) }
+     }
+     const reader: RegistryReader<A, Entry> & More = {
+       ...more, name,
+@@ -322,25 +317,6 @@ const opened = Effect.fnUntraced(function*<A, Entry extends RegistryEntry<A>>({
+     return reader
+   }
+ 
+-  const fits = (what: string, value: A) => {
+-    const found = schema && Schema.decodeUnknownResult(Schema.toType(schema))(value)
+-    if (found && Result.isFailure(found)) throw new Error(`registry ${name}: ${what} does not fit: ${found.failure.message}`)
+-  }
+-  /** The plugin that adds the entry fails with it, so it has to say that the mistake is not there. */
+-  const arranging = (arrange: (entry: Entry) => Option.Option<Arranged<A>>, entry: Entry, whose: string) => {
+-    try { return arrange(entry) } catch (cause) { throw new Error(`registry ${name}: arrange ${whose} throws for ${entry.id}: ${cause instanceof Error ? cause.message : String(cause)}`, { cause }) }
+-  }
+-  const arrangedOnce = (now: Entry, whose: string, arrange: (entry: Entry) => Option.Option<Arranged<A>>): Option.Option<Entry> => Option.map(arranging(arrange, now, whose), ({ after, before, priority, value }) => {
+-    if (!Number.isFinite(priority)) throw new Error(`registry ${name}: arrange ${whose} gives ${now.id} a priority that is no finite number`)
+-    fits(`what arrange ${whose} makes of ${now.id}`, value)
+-    return { ...now, value, priority, before, after }
+-  })
+-  /** What is shown of an entry, once the maker of the registry and then the application of the host have arranged it. */
+-  const shownAs = (entry: Entry, arrangements: ReadonlyArray<Arrangement>): Option.Option<Entry> => {
+-    const own = arrange ? [{ whose: "of the registry", arrange }] : [], ofHost = arrangements.filter(isOf<A>(name)).map((by) => ({ whose: "of the host", arrange: (now: Entry) => by.arrange(now) }))
+-    return [...own, ...ofHost].reduce<Option.Option<Entry>>((shown, { arrange, whose }) => Option.flatMap(shown, (now) => arrangedOnce(now, whose, arrange)), Option.some(entry))
+-  }
+-
+   /** `entered` makes the entry of that plugin, or of the application, or refuses it. */
+   const put = <E>(id: string, value: A, options: AddOptions, entered: (plugin: Owner | undefined, entry: RegistryEntry<A>) => Effect.Effect<Entry, E>) => Effect.uninterruptible(Effect.gen(function* () {
+     const wrong = idProblem(id)
+@@ -355,11 +331,11 @@ const opened = Effect.fnUntraced(function*<A, Entry extends RegistryEntry<A>>({
+     const entry = yield* entered(plugin, { id, priority, ...(before && { before }), ...(after && { after }), value, ...(owner && { owner }) })
+     const realm = realmOf(entry), other = inTheWay(id, realm)
+     if (other) return yield* Effect.fail(new DuplicateContribution({ id, ...(other.entry.owner && { owner: other.entry.owner }) }))
+-    const arrangements = Option.match(yield* HostLink.reference, { onNone: () => [], onSome: ({ arrangements }) => arrangements })
++    const levels = levelsOf<A>(name, { registry: ofMaker, host: linkOr(yield* HostLink.reference).arrangements })
+     const shownWith = (value: A): Shown<Entry> => {
+       fits(`the value of ${id}`, value)
+       const given = { ...entry, value }
+-      return Option.match(shownAs(given, arrangements), { onNone: () => ({ entry: given, state: "hidden" }), onSome: (entry) => ({ entry, state: "listed" }) })
++      return Option.match(arranged(levels, given), { onNone: () => ({ entry: given, state: "hidden" }), onSome: (entry) => ({ entry, state: "listed" }) })
+     }
+     const contribution: Changing<A, Entry> = { ...shownWith(value), shownWith, plugin, actsFor, leases: new Set() }, shown = contribution.entry
+     const listed = { registry: name, id, policed: policy !== undefined, refresh }
+@@ -537,12 +513,6 @@ const isToCome = ({ status }: DeclaredContribution): boolean => {
+     case "active": case "load-failed": case "refused": case "inactive": return false
+   }
+ }
+-/** Where it stands once the application has arranged it; nothing when that hides it. */
+-const shownDeclared = (one: DeclaredContribution, arrangements: ReadonlyArray<Arrangement>): Option.Option<EntryPlace> => {
+-  const { after, before, priority = 0 } = one
+-  return arrangements.reduce<Option.Option<EntryPlace>>((place, { declared }) => declared ? Option.flatMap(place, (now) => declared({ ...one, ...now })) : place,
+-    Option.some({ priority, ...(before && { before }), ...(after && { after }) }))
+-}
+ const placeOf = <A>(listed: Listed<A, unknown>): Place => listed._tag === "Present" ? listed.entry : listed
+ /** What there is to tell of it, compared by identity. */
+ const factsOf = <A>(listed: Listed<A, unknown>): ReadonlyArray<unknown> => listed._tag === "Present" ? [listed.entry] : [listed.id, listed.owner.id, listed.owner.realm, JSON.stringify([listed.priority, listed.before, listed.after, listed.target])]
+@@ -557,17 +527,16 @@ const isSameList = <A>(a: ReadonlyArray<Listed<A, unknown>>, b: ReadonlyArray<Li
+  */
+ export const listing = <A, Target>(from: RegistryReader<A>, target: Schema.Codec<Target, unknown>): Stream.Stream<ReadonlyArray<Listed<A, Target>>> => Stream.unwrap(Effect.gen(function* () {
+   const realm = yield* realmShownBy(from), link = yield* HostLink.reference, warned = new Set<string>()
+-  const declared = Option.match(link, { onNone: () => Stream.make<[ReadonlyArray<DeclaredContribution>]>([]), onSome: ({ declaredChanges }) => declaredChanges(from.name) })
+-  const arrangements = Option.match(link, { onNone: () => [], onSome: ({ arrangements, arrangementsOf }) => [...arrangements, ...arrangementsOf(realm)] }).filter(({ registry }) => registry === from.name)
++  const { arrangements, arrangementsOf, declaredChanges } = linkOr(link), levels = levelsOf(from.name, { host: arrangements, realm: arrangementsOf(realm) })
+   const read = Effect.fnUntraced(function* (one: DeclaredContribution) {
+     const { id, owner } = one, found = Schema.decodeUnknownOption(target)(one.target), place = `${owner.realm}/${owner.id}/${id}`
+-    if (Option.isSome(found)) return Option.toArray(Option.map(shownDeclared(one, arrangements), ({ after, before, priority }) =>
++    if (Option.isSome(found)) return Option.toArray(Option.map(arrangedDeclared(levels, one), ({ after, before, priority }) =>
+       ({ _tag: "Declared" as const, id, priority, ...(before && { before }), ...(after && { after }), owner, target: found.value })))
+     if (!warned.has(place)) yield* Effect.logWarning(`Bridger: registry ${from.name}: the target that the manifest of plugin ${owner.id} declares for ${id} does not fit, so it is not listed`)
+     warned.add(place)
+     return []
+   })
+-  return Stream.zipLatestWith(from.changes, declared, (view, all) => ({ view, all })).pipe(
++  return Stream.zipLatestWith(from.changes, declaredChanges(from.name), (view, all) => ({ view, all })).pipe(
+     Stream.mapEffect(({ all, view: { entries } }) => Effect.map(
+       Effect.forEach(all.filter((one) => isToCome(one) && hears(one.owner.realm, realm) && !entries.some(({ id }) => id === one.id)), read),
+       (sleeping): ReadonlyArray<Listed<A, Target>> => inOrder([...entries.map((entry) => ({ _tag: "Present" as const, entry })), ...sleeping.flat()], placeOf))),
+diff --git a/packages/core/test/arrangements.test.ts b/packages/core/test/arrangements.test.ts
+new file mode 100644
+index 00000000..7b2360c7
+--- /dev/null
++++ b/packages/core/test/arrangements.test.ts
+@@ -0,0 +1,104 @@
++// What the host and then a realm make of an entry, whether it is there or only declared (references/core BEH-BR-163, 250).
++import { expect } from "@effect/vitest"
++import { Bridger, ContributionRegistry, HostLink, Manifest, Plugin } from "../src/index.js"
++import type { Arrangement } from "../src/ContributionRegistry.js"
++import { Context, Effect, Option, Schema, Stream } from "effect"
++import { based, failureOf, fork, logged, settle } from "./support.js"
++import { it } from "./watched.js"
++
++class Menu extends Context.Service<Menu, ContributionRegistry.Registry<string>>()("test/Menu") {}
++/** A registry with "home", and a plugin that sleeps and declares "late" before it. */
++const places = Effect.fnUntraced(function* (ofHost: ReadonlyArray<Arrangement>, ofRealm: ReadonlyArray<Arrangement>, arrange: Arrangement<string>["arrange"] = Option.some) {
++  const menu = yield* ContributionRegistry.make<string>({ name: "menu", arrange }), host = yield* Bridger.make({ base: based(Menu, menu), arrange: ofHost })
++  const acme = yield* host.realms.open("acme", { isolate: [], arrange: ofRealm })
++  const code = { ...Plugin.define({ id: "late", requires: [Menu] }, () => Effect.flatMap(Menu, (menu) => menu.add("late", "late"))), meta: { version: "1.0.0" } }
++  yield* host.install(Plugin.lazy({ manifest: Manifest.of(code, { contributions: [{ registry: "menu", id: "late", before: ["home"] }] }), load: Effect.succeed(code) }))
++  const linked = Effect.provideService(HostLink.reference, Option.some(host.link))
++  yield* linked(menu.add("home", "home"))
++  const listed = (realm: string) => linked(Effect.map(Stream.runHead(ContributionRegistry.listing(menu.forRealm(realm), Schema.Unknown)), Option.getOrThrow))
++  const list = (realm: string) => Effect.map(listed(realm), (all) => all.map((x) => x._tag === "Present" ? x.entry.id : `${x.id}?`))
++  const seen = (realm: string) => linked(Effect.map(menu.forRealm(realm).view, ({ entries }) => entries.map(({ priority, value }) => [priority, value])))
++  const wake = Effect.andThen(host.wake({ _tag: "OnContribution", registry: "menu", id: "late" }), host.awaitIdle({ everyRealm: true }))
++  return { acme, host, linked, list, listed, menu, seen, wake }
++})
++const both = (arrange: Arrangement<string>["arrange"], declared: NonNullable<Arrangement["declared"]>) => ContributionRegistry.arrangement<string>("menu", arrange, { declared })
++const asIs = both(Option.some, Option.some)
++
++it.effect("BEH-BR-163: a `before` that the host leaves out does not come back with what the realm makes of it, and the entry stays where it was when its plugin wakes", () => Effect.gen(function* () {
++  const { list, wake } = yield* places([both(({ value }) => Option.some({ value, priority: 1 }), () => Option.some({ priority: 1 }))], [asIs])
++  expect([yield* list("default"), yield* list("acme")]).toEqual([["home", "late?"], ["home", "late?"]])
++  yield* wake
++  expect([yield* list("default"), yield* list("acme")]).toEqual([["home", "late"], ["home", "late"]])
++}))
++
++it.effect("BEH-BR-163: the maker, the host and the realm arrange in this order, each what the one before has made, also one that is only declared; one for another registry has no say, and the realm is asked once", () => Effect.gen(function* () {
++  let asked = 0
++  const says = (who: string, place: (priority: number) => number) => both(({ priority, value }) => { asked += who === "realm" ? 1 : 0; return Option.some({ value: `${value}, ${who}`, priority: place(priority) }) }, ({ priority }) => Option.some({ priority: place(priority) }))
++  const other = ContributionRegistry.arrangement<string>("other", () => Option.none(), { declared: () => Option.none() })
++  const { list, listed, menu, seen, wake } = yield* places([other, says("host", (x) => x + 1)], [other, says("realm", (x) => x * 10)], ({ priority, value }) => Option.some({ value: `${value}, maker`, priority }))
++  expect(yield* list("acme")).toEqual(["home", "late?"])
++  expect((yield* menu.view).entries.map(({ priority, value }) => [priority, value])).toEqual([[1, "home, maker, host"]])
++  expect(yield* seen("acme")).toEqual([[10, "home, maker, host, realm"]])
++  expect((yield* listed("acme")).map((x) => x._tag === "Present" ? x.entry.priority : x.priority)).toEqual([10, 10])
++  yield* wake
++  expect(yield* seen("acme")).toEqual([[10, "home, maker, host, realm"], [10, "late, maker, host, realm"]])
++  yield* seen("acme")
++  expect(asked).toBe(2)
++}))
++
++it.effect("BEH-BR-163: what the host hides is not shown by what the realm makes of it", () => Effect.gen(function* () {
++  const { list, wake } = yield* places([both(({ id, ...entry }) => id === "late" ? Option.none() : Option.some(entry), () => Option.none())], [asIs])
++  expect(yield* list("acme")).toEqual(["home"])
++  yield* wake
++  expect(yield* list("acme")).toEqual(["home"])
++}))
++
++it.effect("BEH-BR-163: a `declared` that gives a priority that is no finite number is a defect that says so", () => Effect.gen(function* () {
++  const { list } = yield* places([], [both(Option.some, () => Option.some({ priority: NaN }))])
++  expect(failureOf(yield* Effect.exit(list("acme")))).toMatchObject({ message: "registry menu: arrange of the realm gives late a priority that is no finite number" })
++}))
++
++it.effect("BEH-BR-163: a `declared` that throws is a defect that says where", () => Effect.gen(function* () {
++  const { list } = yield* places([both(Option.some, () => { throw new Error("oops") })], [])
++  expect(failureOf(yield* Effect.exit(list("default")))).toMatchObject({ message: "registry menu: arrange of the host throws for late: oops" })
++}))
++
++it.effect("as found: code that no host runs sees a realm without its arrangement, unless it provides the link", () => Effect.gen(function* () {
++  const { acme, linked, menu } = yield* places([], [both(() => Option.none(), Option.some)])
++  const ids = Effect.map(menu.forRealm("acme").view, ({ entries }) => entries.map(({ id }) => id))
++  expect([yield* acme.use(Menu, () => ids), yield* linked(ids), yield* ids]).toEqual([[], [], ["home"]])
++}))
++
++it.effect("as found: the host arranges what the application adds only where the host runs the code, and a realm always", () => Effect.gen(function* () {
++  const { menu, seen } = yield* places([both(({ value }) => Option.some({ value: `${value}, host`, priority: 0 }), Option.some)], [both(({ value }) => Option.some({ value: `${value}, realm`, priority: 0 }), Option.some)])
++  yield* menu.add("own", "own")
++  expect(yield* seen("acme")).toEqual([[0, "home, host, realm"], [0, "own, realm"]])
++}))
++
++it.effect("as found: a stream keeps what a realm made of the entries when it was subscribed, also once that is retired and opened again", () => Effect.gen(function* () {
++  const { acme, host, linked, menu } = yield* places([], [both(() => Option.none(), Option.some)]), seen: Array<number> = []
++  const count = ({ entries }: ContributionRegistry.RegistryView<string>) => entries.length
++  yield* fork(linked(Stream.runForEach(menu.forRealm("acme").changes, (view) => Effect.sync(() => { seen.push(count(view)) }))))
++  yield* settle
++  yield* acme.retire()
++  expect(yield* linked(Effect.map(menu.forRealm("acme").view, count))).toBe(1)
++  yield* host.realms.open("acme", { isolate: [] })
++  yield* menu.add("more", "more")
++  yield* settle
++  expect([seen.at(-1), yield* linked(Effect.map(menu.forRealm("acme").view, count))]).toEqual([0, 2])
++}))
++
++it.effect("as found: nobody warns of a circle that the `arrange` of a realm makes", () => {
++  const { layer, lines } = logged()
++  return Effect.gen(function* () {
++    const circling = both((x) => Option.some({ value: x.value, priority: 0, before: [x.id === "home" ? "late" : "home"] }), Option.some)
++    const { list, wake } = yield* places([], [circling])
++    yield* wake
++    yield* list("acme")
++    expect(lines.filter((x) => x.includes("circle"))).toEqual([])
++    const made = yield* ContributionRegistry.make<string>({ name: "other" })
++    yield* made.add("p", "", { before: ["q"] })
++    yield* made.add("q", "", { before: ["p"] })
++    expect(lines.filter((x) => x.includes("circle"))).toHaveLength(1)
++  }).pipe(Effect.provide(layer))
++})
+diff --git a/packages/core/test/arranging.test.ts b/packages/core/test/arranging.test.ts
+new file mode 100644
+index 00000000..69b8bae6
+--- /dev/null
++++ b/packages/core/test/arranging.test.ts
+@@ -0,0 +1,46 @@
++// The levels of arrangement by themselves, without a registry or a host (references/core BEH-BR-163).
++import { expect, it } from "@effect/vitest"
++import { Option } from "effect"
++import { arrangedDeclared, levelsOf, makeArranged, type Arrangement, type DeclaredContribution, type RegistryEntry } from "../src/Arrangement.js"
++
++const entry: RegistryEntry<string> = { id: "a", value: "a", priority: 1, before: ["b"], owner: { id: "p", realm: "default" } }
++const declared: DeclaredContribution = { registry: "menu", id: "a", before: ["b"], owner: { id: "p", realm: "default" }, status: "dormant" }
++const says = (who: string, registry = "menu"): Arrangement<string> => ({
++  registry, arrange: (x) => Option.some({ ...x, value: `${x.value}, ${who}` }), declared: (x) => Option.some({ ...x, after: [...x.after ?? [], who] })
++})
++const all = { realm: [says("realm"), says("not", "other")], host: [says("host"), says("not", "other"), says("host again")], registry: [says("maker")] }
++const plain = makeArranged<string, RegistryEntry<string>>(() => undefined)
++
++it("BEH-BR-163: first the maker, then the host, then the realm, in whatever order they are given, and none for another registry", () => {
++  const levels = levelsOf<string>("menu", all)
++  expect(levels.map(({ whose }) => whose)).toEqual(["registry", "host", "host", "realm"])
++  expect(Option.getOrThrow(plain(levels, entry))).toEqual({ ...entry, value: "a, maker, host, host again, realm", after: undefined })
++  expect(Option.getOrThrow(arrangedDeclared(levels, declared))).toMatchObject({ priority: 0, before: ["b"], after: ["maker", "host", "host again", "realm"] })
++})
++it("BEH-BR-163: nobody arranges: an entry is the same object, and one that is declared gets the default priority", () => {
++  expect(Option.getOrThrow(plain(levelsOf<string>("menu", {}), entry))).toBe(entry)
++  expect(Option.getOrThrow(arrangedDeclared([], declared))).toEqual({ ...declared, priority: 0 })
++})
++it("BEH-BR-163: once one hides it nobody else is asked, and what one leaves out is gone for the next", () => {
++  const seen: Array<unknown> = [], last: Arrangement<string> = { registry: "menu", arrange: (x) => { seen.push(x.before); return Option.some(x) }, declared: (x) => { seen.push(x.before); return Option.some(x) } }
++  const of = (first: Arrangement<string>) => levelsOf<string>("menu", { host: [first], realm: [last] })
++  const hides = of({ registry: "menu", arrange: () => Option.none(), declared: () => Option.none() }), drops = of({ registry: "menu", arrange: ({ value }) => Option.some({ value, priority: 3 }), declared: () => Option.some({ priority: 3 }) })
++  expect([plain(hides, entry), arrangedDeclared(hides, declared), seen]).toEqual([Option.none(), Option.none(), []])
++  expect(Option.getOrThrow(plain(drops, entry)).priority).toBe(3)
++  expect(Option.getOrThrow(arrangedDeclared(drops, declared)).priority).toBe(3)
++  expect(seen).toEqual([undefined, undefined])
++})
++it("BEH-BR-163: each is asked once for an entry, also when it hides it, and again for one with another value", () => {
++  let asked = 0
++  const levels = levelsOf<string>("menu", { realm: [{ registry: "menu", arrange: () => { asked++; return Option.none() } }] })
++  for (const one of [entry, entry, { ...entry, value: "b" }]) plain(levels, one)
++  expect(asked).toBe(2)
++})
++it("BEH-BR-163: a mistake says of which registry, level and entry it is, and an answer cannot change whose the entry is", () => {
++  const of = (arrange: Arrangement<string>["arrange"]) => levelsOf<string>("menu", { host: [{ registry: "menu", arrange }] })
++  const fits = makeArranged<string, RegistryEntry<string>>((what, value) => { if (value === "odd") throw new Error(`${what} does not fit`) })
++  expect(() => plain(of(() => { throw new Error("oops") }), entry)).toThrow("registry menu: arrange of the host throws for a: oops")
++  expect(() => plain(of((x) => Option.some({ ...x, priority: Infinity })), entry)).toThrow("registry menu: arrange of the host gives a a priority that is no finite number")
++  expect(() => fits(of((x) => Option.some({ ...x, value: "odd" })), entry)).toThrow("what arrange of the host makes of a does not fit")
++  expect(Option.getOrThrow(plain(of((x) => Option.some({ ...x, id: "z", owner: undefined })), entry))).toMatchObject({ id: "a", owner: { id: "p" } })
++})

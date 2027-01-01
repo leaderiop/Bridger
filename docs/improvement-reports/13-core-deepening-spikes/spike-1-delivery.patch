@@ -1,0 +1,463 @@
+diff --git a/packages/core/src/Captures.ts b/packages/core/src/Captures.ts
+index 2b61a05e..029c6c17 100644
+--- a/packages/core/src/Captures.ts
++++ b/packages/core/src/Captures.ts
+@@ -14,8 +14,8 @@ import type { PluginId } from "./Snapshot.js"
+ import type { Recipient } from "./Wrapping.js"
+ 
+ /** What brings services to one consumer. */
+-export interface Delivery extends Pick<Recipient, "keysFor"> {
+-  /** The service of `key`, as the consumer is to have it until `scope` closes. Dies with what a `wrap` throws. */
++export interface Delivery extends Pick<Recipient, "fitOf"> {
++  /** The service of `key`, as the consumer is to have it until `scope` closes. Only from a provider that fits. Dies with what a `wrap` throws. */
+   readonly deliver: <S>(key: Context.Key<unknown, S>, from: Provider, route: Route, scope: Scope.Scope) => Effect.Effect<S, ResolutionRefused>
+   /** Whether `deliver` would give an optional service now. Nothing is wrapped for that. */
+   readonly wouldDeliver: (key: Context.Key<unknown, unknown>, from: Provider) => Effect.Effect<boolean>
+@@ -105,7 +105,7 @@ export const makeCaptures = ({ log, nextId, policy, resolutionTimeout, tell }: {
+   })
+ 
+   const deliveryTo: Captures["deliveryTo"] = (recipient) => {
+-    const { consumer, keysFor, wrap } = recipient
++    const { consumer, fitOf, wrap } = recipient
+     const serviceIn = <S>(key: Context.Key<unknown, S>, from: Provider) => Context.getUnsafe(from.services, key)
+     /** The members that the policy grants, which `service` has. */
+     const granted = Effect.fnUntraced(function* (policy: Wired<CapabilityPolicyShape>, capture: Capture, service: () => unknown) {
+@@ -137,7 +137,7 @@ export const makeCaptures = ({ log, nextId, policy, resolutionTimeout, tell }: {
+       return yield* Effect.flatMap(granted(policy, capture, service), (members) => captured(key, service(), capture, members, scope)).pipe(Effect.onError(() => Effect.sync(() => { captures.delete(capture) })))
+     })
+     return {
+-      keysFor,
++      fitOf,
+       deliver: (key, from, route, scope) => policy || log ? deliver(key, from, route, scope) : Effect.sync(() => wrap(key, serviceIn(key, from))),
+       wouldDeliver: (key, from) => !policy ? Effect.succeed(true) : Effect.flatMap(requestFor(recipient, key.key, from, "optional"), (request) =>
+         Effect.match(granted(policy, { request, at: { state: "asking", isOutdated: false } }, () => serviceIn(key, from)), { onFailure: () => false, onSuccess: () => true }))
+diff --git a/packages/core/src/Fit.ts b/packages/core/src/Fit.ts
+new file mode 100644
+index 00000000..28d668af
+--- /dev/null
++++ b/packages/core/src/Fit.ts
+@@ -0,0 +1,29 @@
++// Whether what a provider offers will do for whoever asks: the key object first, then the version (references/core BEH-BR-006, 038, 151 and 229).
++import type { Context } from "effect"
++import { isSameKey, mismatchOf, providedBy, requiredBy, type Mismatch, type Required } from "./Contract.js"
++
++type Key = Context.Key<unknown, unknown>
++/** What a key requires of a version, and why the one that is offered will not do. */
++export interface Shortfall { readonly required: Required; readonly mismatch: Mismatch }
++/** A key that the offered one has to fit. An interception is handed the service too, so its key counts as that of the consumer does. */
++export interface Asked { readonly key: Key; readonly by: "consumer" | "interception" }
++/**
++ * "other key": one of them is another key object of the same id, so that its type may be another (ADR-BR-011). That goes before any
++ * version: a package that is bundled twice is a mistake to be told of, where another version is as good as no service to whoever can do without.
++ */
++export type Fit = { readonly state: "fits" } | { readonly state: "other key" } | { readonly state: "other version"; readonly by: Asked["by"] } & Shortfall
++
++/** By version alone, as before an install, when the key objects do not matter yet. */
++export const shortfallOf = (asked: Key, offered: Key): Shortfall | undefined => {
++  const required = requiredBy(asked), mismatch = required && mismatchOf(required, providedBy(offered))
++  return mismatch && { required, mismatch }
++}
++/** One answer for all that ask for a service at once; of several versions that do not fit, the first. */
++export const fitOf = (asked: ReadonlyArray<Asked>, offered: Key): Fit => {
++  if (asked.some(({ key }) => !isSameKey(key, offered))) return { state: "other key" }
++  for (const { by, key } of asked) {
++    const shortfall = shortfallOf(key, offered)
++    if (shortfall) return { state: "other version", by, ...shortfall }
++  }
++  return { state: "fits" }
++}
+diff --git a/packages/core/src/Lease.ts b/packages/core/src/Lease.ts
+index 3c047b31..ae6831dc 100644
+--- a/packages/core/src/Lease.ts
++++ b/packages/core/src/Lease.ts
+@@ -11,8 +11,8 @@ import { HostClosed, KeyMismatch, LeaseRevoked, LeaseTimeout, ServiceUnavailable
+ import { HostLink } from "./HostLink.js"
+ import { CalledIn } from "./internal/calledIn.js"
+ import type * as Plugin from "./Plugin.js"
+-import { ActivePlugin, isUnderOtherKey, nameOf, type Activation, type Held, type Lease, type Provider } from "./Registration.js"
+-import { absenteeOf, accepts, isClosing, resolve, resolveKey, versionsOf, type Registry } from "./Resolver.js"
++import { ActivePlugin, nameOf, type Activation, type Held, type Lease, type Provider } from "./Registration.js"
++import { absenteeOf, isClosing, resolve, versionsOf, type Registry } from "./Resolver.js"
+ import type { Realm } from "./Realm.js"
+ import { DEFAULT, type PluginId } from "./Snapshot.js"
+ 
+@@ -237,27 +237,51 @@ interface Admitted extends Pick<Lease, "on"> {
+   readonly taking: (route: Route, scope: Scope.Scope) => Effect.Effect<Get, ResolutionRefused>
+   readonly span: { readonly attributes: Record<string, unknown> }
+ }
++/** What there is of a service for whoever asks for it. */
++type Found =
++  | { readonly state: "usable" | "other key"; readonly provider: Provider }
++  | { readonly state: "other version"; readonly error: ServiceUnavailable }
++  | { readonly state: "absent" }
++/** Who provides it, as far as one is told that it is there. Under another key object it is: only a use says what is wrong with it (BEH-BR-130, 134). */
++const providerIn = (found: Found): Provider | undefined => {
++  switch (found.state) {
++    case "usable": case "other key": return found.provider
++    case "other version": case "absent": return undefined
++  }
++}
++const idsOf = (keys: Plugin.Keys): ReadonlyArray<string> => [...new Set(keys.map(({ key }) => key))].sort()
+ /** `delivery` puts a service in the form that whoever gets it is to have. */
+ export const makeLeases = (
+   registry: Registry, link: HostLink, begin: () => () => void, timedOut: (serviceId: string, plugin: PluginId | undefined) => Effect.Effect<void>
+ ): ((realm: Realm, delivery: Delivery) => Leases) => (realm, delivery) => {
+   const ofRealm = realm.id === DEFAULT ? {} : { realm: realm.id }
++  /** A service may be asked for with several of `keys`, each with a range of its own. */
++  const find = (serviceId: string, keys: Plugin.Keys): Found => {
++    const provider = resolve(registry, realm, serviceId)
++    if (provider === undefined) return { state: "absent" }
++    const fit = delivery.fitOf(keys.filter(({ key }) => key === serviceId), provider)
++    switch (fit.state) {
++      case "fits": return { state: "usable", provider }
++      case "other key": return { state: "other key", provider }
++      case "other version": return { state: "other version", error: new ServiceUnavailable({ serviceId, ...ofRealm, provider: versionsOf(fit.required, provider) }) }
++    }
++  }
+   /** All or none, so two calls cannot each hold what the other waits for: the lease is taken in the same step. Ascending ids fix which missing one is named. */
+   const admit = (keys: Plugin.Keys): Admitted | Effect.Effect<never, LeaseError> => {
+-    const ids = [...new Set(keys.map((key) => key.key))].sort()
+-    const found = new Map<string, Provider>()
++    const ids = idsOf(keys), providers = new Map<string, Provider>()
+     const on = new Map<Activation, { readonly plugin: PluginId; readonly of: Leased }>()
+     // No provider is to blame: a closing host grants no lease.
+     if (isClosing(registry)) return Effect.fail(new HostClosed())
+     for (const serviceId of ids) {
+-      const provider = resolve(registry, realm, serviceId)
+-      if (provider === undefined) return Effect.fail(new ServiceUnavailable({ serviceId, ...ofRealm, ...only("provider", absenteeOf(registry, realm, serviceId)) }))
+-      // A service may be asked for with several keys, each with a range of its own.
+-      const asked = keys.filter(({ key }) => key === serviceId).flatMap(delivery.keysFor)
+-      if (asked.some((key) => isUnderOtherKey(provider, key))) return Effect.fail(new KeyMismatch({ serviceId }))
+-      const unfit = asked.find((key) => !accepts(key, provider))
+-      if (unfit) return Effect.fail(new ServiceUnavailable({ serviceId, ...ofRealm, provider: versionsOf(unfit, provider) }))
+-      found.set(serviceId, provider)
++      const found = find(serviceId, keys)
++      switch (found.state) {
++        case "absent": return Effect.fail(new ServiceUnavailable({ serviceId, ...ofRealm, ...only("provider", absenteeOf(registry, realm, serviceId)) }))
++        case "other key": return Effect.fail(new KeyMismatch({ serviceId }))
++        case "other version": return Effect.fail(found.error)
++        case "usable": break
++      }
++      const { provider } = found
++      providers.set(serviceId, provider)
+       if (provider.owner === "base") continue
+       const { registration, running } = provider.owner
+       if (!on.has(running)) on.set(running, { of: { kind: "service", id: serviceId }, plugin: nameOf(registration) })
+@@ -265,26 +289,31 @@ export const makeLeases = (
+     const taking: Admitted["taking"] = (route, scope) => Effect.map(
+       Effect.forEach(ids, (id) => {
+         const key = present(keys.find(({ key }) => key === id), "a key that was asked for")
+-        return Effect.map(delivery.deliver(key, present(found.get(id), `the provider of ${id}`), route, scope), (service) => Context.make(key, service))
++        return Effect.map(delivery.deliver(key, present(providers.get(id), `the provider of ${id}`), route, scope), (service) => Context.make(key, service))
+       }), (given) => { const services = Context.mergeAll(...given); return (key) => Context.getUnsafe(services, key) })
+     return { on, first: ids[0], span: { attributes: { services: ids, plugins: Array.from(on.values(), ({ plugin }) => plugin.id) } }, taking }
+   }
+ 
+-  const available = (keys: Plugin.Keys) => !isClosing(registry) && keys.flatMap(delivery.keysFor).every((key) => resolveKey(registry, realm, key) !== undefined)
++  /** Who provides each of `keys`, when all of them are there. A closing host gives nothing. */
++  const providersOf = (keys: Plugin.Keys): ReadonlyArray<Provider> | undefined => {
++    if (isClosing(registry)) return undefined
++    const all = idsOf(keys).map((id) => providerIn(find(id, keys)))
++    return all.every((provider) => provider !== undefined) ? all : undefined
++  }
+   return {
+-    available,
++    available: (keys) => providersOf(keys) !== undefined,
+     misfit: (key) => {
+-      const provider = resolve(registry, realm, key.key), unfit = provider && delivery.keysFor(key).find((asked) => !accepts(asked, provider))
+-      return provider && unfit ? Option.some(new ServiceUnavailable({ serviceId: key.key, provider: versionsOf(unfit, provider) })) : Option.none()
++      const found = find(key.key, [key])
++      return found.state === "other version" ? Option.some(found.error) : Option.none()
+     },
+     isThere: (key) => Effect.suspend(() => {
+-      const provider = resolve(registry, realm, key.key)
+-      return provider && available([key]) ? delivery.wouldDeliver(key, provider) : Effect.succeed(false)
++      const [provider] = providersOf([key]) ?? []
++      return provider ? delivery.wouldDeliver(key, provider) : Effect.succeed(false)
+     }),
+-    leaving: (keys) => !available(keys) ? Effect.void : Effect.raceAllFirst([Effect.never, ...keys.flatMap((key) => {
+-      const owner = resolveKey(registry, realm, key)?.owner
+-      return owner === undefined || owner === "base" ? [] : [Deferred.await(owner.leaving)]
+-    })]),
++    leaving: (keys) => {
++      const providers = providersOf(keys)
++      return providers ? Effect.raceAllFirst([Effect.never, ...providers.flatMap(({ owner }) => owner === "base" ? [] : [Deferred.await(owner.leaving)])]) : Effect.void
++    },
+     // The callback runs in a child, so that the host can end it without interrupting its caller.
+     useAll: <A, E, R>(route: Route, keys: Plugin.Keys, run: (taking: Effect.Effect<Get, ResolutionRefused>) => Effect.Effect<A, E, R>, { timeout }: UseOptions = {}) =>
+       leasing((): Leasing<A, E | UseError, R> | Effect.Effect<never, LeaseError> => {
+diff --git a/packages/core/src/Lifecycle.ts b/packages/core/src/Lifecycle.ts
+index 535f3b9b..cc1664a6 100644
+--- a/packages/core/src/Lifecycle.ts
++++ b/packages/core/src/Lifecycle.ts
+@@ -17,8 +17,8 @@ import { rescued } from "./internal/rescued.js"
+ import { watchedContext } from "./internal/watchedContext.js"
+ import { OptionalLookup, undeclared } from "./internal/optional.js"
+ import * as Plugin from "./Plugin.js"
+-import { codeOf, isUnderOtherKey, nameOf, type Activation, type Broken, type Building, type Built, type Course, type Leaked, type Leak, type Owner, type Registration, type Woken, type TurnedOff } from "./Registration.js"
+-import { accepts, misfit } from "./Resolver.js"
++import { codeOf, nameOf, type Activation, type Broken, type Building, type Built, type Course, type Leaked, type Leak, type Owner, type Registration, type Woken, type TurnedOff } from "./Registration.js"
++import { incompatible, idOfProvider } from "./Resolver.js"
+ import type { PluginFailure } from "./Snapshot.js"
+ import { MADE_BY } from "./internal/pointName.js"
+ import { isMadeByPoint } from "./Contract.js"
+@@ -140,12 +140,14 @@ export const build = (
+   const wrapped: Array<Context.Context<unknown>> = []
+   for (const key of def.requires) {
+     const provider = present(providers.get(key.key), `the provider of ${key.key}`)
+-    const keys = options.delivery.keysFor(key)
+-    if (keys.some((used) => isUnderOtherKey(provider, used))) return yield* activation("KeyMismatch", new KeyMismatch({ serviceId: key.key }).message)
+-    // Compared before either was installed, but for code that a lazy plugin has loaded since, whose manifest need not have the schemas.
+-    const unfit = misfit(nameOf(registration), key, provider.owner === "base" ? "base" : nameOf(provider.owner.registration), provider.key)
+-    if (unfit) return yield* activation("IncompatibleContract", unfit.message)
+-    if (!keys.every((used) => accepts(used, provider))) return yield* activation("InterceptionFailed", `an interception of ${key.key} is for another version than its provider has`)
++    const fit = options.delivery.fitOf([key], provider)
++    switch (fit.state) {
++      case "fits": break
++      case "other key": return yield* activation("KeyMismatch", new KeyMismatch({ serviceId: key.key }).message)
++      // That of the consumer was compared before either was installed, but for code that a lazy plugin has loaded since, whose manifest need not have the schemas.
++      case "other version": return yield* fit.by === "consumer" ? activation("IncompatibleContract", incompatible(nameOf(registration), idOfProvider(provider), fit).message)
++        : activation("InterceptionFailed", `an interception of ${key.key} is for another version than its provider has`)
++    }
+     const given = yield* Effect.exit(Effect.map(options.delivery.deliver(key, provider, "required", scope), (service) => Context.make(key, service)))
+     const refusal = Option.getOrUndefined(Exit.findErrorOption(given))
+     if (refusal) return yield* activation("ResolutionRefused", refusal.message)
+diff --git a/packages/core/src/Registration.ts b/packages/core/src/Registration.ts
+index 4e7e75f9..57b13eac 100644
+--- a/packages/core/src/Registration.ts
++++ b/packages/core/src/Registration.ts
+@@ -14,7 +14,6 @@ import { only } from "./internal/only.js"
+ import type { LazyTrigger } from "./internal/manifest.js"
+ import type { PluginPrincipal } from "./internal/principal.js"
+ import type { Placed } from "./Places.js"
+-import { isSameKey } from "./Contract.js"
+ import * as Plugin from "./Plugin.js"
+ import type { Policy } from "./Policy.js"
+ import type { Realm } from "./Realm.js"
+@@ -579,5 +578,3 @@ export interface Provider {
+   /** What it provides, this service among it. */
+   readonly services: Context.Context<never>
+ }
+-/** Whether the service was declared under another key object than this one of the same id, so that its type may be another (ADR-BR-011). */
+-export const isUnderOtherKey = ({ key: declared }: Provider, key: Context.Key<unknown, unknown>): boolean => !isSameKey(key, declared)
+diff --git a/packages/core/src/Resolver.ts b/packages/core/src/Resolver.ts
+index 024e9cc0..0af53a4d 100644
+--- a/packages/core/src/Resolver.ts
++++ b/packages/core/src/Resolver.ts
+@@ -1,8 +1,9 @@
+ // Who provides what, who goes with whom, and who may be installed (references/core behaviours 03, 05, 06, 14 and 17). Reads the registry; changes nothing.
+ import { Context, Deferred, Effect, Option } from "effect"
+ import type { Origin } from "./Attribution.js"
+-import { isSameEvent, mismatchOf, providedBy, requiredBy } from "./Contract.js"
++import { isSameEvent, providedBy, requiredBy, type Required } from "./Contract.js"
+ import { DependencyCycle, DuplicatePlugin, DuplicateProvider, IncompatibleContract, IncompatibleEvent, InvalidDefinition, type IncompatibleEngine, type DefinitionError, type OtherVersion } from "./Errors.js"
++import { shortfallOf, type Shortfall } from "./Fit.js"
+ import type { Installed } from "./Installed.js"
+ import { byCodeUnit } from "./internal/byCodeUnit.js"
+ import { checkDefinition } from "./internal/definition.js"
+@@ -98,20 +99,10 @@ export const absentProvider = ({ plugins }: Registry, realm: Realm, serviceId: s
+ /** Whether the host has the service for this realm, be it of a plugin that is not active now. */
+ export const isOffered = (registry: Registry, realm: Realm, serviceId: string): boolean =>
+   resolve(registry, realm, serviceId) !== undefined || absentProvider(registry, realm, serviceId) !== undefined
+-/** Whether the version of the provider, if it declares one, will do for whoever asks with `key`. */
+-export const accepts = (key: Context.Key<unknown, unknown>, provider: Provider): boolean => {
+-  const required = requiredBy(key)
+-  return required === undefined || mismatchOf(required, providedBy(provider.key)) === undefined
+-}
+-/** What the key asks for, and what there is. */
+-export const versionsOf = (key: Context.Key<unknown, unknown>, { key: own, owner }: Provider): OtherVersion => ({
+-  state: "other-version", of: owner === "base" ? owner : nameOf(owner.registration), required: requiredBy(key)?.range ?? "", ...only("provided", providedBy(own)?.version)
+-})
+-/** As `resolve`, for whoever asks with a key: a provider of a version that the key does not accept is none to them (BEH-BR-229). */
+-export const resolveKey = (registry: Registry, realm: Realm, key: Context.Key<unknown, unknown>): Provider | undefined => {
+-  const provider = resolve(registry, realm, key.key)
+-  return provider && accepts(key, provider) ? provider : undefined
+-}
++/** What an error calls a provider. */
++export const idOfProvider = ({ owner }: Pick<Provider, "owner">): PluginId | "base" => owner === "base" ? owner : nameOf(owner.registration)
++/** What is asked for, and what there is. */
++export const versionsOf = ({ range }: Required, provider: Provider): OtherVersion => ({ state: "other-version", of: idOfProvider(provider), required: range, ...only("provided", providedBy(provider.key)?.version) })
+ 
+ export const missing = (registry: Registry, realm: Realm, def: Declared): ReadonlyArray<string> =>
+   def.requires.map((key) => key.key).filter((id) => resolve(registry, realm, id) === undefined)
+@@ -219,10 +210,13 @@ const cycleThrough = (registry: Registry, site: Site, def: Declared): ReadonlyAr
+   return visit([def], site, [own])
+ }
+ 
+-/** Why who requires `key` cannot use what `provider` offers, if the versions of both do not fit. */
+-export const misfit = (dependent: PluginId, key: Context.Key<unknown, unknown>, provider: PluginId | "base", offered: Context.Key<unknown, unknown>): IncompatibleContract | undefined => {
+-  const required = requiredBy(key), mismatch = required && mismatchOf(required, providedBy(offered))
+-  return mismatch && new IncompatibleContract({ serviceId: required.contract.serviceId, dependent, provider, required: required.range, ...mismatch })
++/** Why `dependent` cannot use what `provider` offers. */
++export const incompatible = (dependent: PluginId, provider: PluginId | "base", { mismatch, required }: Shortfall): IncompatibleContract =>
++  new IncompatibleContract({ serviceId: required.contract.serviceId, dependent, provider, required: required.range, ...mismatch })
++/** The same, if the versions of both do not fit. */
++const misfit = (dependent: PluginId, key: Context.Key<unknown, unknown>, provider: PluginId | "base", offered: Context.Key<unknown, unknown>): IncompatibleContract | undefined => {
++  const shortfall = shortfallOf(key, offered)
++  return shortfall && incompatible(dependent, provider, shortfall)
+ }
+ /**
+  * The first pair of `def` with another plugin, or with the base, whose versions do not fit: as the one that requires, in its order,
+diff --git a/packages/core/src/Wrapping.ts b/packages/core/src/Wrapping.ts
+index 5dcf403a..431612f9 100644
+--- a/packages/core/src/Wrapping.ts
++++ b/packages/core/src/Wrapping.ts
+@@ -2,12 +2,13 @@
+ import { Context, Deferred, Effect, Stream } from "effect"
+ import { Annotation, Annotations, CurrentAnnotations } from "./Annotations.js"
+ import { ServiceEnded } from "./Errors.js"
++import { fitOf, type Asked, type Fit } from "./Fit.js"
+ import type { Consumer, Interception, Interceptions, MandatoryInterception, MandatoryInterceptions, Wrapper } from "./Interception.js"
+ import { copyable, isService, runningAs, viewOf, type AnyStream, type Work } from "./internal/members.js"
+ import type { Keys } from "./Plugin.js"
+ import { refOf } from "./Principal.js"
+ import type { Realm } from "./Realm.js"
+-import { nameOf, type Owner, type Registration } from "./Registration.js"
++import { nameOf, type Owner, type Provider, type Registration } from "./Registration.js"
+ import type { Registry } from "./Resolver.js"
+ 
+ /** The services that they wrap, each once. */
+@@ -59,18 +60,24 @@ export const offered = ({ running }: Pick<Owner, "running">, provides: Keys, ser
+   return Context.merge(services, Context.mergeAll(...provides.map((key) => Context.make(key, marked(key.key, Context.getUnsafe(services, key))))))
+ }
+ 
+-/** All that the provider has to do for when they use the service: their own key, and that of each wrapper, whose `wrap` is given the service too. */
+-const keysOf = (all: ReadonlyArray<Wrapper<unknown, never>>, key: Context.Key<unknown, unknown>): Keys => [key, ...all.flatMap((wrapper) => isFor(wrapper, key) ? [wrapper.key] : [])]
++/** Each of `keys`, and after it that of each wrapper whose `wrap` would be given the service. */
++const askedOf = (all: ReadonlyArray<Wrapper<unknown, never>>, keys: Keys): ReadonlyArray<Asked> =>
++  keys.flatMap((key) => [{ key, by: "consumer" as const }, ...all.flatMap((wrapper) => isFor(wrapper, key) ? [{ key: wrapper.key, by: "interception" as const }] : [])])
+ /** Who gets services, and everything that wraps those for them. `wrap` throws what one of these throws. */
+-export interface Recipient { readonly consumer: Consumer; readonly keysFor: (key: Context.Key<unknown, unknown>) => Keys; readonly wrap: <S>(key: Context.Key<unknown, S>, service: S) => S }
++export interface Recipient {
++  readonly consumer: Consumer
++  /** Whether they can use what `from` provides: it has to do for each of `keys`, which all ask for that one service, and for everything that would wrap it. */
++  readonly fitOf: (keys: Keys, from: Provider) => Fit
++  readonly wrap: <S>(key: Context.Key<unknown, S>, service: S) => S
++}
+ /** A plugin that requires a service, or lists it as optional. */
+ export const toPlugin = (registry: Wrappers, owner: Owner): Recipient => {
+   const { registration: r } = owner, consumer = consumerOf(owner), ordinary = ordinaryOf(registry, r).map(({ interception }) => interception), mandatory = mandatoryOf(registry, r, r.realm)
+-  return { consumer, keysFor: (key) => keysOf([...ordinary, ...mandatory], key), wrap: (key, service) => wrapped(mandatory, consumer, key, wrapped(ordinary, nameOf(r), key, service)) }
++  return { consumer, fitOf: (keys, { key }) => fitOf(askedOf([...ordinary, ...mandatory], keys), key), wrap: (key, service) => wrapped(mandatory, consumer, key, wrapped(ordinary, nameOf(r), key, service)) }
+ }
+ /** Whoever asks the host itself on `realm`: only what is mandatory reaches them. `caller` is the plugin whose code asks, if one does. */
+ export const toCaller = (registry: Wrappers, caller: Owner | undefined, realm: Realm): Recipient => {
+   const consumer: Consumer = caller ? consumerOf(caller) : { kind: "application", realm: realm.id }
+   const mandatory = caller ? mandatoryOf(registry, caller.registration, realm) : [...realm.mandatoryInterceptions, ...registry.mandatoryInterceptions].filter(({ appliesTo }) => appliesTo !== "plugins")
+-  return { consumer, keysFor: (key) => keysOf(mandatory, key), wrap: (key, service) => wrapped(mandatory, consumer, key, service) }
++  return { consumer, fitOf: (keys, { key }) => fitOf(askedOf(mandatory, keys), key), wrap: (key, service) => wrapped(mandatory, consumer, key, service) }
+ }
+diff --git a/packages/core/test/fit.test.ts b/packages/core/test/fit.test.ts
+new file mode 100644
+index 00000000..66b33251
+--- /dev/null
++++ b/packages/core/test/fit.test.ts
+@@ -0,0 +1,108 @@
++// Whether a provider will do for whoever asks (BEH-BR-006, 038, 151, 229), and what each way to ask makes of that.
++import { describe, expect } from "@effect/vitest"
++import { Context, Effect, Layer, Option, Schema } from "effect"
++import { Contract, Interception, MandatoryInterception, Plugin } from "../src/index.js"
++import { fitOf, type Asked } from "../src/Fit.js"
++import type { Interceptions, MandatoryInterceptions } from "../src/Interception.js"
++import { realmOf } from "../src/Realm.js"
++import type { Provider } from "../src/Registration.js"
++import { toCaller, toPlugin } from "../src/Wrapping.js"
++import { containing, entry, errorOf, installed, logged, settle, the } from "./support.js"
++import { it } from "./watched.js"
++import { world } from "./world.js"
++
++interface AuditShape { readonly append: (line: string) => Effect.Effect<number> }
++class Audit extends Context.Service<Audit, AuditShape>()("test/Audit@2") {}
++/** From a second copy of the package that defines it. */
++class Copy extends Context.Service<Audit, AuditShape>()("test/Audit@2") {}
++class Other extends Context.Service<Other, string>()("test/Other") {}
++type Key = Context.Key<Audit, AuditShape>
++const text = Contract.method({ payload: Schema.String, success: Schema.Number }), impl: AuditShape = { append: (line) => Effect.succeed(line.length) }
++const at = (version: string, key: Key = Audit) => Contract.makeUnchecked(key, { version, methods: { append: text } })
++
++describe("without a host", () => {
++  const asks = (...keys: ReadonlyArray<Key>): ReadonlyArray<Asked> => keys.map((key) => ({ key, by: "consumer" })), wraps = (...keys: ReadonlyArray<Key>): ReadonlyArray<Asked> => keys.map((key) => ({ key, by: "interception" }))
++  it("BEH-BR-006, 229: two contracts are compared by version, and a plain key with anything by object", () => {
++    for (const [asked, offered, state] of [
++      [Audit, Audit, "fits"], [Audit, Copy, "other key"],
++      [at("2.1.0"), at("2.1.0", Copy), "fits"], [at("2.1.0"), at("2.2.0", Copy), "fits"], [at("2.2.0"), at("2.1.0"), "other version"],
++      [Audit, at("2.1.0"), "fits"], [Audit, at("2.1.0", Copy), "other key"],
++      // Without a version it satisfies no range, be it the same object.
++      [at("2.1.0"), Audit, "other version"], [at("2.1.0"), Copy, "other key"],
++      [at("2.1.0").range("~2.1"), at("2.2.0"), "other version"], [Audit, Contract.at(at("2.1.0"), "2.0.0", { methods: ["append"] }), "fits"]
++    ] as const) expect([asked, offered, fitOf(asks(asked), offered).state]).toEqual([asked, offered, state])
++    expect(fitOf([], Audit)).toEqual({ state: "fits" })
++  })
++  it("BEH-BR-038, 151: all that ask are held to both, the key object goes before any version, and the first version that does not fit is named", () => {
++    const offered = at("2.1.0")
++    expect(fitOf([...asks(at("2.3.0")), ...wraps(Copy)], offered)).toEqual({ state: "other key" })
++    expect(fitOf([...asks(Audit), ...wraps(at("2.3.0"), Copy)], offered)).toEqual({ state: "other key" })
++    expect(fitOf([...asks(at("2.3.0")), ...wraps(at("2.4.0"))], offered)).toMatchObject({ state: "other version", by: "consumer", required: { range: "^2.3.0" }, mismatch: { provided: "2.1.0" } })
++    expect(fitOf([...asks(Audit), ...wraps(at("2.0.0"), at("2.4.0"), at("2.3.0"))], offered)).toMatchObject({ state: "other version", by: "interception", required: { range: "^2.4.0" } })
++    expect(fitOf(asks(at("2.0.0"), at("2.5.0")), offered)).toMatchObject({ state: "other version", by: "consumer", required: { range: "^2.5.0" } })
++  })
++  it("BEH-BR-151, 260: a recipient is held to what would wrap the service for it, and to nothing else", () => {
++    const same = <S>(x: S) => x, ordinary = (key: Key): Interceptions => [Interception.replace(key, same)], mandatory = (key: Key, appliesTo: "plugins" | "all" = "all"): MandatoryInterceptions => [MandatoryInterception.replace(key, same, { appliesTo })]
++    const from: Provider = { owner: "base", key: at("2.1.0"), services: Context.make(Audit, impl) }, realm = realmOf("x", { isolate: [Audit], mandatoryInterceptions: mandatory(at("2.3.0")) })
++    const { add, registry } = world(), registration = add("p", Other), { status } = registration
++    if (status.state !== "active") throw new Error("it runs")
++    const owner = { registration, running: status.running }, host = (own: { readonly interceptions?: Interceptions; readonly mandatoryInterceptions?: MandatoryInterceptions }) => ({ ...registry, ...own })
++    const stateFor = (recipient: ReturnType<typeof toPlugin>) => recipient.fitOf([Audit], from).state
++    expect([stateFor(toPlugin(registry, owner)), stateFor(toCaller(registry, undefined, registration.realm))]).toEqual(["fits", "fits"])
++    // An ordinary one is for plugins alone.
++    expect([stateFor(toPlugin(host({ interceptions: ordinary(Copy) }), owner)), stateFor(toCaller(host({ interceptions: ordinary(Copy) }), owner, registration.realm))]).toEqual(["other key", "fits"])
++    expect([stateFor(toPlugin(host({ mandatoryInterceptions: mandatory(Copy) }), owner)), stateFor(toCaller(host({ mandatoryInterceptions: mandatory(Copy) }), undefined, registration.realm))]).toEqual(["other key", "other key"])
++    expect(stateFor(toCaller(host({ mandatoryInterceptions: mandatory(Copy, "plugins") }), undefined, registration.realm))).toBe("fits")
++    expect(stateFor(toCaller(registry, undefined, realm))).toBe("other version")
++    expect(stateFor(toPlugin(host({ interceptions: [Interception.replace(Other, same)] }), owner))).toBe("fits")
++  })
++})
++
++/** A plugin that provides the service, and one that may use it, as it is wrapped by `around`. */
++const pair = (offered: Key, asked: Key, around: ReadonlyArray<Key> = [], options: { readonly onFailure?: "ignore"; readonly realm?: string } = {}) => Effect.gen(function* () {
++  const { host } = yield* installed([], { mandatoryInterceptions: around.map((key) => MandatoryInterception.replace(key, (x) => x)) }), { onFailure, realm } = options, ran: Array<string> = [], given: Array<Plugin.OptionalService<AuditShape>> = []
++  const provides = (key: Key) => Plugin.fromLayer({ id: "audit", requires: [], provides: [key] }, () => Layer.succeed(key, impl))
++  const into = realm === undefined ? host : yield* host.realms.open(realm, { isolate: [Audit] })
++  yield* into.install(provides(offered))
++  yield* into.install(Plugin.fromLayer({ id: "user", requires: [], provides: [], optional: [asked] }, () => Layer.effectDiscard(Effect.gen(function* () {
++    given.push(yield* Plugin.Optional(asked))
++    yield* (yield* Plugin.Runtime).whenAvailable({ audit: asked }, () => Effect.sync(() => { ran.push("ran") }), { name: "x", ...(onFailure && { onFailure }) })
++  }))), { onFailure: "report" })
++  yield* settle
++  return { host, into, provides, ran, audit: the(given[0]) }
++})
++/** Each has a key of another object, and one that asks for a version which is not there. */
++const BOTH: ReadonlyArray<readonly [string, Key, Key, ReadonlyArray<Key>]> = [
++  ["a plain key of another object provides what is asked for with a contract", Copy, at("2.1.0"), []],
++  ["an interception has another key object, and another one is for another version", at("2.1.0"), Audit, [at("2.3.0"), Copy]],
++  ["an interception has another key object, and the version is not the one asked for", at("2.1.0"), at("2.3.0"), [Copy]],
++  ["an interception with a contract wraps what a plain key of another object provides", Copy, Copy, [at("2.1.0")]]
++]
++describe("BEH-BR-130, 131, 134, 229: an optional service under another key object is there and its use fails, whatever its version", () => {
++  for (const [name, offered, asked, around] of BOTH) {
++    it.effect(`isThere, use: ${name}`, () => Effect.gen(function* () {
++      const { audit, host } = yield* pair(offered, asked, around)
++      expect([yield* audit.isThere, yield* errorOf(audit.use(() => Effect.die("ran")))]).toMatchObject([true, { _tag: "KeyMismatch", serviceId: "test/Audit@2" }])
++      expect(yield* errorOf(host.use(asked, () => Effect.die("ran")))).toMatchObject({ _tag: "KeyMismatch" })
++    }))
++    it.effect(`whenAvailable: ${name}`, () => Effect.gen(function* () {
++      const { host, ran } = yield* pair(offered, asked, around)
++      expect([yield* entry(host, "user"), ran]).toMatchObject([{ state: "failed", failure: { phase: "runtime", message: containing("whenAvailable x: test/Audit@2") } }, []])
++    }))
++  }
++  it.effect("under \"ignore\" the run comes once the right one is there", () => Effect.gen(function* () {
++    const { audit, host, provides, ran } = yield* pair(Copy, at("2.1.0"), [], { onFailure: "ignore" })
++    expect([(yield* entry(host, "user"))?.state, ran]).toEqual(["active", []])
++    yield* host.plugin("audit").replace(provides(at("2.1.0")), { configFrom: "source" })
++    yield* settle
++    expect([yield* audit.use(({ append }) => append("four")), ran]).toEqual([Option.some(4), ["ran"]])
++  }))
++})
++
++it.effect("BEH-BR-081, 131: what is told of an optional service of another version names the realm, whoever finds out first", () => {
++  const { layer, lines } = logged()
++  return Effect.gen(function* () {
++    yield* pair(at("2.1.0"), at("2.3.0"), [], { realm: "x" })
++    expect(lines.filter((line) => line.includes("goes without"))).toEqual(["Warn Bridger: plugin user goes without an optional service: test/Audit@2 ^2.3.0 is not available in realm x: plugin audit of realm x provides 2.1.0"])
++  }).pipe(Effect.provide(layer))
++})
