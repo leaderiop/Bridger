@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-GX-APP-01                                            |
-> | Revision       | 0.163                                                        |
+> | Revision       | 0.164                                                        |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-GX-03 §5)           |
 > | Approved by    | — (pending; single maintainer, see PROC-GX-03 §5)            |
 > | Classification | Appendix                                                     |
-> | Change History | 0.163 (2027-01-01): §6 re-pinned and §8 assesses CCR-BR-191 (CCR-GX-162)<br>0.162 (2027-01-01): §6 re-pinned and §8 assesses CCR-BR-190 (CCR-GX-161)<br>0.161 (2027-01-01): §6 re-pinned and §8 assesses CCR-BR-189 (CCR-GX-160)<br>0.160 (2026-12-31): §6 re-pinned and §8 assesses CCR-BR-187 (CCR-GX-158)<br>0.159 (2026-12-31): §6 re-pinned and §8 assesses CCR-BR-186 (CCR-GX-157)<br>0.158 (2026-12-31): §6 re-pinned and §8 assesses CCR-BR-185 (CCR-GX-156)<br>0.157 (2026-12-31): §6 re-pinned and §8 assesses CCR-BR-184 (CCR-GX-155)<br>0.156 (2026-12-31): §6 re-pinned and §8 assesses CCR-BR-183 (CCR-GX-154)<br>0.155 (2026-12-31): §6 re-pinned and §8 assesses CCR-BR-182 (CCR-GX-153)<br>0.154 (2026-12-31): §6 re-pinned and §8 assesses CCR-BR-181 (CCR-GX-152)<br>0.153 (2026-12-31): §6 re-pinned and §8 assesses CCR-BR-180 (CCR-GX-151)<br>0.152 (2026-12-31): §6 re-pinned and §8 assesses CCR-BR-179 (CCR-GX-150)<br>0.151 (2026-12-31): §6 re-pinned and §8 assesses CCR-BR-178 (CCR-GX-149)<br>0.150 (2026-12-31): §6 re-pinned and §8 assesses CCR-BR-177 (CCR-GX-148)<br>0.149 (2026-12-31): §6 re-pinned and §8 assesses CCR-BR-176 (CCR-GX-147)<br>0.148 (2026-12-31): §6 re-pinned and §8 assesses CCR-BR-175 (CCR-GX-146)<br>0.147 (2026-12-31): §6 re-pinned and §8 assesses CCR-BR-174 (CCR-GX-145)<br>0.146 (2026-12-31): §6 re-pinned and §8 assesses CCR-BR-173 (CCR-GX-144)<br>0.145 (2026-12-31): §6 re-pinned and §8 assesses CCR-BR-172 (CCR-GX-143)<br>0.144 (2026-12-31): §6 re-pinned and §8 assesses CCR-BR-171 (CCR-GX-142)<br>0.143 (2026-12-31): §6 re-pinned and §8 assesses CCR-BR-170 (CCR-GX-141)<br>0.142 (2026-12-30): §6 re-pinned and §8 assesses CCR-BR-169 (CCR-GX-140)<br>0.141 (2026-12-30): §6 re-pinned and §8 assesses CCR-BR-168 (CCR-GX-139)<br>0.140 (2026-12-31): §6 re-pinned and §8 assesses CCR-BR-167 (CCR-GX-138)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-gx-app-01) |
+> | Change History | 0.164 (2027-01-01): §6 re-pinned and §8 assesses CCR-BR-188 (CCR-GX-159)<br>0.163 (2027-01-01): §6 re-pinned and §8 assesses CCR-BR-191 (CCR-GX-162)<br>0.162 (2027-01-01): §6 re-pinned and §8 assesses CCR-BR-190 (CCR-GX-161)<br>0.161 (2027-01-01): §6 re-pinned and §8 assesses CCR-BR-189 (CCR-GX-160)<br>0.160 (2026-12-31): §6 re-pinned and §8 assesses CCR-BR-187 (CCR-GX-158)<br>0.159 (2026-12-31): §6 re-pinned and §8 assesses CCR-BR-186 (CCR-GX-157)<br>0.158 (2026-12-31): §6 re-pinned and §8 assesses CCR-BR-185 (CCR-GX-156)<br>0.157 (2026-12-31): §6 re-pinned and §8 assesses CCR-BR-184 (CCR-GX-155)<br>0.156 (2026-12-31): §6 re-pinned and §8 assesses CCR-BR-183 (CCR-GX-154)<br>0.155 (2026-12-31): §6 re-pinned and §8 assesses CCR-BR-182 (CCR-GX-153)<br>0.154 (2026-12-31): §6 re-pinned and §8 assesses CCR-BR-181 (CCR-GX-152)<br>0.153 (2026-12-31): §6 re-pinned and §8 assesses CCR-BR-180 (CCR-GX-151)<br>0.152 (2026-12-31): §6 re-pinned and §8 assesses CCR-BR-179 (CCR-GX-150)<br>0.151 (2026-12-31): §6 re-pinned and §8 assesses CCR-BR-178 (CCR-GX-149)<br>0.150 (2026-12-31): §6 re-pinned and §8 assesses CCR-BR-177 (CCR-GX-148)<br>0.149 (2026-12-31): §6 re-pinned and §8 assesses CCR-BR-176 (CCR-GX-147)<br>0.148 (2026-12-31): §6 re-pinned and §8 assesses CCR-BR-175 (CCR-GX-146)<br>0.147 (2026-12-31): §6 re-pinned and §8 assesses CCR-BR-174 (CCR-GX-145)<br>0.146 (2026-12-31): §6 re-pinned and §8 assesses CCR-BR-173 (CCR-GX-144)<br>0.145 (2026-12-31): §6 re-pinned and §8 assesses CCR-BR-172 (CCR-GX-143)<br>0.144 (2026-12-31): §6 re-pinned and §8 assesses CCR-BR-171 (CCR-GX-142)<br>0.143 (2026-12-31): §6 re-pinned and §8 assesses CCR-BR-170 (CCR-GX-141)<br>0.142 (2026-12-30): §6 re-pinned and §8 assesses CCR-BR-169 (CCR-GX-140)<br>0.141 (2026-12-30): §6 re-pinned and §8 assesses CCR-BR-168 (CCR-GX-139)<br>0.140 (2026-12-31): §6 re-pinned and §8 assesses CCR-BR-167 (CCR-GX-138)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-gx-app-01) |
 
 ---
 
@@ -167,10 +167,10 @@ current Document Control.
 
 | Document | Document ID | Revision |
 | -------- | ----------- | -------- |
-| `core/README.md` | BRIDGER-00 | 0.178 |
+| `core/README.md` | BRIDGER-00 | 0.179 |
 | `core/behaviors/02-host-construction.md` | BRIDGER-BEH-02 | 0.59 |
 | `core/behaviors/11-configuration.md` | BRIDGER-BEH-11 | 0.36 |
-| `core/behaviors/12-shutdown-and-hosting.md` | BRIDGER-BEH-12 | 0.41 |
+| `core/behaviors/12-shutdown-and-hosting.md` | BRIDGER-BEH-12 | 0.42 |
 | `core/behaviors/21-testing-host.md` | BRIDGER-BEH-21 | 0.58 |
 | `core/behaviors/22-attributable-operations.md` | BRIDGER-BEH-22 | 0.47 |
 | `core/behaviors/23-audit-sink-and-record.md` | BRIDGER-BEH-23 | 0.49 |
@@ -439,6 +439,7 @@ way the companion relies on.
 | CCR-BR-185 | A wait for services has a module of its own | CCR-GX-156: no text here changes. Re-pinned the core documents it touched (§6) |
 | CCR-BR-186 | One way in for a plugin | CCR-GX-157: no text here changes. Re-pinned the core documents it touched (§6) |
 | CCR-BR-187 | A call says what is good enough | CCR-GX-158: no text here changes. Re-pinned the core documents it touched (§6) |
+| CCR-BR-188 | A provider waits for a cleanup also when the clock fails once | CCR-GX-159: no text here changes. Re-pinned the core documents it touched (§6) |
 | CCR-BR-189 | What an undo counts | CCR-GX-160: no text here changes. Re-pinned the core documents it touched (§6) |
 | CCR-BR-190 | A list tells for what it waits | CCR-GX-161: no text here changes. Re-pinned the core documents it touched (§6) |
 | CCR-BR-191 | What needs a plugin is found in one pass | CCR-GX-162: no text here changes. Re-pinned the core documents it touched (§6) |

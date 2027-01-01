@@ -23,6 +23,8 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/README.md`
 
+- 0.147 (2026-12-30): CCR-BR-159 registered (CCR-BR-159)
+- 0.146 (2026-12-30): CCR-BR-158 registered (CCR-BR-158)
 - 0.145 (2026-12-30): CCR-BR-157 registered (CCR-BR-157)
 - 0.144 (2026-12-30): CCR-BR-156 registered (CCR-BR-156)
 - 0.143 (2026-12-30): CCR-BR-155 registered (CCR-BR-155)
@@ -859,6 +861,7 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/behaviors/12-shutdown-and-hosting.md`
 
+- 0.23 (2026-12-28): `durationMs` and the one limit do not follow a wall clock that is set (CCR-BR-065)
 - 0.22 (2026-12-28): Source: a closing host ends what a gate is deciding; BEH-BR-108 its record comes before the last one (CCR-BR-058)
 - 0.21 (2026-12-28): Source: attribution, `auditLastSeq` and the audit trail of a shutdown exist; BEH-BR-108 the outcome of a shutdown comes after that of every other call (CCR-BR-057)
 - 0.20 (2026-12-28): Source: `shutdown`, the `CloseReport` and `onClose` exist; BEH-BR-105 the first call's limit counts, and a taken-over stop loses its own; BEH-BR-106 what counts as stopped and as a drain failure; BEH-BR-108 who waits for `onClose`, and what is logged (CCR-BR-054)
