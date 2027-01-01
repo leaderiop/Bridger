@@ -10,7 +10,7 @@
 (***************************************************************************)
 (* Code in packages/core/src, as scripts/check-formal-drift.ts reads it:
    Reconcile.ts: inTurn, awaiting, heldAgainst, applyWhole
-   Settling.ts: rest, stuckOf, restOfFree, stuckOn *)
+   Settling.ts: rest, stuckOf, restOfFree, inTheWayOf, stuckOn *)
 EXTENDS Naturals, Sequences, FiniteSets
 CONSTANTS Callers, Plugins, Mutant, None,
   Limited   \* whether a drain has a limit; it has none with "forever"
@@ -62,8 +62,9 @@ Without(c) == SelectSeq(queue, LAMBDA x : x # c)
 (* The list that has its turn waits for a plugin that this caller holds. One that is not applied as a whole has given up its turn before it waits in the end. *)
 Stuck(c) == \/ awaited # None /\ c \in HeldBy(awaited)
             \/ queue # <<>> /\ call[Head(queue)] \in {"rests", "undoes"} /\ Moving(Head(queue)) \cap holds[c] # {}
+(* A plugin whose cleanup runs again is at rest, and yet whoever stops it waits for that; the caller is then its finalizer. "blind-to-stop" looks only for those that move. *)
 GiveUpTurn(c) ==
-  /\ Mutant # "blind-queue"
+  /\ Mutant # "blind-queue" /\ (Mutant = "blind-to-stop" => awaited = None)
   /\ call[c] = "queued" /\ ~Turn(c) /\ Stuck(c)
   /\ call' = [call EXCEPT ![c] = "refused"] /\ queue' = Without(c)
   /\ UNCHANGED <<awaited, done, rejected, up, going, touched>> /\ Kept

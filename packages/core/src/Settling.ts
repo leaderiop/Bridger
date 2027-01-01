@@ -2,9 +2,9 @@
 import { Effect, Option, Stream, type Duration } from "effect"
 import { HostClosed, WouldDeadlock } from "./Errors.js"
 import { isUnsettled, standingOf } from "./Observation.js"
-import { callerIn, type Caller } from "./Reentrancy.js"
-import { nameOf, type Registration } from "./Registration.js"
-import { isClosing, untilClosing, type Registry } from "./Resolver.js"
+import { callerIn, type Caller, type Wait } from "./Reentrancy.js"
+import { isBusy, nameOf, type Registration } from "./Registration.js"
+import { find, isClosing, untilClosing, type Registry } from "./Resolver.js"
 import type { Revisions } from "./Revisions.js"
 import type { PluginId } from "./Snapshot.js"
 
@@ -17,6 +17,8 @@ export type Rest<A> = { readonly told: A } & (
   /** `stuck` comes to rest only after the caller, so neither would ever go on. It can become so during the wait. */
   | { readonly waited: "deadlock"; readonly stuck: PluginId }
 )
+/** A plugin that somebody waits for, and for what: a cleanup that runs again keeps an operation waiting, and yet the plugin is at rest. */
+export interface Awaited { readonly plugin: PluginId; readonly wait: Extract<Wait, "stop" | "rest"> }
 /** Every wait ends when the host closes, also of a host that is too broken to tell anything more. A build that waits lends its place meanwhile. */
 export interface Settling {
   /**
@@ -26,8 +28,8 @@ export interface Settling {
   readonly rest: <A>(these: () => ReadonlyArray<Registration>, tell: Effect.Effect<A>, options?: { readonly timeout?: Duration.Input | undefined; readonly onStuck?: "end" | "pass over" }) => Effect.Effect<Rest<A>, HostClosed>
   /** The same for those of them that can come to rest during the call: it passes over one that waits for the caller, and still waits for the others. */
   readonly restOfFree: (these: () => ReadonlyArray<Registration>) => Effect.Effect<void, HostClosed>
-  /** Fails once one of those that `ids` gives waits for the caller. Else it does not end: whoever asks also waits for something else, which ends when the host closes. */
-  readonly stuckOn: (ids: Stream.Stream<ReadonlyArray<PluginId>>) => Effect.Effect<never, WouldDeadlock>
+  /** Fails once one of these waits, of somebody else, is for the caller. Else it does not end: whoever asks also waits for something else, which ends when the host closes. */
+  readonly stuckOn: (awaited: Stream.Stream<ReadonlyArray<Awaited>>) => Effect.Effect<never, WouldDeadlock>
 }
 export const makeSettling = ({ lending, registry, revisions: { between, changes } }: {
   readonly registry: Registry
@@ -40,6 +42,13 @@ export const makeSettling = ({ lending, registry, revisions: { between, changes 
     switch (onStuck) {
       case "end": return moving.find(caller.holdsUp("rest"))
       case "pass over": return moving.every(caller.holdsUp("rest")) ? moving[0] : undefined
+    }
+  }
+  /** Those that keep the wait from ending now. */
+  const inTheWayOf = ({ plugin, wait }: Awaited): ReadonlyArray<Registration> => {
+    switch (wait) {
+      case "stop": { const r = find(registry, plugin); return r && isBusy(r.status) ? [r] : [] }
+      case "rest": return movingOf(standingOf(registry, [plugin]))
     }
   }
   const rest: Settling["rest"] = <A>(these: () => ReadonlyArray<Registration>, tell: Effect.Effect<A>, { onStuck = "end", timeout }: NonNullable<Parameters<Settling["rest"]>[2]> = {}) => lending(Effect.flatMap(callerIn(registry), (caller) => {
@@ -56,8 +65,8 @@ export const makeSettling = ({ lending, registry, revisions: { between, changes 
   return {
     rest,
     restOfFree: (these) => Effect.asVoid(rest(these, Effect.void, { onStuck: "pass over" })),
-    stuckOn: (ids) => Effect.flatMap(callerIn(registry), (caller) => Stream.zipLatestWith(changes, ids, (_, now) => now).pipe(
-      Stream.mapEffect((now) => between(() => Effect.sync(() => stuckOf(movingOf(standingOf(registry, now)), caller, "end")))),
+    stuckOn: (awaited) => Effect.flatMap(callerIn(registry), (caller) => Stream.zipLatestWith(changes, awaited, (_, now) => now).pipe(
+      Stream.mapEffect((now) => between(() => Effect.sync(() => now.flatMap((x) => inTheWayOf(x).filter(caller.holdsUp(x.wait)))[0]))),
       Stream.filter((r) => r !== undefined), Stream.runHead, Effect.flatMap(Option.match({ onNone: () => Effect.never, onSome: (r) => Effect.fail(new WouldDeadlock(nameOf(r))) }))))
   }
 }

@@ -34,7 +34,7 @@ Each has a test that was seen to fail on the source of main, and that passes wit
 | Two sources of configuration that each change the other's plugin: wait until the build limit | 5 |
 | `shutdown` in a build is refused, but first logs that it waits | 5 |
 
-Found and not fixed: a list that waits for its turn, called by a finalizer that runs again of a plugin that the list before it removes, waits until the close limit (spike 5).
+Found and not fixed: a list that waits for its turn, called by a finalizer that runs again of a plugin that the list before it removes, waits until the close limit (spike 5). Fixed since, in CCR-BR-190.
 
 ## To decide
 
@@ -69,6 +69,5 @@ Spike 1 has none: it is about which object carries what, not about an order of s
 
 ## Left open
 
-- The hang of a list that waits for its turn (spike 5).
 - Not measured: the cost of walking the dependents at each question of spike 5, and of the second look of spike 2.
 - `Precise` of `OwnWait` is narrower than its name: some calls are refused that another call might have freed.
