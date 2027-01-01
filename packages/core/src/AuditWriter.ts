@@ -1,5 +1,5 @@
 // Hands the records of one host to its sink, one at a time and in order (references/core behaviours 23 and 24).
-import { Cause, Clock, DateTime, Deferred, Effect, Exit, Fiber, Option, Queue, Scope, Struct } from "effect"
+import { Cause, Clock, DateTime, Deferred, Duration, Effect, Exit, Fiber, Option, Queue, Scope, Struct } from "effect"
 import { AuditWriteFailed, type AuditRecord, type AuditSink } from "./Audit.js"
 import { only } from "./internal/only.js"
 import { rescued } from "./internal/rescued.js"
@@ -17,9 +17,11 @@ const CAPACITY = 1024
 interface Pending {
   readonly content: Omit<AuditRecord, "auditSeq" | "auditDropped">
   readonly written: Deferred.Deferred<void>
+  /** When it was queued, by the clock that nobody sets (BEH-BR-209). */
+  readonly at: bigint
 }
 export interface AuditWriter {
-  /** `make` runs when the record asks for its place in the order. Undefined when there was no room: the record is lost. */
+  /** `make` runs when the record asks for its place in the order. Undefined when there was no room, or the writer has ended: the record is lost. */
   readonly add: (make: () => RecordDraft, recordId?: string) => Effect.Effect<{ readonly recordId: string; /** False once `timeouts.audit` has passed. */ readonly written: Effect.Effect<boolean> } | undefined>
   /** A record is lost that never came here: records may be missing from now on. Says nothing to the log. */
   readonly lose: (why: string) => Effect.Effect<void>
@@ -48,7 +50,7 @@ export const showing = <K extends "dropped" | "lastNumbered" | "lastWritten">(au
 /** Lives as long as the scope, whose end waits for what is left, at most `timeout`. */
 export const makeAuditWriter = (options: { readonly sink: Wired<AuditSink["Service"]>; readonly hostId: string; readonly nextId: Effect.Effect<string>; readonly timeout: number }): Effect.Effect<AuditWriter, never, Scope.Scope> => Effect.gen(function* () {
   const queue = yield* Queue.unbounded<Pending>(), unwritten = new Set<Pending>(), watching = yield* Scope.make()
-  let last: Deferred.Deferred<void> | undefined, latch: Latch = { state: "recording" }, sinceRequest: Latch = latch, told = Effect.void
+  let last: Pending | undefined, hasEnded = false, latch: Latch = { state: "recording" }, sinceRequest: Latch = latch, told = Effect.void
   let dropped = 0, droppedSinceAck = 0, lastNumbered = 0, lastWritten = 0
 
   const nameOf = ({ content: { operation, phase, target } }: Pending) => `the ${phase} record of ${operation}${target ? ` ${target.id}` : ""}`
@@ -72,10 +74,14 @@ export const makeAuditWriter = (options: { readonly sink: Wired<AuditSink["Servi
     acknowledge: () => { latch = sinceRequest },
     onLoss: (work) => { told = work },
     add: (make, given) => Effect.gen(function* () {
-      const recordId = given ?? (yield* options.nextId), timestamp = DateTime.formatIso(yield* DateTime.now)
+      const recordId = given ?? (yield* options.nextId), timestamp = DateTime.formatIso(yield* DateTime.now), at = yield* Clock.monotonicTimeNanos
       const draft = make(), acknowledges = draft.operation === "acknowledgeAuditDegraded"
       const content = storable({ schemaVersion: 1 as const, recordId, hostId: options.hostId, timestamp, ...draft, ...only("droppedSinceAck", acknowledges ? droppedSinceAck : undefined) })
-      const pending: Pending = { content, written: Deferred.makeUnsafe() }
+      const pending: Pending = { content, written: Deferred.makeUnsafe(), at }
+      if (hasEnded) {
+        yield* degrade(`${nameOf(pending)} came after the host had closed`)
+        return undefined
+      }
       if (unwritten.size > CAPACITY) {
         dropped++
         droppedSinceAck++
@@ -86,7 +92,7 @@ export const makeAuditWriter = (options: { readonly sink: Wired<AuditSink["Servi
       if (acknowledges && draft.phase === "completed") droppedSinceAck = 0
       if (acknowledges && draft.phase === "requested") sinceRequest = { state: "recording" }
       unwritten.add(pending)
-      last = pending.written
+      last = pending
       Queue.offerUnsafe(queue, pending)
       const written = Effect.map(Effect.timeoutOption(Deferred.await(pending.written), options.timeout), Option.isSome)
       if (!matters(pending)) return { recordId, written }
@@ -121,12 +127,19 @@ export const makeAuditWriter = (options: { readonly sink: Wired<AuditSink["Servi
   })
   const loop = yield* Effect.forkDetach(options.sink.runs({ kind: "told" })(Effect.forever(Effect.flatMap(Queue.take(queue), write))))
 
-  /** Ends with the last record, or its time. */
-  const emptied = Effect.suspend(() => last ? Effect.asVoid(Effect.timeoutOption(Deferred.await(last), options.timeout)) : Effect.void)
+  /** Ends with the last record, or its time. Another may come meanwhile, and is then the last. */
+  const emptied: Effect.Effect<void> = Effect.gen(function* () {
+    while (last && unwritten.has(last)) {
+      const left = Duration.subtract(Duration.millis(options.timeout), Duration.nanos((yield* Clock.monotonicTimeNanos) - last.at))
+      if (!Duration.isPositive(left)) return
+      yield* Effect.timeoutOption(Deferred.await(last.written), left)
+    }
+  })
   yield* Effect.addFinalizer(() => Effect.gen(function* () {
     yield* rescued(emptied, rescued(emptied, Effect.void))
     // Not awaited: a sink that cannot be interrupted would hold up the close.
     loop.interruptUnsafe()
+    hasEnded = true
     yield* Scope.close(watching, Exit.void)
     if (unwritten.size > 0) doubt("records were lost as the host closed")
     for (const pending of unwritten) yield* say(Effect.logError(`Bridger: ${nameOf(pending)} is lost: the host closed before the audit sink took it`))

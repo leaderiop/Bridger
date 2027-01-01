@@ -1194,6 +1194,8 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/behaviors/23-audit-sink-and-record.md`
 
+- 0.33 (2026-12-28): Source: `Oversight.ts` and `Revisions.ts` (CCR-BR-070)
+- 0.32 (2026-12-28): Source: BEH-BR-201 and `children` exist, without the undo actions of `atomic` (CCR-BR-069)
 - 0.31 (2026-12-28): BEH-BR-197 the path of a value without fields (CCR-BR-064)
 - 0.30 (2026-12-28): Source: `requestedBy`, "unmount-requested" and "leak-acknowledged" exist (CCR-BR-063)
 - 0.29 (2026-12-28): Source: `annotations` and `annotationsOmitted` exist (CCR-BR-060)

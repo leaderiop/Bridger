@@ -98,3 +98,40 @@ it.effect("BEH-BR-208: a logger that breaks as a lost record is told of does not
   expect(closing.pollUnsafe()).toEqual(Exit.succeed(Exit.void))
   expect(writer.trail().state).toBe("degraded")
 })))
+
+it.effect("BEH-BR-208: a record that comes while the writer empties its queue has its whole time, and no more", () => Effect.gen(function* () {
+  for (const [takes, written, state] of [["850 millis", [1, 2], "recording"], ["1100 millis", [1], "degraded"]] as const) {
+    const { add, end, numbers, writer } = yield* made((attempt) => Effect.sleep(attempt === 1 ? "600 millis" : takes))
+    yield* add("requested")
+    yield* settle
+    const closing = yield* fork(end)
+    yield* pass("500 millis")
+    yield* add("requested")
+    // The sink has the second from here on, which has been here for 100 ms.
+    yield* pass("100 millis")
+    yield* pass("800 millis")
+    expect(closing.pollUnsafe()).toBeUndefined()
+    yield* pass("100 millis")
+    expect([numbers(), closing.pollUnsafe()]).toEqual([written, Exit.succeed(Exit.void)])
+    expect(writer.trail().state).toBe(state)
+  }
+}))
+
+it.effect("BEH-BR-205, 208: a record that comes once the writer has ended is not taken, and the trail says that it is missing", () => Effect.gen(function* () {
+  const { add, end, writer } = yield* made(() => Effect.void)
+  yield* end
+  expect(writer.trail().state).toBe("recording")
+  expect(yield* add()).toBeUndefined()
+  expect(writer.trail()).toMatchObject({ state: "degraded", why: "the completed record of remove a came after the host had closed", dropped: 0 })
+}))
+
+it.effect("BEH-BR-208: the time of the last record runs from when it was queued, not from when the host began to close", () => Effect.gen(function* () {
+  for (const [before, rest] of [["700 millis", "300 millis"], ["2 seconds", "0 millis"]] as const) {
+    const { add, end } = yield* made(() => Effect.never)
+    yield* add("requested")
+    yield* pass(before)
+    const closing = yield* fork(end)
+    yield* pass(rest)
+    expect(closing.pollUnsafe()).toEqual(Exit.succeed(Exit.void))
+  }
+}))
