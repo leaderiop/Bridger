@@ -2,9 +2,10 @@
 import { Effect, Option, Stream, type Duration } from "effect"
 import { HostClosed, WouldDeadlock } from "./Errors.js"
 import { isUnsettled, standingOf } from "./Observation.js"
+import type { Named } from "./Reference.js"
 import { callerIn, type Caller, type Wait } from "./Reentrancy.js"
 import { isBusy, nameOf, type Registration } from "./Registration.js"
-import { find, isClosing, untilClosing, type Registry } from "./Resolver.js"
+import { isClosing, untilClosing, type Registry } from "./Resolver.js"
 import type { Revisions } from "./Revisions.js"
 import type { PluginId } from "./Snapshot.js"
 
@@ -18,7 +19,7 @@ export type Rest<A> = { readonly told: A } & (
   | { readonly waited: "deadlock"; readonly stuck: PluginId }
 )
 /** A plugin that somebody waits for, and for what: a cleanup that runs again keeps an operation waiting, and yet the plugin is at rest. */
-export interface Awaited { readonly plugin: PluginId; readonly wait: Extract<Wait, "stop" | "rest"> }
+export interface Awaited { readonly plugin: Named; readonly wait: Extract<Wait, "stop" | "rest"> }
 /** Every wait ends when the host closes, also of a host that is too broken to tell anything more. A build that waits lends its place meanwhile. */
 export interface Settling {
   /**
@@ -47,7 +48,7 @@ export const makeSettling = ({ lending, registry, revisions: { between, changes 
   /** Those that keep the wait from ending now. */
   const inTheWayOf = ({ plugin, wait }: Awaited): ReadonlyArray<Registration> => {
     switch (wait) {
-      case "stop": { const r = find(registry, plugin); return r && isBusy(r.status) ? [r] : [] }
+      case "stop": { const r = plugin.find(); return r && isBusy(r.status) ? [r] : [] }
       case "rest": return movingOf(standingOf(registry, [plugin]))
     }
   }

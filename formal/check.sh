@@ -121,6 +121,19 @@ if has smaller; then
     # Other models have mutants of these names.
     for m in late-look stops-at-stuck waits-for-caller; do sed "s/Mutant = \"none\"/Mutant = \"$m\"/" wanted.cfg >"$out/wanted-$m.cfg"; tlc "wanted-$m" "$out/wanted-$m.cfg" 1; done
   ) &
+  (
+    module=DispatchWait; tlc dispatch-wait dispatch-wait.cfg 1 -coverage 1
+    for m in forgets-at-close misses-all skips-the-stopped wakes-nobody; do mutant "$m" dispatch-wait.cfg; tlc "$m" "$out/$m.cfg" 1; done
+    # Other models have mutants of these names.
+    for m in one-look waits-for-own; do sed "s/Mutant = \"none\"/Mutant = \"$m\"/" dispatch-wait.cfg >"$out/dispatch-$m.cfg"; done
+    tlc dispatch-one-look "$out/dispatch-one-look.cfg" 1
+    # Each asked alone, as TLC does not name the one that fails.
+    sed -i.bak 's/^PROPERTIES.*/PROPERTIES Ends/' "$out/dispatch-waits-for-own.cfg"; tlc dispatch-waits-for-own "$out/dispatch-waits-for-own.cfg" 1
+    mutant wakes-for-ever dispatch-wait.cfg; sed -i.bak 's/^PROPERTIES.*/PROPERTIES Ends/' "$out/wakes-for-ever.cfg"; tlc wakes-for-ever "$out/wakes-for-ever.cfg" 1
+    module=ListRealm; tlc list-realm list-realm.cfg 1 -coverage 1
+    for m in installs-by-name undoes-by-name stuck-by-name; do mutant "$m" list-realm.cfg; tlc "$m" "$out/$m.cfg" 1; done
+    mutant waits-by-name list-realm.cfg; sed -i.bak 's/^PROPERTIES.*/PROPERTIES CallEnds/' "$out/waits-by-name.cfg"; tlc waits-by-name "$out/waits-by-name.cfg" 1
+  ) &
 fi
 wait
 
@@ -147,10 +160,10 @@ if has stop-protocol; then
   breaks patient-revoke "Temporal properties were violated"
 fi
 if has smaller; then
-  for case in turns turns-two turns-limited build-work retire retire-closing port-call member-call member-again late-plugins late-realms aftermath aftermath-held own-wait own-wait-four wait-for wait-for-time way-in wanted; do passes "$case"; done
+  for case in turns turns-two turns-limited build-work retire retire-closing port-call member-call member-again late-plugins late-realms aftermath aftermath-held own-wait own-wait-four wait-for wait-for-time way-in wanted dispatch-wait list-realm; do passes "$case"; done
   never="$(comm -12 <(idle turns-two) <(idle turns-limited))"
   [ -z "$never" ] || bad turns-two "actions that never happen: $never"
-  for case in build-work retire port-call member-call late-plugins late-realms aftermath own-wait wait-for way-in wanted; do [ -z "$(idle "$case")" ] || bad "$case" "actions that never happen: $(idle "$case")"; done
+  for case in build-work retire port-call member-call late-plugins late-realms aftermath own-wait wait-for way-in wanted dispatch-wait list-realm; do [ -z "$(idle "$case")" ] || bad "$case" "actions that never happen: $(idle "$case")"; done
   for m in blind-queue blind-to-stop; do breaks "$m" "Temporal properties were violated"; done
   breaks no-refusal "Temporal properties were violated"
   breaks no-look-ahead "Invariant WholeSeesItself is violated"
@@ -219,6 +232,13 @@ if has smaller; then
   for m in refused-is-off no-lazy no-off no-removed; do breaks "$m" "Invariant Agree is violated"; done
   for m in wanted-late-look wanted-stops-at-stuck; do breaks "$m" "Action property ToldAtRest is violated"; done
   breaks wanted-waits-for-caller "Temporal properties were violated"
+  for m in dispatch-one-look wakes-nobody; do breaks "$m" "Action property MissedForCause is violated"; done
+  breaks forgets-at-close "Action property NothingUnasked is violated"
+  breaks misses-all "Action property OffIsNotMissed is violated"
+  breaks skips-the-stopped "Action property AllAnswered is violated"
+  for m in dispatch-waits-for-own wakes-for-ever waits-by-name; do breaks "$m" "Temporal properties were violated"; done
+  for m in installs-by-name undoes-by-name; do breaks "$m" "Action property OwnRealmOnly is violated"; done
+  breaks stuck-by-name "Invariant NotForTheNext is violated"
 fi
 echo "formal: $fail failure(s)"
 exit $((fail > 0))

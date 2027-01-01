@@ -5,9 +5,10 @@ import { triggersOf } from "./internal/manifest.js"
 import { originOf } from "./Configuration.js"
 import * as Plugin from "./Plugin.js"
 import { codeOf, holdersOf, incoming, isOver, isParked, isBuilding, nameOf, pendingIn, pendingOf, runOf, turnedOffBy, type Provider, type Registration, type Stopping, type Unnumbered } from "./Registration.js"
-import { childrenOf, fateOf, find, holderOf, missing, resolve, type Registry } from "./Resolver.js"
+import { childrenOf, fateOf, holderOf, missing, resolve, type Registry } from "./Resolver.js"
 import { keyOf } from "./Realm.js"
-import type { PluginId, PluginInspection, PluginSnapshot, ProviderId, StopNext, StopReason } from "./Snapshot.js"
+import type { Named } from "./Reference.js"
+import type { PluginInspection, PluginSnapshot, ProviderId, StopNext, StopReason } from "./Snapshot.js"
 import { interceptionsOf, serviceIdsOf } from "./Wrapping.js"
 
 const declared = ({ requires, optional = [], provides }: Plugin.Declared) =>
@@ -102,8 +103,8 @@ export const inspectionOf = (registry: Registry, r: Registration, revision: numb
 /** With the members of a group: it is up only when they are. */
 export const withMembers = (registry: Registry, r: Registration): ReadonlyArray<Registration> =>
   codeOf(r)?.group ? [r, ...childrenOf(registry, r).flatMap((member) => withMembers(registry, member))] : [r]
-/** What is there of these plugins, each with its members. */
-export const standingOf = (registry: Registry, ids: ReadonlyArray<PluginId>): ReadonlyArray<Registration> => ids.flatMap((id) => { const r = find(registry, id); return r ? withMembers(registry, r) : [] })
+/** What these stand for now, each with its members. */
+export const standingOf = (registry: Registry, named: ReadonlyArray<Named>): ReadonlyArray<Registration> => named.flatMap(({ find }) => find() ?? []).flatMap((r) => withMembers(registry, r))
 /**
  * Whether `r` still comes to another state without anybody asking for it: it builds or stops, or waits for services that are all
  * on their way. That ends, as a build and a stop have their limits, and no plugins wait for each other in a circle.

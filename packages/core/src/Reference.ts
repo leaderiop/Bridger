@@ -29,6 +29,8 @@ export const namedIn = (registry: Pick<Registry, "plugins">, realm: Realm, id: s
   const name = { id, realm: realm.id }
   return within(realm, { id: name, find: () => find(registry, name) })
 }
+/** The same of what `r` is or was: also what has followed it under its name in that realm. */
+export const namedLike = (registry: Pick<Registry, "plugins">, { def: { id }, realm }: Registration): Named => namedIn(registry, realm, id)
 
 /** A realm as whoever has its handle, or the host in it, means it. `E` is how a call fails once that is retired. */
 export interface Standpoint<E> {

@@ -44,6 +44,21 @@ it.effect("BEH-BR-335: the records of an `install` whose realm was replaced mean
     .toEqual([["requested", undefined, undefined, undefined], ["failed", undefined, undefined, "UnknownRealm"]])
 }))
 
+it.effect("BEH-BR-322, 335: a whole list that is taken back once its realm is gone does not wait for the plugins of the next realm of that name", () => Effect.gen(function* () {
+  const approves = yield* Deferred.make<void>(), free = yield* Deferred.make<void>()
+  const { guarded } = gate(({ operation, target }) => operation === "install" && target?.id === "b" ? Deferred.await(approves) : Effect.void)
+  const { host } = yield* closable().pipe(guarded), acme = yield* host.realms.open("acme", { isolate: [A, B] })
+  const list = yield* fork(acme.reconcile("l", [{ plugin: service("a", A, []) }, { plugin: service("b", B, []) }], { onFailure: "undo" }))
+  yield* replaced(host, acme, rising("a", A, Deferred.await(free)))
+  yield* Deferred.succeed(approves, undefined)
+  yield* settle
+  // The next "a" still builds.
+  expect(list.pollUnsafe()).toBeDefined()
+  expect(failureOf(yield* Fiber.join(list))).toMatchObject({ _tag: "PartialApply", failed: [{ id: "b", reason: { _tag: "UnknownRealm" } }], notUndone: [{ id: "a", reason: { _tag: "ChangedSinceApply" } }] })
+  expect(states(yield* host.snapshot)).toEqual({ a: "starting" })
+  yield* Deferred.succeed(free, undefined)
+}))
+
 /**
  * Has the fiber of `call` stand still after so many of its steps while the realm is replaced by one with the same plugin, and then go on. Any fiber
  * gives way to others after some steps, wherever it is then. Gives nothing when the call was over by then.

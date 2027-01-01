@@ -77,4 +77,4 @@ No model in `formal/` has changed. Six name a function that has; the commits say
 ## Left open
 
 - ~~While the host closes, a `check` passes without its rule (spike 3).~~ Fixed with CCR-BR-199.
-- No model covers the wait of a dispatch for its listeners, or a second realm of the same id during a list.
+- ~~No model covers the wait of a dispatch for its listeners, or a second realm of the same id during a list.~~ `DispatchWait` and `ListRealm` do since CCR-BR-201. Writing the second showed that a list which is taken back waited by name, also for the plugins of the next realm.
