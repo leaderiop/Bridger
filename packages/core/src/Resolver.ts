@@ -324,6 +324,15 @@ export const dependentsOf = ({ plugins }: Registry, r: Registration): ReadonlyAr
   const running = runOf(d), uses = (owner: Provider["owner"]) => owner !== "base" && owner.registration === r
   return running && (d.parent?.registration === r || Array.from(running.providers.values()).some(({ owner }) => uses(owner))) ? [{ d, running }] : []
 })
+/** Answers for any plugin what it cannot do without: all that provide a service that it requires, running or not, and the parent that has mounted it. Only until the next change. */
+export const needsIn = ({ plugins }: Registry): (r: Registration) => ReadonlyArray<Registration> => {
+  const known = new Map<Registration, ReadonlyArray<Registration>>()
+  return (r) => {
+    const needs = known.get(r) ?? [...r.def.requires.flatMap(({ key }) => [...plugins.providing(r.realm, key)]), ...(r.parent ? [r.parent.registration] : [])]
+    known.set(r, needs)
+    return needs
+  }
+}
 /** Answers `relyingOn` for any plugin after one pass over all of them. Only until the next change. */
 export const relyingIn = (registry: Registry): (r: Registration) => ReadonlyArray<Registration> => {
   const all = [...registry.plugins.values()], consumers = new Map<string, Array<Registration>>(), members = new Map<Registration, Array<Registration>>()

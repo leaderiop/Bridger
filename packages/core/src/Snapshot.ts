@@ -139,7 +139,7 @@ export type Health = typeof Health.Type
 
 /** Each state carries only the fields that mean something in it. */
 export const PluginSnapshot = Schema.Union([
-  /** Its code is not loaded. It holds the services that it would provide, and any of `triggers` starts it. */
+  /** Its code is not loaded. It holds the services that it would provide, and `Host.wake` with any of `triggers` starts it. */
   Schema.Struct({ ...Common, state: Schema.Literal("dormant"), triggers: Schema.Array(LazyTrigger) }),
   Schema.Struct({ ...Common, state: Schema.Literal("waiting"), missingServiceIds: Strings,
     /** Its builds keep failing while its providers come and go; see `limits.staleFailureLimit`. */

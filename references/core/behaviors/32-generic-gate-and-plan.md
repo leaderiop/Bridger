@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-BEH-32                                               |
-> | Revision       | 0.35                                                         |
+> | Revision       | 0.36                                                         |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.35 (2027-01-01): BEH-BR-322: a list that is taken back waits for its own realm only (CCR-BR-201)<br>0.34 (2027-01-01): BEH-BR-322: one that is removed during the wait, and one that waits after the undo (CCR-BR-189)<br>0.33 (2026-12-31): BEH-BR-322: when it is decided what an undo starts again (CCR-BR-182)<br>0.32 (2026-12-31): BEH-BR-322: the same of an undo, which also names what has failed (CCR-BR-175)<br>0.31 (2026-12-31): BEH-BR-322: the same of an undo (CCR-BR-174)<br>0.30 (2026-12-31): BEH-BR-322, 323: an undo also for a plugin that the list has broken, which then runs again (CCR-BR-172)<br>0.29 (2026-12-31): BEH-BR-322: `waited` in place of `timedOut` (CCR-BR-170)<br>0.28 (2026-12-30): BEH-BR-326: "undo" for a caller that holds a plugin (CCR-BR-169)<br>0.27 (2026-12-31): BEH-BR-322: `atomic` is `onFailure: "undo"`, with a `timeout` (CCR-BR-167)<br>0.26 (2026-12-30): BEH-BR-322: `awaitSettled` is gone (CCR-BR-161)<br>0.25 (2026-12-30): BEH-BR-322: the failure is told once what ran before runs again (CCR-BR-159)<br>0.24 (2026-12-30): `ReplaceError` is gone (CCR-BR-158)<br>0.23 (2026-12-30): `DefinitionError` in place of `InstallError` (CCR-BR-154)<br>0.22 (2026-12-30): decisions with `Proposals.decide` in place of hook points (CCR-BR-148)<br>0.21 (2026-12-30): BEH-BR-322: what had failed before counts (CCR-BR-139)<br>0.20 (2026-12-29): `interceptions`, `mandatoryInterceptions`, `interceptionCatalog`, `mandatoryInterceptionIds` (CCR-BR-136)<br>0.19 (2026-12-29): BEH-BR-322: a listed plugin that comes to wait for good did not start (CCR-BR-128)<br>0.18 (2026-12-29): BEH-BR-322 to 326 are implemented: `atomic` waits for the listed plugins and undoes when one does not start, and `settle` is dropped; one undo action per change; the errors carry tagged reasons (CCR-BR-122)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-32) |
+> | Change History | 0.36 (2027-01-01): Source: `Plan.ts` has the diff; BEH-BR-318, 319: `retryFailed`, `retry` and three more errors (CCR-BR-206)<br>0.35 (2027-01-01): BEH-BR-322: a list that is taken back waits for its own realm only (CCR-BR-201)<br>0.34 (2027-01-01): BEH-BR-322: one that is removed during the wait, and one that waits after the undo (CCR-BR-189)<br>0.33 (2026-12-31): BEH-BR-322: when it is decided what an undo starts again (CCR-BR-182)<br>0.32 (2026-12-31): BEH-BR-322: the same of an undo, which also names what has failed (CCR-BR-175)<br>0.31 (2026-12-31): BEH-BR-322: the same of an undo (CCR-BR-174)<br>0.30 (2026-12-31): BEH-BR-322, 323: an undo also for a plugin that the list has broken, which then runs again (CCR-BR-172)<br>0.29 (2026-12-31): BEH-BR-322: `waited` in place of `timedOut` (CCR-BR-170)<br>0.28 (2026-12-30): BEH-BR-326: "undo" for a caller that holds a plugin (CCR-BR-169)<br>0.27 (2026-12-31): BEH-BR-322: `atomic` is `onFailure: "undo"`, with a `timeout` (CCR-BR-167)<br>0.26 (2026-12-30): BEH-BR-322: `awaitSettled` is gone (CCR-BR-161)<br>0.25 (2026-12-30): BEH-BR-322: the failure is told once what ran before runs again (CCR-BR-159)<br>0.24 (2026-12-30): `ReplaceError` is gone (CCR-BR-158)<br>0.23 (2026-12-30): `DefinitionError` in place of `InstallError` (CCR-BR-154)<br>0.22 (2026-12-30): decisions with `Proposals.decide` in place of hook points (CCR-BR-148)<br>0.21 (2026-12-30): BEH-BR-322: what had failed before counts (CCR-BR-139)<br>0.20 (2026-12-29): `interceptions`, `mandatoryInterceptions`, `interceptionCatalog`, `mandatoryInterceptionIds` (CCR-BR-136)<br>0.19 (2026-12-29): BEH-BR-322: a listed plugin that comes to wait for good did not start (CCR-BR-128)<br>0.18 (2026-12-29): BEH-BR-322 to 326 are implemented: `atomic` waits for the listed plugins and undoes when one does not start, and `settle` is dropped; one undo action per change; the errors carry tagged reasons (CCR-BR-122)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-32) |
 
 ---
 
@@ -28,8 +28,8 @@ records; gives drafts the expected versions that let a stale draft be
 detected and re-planned; and adds `Host.plan`, a dry run of `reconcile` that
 returns the diff with no effect, so that an agent can propose a plugin set,
 show what would change and ask for approval before anything happens. It has
-no SPEC.md source section. Of it, `packages/core/src/Reconcile.ts` has the
-diff and the option `onFailure: "undo"` (BEH-BR-322 to 326), without the handoff;
+no SPEC.md source section. Of it, `packages/core/src/Plan.ts` has the
+diff, and `packages/core/src/Reconcile.ts` the option `onFailure: "undo"` (BEH-BR-322 to 326), without the handoff;
 `Host.plan`, `expect`, `Gate<Req>` and the reversibility of entries are
 planned ([ADR-BR-047](../decisions/047-generic-gate-and-plan.md),
 building on [ADR-BR-032](../decisions/032-operation-gate.md) and
@@ -45,10 +45,9 @@ BEH-BR-313–328 and uses all of them.
 > plan and its application — which is what expected versions detect, not
 > prevent.
 
-Planned source: `packages/core/src/Gate.ts` and `packages/core/src/Plan.ts`
-*(Planned)*; `Host.plan` and the `expect` option in
-`packages/core/src/Reconcile.ts`, which holds the diff that `plan` will share, and
-`packages/core/src/Aftermath.ts`, which says what a call has broken.
+Planned source: `packages/core/src/Gate.ts` *(Planned)*; `Host.plan` and the `expect` option in
+`packages/core/src/Reconcile.ts`. There already: `packages/core/src/Plan.ts`, which holds the diff
+that `plan` will share, and `packages/core/src/Aftermath.ts`, which says what a call has broken.
 
 ## BEH-BR-313: Gate<Req> and its three decisions
 
@@ -388,11 +387,12 @@ interface ReconcilePlan {
     readonly reason: { readonly _tag: (DefinitionError | UnknownRealm)["_tag"]   // "DuplicatePlugin" | "DuplicateProvider" | "DependencyCycle"
                                                             // | "InvalidDefinition" | "UnknownRealm" | "IncompatibleContract" | "IncompatibleEvent"
                                                             // | "IncompatibleEngine" (03, BEH-BR-018)
-                                     | "ConfigInvalid" | "PolicyMismatch"
+                                     | "ConfigInvalid" | "PolicyMismatch" | "NotOwned" | "Conflict" | "RemovalHeldBack"   // (18, BEH-BR-156)
                                      | "OperationRejected"   // a RefusalList refusal only; message "refused-digest: <reason>"
                        readonly message: string }   // core-written; never a value, never a cause
   }[]                                                 // validation-stage rejections and RefusalList refusals only
   readonly reasonRequiredFor: readonly Operation[]   // operations of the diff (and, when atomic, of its undo) listed in requireReason
+  readonly retryFailed: boolean                      // the option of 18, which adds "retry" actions; compared by `expect`
   readonly atomic: boolean                           // the atomic option the plan was computed with (BEH-BR-322)
   readonly cold: boolean                             // the cold option the plan was computed with, false when absent
                                                      // (34, BEH-BR-353); compared by `expect` (BEH-BR-319, CCR-BR-039)
@@ -400,7 +400,7 @@ interface ReconcilePlan {
 
 interface PlannedEntry {
   readonly target: { readonly id: string; readonly realm: string }
-  readonly actions: readonly ("install" | "replace" | "reconfigure" | "disable" | "enable" | "remove")[]
+  readonly actions: readonly ("install" | "replace" | "reconfigure" | "disable" | "enable" | "remove" | "retry")[]
   readonly expected: { readonly installed: false }
                    | { readonly installed: true; readonly registeredAt: number;
                        readonly version?: string; readonly digest?: string }
@@ -528,7 +528,7 @@ class PlanStale extends Schema.TaggedError<PlanStale>()("PlanStale", {
 ```
 REQUIREMENT: With `expect`, `reconcile` MUST compare, at step 4 of BEH-BR-188
              (validation, once for the call), the diff it would compute with
-             `expect`: same `hostId`, `realm` and `scope`, the same `prune`, `drain`
+             `expect`: same `hostId`, `realm` and `scope`, the same `prune`, `retryFailed`, `drain`
              and `onDrainTimeout` (an absent option being its default; the
              last two count for whatever the call stops, BEH-BR-155;
              CCR-BR-110), the same entries with
@@ -547,7 +547,7 @@ REQUIREMENT: With `expect`, `reconcile` MUST compare, at step 4 of BEH-BR-188
              `configChange.paths`, `policy`, `incoming`, `consentDiff` or
              `expected` — MUST carry that
              entry's `id` and `realm`. A mismatch not about one entry
-             (`hostId`, `realm`, `scope`, `prune`, `drain`,
+             (`hostId`, `realm`, `scope`, `prune`, `retryFailed`, `drain`,
              `onDrainTimeout`, `onFailure: "undo"`, `cold`) MUST carry no `id`
              and no `realm`, and a `reason` naming the field (CCR-BR-028).
 ```

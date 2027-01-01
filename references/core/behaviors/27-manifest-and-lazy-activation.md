@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-BEH-27                                               |
-> | Revision       | 0.38                                                         |
+> | Revision       | 0.40                                                         |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.38 (2027-01-01): Source: `Audience.ts` (CCR-BR-194)<br>0.37 (2026-12-31): BEH-BR-250: an activation whose stop is undone is not told of again (CCR-BR-181)<br>0.36 (2026-12-31): BEH-BR-241: `schemas` of a reference; `listens` and `emits` are those of the definition; BEH-BR-245: `listens` wakes too (CCR-BR-172)<br>0.35 (2026-12-30): BEH-BR-241, 244: `asks`, and a manifest that does not say what it adds to an extension point (CCR-BR-168)<br>0.34 (2026-12-30): BEH-BR-241: the roles that nobody read are gone (CCR-BR-161)<br>0.33 (2026-12-30): BEH-BR-246: what the code takes part in and the manifest does not say (CCR-BR-160)<br>0.32 (2026-12-30): BEH-BR-245: a dispatch that waits, waits for the plugin too; BEH-BR-244: unread fields are told of (CCR-BR-159)<br>0.31 (2026-12-30): BEH-BR-245: `wake` takes a `context`; BEH-BR-250: `declaredContributions` is on `link` alone (CCR-BR-158)<br>0.30 (2026-12-30): BEH-BR-241: `declares` and `Manifest.of`; BEH-BR-252: work of `start` is use (CCR-BR-157)<br>0.29 (2026-12-30): BEH-BR-241: `Manifest.of` has the configuration; BEH-BR-244: a lazy plugin that nothing can start; BEH-BR-250: `awaitContributors` and `contributions-missing` (CCR-BR-156)<br>0.28 (2026-12-30): BEH-BR-241: `Manifest.of`; BEH-BR-250: `declaredChanges` and `ContributionRegistry.listing` (CCR-BR-155)<br>0.27 (2026-12-30): BEH-BR-245: `wake` acts in one realm; BEH-BR-250: active plugins are listed (CCR-BR-149)<br>0.26 (2026-12-30): decisions with `Proposals.decide` in place of hook points (CCR-BR-148)<br>0.25 (2026-12-30): `requireActive` of a handle (CCR-BR-146)<br>0.24 (2026-12-29): BEH-BR-251: a stop that begins once the plugin is active waits for the delivery (CCR-BR-125)<br>0.23 (2026-12-29): BEH-BR-251: a held event does not reach a listener under another key object (CCR-BR-118)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-27) |
+> | Change History | 0.40 (2027-01-01): BEH-BR-244 to 246: an event in `listens` is a trigger wherever one is asked for (CCR-BR-204)<br>0.39 (2027-01-01): BEH-BR-251: a held event keeps the chain of its dispatch (CCR-BR-202)<br>0.38 (2027-01-01): Source: `Audience.ts` (CCR-BR-194)<br>0.37 (2026-12-31): BEH-BR-250: an activation whose stop is undone is not told of again (CCR-BR-181)<br>0.36 (2026-12-31): BEH-BR-241: `schemas` of a reference; `listens` and `emits` are those of the definition; BEH-BR-245: `listens` wakes too (CCR-BR-172)<br>0.35 (2026-12-30): BEH-BR-241, 244: `asks`, and a manifest that does not say what it adds to an extension point (CCR-BR-168)<br>0.34 (2026-12-30): BEH-BR-241: the roles that nobody read are gone (CCR-BR-161)<br>0.33 (2026-12-30): BEH-BR-246: what the code takes part in and the manifest does not say (CCR-BR-160)<br>0.32 (2026-12-30): BEH-BR-245: a dispatch that waits, waits for the plugin too; BEH-BR-244: unread fields are told of (CCR-BR-159)<br>0.31 (2026-12-30): BEH-BR-245: `wake` takes a `context`; BEH-BR-250: `declaredContributions` is on `link` alone (CCR-BR-158)<br>0.30 (2026-12-30): BEH-BR-241: `declares` and `Manifest.of`; BEH-BR-252: work of `start` is use (CCR-BR-157)<br>0.29 (2026-12-30): BEH-BR-241: `Manifest.of` has the configuration; BEH-BR-244: a lazy plugin that nothing can start; BEH-BR-250: `awaitContributors` and `contributions-missing` (CCR-BR-156)<br>0.28 (2026-12-30): BEH-BR-241: `Manifest.of`; BEH-BR-250: `declaredChanges` and `ContributionRegistry.listing` (CCR-BR-155)<br>0.27 (2026-12-30): BEH-BR-245: `wake` acts in one realm; BEH-BR-250: active plugins are listed (CCR-BR-149)<br>0.26 (2026-12-30): decisions with `Proposals.decide` in place of hook points (CCR-BR-148)<br>0.25 (2026-12-30): `requireActive` of a handle (CCR-BR-146)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-27) |
 
 ---
 
@@ -516,8 +516,9 @@ REQUIREMENT: `install` of a lazy definition that passes every check MUST
 REQUIREMENT: The `dormant` snapshot variant MUST list in `triggers` every
              trigger that can wake the plugin: one `OnService` per
              `ServiceId` of `provides`, one `OnContribution` per
-             `contributions` entry, then the `activation` entries, without
-             duplicates, in that order. `meta` MUST be the lazy
+             `contributions` entry, then the `activation` entries, then one
+             `OnEvent` per `listens` entry, without duplicates, in that
+             order (CCR-BR-204). `meta` MUST be the lazy
              definition's `meta` (`version`, `digest`) with the manifest's
              `description`. `lazy.loaded`
              MUST be false until a load succeeds and true afterwards, until
@@ -567,8 +568,8 @@ loaded definition but cannot reclaim imported code (BEH-BR-008).
 
 ```
 REQUIREMENT: `Plugin.lazy` MUST refuse a manifest from which no trigger follows, as
-             one without `provides`, `contributions` and `activation`: nothing could
-             ever start the plugin (CCR-BR-156).
+             one without `provides`, `contributions`, `activation` and `listens`: nothing could
+             ever start the plugin (CCR-BR-156, CCR-BR-204).
 ```
 
 ```
@@ -615,7 +616,7 @@ A trigger *applies* to a `dormant` plugin as follows:
 | --- | --- |
 | `OnService` (implicit) | a registered plugin that is neither `dormant` nor `disabled` has, in `requires`, a key whose provider under `scopeOf` is the dormant plugin — at once when both are registered, or when the dependent later becomes neither `dormant` nor `disabled`; or `wake({ _tag: "OnService", serviceId })` names a key the dormant plugin provides in the call's realm scope |
 | `OnContribution` (implicit) | `wake` names a `{ registry, id }` listed in the plugin's `contributions`, in the call's realm |
-| `OnEvent` (declared) | a dispatch of any mode on `Bridger.Events` of an event whose id appears in the plugin's `activation`, when a listener of the plugin would hear it (an event with the option `realm` wakes only plugins of its realm and of "default", 16, BEH-BR-140), once a wired `AccessPolicy` has allowed the dispatch (16, BEH-BR-141); or `wake` names it, in the call's realm |
+| `OnEvent` (declared) | an `emit` on `Bridger.Events` of an event whose id appears in the plugin's `activation`, or a dispatch of any other mode of one in its `activation` or `listens`, when a listener of the plugin would hear it (an event with the option `realm` wakes only plugins of its realm and of "default", 16, BEH-BR-140), once a wired `AccessPolicy` has allowed the dispatch (16, BEH-BR-141); or `wake` names an event of either, in the call's realm |
 
 ```
 REQUIREMENT: When a trigger applies, the host MUST move the plugin out of
@@ -793,8 +794,9 @@ BEH-BR-264.
 
 ```
 REQUIREMENT: When a lazy plugin has become `active`, the host MUST name in one warning each event
-             of a dispatch that waits which it listens to without an `OnEvent` for it, and each
-             contribution that it has added without declaring it (CCR-BR-160).
+             of a dispatch that waits which it listens to and which its manifest has neither as an
+             `OnEvent` in `activation` nor in `listens`, and each contribution that it has added
+             without declaring it (CCR-BR-160, CCR-BR-204).
 ```
 
 ## BEH-BR-247: The dormant row of the legality table
@@ -1175,7 +1177,8 @@ REQUIREMENT: When an `emit` on `Bridger.Events` applies an `OnEvent` trigger
              MUST hold that event for that plugin: the event's id, its
              arguments as given, and the dispatch's operation-context
              annotations filtered to flow "events" (30 — Operation Context
-             Annotations, BEH-BR-292). It MUST hold at most one event per
+             Annotations, BEH-BR-292) and its chain of events (16,
+             BEH-BR-144), with which it is delivered (CCR-BR-202). It MUST hold at most one event per
              trigger application, and none for a trigger that reaches a
              plugin no longer `dormant`, for an `OnEvent` named by `wake`,
              or for any other event dispatched while the plugin starts.

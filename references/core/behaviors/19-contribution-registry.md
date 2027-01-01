@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-BEH-19                                               |
-> | Revision       | 0.37                                                        |
+> | Revision       | 0.38                                                        |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.37 (2027-01-01): BEH-BR-168: the trigger of `open` (CCR-BR-194)<br>0.36 (2027-01-01): BEH-BR-163: what `declared` of an arrangement may give (CCR-BR-192)<br>0.35 (2026-12-31): BEH-BR-163: an arrangement of a host that closes, or of a realm that is being retired, is not told of (CCR-BR-181)<br>0.34 (2026-12-31): BEH-BR-168: the same, also for an implementation; a stream that comes back to itself (CCR-BR-180)<br>0.33 (2026-12-30): BEH-BR-168: what a `Broker` can send; BEH-BR-238: the points of a service have a type that a package can name (CCR-BR-162)<br>0.32 (2026-12-30): BEH-BR-161: one name in one realm; BEH-BR-168: a required extension (CCR-BR-160)<br>0.31 (2026-12-30): BEH-BR-163: a realm arranges, and an entry keeps the place that its manifest gives; BEH-BR-168: a broker chooses by the realm; the owner calls its service as it is extended (CCR-BR-159)<br>0.30 (2026-12-30): BEH-BR-168: a broker takes a point, and what it does not cover is said; limits of an extension (CCR-BR-158)<br>0.29 (2026-12-30): BEH-BR-163: what is said of an arrangement; BEH-BR-165: an entry moves itself; BEH-BR-168: `open` (CCR-BR-157)<br>0.28 (2026-12-30): BEH-BR-163: `schema`, and an arrangement by the application; BEH-BR-165: `before` and `after`; BEH-BR-168: `Extensible.opening`, and sleeping contributors come first (CCR-BR-156)<br>0.27 (2026-12-30): BEH-BR-163: `arrange`; BEH-BR-168: a call fails only with what its service declares (CCR-BR-155)<br>0.26 (2026-12-30): BEH-BR-168: a defect of an extension is logged with its name (CCR-BR-154)<br>0.25 (2026-12-30): decisions with `Proposals.decide` in place of hook points (CCR-BR-148)<br>0.24 (2026-12-30): BEH-BR-168: an extension of a service with a contract is checked (CCR-BR-143)<br>0.23 (2026-12-29): BEH-BR-168: `Extensible` (CCR-BR-137)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-19) |
+> | Change History | 0.38 (2027-01-01): BEH-BR-168: a required extension that goes before its turn is missed (CCR-BR-205)<br>0.37 (2027-01-01): BEH-BR-168: the trigger of `open` (CCR-BR-194)<br>0.36 (2027-01-01): BEH-BR-163: what `declared` of an arrangement may give (CCR-BR-192)<br>0.35 (2026-12-31): BEH-BR-163: an arrangement of a host that closes, or of a realm that is being retired, is not told of (CCR-BR-181)<br>0.34 (2026-12-31): BEH-BR-168: the same, also for an implementation; a stream that comes back to itself (CCR-BR-180)<br>0.33 (2026-12-30): BEH-BR-168: what a `Broker` can send; BEH-BR-238: the points of a service have a type that a package can name (CCR-BR-162)<br>0.32 (2026-12-30): BEH-BR-161: one name in one realm; BEH-BR-168: a required extension (CCR-BR-160)<br>0.31 (2026-12-30): BEH-BR-163: a realm arranges, and an entry keeps the place that its manifest gives; BEH-BR-168: a broker chooses by the realm; the owner calls its service as it is extended (CCR-BR-159)<br>0.30 (2026-12-30): BEH-BR-168: a broker takes a point, and what it does not cover is said; limits of an extension (CCR-BR-158)<br>0.29 (2026-12-30): BEH-BR-163: what is said of an arrangement; BEH-BR-165: an entry moves itself; BEH-BR-168: `open` (CCR-BR-157)<br>0.28 (2026-12-30): BEH-BR-163: `schema`, and an arrangement by the application; BEH-BR-165: `before` and `after`; BEH-BR-168: `Extensible.opening`, and sleeping contributors come first (CCR-BR-156)<br>0.27 (2026-12-30): BEH-BR-163: `arrange`; BEH-BR-168: a call fails only with what its service declares (CCR-BR-155)<br>0.26 (2026-12-30): BEH-BR-168: a defect of an extension is logged with its name (CCR-BR-154)<br>0.25 (2026-12-30): decisions with `Proposals.decide` in place of hook points (CCR-BR-148)<br>0.24 (2026-12-30): BEH-BR-168: an extension of a service with a contract is checked (CCR-BR-143)<br>0.23 (2026-12-29): BEH-BR-168: `Extensible` (CCR-BR-137)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-19) |
 
 ---
 
@@ -750,7 +750,7 @@ REQUIREMENT: An extension MUST get `next`, the member behind it, before the
              plugin, while it runs that extension, a stream until it has
              ended (BEH-BR-166, 167). An extension that is withdrawn after
              the call began and before the call reached it MUST be passed
-             over. A coming or going extension MUST NOT restart a dependent
+             over, unless `required` names it (below). A coming or going extension MUST NOT restart a dependent
              of the service.
 ```
 
@@ -869,11 +869,17 @@ REQUIREMENT: `Extensible.make` MUST hand the owner's function a way to the servi
 ```
 
 ```
-REQUIREMENT: While an extension that `required` of `Extensible.make` or `opening` names is not there for the
-             realm of a call, the call MUST end with a defect that names it. A
+REQUIREMENT: When an extension that `required` of `Extensible.make` or `opening` names is not there for the
+             realm of a call as the call begins, or at its turn in a member that it extended then, the
+             call MUST end with a defect that names it, before the work behind it runs. At its turn one
+             whose plugin sleeps again MUST be started and awaited first, and one that has been replaced
+             counts as it is now. That defect MUST NOT be laid to anybody (CCR-BR-205). A
              `ContributionUnavailable` of a `Broker` MUST name the implementation that
              `select` chose, when it chose one (CCR-BR-160).
 ```
+
+What the extensions in front of it have done by then is not undone. A member that
+does no work of its own, such as a plain value, asks for nobody.
 
 ```
 REQUIREMENT: The type of `Broker.make` MUST refuse a service that has a member which is no method that

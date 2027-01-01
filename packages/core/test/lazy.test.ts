@@ -440,6 +440,35 @@ describe("BEH-BR-251: the event that wakes a plugin", () => {
     expect(yield* Effect.flip(bus.check(May, 1))).toBe("no")
     expect(yield* Effect.flip(bus.check(May, 1))).toBe("no")
   }))
+  // What `Manifest.of` gives for a plugin that is nothing but a rule.
+  it.effect("BEH-BR-244, 245: a manifest with nothing but `listens` is enough to start it", () => Effect.gen(function* () {
+    const { bus, host } = yield* hearing(), rule = ruling({ manifest: { listens: [May.id] } })
+    yield* host.install(rule)
+    expect(yield* entry(host, "rule")).toMatchObject({ state: "dormant", triggers: [{ _tag: "OnEvent", eventId: May.id }] })
+    expect(yield* Effect.flip(bus.check(May, 1))).toBe("no")
+  }))
+  it.effect("BEH-BR-245: an `emit` passes over one that has the event only in `listens`, and `wake` starts it", () => Effect.gen(function* () {
+    const heard: Array<unknown> = [], ear: Plugin.Any = { ...listening(heard, "quiet"), listens: [Ping] }, { emit, host } = yield* hearing()
+    yield* host.install(lazily(ear, { manifest: { listens: [Ping.id] } }).plugin)
+    yield* emit(1)
+    yield* settle
+    expect(yield* entry(host, "quiet")).toMatchObject({ state: "dormant", triggers: [PING] })
+    expect(yield* host.wake(PING)).toEqual({ triggered: [id("quiet")] })
+    yield* host.requireActive(["quiet"])
+    yield* emit(2)
+    yield* settle
+    expect(heard).toEqual([2])
+  }))
+  it.effect("BEH-BR-246: of a manifest with nothing but `listens` the code has to have the same", () => Effect.gen(function* () {
+    const { bus, host } = yield* hearing()
+    yield* host.install(ruling({ manifest: { listens: [May.id] }, load: (code) => Effect.succeed({ ...code, listens: [] }) }))
+    expect(yield* Effect.flip(bus.check(May, 1))).toMatchObject({ _tag: "RuleMissing", plugins: [{ id: "rule", state: "failed", failure: { phase: "load", message: "the loaded definition is not what its manifest says: listens" } }] })
+  }))
+  it.effect("BEH-BR-244: shows each of its triggers once, those of `listens` last", () => Effect.gen(function* () {
+    const { host } = yield* hearing()
+    yield* host.install(ruling({ manifest: { listens: [May.id, Ping.id], activation: [PING] } }))
+    expect(yield* entry(host, "rule")).toMatchObject({ triggers: [PING, { _tag: "OnEvent", eventId: May.id }] })
+  }))
   it.effect("a rule that cannot start lets nothing pass, and holds up nobody", () => Effect.gen(function* () {
     const { bus, host } = yield* hearing()
     yield* host.install(ruling({ load: () => Effect.fail("gone") }))
@@ -775,5 +804,5 @@ it("BEH-BR-241: a sleeping plugin that can add to a point says what it adds, or 
 })
 it("BEH-BR-244: a manifest that names nothing to start the plugin by is refused", () => {
   expect(problemOf(Plugin.lazy({ manifest: { manifestVersion: 1, id: "a", version: "1.0.0", provides: [], requires: [] }, load: Effect.never })))
-    .toBe("manifest: nothing can start it, as it has no provides, contributions or activation")
+    .toBe("manifest: nothing can start it, as it has no provides, contributions, activation or listens")
 })

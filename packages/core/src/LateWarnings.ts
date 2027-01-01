@@ -1,6 +1,7 @@
 // What the host tells of names that may be misspelt and of plugins that do not get on: most of it only once `limits.stallWarning` has passed, as what is missing may still come (references/core behaviours 13, 17, 19, 27 and 28).
 import { type Duration, Effect, type Scope } from "effect"
 import type { Arrangement } from "./Arrangement.js"
+import { declaredTo, isMeantBy } from "./Audience.js"
 import { madeRegistries } from "./internal/contributors.js"
 import { isLazy } from "./Plugin.js"
 import { isOpen, type Realm } from "./Realm.js"
@@ -22,12 +23,12 @@ export interface LateWarnings {
 const contributionsMissing = ({ registration: { def }, running }: Owner) =>
   (def.manifest?.contributions ?? []).filter((declared) => !Array.from(running.contributions).some(({ id, registry }) => id === declared.id && registry === declared.registry)).map(({ id, registry }) => ({ registry, id }))
 /** What the code of a lazy plugin takes part in and its manifest does not say: while the plugin sleeps nobody would know, and a rule of it be passed over. */
-const undeclaredBy = ({ registration: { def }, running: { contributions, listeners } }: Owner): ReadonlyArray<string> => {
-  if (!isLazy(def)) return []
-  const { activation = [], contributions: declared = [] } = def.manifest
+const undeclaredBy = ({ registration: r, running: { contributions, listeners } }: Owner): ReadonlyArray<string> => {
+  if (!isLazy(r.def)) return []
   return [...new Set([
-    ...[...listeners].filter(({ key }) => key.mode !== "emit" && !activation.some((x) => x._tag === "OnEvent" && x.eventId === key.id)).map(({ key }) => `an OnEvent for ${key.id} in activation`),
-    ...[...contributions].filter(({ id, registry }) => !declared.some((x) => x.id === id && x.registry === registry)).map(({ id, registry }) => `${id} of registry ${registry} in contributions`)
+    // An `emit` asks nobody for an answer, and a plugin may do without those that come while it sleeps.
+    ...[...listeners].filter(({ key }) => key.mode !== "emit" && !isMeantBy(r, key.id)).map(({ key }) => `event ${key.id} in activation or listens`),
+    ...[...contributions].filter(({ id, registry }) => declaredTo(r, registry, id).length === 0).map(({ id, registry }) => `${id} of registry ${registry} in contributions`)
   ])]
 }
 /** The registries among these that nobody has made. */

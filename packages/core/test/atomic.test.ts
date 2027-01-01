@@ -253,3 +253,12 @@ it.effect("BEH-BR-322: once the failure is told, what the list had stopped runs 
   yield* pass("1 second")
   expect(yield* Effect.flatten(Fiber.join(call))).toBe("b")
 }))
+
+it.effect("BEH-BR-158, 323: a reason that only taking it back needs is required of the list too, before anything changes", () => Effect.gen(function* () {
+  const { records, wired } = audit(), { host } = yield* wired(closable({ attribution: { requireReason: ["remove"] } })), list = [listing(a), listing(broken("x"))]
+  expect(failureOf(yield* Effect.exit(host.reconcile("default", list, { ...whole, ...by("c") })))).toMatchObject({ _tag: "ReasonRequired", operation: "remove" })
+  expect(records).toEqual([])
+  // Only such a list takes back.
+  yield* host.reconcile("default", [listing(a)], { onFailure: "report", ...by("c") })
+  expect(yield* outcome(host.reconcile("default", list, { ...whole, ...by("c", "why") }))).toEqual(["ApplyRolledBack", ["x ActivationFailed"], ["install x"], []])
+}))

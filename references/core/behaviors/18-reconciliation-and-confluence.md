@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-BEH-18                                               |
-> | Revision       | 0.49                                                         |
+> | Revision       | 0.50                                                         |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.49 (2027-01-01): BEH-BR-156: a finalizer that runs again, and a list that waits for that (CCR-BR-190)<br>0.48 (2027-01-01): BEH-BR-159: when a list with "undo" is skipped (CCR-BR-189)<br>0.47 (2026-12-31): Source: `Wanted.ts` (CCR-BR-187)<br>0.46 (2026-12-31): BEH-BR-157: a lazy plugin that the list names, and one that has waited for what the list installs (CCR-BR-182)<br>0.45 (2026-12-31): BEH-BR-157: the same of a list (CCR-BR-175)<br>0.44 (2026-12-31): BEH-BR-157: the same of a list, for each change; Source: `Settling.ts` (CCR-BR-174)<br>0.43 (2026-12-31): BEH-BR-157: a list tells of what it has broken; BEH-BR-159: `onUnchanged` (CCR-BR-172)<br>0.42 (2026-12-31): BEH-BR-155: `configFrom` in place of `NextConfig` (CCR-BR-171)<br>0.41 (2026-12-31): BEH-BR-156: a plugin stays when what was to take its place is refused; BEH-BR-157: `waited` of `NotActive` (CCR-BR-170)<br>0.40 (2026-12-30): BEH-BR-156: a list that waits for its turn behind one that waits for its caller (CCR-BR-169)<br>0.39 (2026-12-30): BEH-BR-157: `ListNotApplied` has the whole report, and what does not run (CCR-BR-168)<br>0.38 (2026-12-31): BEH-BR-153, 155: a list has a name; BEH-BR-157: `onFailure`, and a list that is not applied fails; the two warnings are gone (CCR-BR-167)<br>0.37 (2026-12-30): BEH-BR-155: `NotOwned` in place of `DuplicatePlugin`; an empty list is told of (CCR-BR-159)<br>0.36 (2026-12-30): BEH-BR-154: a list that removes all that another left says so; `ReplaceError` is gone (CCR-BR-158)<br>0.35 (2026-12-30): BEH-BR-154, 157: words for a replacement without a version, and for a refused entry (CCR-BR-157)<br>0.34 (2026-12-30): BEH-BR-153, 154: `retryFailed`; BEH-BR-156: removals that need not wait for each other do not (CCR-BR-156)<br>0.33 (2026-12-30): `DefinitionError` in place of `InstallError` (CCR-BR-154)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-18) |
+> | Change History | 0.50 (2027-01-01): BEH-BR-156: what a group provides, entries that come in place of refused ones; BEH-BR-158: the `retry` of an undo; Source: `Plan.ts` (CCR-BR-206)<br>0.49 (2027-01-01): BEH-BR-156: a finalizer that runs again, and a list that waits for that (CCR-BR-190)<br>0.48 (2027-01-01): BEH-BR-159: when a list with "undo" is skipped (CCR-BR-189)<br>0.47 (2026-12-31): Source: `Wanted.ts` (CCR-BR-187)<br>0.46 (2026-12-31): BEH-BR-157: a lazy plugin that the list names, and one that has waited for what the list installs (CCR-BR-182)<br>0.45 (2026-12-31): BEH-BR-157: the same of a list (CCR-BR-175)<br>0.44 (2026-12-31): BEH-BR-157: the same of a list, for each change; Source: `Settling.ts` (CCR-BR-174)<br>0.43 (2026-12-31): BEH-BR-157: a list tells of what it has broken; BEH-BR-159: `onUnchanged` (CCR-BR-172)<br>0.42 (2026-12-31): BEH-BR-155: `configFrom` in place of `NextConfig` (CCR-BR-171)<br>0.41 (2026-12-31): BEH-BR-156: a plugin stays when what was to take its place is refused; BEH-BR-157: `waited` of `NotActive` (CCR-BR-170)<br>0.40 (2026-12-30): BEH-BR-156: a list that waits for its turn behind one that waits for its caller (CCR-BR-169)<br>0.39 (2026-12-30): BEH-BR-157: `ListNotApplied` has the whole report, and what does not run (CCR-BR-168)<br>0.38 (2026-12-31): BEH-BR-153, 155: a list has a name; BEH-BR-157: `onFailure`, and a list that is not applied fails; the two warnings are gone (CCR-BR-167)<br>0.37 (2026-12-30): BEH-BR-155: `NotOwned` in place of `DuplicatePlugin`; an empty list is told of (CCR-BR-159)<br>0.36 (2026-12-30): BEH-BR-154: a list that removes all that another left says so; `ReplaceError` is gone (CCR-BR-158)<br>0.35 (2026-12-30): BEH-BR-154, 157: words for a replacement without a version, and for a refused entry (CCR-BR-157)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-18) |
 
 ---
 
@@ -25,8 +25,9 @@ signature in "Host interface". This file owns BEH-BR-153–160 and uses all
 eight.
 
 Source: `packages/core/src/Desired.ts` (the entries and `Desired.overlay`),
-`packages/core/src/Reconcile.ts` (the whole call: its turn, the diff with its
-order and its validation, the steps and the report), `packages/core/src/Host.ts` (`install`) and
+`packages/core/src/Plan.ts` (the diff: what each plugin needs and what takes it back, the
+order, the validation and what is held back), `packages/core/src/Reconcile.ts` (the whole call:
+its turn, the steps and the report), `packages/core/src/Host.ts` (`install`) and
 `packages/core/src/Operations.ts` (the other operations that the steps are), `packages/core/src/Settling.ts` (the wait
 for what they change), `packages/core/src/Wanted.ts` (whom that is about, and who falls short) and `packages/core/src/Aftermath.ts` (what they have broken). Not implemented: the options
 `pruneAcknowledgeLeaks`, `expect` (32), and `cold` (34). Without
@@ -700,6 +701,15 @@ REQUIREMENT: Before it changes anything, `reconcile` MUST look for entries that 
              the list MUST be made (CCR-BR-170).
 ```
 
+```
+REQUIREMENT: In the order and in the rule above, a plugin MUST count as providing what its children do,
+             and a group that is to come what its members will, those that are disabled left out. An
+             entry that can come only because another is refused MUST be asked about as that one was. An
+             entry that was refused only for the sake of another that does not come, or for a plugin that
+             goes, MUST be looked at again. A plugin that the refusal list keeps off MUST NOT count as
+             providing anything because the list gives it another configuration (CCR-BR-206).
+```
+
 A list that names another provider for a service means a change of provider and not a loss. The old one was removed first, as
 only one may provide a service, and the new one was refused afterwards: what had worked was gone. A refusal by the
 `OperationGate` comes later and cannot be foreseen without asking for a change that is not made; for that, use `onFailure: "undo"`.
@@ -888,6 +898,8 @@ REQUIREMENT: The attribution check of the call (step 2 of BEH-BR-188) MUST
              diff could issue (32 — Generic Gate and Plan, BEH-BR-323). When
              any of them requires a reason and the context has none, the
              call MUST fail with `ReasonRequired` and MUST write no record.
+             A `retry` that an undo issues (32, BEH-BR-322) is none of these
+             operations (CCR-BR-206).
 ```
 
 ```

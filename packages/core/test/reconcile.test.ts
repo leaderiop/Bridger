@@ -1,8 +1,8 @@
 // Making the plugins of a host match a list (references/core behaviour 18).
 import { expect } from "@effect/vitest"
-import { Deferred, Effect, Exit, Fiber, Layer, Predicate, Schema } from "effect"
-import { GateRefused, Actor, AuditWriteFailed, type Bridger, Desired, type DesiredPlugin, HostClosed, HostSnapshot, Plugin, type ReconcileOptions, type ReconcileReport, verifyAuditSequence } from "../src/index.js"
-import { A, audit, B, broken, by, C, closable, D, entry, failureOf, fingerprints, fork, gate, holding, logged, next, pass, recorder, service, settle, states, told, the, including } from "./support.js"
+import { Deferred, Effect, Exit, Fiber, Layer, Option, Predicate, Schema } from "effect"
+import { GateRefused, Actor, AuditWriteFailed, type Bridger, Desired, type DesiredPlugin, HostClosed, HostSnapshot, Plugin, RefusalList, type ReconcileOptions, type ReconcileReport, verifyAuditSequence } from "../src/index.js"
+import { A, audit, B, broken, by, C, closable, D, entry, failureOf, fingerprints, fork, gate, holding, loaded, logged, next, pass, recorder, service, settle, states, told, the, including, untyped } from "./support.js"
 import { it } from "./watched.js"
 
 const one = (id: string) => ({ id, realm: "default" })
@@ -627,4 +627,68 @@ it.effect("BEH-BR-153: plugins that do not need each other go at the same time, 
   expect(states(yield* host.snapshot)).toEqual({ a: "active", b: "stopping" })
   yield* Deferred.succeed(until, undefined)
   expect(shown(yield* yield* Fiber.join(going))).toEqual({ removed: ["b", "a", "d"] })
+}))
+
+const port = Schema.Struct({ port: Schema.Number })
+/** Provides these, and is given a configuration that does not fit. */
+const unfit = (name: string, ...keys: ReadonlyArray<typeof A | typeof B | typeof C>): DesiredPlugin => ({ plugin: { ...service(name, D, []), provides: keys, config: port }, config: { port: "none" } })
+const why = (report: ReconcileReport) => report.rejected.map((x) => `${x.id} ${x.reason._tag}`).sort()
+
+it.effect("BEH-BR-156: an entry that may come only as another is refused is asked about too, before what it replaces goes", () => Effect.gen(function* () {
+  const { host } = yield* closable()
+  yield* host.reconcile("default", [listing(a), listing(service("b", B, []))])
+  const report = yield* host.reconcile("default", [unfit("s", A, C), unfit("t", B, C)], { onFailure: "report" })
+  expect([why(report), report.removed]).toEqual([["a RemovalHeldBack", "b RemovalHeldBack", "s ConfigInvalid", "t ConfigInvalid"], []])
+  expect(states(yield* host.snapshot)).toEqual({ a: "active", b: "active" })
+}))
+
+it.effect("BEH-BR-156: a group is kept for what its members provide: to one that stays, or in place of one that is refused", () => Effect.gen(function* () {
+  for (const [next, kept] of [[unfit("next", B), { a: "active", "a/m": "active", b: "active" }], [unfit("next", A), { a: "active", "a/m": "active" }]] as const) {
+    const { host } = yield* closable()
+    yield* host.reconcile("default", [listing(Plugin.group({ id: "a" }, [{ plugin: service("m", A, []) }])), listing(b)])
+    expect(why(yield* host.reconcile("default", [next], { onFailure: "report" }))).toContain("a RemovalHeldBack")
+    expect(states(yield* host.awaitIdle())).toEqual(kept)
+  }
+}))
+
+it.effect("BEH-BR-156: what needs a member of a group goes before the group, from a list and with its realm", () => Effect.gen(function* () {
+  const { host } = yield* closable(), acme = yield* host.realms.open("acme", { isolate: [A, B] }), group = Plugin.group({ id: "a" }, [{ plugin: service("m", A, []) }])
+  yield* host.reconcile("default", [listing(group), listing(b)])
+  expect(shown(yield* host.reconcile("default", [], { onFailure: "report" }))).toEqual({ removed: ["b", "a"] })
+  // The last one in goes first, unless something needs it.
+  yield* acme.install(b, { onFailure: "report" })
+  yield* acme.install(group)
+  const events = yield* recorder(host)
+  yield* acme.retire()
+  yield* settle
+  expect(events.flatMap((e) => e.type === "plugin-removed" && e.plugin ? [e.plugin.id] : [])).toEqual(["b", "a/m", "a"])
+}))
+
+it.effect("BEH-BR-156: an entry that another kept out comes when that one does not, and the same list then finds nothing to do", () => Effect.gen(function* () {
+  const { host } = yield* closable()
+  yield* host.reconcile("default", [listing(a), listing(b)])
+  const list = [listing({ ...service("s", D, []), provides: [A, C] }), listing(service("t", C, [])), unfit("u", B)]
+  const first = yield* host.reconcile("default", list, { onFailure: "report" }), second = yield* host.reconcile("default", list, { onFailure: "report" })
+  expect([first.installed, second.unchanged]).toEqual([[one("t")], [one("t")]])
+  expect(why(first)).toEqual(["a RemovalHeldBack", "b RemovalHeldBack", "s DuplicateProvider", "u ConfigInvalid"])
+  expect(why(second)).toEqual(why(first))
+}))
+
+it.effect("BEH-BR-159, 267: one that the refusal list keeps off is in nobody's way when the list gives it another configuration", () => Effect.gen(function* () {
+  const bad = new Set<string>(), { host } = yield* closable().pipe(Effect.provideService(RefusalList, { refused: ({ digest }) => bad.has(digest) ? Option.some("revoked") : Option.none() }))
+  const x: Plugin.Any = { ...service("x", C, [A]), config: port, meta: { version: "1.0.0", digest: "one" } }
+  yield* host.reconcile("default", [listing(a), listing(x, { config: { port: 1 } })])
+  bad.add("one")
+  yield* host.plugin("a").restart()
+  expect(states(yield* host.awaitIdle())).toEqual({ a: "active", x: "disabled" })
+  const list = [listing(a), listing(x, { config: { port: 2 } }), listing(service("y", C, []))]
+  expect(shown(yield* host.reconcile("default", list, { onFailure: "report" }))).toEqual({ reconfigured: ["x"], installed: ["y"], unchanged: ["a"] })
+  expect(shown(yield* host.reconcile("default", list, { onFailure: "report" }))).toEqual({ unchanged: ["a", "x", "y"] })
+}))
+
+it.effect("BEH-BR-153, 156: a definition that is none is refused as that, also when the list lets something else go", () => Effect.gen(function* () {
+  const { host } = yield* closable()
+  yield* host.reconcile("default", [listing(a)])
+  for (const provides of [undefined, "A", [undefined, A]]) expect(why(yield* host.reconcile("default", [listing(loaded({ provides: untyped(provides) })), ...(Array.isArray(provides) ? [] : [listing(a)])], { onFailure: "report" }))).toEqual(Array.isArray(provides) ? ["a RemovalHeldBack", "loaded InvalidDefinition"] : ["loaded InvalidDefinition"])
+  expect(shown(yield* host.reconcile("default", [listing(loaded({ provides: untyped(undefined) }))], { onFailure: "report" }))).toEqual({ removed: ["a"], rejected: ["loaded InvalidDefinition"] })
 }))

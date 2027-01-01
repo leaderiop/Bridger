@@ -94,17 +94,25 @@ describe("BEH-BR-168, 239: an extension", () => {
   }))
 })
 
-it.effect("BEH-BR-244: the code of a lazy plugin takes part in more than its manifest says", () => Effect.gen(function* () {
-  const { layer, lines } = logged()
+// A dispatch that waits starts who has the event in `activation` or in `listens` (BEH-BR-245): only one with neither is passed over.
+for (const [where, fields, warned] of [
+  ["nowhere", {}, ["Warn Bridger: the manifest of plugin lazy lacks event test/sum in activation or listens: while the plugin sleeps it is passed over there"]],
+  ["in `listens`", { listens: ["test/sum"] }, []], ["in `activation`", { activation: [{ _tag: "OnEvent", eventId: "test/sum" }] }, []]
+] as const) it.effect(`BEH-BR-246: the code of a lazy plugin hears an event that its manifest names ${where}`, () => Effect.gen(function* () {
+  // Nobody waits for the listeners of `Loud`, so nothing is told of it.
+  const Sum = Event.parallel<number, string>("test/sum"), Loud = Event.emit("test/loud"), { layer, lines } = logged()
   yield* Effect.gen(function* () {
-    const code = Plugin.define({ id: "lazy", requires: [Bridger.Events], provides: { a: A }, listens: [May], meta: { version: "1.0.0" } }, () => Effect.flatMap(Bridger.Events, (events) => Effect.as(events.on(May, () => Effect.void), { a: "a" })))
-    const { host } = yield* installed([])
-    yield* host.install(Plugin.lazy({ manifest: { manifestVersion: 1, id: "lazy", version: "1.0.0", provides: [{ serviceId: A.key }], requires: [{ serviceId: Bridger.Events.key }], listens: [May.id] }, load: Effect.succeed(code) }))
+    const code = Plugin.define({ id: "lazy", requires: [Bridger.Events], provides: { a: A }, ...("listens" in fields && { listens: [Sum] }), meta: { version: "1.0.0" } }, () => Effect.flatMap(Bridger.Events, (events) => Effect.as(Effect.andThen(events.on(Sum, () => Effect.succeed("heard")), events.on(Loud, () => Effect.void)), { a: "a" })))
+    const { host } = yield* installed([]), sum = host.use(Bridger.Events, (events) => events.parallel(Sum, 1))
+    yield* host.install(Plugin.lazy({ manifest: { manifestVersion: 1, id: "lazy", version: "1.0.0", provides: [{ serviceId: A.key }], requires: [{ serviceId: Bridger.Events.key }], ...fields }, load: Effect.succeed(code) }))
+    // What the warning says is so.
+    expect(yield* sum).toEqual(warned.length > 0 ? [] : ["heard"])
     yield* host.wake({ _tag: "OnService", serviceId: A.key })
     yield* host.requireActive(["lazy"])
     yield* settle
+    expect(yield* sum).toEqual(["heard"])
   }).pipe(Effect.provide(layer))
-  expect(lines.filter((line) => line.includes("the manifest of plugin lazy lacks an OnEvent for test/may in activation"))).toHaveLength(1)
+  expect(lines).toEqual(warned)
 }))
 
 it.effect("BEH-BR-105: a host that closes while a group starts tells of no failure", () => Effect.gen(function* () {

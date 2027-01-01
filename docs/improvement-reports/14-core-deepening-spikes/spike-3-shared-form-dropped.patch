@@ -1,0 +1,69 @@
+diff --git a/packages/core/src/ContributionRegistry.ts b/packages/core/src/ContributionRegistry.ts
+index 8d47584e..df935f2d 100644
+--- a/packages/core/src/ContributionRegistry.ts
++++ b/packages/core/src/ContributionRegistry.ts
+@@ -17,7 +17,7 @@ import { implementationsOf, MADE_BY } from "./internal/pointName.js"
+ import { present } from "./internal/present.js"
+ import type { ByMember, Runs } from "./internal/work.js"
+ import { toldIfKept } from "./internal/work.js"
+-import { endWithin, leased, leasing, runWithin, takeBack, type Leasing, type UseOptions } from "./Lease.js"
++import { drainWithin, leased, leasing, runWithin, type Leasing, type UseOptions } from "./Lease.js"
+ import { callingOwner, callingRealm } from "./Principal.js"
+ import { hears } from "./Realm.js"
+ import { ActivePlugin, isOver, nameOf, type Held, type Lease, type LeasedOn, type Owner, type Registration } from "./Registration.js"
+@@ -264,8 +264,9 @@ const opened = Effect.fnUntraced(function*<A, Entry extends RegistryEntry<A>>({
+     const { entry: { id, owner } } = contribution
+     contribution.state = "leaving"
+     yield* refresh
+-    const { revoked, stuck } = (yield* endWithin(contribution, limitOf(drainTimeout))) ? { revoked: 0, stuck: 0 } : yield* takeBack(contribution, limitOf(revokeTimeout))
+-    if (revoked > 0) {
++    const drained = yield* drainWithin(contribution, { drain: limitOf(drainTimeout), revoke: limitOf(revokeTimeout) })
++    if (drained.state === "taken back" && drained.revoked > 0) {
++      const { revoked, stuck } = drained
+       yield* Effect.logWarning(`Bridger: registry ${name}: removing ${id} interrupted ${revoked} that used it${stuck > 0 ? `, of which ${stuck} still run` : ""}`)
+       yield* notices.tell({ registry: name, id, ...(owner && { owner }), holders: revoked, stuck })
+     }
+diff --git a/packages/core/src/Generation.ts b/packages/core/src/Generation.ts
+index c2e4b524..41435a6a 100644
+--- a/packages/core/src/Generation.ts
++++ b/packages/core/src/Generation.ts
+@@ -3,7 +3,7 @@ import { Duration, Effect, Equal, Fiber, Option, type Scope, type Stream } from
+ import { AdmissionClosed, GenerationDrainTimeout, LeaseRevoked } from "./Errors.js"
+ import { checkLimits, limitOf } from "./internal/duration.js"
+ import { makeLatest, makeNotices, type Numbered } from "./internal/feeds.js"
+-import { endWithin, leased, leasing, noLeases, takeBack, type Leasing } from "./Lease.js"
++import { drainWithin, endWithin, leased, leasing, noLeases, type Leasing } from "./Lease.js"
+ import { ActivePlugin, nameOf, type Held } from "./Registration.js"
+ import type { PluginId } from "./Snapshot.js"
+ 
+@@ -97,9 +97,10 @@ export const make = <A>(initial: A, { drainTimeout = "30 seconds", name = "gener
+ 
+   const drain = (slot: Slot<A>, { force = false, timeout = drainTimeout }: { readonly force?: boolean; readonly timeout?: Duration.Input | "forever" } = {}) => Effect.uninterruptibleMask((restore) => Effect.gen(function* () {
+     const { leases, revision } = slot
+-    if (yield* restore(endWithin(slot, limitOf(timeout)))) return
+-    if (!force) return yield* new GenerationDrainTimeout({ name, leases: leases.size })
+-    const { left, revoked, stuck } = yield* takeBack(slot, limitOf(revokeTimeout))
++    if (!force) return (yield* restore(endWithin(slot, limitOf(timeout)))) ? undefined : yield* new GenerationDrainTimeout({ name, leases: leases.size })
++    const drained = yield* restore(drainWithin(slot, { drain: limitOf(timeout), revoke: limitOf(revokeTimeout) }))
++    if (drained.state === "free") return
++    const { left, revoked, stuck } = drained
+     if (revoked > 0) {
+       yield* Effect.logWarning(`Bridger: generation ${name}: revision ${revision} was taken back from ${revoked} that held it${stuck > 0 ? `, of which ${stuck} still run` : ""}`)
+       yield* notices.tell({ generation: name, ...(owner && { owner }), revision, leases: revoked, stuck })
+diff --git a/packages/core/src/Lease.ts b/packages/core/src/Lease.ts
+index ae6831dc..b5da43c5 100644
+--- a/packages/core/src/Lease.ts
++++ b/packages/core/src/Lease.ts
+@@ -152,6 +152,12 @@ export const takeBack = (held: Held, within: Duration.Duration): Effect.Effect<{
+   return { revoked: count, stuck: left(), left: all.filter((lease) => held.leases.has(lease)).length }
+ })
+ 
++/** How what had to go came to be free: everybody let go in time, or it was taken back, after which `left` still hold it. */
++export type Drained = { readonly state: "free" } | { readonly state: "taken back"; readonly revoked: number; readonly stuck: number; readonly left: number }
++/** Gives the leases the time `drain` to end by themselves, then takes them back and gives them `revoke`. Only the first wait can be interrupted. */
++export const drainWithin = (held: Held, { drain, revoke }: { readonly drain: Duration.Duration; readonly revoke: Duration.Duration }): Effect.Effect<Drained> => Effect.uninterruptibleMask((restore) =>
++  Effect.flatMap(restore(endWithin(held, drain)), (inTime): Effect.Effect<Drained> => inTime ? Effect.succeed({ state: "free" }) : Effect.map(takeBack(held, revoke), (taken) => ({ state: "taken back", ...taken }))))
++
+ /** What work that the host has ended failed with of its own, as in a finalizer: that is for whoever asked for the work to see (BEH-BR-084). */
+ const ownFailure = <E>(exit: Exit.Exit<unknown, E>): Cause.Cause<E> | undefined => {
+   const own = Exit.isFailure(exit) ? exit.cause.reasons.filter((reason) => !Cause.isInterruptReason(reason)) : []

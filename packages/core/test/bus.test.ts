@@ -2,7 +2,7 @@ import { describe, expect } from "@effect/vitest"
 import { Cause, Context, Deferred, Effect, Exit, Fiber, Layer, Logger, Option, References, Schema, Scope } from "effect"
 import { TestClock } from "effect/testing"
 import { Annotation, Bridger, CurrentActor, CurrentCorrelation, CurrentTransition, Event, type EventBus, HostEvent, type OrderOptions, Plugin } from "../src/index.js"
-import { heldIds, A, B, brief, closable, entry, failureOf, id, installed, logged, recorder, service, settle, states, the, loaded } from "./support.js"
+import { heldIds, A, B, brief, closable, entry, failureOf, id, installed, logged, pass, recorder, service, settle, states, the, loaded } from "./support.js"
 import { it, plants } from "./watched.js"
 
 const Told = Event.emit<number>("test/told")
@@ -550,6 +550,141 @@ it.effect("BEH-BR-142: a rule that returns a value is a defect, and lets nothing
   const { events } = yield* bus({}, [listening("limit", (events) => events.on(Rule, no), [], [Rule])])
   const exit = yield* Effect.exit(events.check(Rule, 1))
   expect(Exit.isFailure(exit) && String(Cause.squash(exit.cause))).toBe("Error: event test/rule: the rule of limit returned a value: a rule refuses by failing, and returns nothing")
+}))
+
+/** A call that nothing ends but `gate`. */
+const stuckOn = (gate: Deferred.Deferred<void>, log: Array<string> = []) => Effect.uninterruptible(Effect.andThen(Deferred.await(gate), Effect.sync(() => { log.push("call ended") })))
+const LIMITS = { drain: "5 seconds", close: "3 seconds" } as const
+const INTERRUPTED = "Warn Bridger: a listener of test/told is interrupted: it was removed, and still runs once the host's drain time has passed"
+const STUCK = "a listener of test/told was removed, and 1 of its calls still run 3000 ms after they were interrupted"
+
+it.effect("BEH-BR-140: a call that does not end when it is interrupted holds its scope for the host's closeTimeout, and no longer", () => Effect.gen(function* () {
+  const { layer, lines } = logged(), gate = yield* Deferred.make<void>()
+  const { events } = yield* bus({ timeouts: LIMITS }), scope = yield* Scope.make()
+  yield* Scope.provide(events.on(Told, () => stuckOn(gate)), scope)
+  yield* events.emit(Told, 1)
+  yield* settle
+  const closing = yield* Effect.forkChild(Effect.provide(Scope.close(scope, Exit.void), layer))
+  yield* pass("5 seconds")
+  expect(lines).toEqual([INTERRUPTED])
+  yield* pass("2 seconds")
+  expect(closing.pollUnsafe()).toBeUndefined()
+  yield* pass("1 second")
+  expect(closing.pollUnsafe()).toEqual(Exit.void)
+  expect(lines).toEqual([INTERRUPTED, `Warn Bridger: ${STUCK}`])
+  yield* Deferred.succeed(gate, undefined)
+}))
+
+it.effect("BEH-BR-140: a closeTimeout of \"forever\" waits for such a call", () => Effect.gen(function* () {
+  const gate = yield* Deferred.make<void>(), { events } = yield* bus({ timeouts: { drain: "5 seconds", close: "forever" } }), scope = yield* Scope.make()
+  yield* Scope.provide(events.on(Told, () => stuckOn(gate)), scope)
+  yield* events.emit(Told, 1)
+  yield* settle
+  const closing = yield* Effect.forkChild(Scope.close(scope, Exit.void))
+  yield* pass("1 hour")
+  expect(closing.pollUnsafe()).toBeUndefined()
+  yield* Deferred.succeed(gate, undefined)
+  yield* Fiber.join(closing)
+}))
+
+it.effect("BEH-BR-140, 085: once its scope has given it up, such a call still holds its plugin, which closes nothing under it", () => Effect.gen(function* () {
+  const { layer, lines } = logged(), log: Array<string> = [], gate = yield* Deferred.make<void>(), scope = yield* Scope.make()
+  const { events, host } = yield* bus({ timeouts: LIMITS }, [listening("p", (events) => Effect.gen(function* () {
+    yield* Effect.addFinalizer(() => Effect.sync(() => { log.push("p closed") }))
+    yield* Scope.provide(events.on(Told, () => stuckOn(gate, log)), scope)
+  }))])
+  yield* events.emit(Told, 1)
+  yield* settle
+  const closing = yield* Effect.forkChild(Effect.provide(Scope.close(scope, Exit.void), layer))
+  yield* pass("8 seconds")
+  expect(closing.pollUnsafe()).toEqual(Exit.void)
+  expect(lines).toEqual([INTERRUPTED, `Warn Bridger: ${STUCK}: plugin p cannot stop before they end`])
+  expect(yield* host.plugin("p").inspect).toMatchObject({ leases: 1, listeners: [] })
+  const removing = yield* Effect.forkChild(Effect.exit(host.plugin("p").remove({ drain: "1 second" })))
+  yield* pass("1 second")
+  expect(failureOf(yield* Fiber.join(removing))).toMatchObject({ _tag: "DrainTimeout", holders: [{ of: { kind: "listener", id: "test/told" }, leases: 1 }] })
+  const again = yield* Effect.forkChild(host.plugin("p").remove())
+  yield* settle
+  expect(log).toEqual([])
+  yield* Deferred.succeed(gate, undefined)
+  yield* Fiber.join(again)
+  expect(log).toEqual(["call ended", "p closed"])
+}))
+
+it.effect("BEH-BR-140: the limit counts also for a call that a removal which ran out of time has interrupted before", () => Effect.gen(function* () {
+  const gate = yield* Deferred.make<void>(), scope = yield* Scope.make()
+  const { events, host } = yield* bus({ timeouts: LIMITS }, [listening("p", (events) => Scope.provide(events.on(Told, () => stuckOn(gate)), scope))])
+  yield* events.emit(Told, 1)
+  yield* settle
+  const removing = yield* Effect.forkChild(Effect.exit(host.plugin("p").remove({ drain: "1 second", onDrainTimeout: "revoke" })))
+  yield* pass("1 second")
+  yield* pass("3 seconds")
+  expect(failureOf(yield* Fiber.join(removing))).toMatchObject({ stop: { state: "parked", because: "still-in-use" } })
+  const closing = yield* Effect.forkChild(Scope.close(scope, Exit.void))
+  yield* pass("5 seconds")
+  yield* pass("3 seconds")
+  expect(closing.pollUnsafe()).toEqual(Exit.void)
+  yield* Deferred.succeed(gate, undefined)
+}))
+
+it.effect("BEH-BR-140, 046: a build that fails keeps its own failure, and a call that is stuck then is what its cleanup leaves behind", () => Effect.gen(function* () {
+  const build = yield* Deferred.make<void>(), gate = yield* Deferred.make<void>(), { events, host } = yield* bus({ timeouts: LIMITS })
+  yield* host.install(listening("p", (events) => Effect.gen(function* () {
+    yield* events.on(Told, () => stuckOn(gate))
+    yield* Deferred.await(build)
+    return yield* Effect.fail("no")
+  })), { onFailure: "report" })
+  yield* settle
+  yield* events.emit(Told, 1)
+  yield* settle
+  yield* Deferred.succeed(build, undefined)
+  yield* pass("3 seconds")
+  expect(yield* entry(host, "p")).toMatchObject({ state: "failed", failure: { phase: "cleanup", message: `no; then its cleanup failed: ${STUCK}` } })
+  yield* Deferred.succeed(gate, undefined)
+  yield* settle
+  // Once the call has ended, the same cleanup has nothing left to fail on.
+  yield* host.plugin("p").retryCleanup()
+  expect(yield* entry(host, "p")).not.toMatchObject({ failure: { phase: "cleanup" } })
+}))
+
+it.effect("BEH-BR-140, 107: a host that closes over such a call releases the rest of its plugin all the same", () => Effect.gen(function* () {
+  // The host has reported this cleanup, and waits for it no longer, when that fails.
+  yield* plants("defects")
+  const log: Array<string> = [], gate = yield* Deferred.make<void>()
+  const { close, events } = yield* bus({ timeouts: { ...LIMITS, shutdown: "12 seconds" } }, [listening("p", (events) => Effect.gen(function* () {
+    yield* Effect.addFinalizer(() => Effect.sync(() => { log.push("p closed") }))
+    yield* events.on(Told, () => stuckOn(gate, log))
+  }))])
+  yield* events.emit(Told, 1)
+  yield* settle
+  const closing = yield* Effect.forkChild(close)
+  // Half of the time for the call to end, and half of what is left once it is interrupted. Then the scope closes.
+  yield* pass("6 seconds")
+  yield* pass("3 seconds")
+  expect(log).toEqual([])
+  yield* pass("3 seconds")
+  expect(log).toEqual(["p closed"])
+  yield* pass("3 seconds")
+  expect(closing.pollUnsafe()).toEqual(Exit.void)
+  yield* Deferred.succeed(gate, undefined)
+}))
+
+it.effect("BEH-BR-140: a listener that is removed while its plugin drains or is parked gets the time to end, as both can be undone", () => Effect.gen(function* () {
+  for (const onDrainTimeout of ["abort", "park"] as const) {
+    const ends: Array<string> = [], scope = yield* Scope.make(), limit = onDrainTimeout === "park" ? "1 second" : "4 seconds"
+    const { events, host } = yield* bus({ timeouts: LIMITS }, [listening("p", (events) => Scope.provide(events.on(Told, () => Effect.onExit(Effect.sleep("3 seconds"), ({ _tag }) => Effect.sync(() => { ends.push(_tag) }))), scope))])
+    yield* events.emit(Told, 1)
+    yield* settle
+    const removing = yield* Effect.forkChild(Effect.exit(host.plugin("p").remove({ drain: limit, onDrainTimeout })))
+    yield* pass("1 second")
+    const closing = yield* Effect.forkChild(Scope.close(scope, Exit.void))
+    yield* settle
+    expect([ends, closing.pollUnsafe()]).toEqual([[], undefined])
+    yield* pass("2 seconds")
+    yield* Fiber.join(closing)
+    expect(ends).toEqual(["Success"])
+    yield* Fiber.join(removing)
+  }
 }))
 
 it.effect("BEH-BR-142: a listener that has to go during a dispatch is missed, not skipped", () => Effect.gen(function* () {

@@ -102,7 +102,7 @@ const disagreementOf = (def: Plugin.Declared, id: string, manifest: PluginManife
 const ownId = (id: string, parentId: string | undefined, known: string) => parentId !== undefined && id === `${parentId}/${known}` ? known : id
 const lazyProblem = ({ holdTimeout, idle, manifest, meta }: Plugin.Lazy): string | undefined => {
   if (manifest.digest !== undefined && meta.digest !== manifest.digest) return "manifest: digest is not the one given beside it"
-  if (triggersOf(manifest).length === 0) return "manifest: nothing can start it, as it has no provides, contributions or activation"
+  if (triggersOf(manifest).length === 0) return "manifest: nothing can start it, as it has no provides, contributions, activation or listens"
   const unsaid = unsaidIn(manifest)
   if (unsaid !== undefined) return `manifest: it can add to ${unsaid} and does not say so, and nobody would miss it while the plugin sleeps: name what it adds in contributions, or list the point in asks if it adds nothing`
   if (idle !== undefined && !isPositiveFinite(idle)) return "idle is not a positive finite duration"

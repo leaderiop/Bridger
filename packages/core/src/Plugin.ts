@@ -456,8 +456,8 @@ function asManifest(given: LazyOptions["manifest"]): PluginManifest
 function asManifest(given: unknown) { return given }
 /**
  * Installs like any other plugin, but is `dormant`: it holds the services that its manifest lists, and runs nothing. A plugin that
- * requires one of them starts it, as do an event of the manifest's `activation` and `Host.wake`; a call that only looks for
- * one does not. Loaded code runs with all the rights of the process.
+ * requires one of them starts it, as do an event of the manifest's `activation`, one of its `listens` whose sender waits for an answer, and `Host.wake`; a call
+ * that only looks for one does not. Loaded code runs with all the rights of the process.
  */
 export const lazy = <Raw>({ digest, holdTimeout = "60 seconds", idle, load, manifest: given, ...unknown }: LazyOptions<Raw>): Lazy<Raw> => {
   const manifest = asManifest(given), { description, id, version } = manifest, code = digest ?? manifest.digest

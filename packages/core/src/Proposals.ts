@@ -1,5 +1,5 @@
 // Asks several plugins what they would do, or whether something may be done, and leaves it to the caller to do it (references/core BEH-BR-236 and 237; ADR-BR-055, 057).
-import { Cause, Clock, Context, Duration, Effect, Exit, Fiber, Option, Predicate, Schema, type Stream } from "effect"
+import { Cause, Clock, Duration, Effect, Exit, Fiber, Option, Predicate, Schema, type Stream } from "effect"
 import { Annotation, withinDeadline } from "./Annotations.js"
 import type { DeclaredContribution } from "./Arrangement.js"
 import { runAs } from "./CodeContext.js"
@@ -9,6 +9,7 @@ import { LeaseTimeout, ProposalsFailed, type ProposalFailure } from "./Errors.js
 import { HostLink } from "./HostLink.js"
 import { readers, type Participant } from "./internal/contributors.js"
 import { isPositiveFinite } from "./internal/duration.js"
+import { CurrentWaiters } from "./internal/inside.js"
 import { isCount } from "./internal/isCount.js"
 import { withNames, type Names } from "./internal/options.js"
 import { present } from "./internal/present.js"
@@ -94,8 +95,6 @@ const isAnswer = (answer: unknown): answer is Effect.Effect<unknown, unknown> =>
 
 const isAnswerOfRule = Schema.is(Schema.Union([Schema.TaggedStruct("Allow", {}), Schema.TaggedStruct("Refuse", { code: Schema.String, details: Schema.ObjectKeyword })]))
 
-/** The registries that the fiber is an answer to: one who asked its own again would do so for ever. */
-const Collecting = Context.Reference<ReadonlySet<unknown>>("@bridger/core/Collecting", { defaultValue: () => new Set() })
 /** How long one who ignores its interruption can still keep the caller. After that it is left behind. */
 const GRACE = Duration.seconds(1)
 
@@ -160,8 +159,7 @@ const gather = <A, K extends keyof A & string>(from: Asked<A>, method: K, payloa
   if (!gives<SuccessOf<A[K]>>(spec)) throw new Error(`proposals: registry ${name} has no proposal contract with a method ${method}`)
   if (!isPositiveFinite(timeout)) throw new Error("proposals: timeout must be a positive finite duration")
   if (!isCount(concurrency)) throw new Error("proposals: concurrency must be a positive integer")
-  const collecting = yield* Collecting
-  if (collecting.has(asked)) throw new Error(`proposals: registry ${name} is asked by one that it is asking`)
+  if ((yield* CurrentWaiters).registries.has(asked)) throw new Error(`proposals: registry ${name} is asked by one that it is asking`)
   // Its own mistake, and no failure of anybody. The message quotes nothing of it.
   const given = yield* Effect.catchCause(sent(spec.payload, payload), () => Effect.die(new Error(`proposals: the payload of ${method} in registry ${name} does not fit its schema`)))
 
@@ -181,7 +179,8 @@ const gather = <A, K extends keyof A & string>(from: Asked<A>, method: K, payloa
     const left = yield* withinDeadline(yield* Annotation.current, timeout)
     if (left === "past") return failed("timeout")
     // A fiber of its own, which was never given what the caller has.
-    const fiber = yield* Effect.forkDetach(runAs({ kind: "participant", owner: actsFor })(Effect.provideService(use(answerOf, { timeout }), Collecting, new Set([...collecting, asked]))))
+    const fiber = yield* Effect.forkDetach(runAs({ kind: "participant", owner: actsFor })(
+      Effect.updateService(use(answerOf, { timeout }), CurrentWaiters, (waiters) => ({ ...waiters, registries: new Set([...waiters.registries, asked]) }))))
     const end = yield* restore(Effect.timeoutOption(Fiber.await(fiber), Duration.sum(Duration.millis(left), GRACE))).pipe(
       Effect.onInterrupt(() => Effect.andThen(Effect.forkDetach(Fiber.interrupt(fiber)), Effect.timeoutOption(Fiber.await(fiber), GRACE))))
     if (Option.isNone(end)) return failed("timeout")
