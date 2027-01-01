@@ -14,10 +14,10 @@ import { GateRefused, OperationGate, type OperationRequest } from "../OperationG
 import * as Plugin from "../Plugin.js"
 import { RefusalList, type RefusalSubject } from "../RefusalList.js"
 import { keyOf } from "../Realm.js"
+import { nameIn } from "../Reference.js"
 import { CurrentScheduler, type Scheduler, type StepOwner } from "../Scheduler.js"
 import { DEFAULT, type HostSnapshot, type PluginId, type PluginRef } from "../Snapshot.js"
 
-const idOf = (ref: PluginRef): PluginId => typeof ref === "string" ? { id: ref, realm: DEFAULT } : { id: ref.id, realm: ref.realm ?? DEFAULT }
 
 /** Something that the host would do now, or a wait that would end, if the test let it. */
 export interface PendingStep {
@@ -35,7 +35,7 @@ export interface PendingStep {
 }
 
 export type Fault = { readonly kind: "loadFails" | "buildFails" | "stopFails" | "holdLease" | "runtimeFailure"; readonly plugin: PluginId }
-const faultOf = (kind: Fault["kind"]) => (ref: PluginRef): Fault => ({ kind, plugin: idOf(ref) })
+const faultOf = (kind: Fault["kind"]) => (ref: PluginRef): Fault => ({ kind, plugin: nameIn(DEFAULT, ref) })
 /**
  * What `TestHost.inject` can do to a plugin. It takes the way of the real failure, and its message begins with "injected fault".
  * It reaches the plugin of that name in this host whoever installed it: the test, a list, or a plugin that mounts it, whose
@@ -243,7 +243,7 @@ const makeStepped: Make<SteppedHost> = Effect.fnUntraced(function* (options) {
   return {
     ...host, pending, runUntilIdleWith, runUntilIdle: runUntilIdleWith({}),
     step: advance(),
-    stepPlugin: (ref) => advance(({ plugin }) => Equal.equals(plugin, idOf(ref)))
+    stepPlugin: (ref) => advance(({ plugin }) => Equal.equals(plugin, nameIn(DEFAULT, ref)))
   }
 })
 

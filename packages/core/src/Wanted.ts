@@ -4,13 +4,12 @@ import { makeAftermaths, type Aftermath, type Told } from "./Aftermath.js"
 import type { HostClosed, NotActive } from "./Errors.js"
 import { withMembers } from "./Observation.js"
 import { callerIn } from "./Reentrancy.js"
+import type { Named } from "./Reference.js"
 import { codeOf, turnedOffBy, type Registration } from "./Registration.js"
 import { childrenOf, inactiveOf, relyingIn, type Registry } from "./Resolver.js"
 import type { Rest, Settling } from "./Settling.js"
-import type { InactivePlugin, PluginId } from "./Snapshot.js"
+import type { InactivePlugin } from "./Snapshot.js"
 
-/** What a call names, by its name or by its installation. */
-export interface Named { readonly id: PluginId; readonly find: () => Registration | undefined }
 /** What is good enough for a plugin, once it is settled. */
 export type Enough =
   /** It runs, and of a group all members but those that somebody turned off. */

@@ -291,11 +291,11 @@ const unlikeEvent = (registry: Registry, { realm }: Site, def: Declared): Incomp
 }
 
 // ---- who goes with whom
-export const find = ({ plugins }: Registry, name: PluginId) => plugins.get(keyOf(name))
+export const find = ({ plugins }: Pick<Registry, "plugins">, name: PluginId) => plugins.get(keyOf(name))
 /** What `r` is, in its place among the others. */
 export type Placed = Pick<Registration, "def" | "realm">
 /** Neither gone, nor followed by another installation of its name. */
-export const isInstalled = <P extends Placed>(registry: Registry, r: P | Registration): r is Registration => find(registry, nameOf(r)) === r
+export const isInstalled = <P extends Placed>(registry: Pick<Registry, "plugins">, r: P | Registration): r is Registration => find(registry, nameOf(r)) === r
 export const childrenOf = ({ plugins }: Registry, r: Registration) => Array.from(plugins.values()).filter(({ parent }) => parent?.registration === r)
 /** `r` and all that is there as a part of it, at any depth: it goes when `r` does. */
 export const familyOf = (registry: Registry, r: Registration): ReadonlyArray<Registration> => [r, ...childrenOf(registry, r).flatMap((child) => familyOf(registry, child))]

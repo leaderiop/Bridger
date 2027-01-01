@@ -299,6 +299,9 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/roadmap.md`
 
+- 0.143 (2026-12-30): CCR-BR-160 row (CCR-BR-160)
+- 0.142 (2026-12-30): CCR-BR-159 row (CCR-BR-159)
+- 0.141 (2026-12-30): CCR-BR-158 row (CCR-BR-158)
 - 0.140 (2026-12-30): CCR-BR-157 row (CCR-BR-157)
 - 0.139 (2026-12-30): CCR-BR-156 row (CCR-BR-156)
 - 0.138 (2026-12-30): CCR-BR-155 row (CCR-BR-155)
@@ -674,6 +677,8 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/behaviors/05-activation.md`
 
+- 0.29 (2026-12-29): Source: `Builds.ts` (CCR-BR-095)
+- 0.28 (2026-12-28): Source: BEH-BR-036 holds for work started from a call too (CCR-BR-071)
 - 0.27 (2026-12-28): Source: what of BEH-BR-036 does not hold for work started from a call (CCR-BR-070)
 - 0.26 (2026-12-28): BEH-BR-037 a failed interception fails the activation (CCR-BR-068)
 - 0.25 (2026-12-28): BEH-BR-036 which of Effect's References survive (CCR-BR-065)
@@ -1002,6 +1007,8 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/behaviors/17-realms-and-interception.md`
 
+- 0.32 (2026-12-30): BEH-BR-145: the host acts in the realm of whoever has it (CCR-BR-140)
+- 0.31 (2026-12-29): BEH-BR-151: a plugin extends through `Extensible` (CCR-BR-137)
 - 0.30 (2026-12-29): `interceptions`, `mandatoryInterceptions`, `interceptionCatalog`, `mandatoryInterceptionIds` (CCR-BR-136)
 - 0.29 (2026-12-29): BEH-BR-147: a `RealmHandle` takes a `PluginRef` (CCR-BR-133)
 - 0.28 (2026-12-29): BEH-BR-147: `requireActive` acts in the realm it is called on (CCR-BR-128)
@@ -1180,6 +1187,8 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/behaviors/23-audit-sink-and-record.md`
 
+- 0.31 (2026-12-28): BEH-BR-197 the path of a value without fields (CCR-BR-064)
+- 0.30 (2026-12-28): Source: `requestedBy`, "unmount-requested" and "leak-acknowledged" exist (CCR-BR-063)
 - 0.29 (2026-12-28): Source: `annotations` and `annotationsOmitted` exist (CCR-BR-060)
 - 0.28 (2026-12-28): Source: `configChange.fingerprints` exists (CCR-BR-059)
 - 0.27 (2026-12-28): Source: the phase "rejected" and `undoes` exist; `undoes` on the records of a fallback; BEH-BR-200 only the records of an action the host takes for a call keep its `causationId` (CCR-BR-058)
@@ -1486,6 +1495,7 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/behaviors/03-installation.md`
 
+- 0.20 (2026-12-29): BEH-BR-022 and 024: `NextConfig.value`, `StopOptions`; BEH-BR-021: `awaitSettled` for several plugins (CCR-BR-110)
 - 0.19 (2026-12-29): BEH-BR-024: `awaitActive` fails with `WouldDeadlock` (CCR-BR-101)
 - 0.18 (2026-12-29): Source: `Transitions.ts` (CCR-BR-100)
 - 0.17 (2026-12-29): BEH-BR-017, 019, 022: the realm is that of the `RealmHandle`, not an option (CCR-BR-086)

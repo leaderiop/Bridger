@@ -5,14 +5,14 @@ import { following, origin, type Origin } from "./Attribution.js"
 import type { Builds } from "./Builds.js"
 import { HostClosed } from "./Errors.js"
 import type { DeclaredContribution } from "./Arrangement.js"
-import type { Wake } from "./HostLink.js"
+import type { WakeOptions, WakeReport } from "./HostLink.js"
 import { byCodeUnit } from "./internal/byCodeUnit.js"
 import { only } from "./internal/only.js"
 import { onItsOwn } from "./internal/rescued.js"
 import type { LazyTrigger } from "./internal/manifest.js"
 import * as Plugin from "./Plugin.js"
-import { actingOwner, callingRealm, refOf } from "./Principal.js"
-import { realmNamed, sharesSlot, type Realm } from "./Realm.js"
+import { actingOwner, refOf } from "./Principal.js"
+import { sharesSlot, type Realm } from "./Realm.js"
 import { become, isIdling, nameOf, turnedOffBy, type Activation, type Active, type HeldEvent, type Owner, type Registration, type Status, type Woken } from "./Registration.js"
 import { childrenOf, isClosing, neededBy, type Registry } from "./Resolver.js"
 import type { Revisions, UnderLock, Writer } from "./Revisions.js"
@@ -64,7 +64,8 @@ export interface Lazies {
   readonly startNeeded: (w: Writer) => Effect.Effect<void>
   /** Hands a plugin that is active now the event that woke it, and watches for when nothing needs it any more. */
   readonly follows: (w: Writer, r: Registration, status: Status) => void
-  readonly wake: Wake
+  /** Starts those that the trigger names in the realm, which is asked for in the same step. */
+  readonly wake: <E>(trigger: LazyTrigger, into: Effect.Effect<Realm, E>, options?: WakeOptions) => Effect.Effect<WakeReport, HostClosed | E>
   /** For an `emit`, which does not wait for what this begins. */
   readonly dispatched: (event: HeldEvent) => Effect.Effect<void>
 }
@@ -140,11 +141,11 @@ export const makeLazies = ({ builds, clock, deliver, nextId, nextRecordId, regis
     return starting.filter(({ status }) => turnedOffBy(status) === undefined).map(nameOf)
   })
   const correlationOf = (given: string | undefined) => given ? Effect.succeed(given) : nextId
-  const wake: Lazies["wake"] = (trigger, { context, realm: given } = {}) => Effect.flatMap(given === undefined ? callingRealm : Effect.succeed(given), (id) => Effect.flatMap(actingOwner, (owner) => revisions.locked((under) => Effect.gen(function* () {
+  const wake: Lazies["wake"] = (trigger, into, { context } = {}) => Effect.flatMap(actingOwner, (owner) => revisions.locked((under) => Effect.gen(function* () {
     if (isClosing(registry)) return yield* new HostClosed()
-    const realm = yield* realmNamed(registry, id)
+    const realm = yield* into
     return { triggered: yield* applied(under, Array.from(plugins.values()).filter(isNamedBy(trigger, realm)), trigger, yield* correlationOf(context?.correlationId), owner) }
-  }))))
+  })))
   const dispatched: Lazies["dispatched"] = (event) => Effect.suspend(() => {
     const named = () => startedByEmit(registry, event.key.id, event.realm)
     if (named().every((r) => verdictOnTrigger(r) === "ignores")) return Effect.void

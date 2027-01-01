@@ -1,8 +1,7 @@
 // Who takes part before somebody asks (BEH-BR-140, 141, 142, 168, 245), with registrations as plain data: no host.
 import { describe, expect } from "@effect/vitest"
 import { type Context, Effect, Fiber } from "effect"
-import { contributorsToCome, listenersToCome, makeAudience, missingFrom, startedByEmit } from "../src/Audience.js"
-import type { Wake } from "../src/HostLink.js"
+import { contributorsToCome, listenersToCome, makeAudience, missingFrom, startedByEmit, type WakeIn } from "../src/Audience.js"
 import { CurrentCorrelation, Event, HeldPlugins, Manifest, Plugin, UnknownRealm } from "../src/index.js"
 import { realmOf } from "../src/Realm.js"
 import { become, define, type Registration, type Status } from "../src/Registration.js"
@@ -95,7 +94,7 @@ describe("BEH-BR-142: requiredFrom", () => {
 })
 
 const made = Effect.gen(function* () {
-  const { add, registry, revisions } = yield* wired(), log: Array<string> = [], ran = new Map<Registration, Status>()
+  const { add, realms, registry, revisions } = yield* wired(), log: Array<string> = [], ran = new Map<Registration, Status>()
   const change = (step: () => void) => Effect.andThen(revisions.commit(() => Effect.sync(step)), settle)
   /** Each step begins with a run, as only that can stop or sleep. */
   const step = (r: Registration, state: State) => { become(unlocked, r, ran.get(r) ?? r.status); return put(r, state) }
@@ -106,14 +105,15 @@ const made = Effect.gen(function* () {
     return put(r, state)
   }
   /** Each that it wakes comes to `state`. */
-  const waking = (state: State): Wake => (trigger, { context, realm } = {}) => Effect.gen(function* () {
+  const waking = (state: State): WakeIn => (trigger, into, { context } = {}) => Effect.gen(function* () {
+    const { id: realm } = yield* into
     log.push([trigger._tag === "OnContribution" ? trigger.id : trigger._tag, realm, context?.correlationId].join(" "))
     yield* change(() => { for (const r of registry.plugins.values()) if (r.status.state === "dormant") step(r, state) })
     return { triggered: [] }
   })
   const settling = makeSettling({ registry, revisions, lending: (wait) => wait })
-  const up = (wake: Wake = waking("building")) => makeAudience({ registry, settling, wake })
-  return { adds, log, registry, to: (r: Registration, state: State) => change(() => { step(r, state) }), up, waking }
+  const up = (wake: WakeIn = waking("building")) => makeAudience({ registry, settling, wake })
+  return { adds, log, realms, registry, to: (r: Registration, state: State) => change(() => { step(r, state) }), up, waking }
 })
 
 describe("the wait before somebody asks", () => {
@@ -155,6 +155,13 @@ describe("the wait before somebody asks", () => {
     yield* up(waking("dormant")).listenersUp(EVENT, undefined)
     expect(log).toEqual(["OnEvent default ", "OnEvent default "])
     yield* up(() => Effect.fail(new UnknownRealm({ id: "default" }))).listenersUp(EVENT, undefined)
+  }))
+  it.effect("BEH-BR-335: wakes nobody in a later realm that has the name by now", () => Effect.gen(function* () {
+    const { adds, log, realms, up } = yield* made
+    adds("x", A, "lazy", "dormant")
+    realms.set("default", realmOf("default", { isolate: [] }))
+    yield* up().listenersUp(EVENT, undefined)
+    expect(log).toEqual([])
   }))
   it.effect("BEH-BR-141: passes over one that comes only after the caller, with a warning, and waits for the others", () => Effect.gen(function* () {
     const { layer, lines } = logged(), { adds, to, up } = yield* made, x = adds("x", B, "eager", "building")

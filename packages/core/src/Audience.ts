@@ -1,13 +1,13 @@
 // Who takes part before somebody asks (references/core behaviours 16, 19 and 27): which plugins hear an event or add to a registry, which of them have to be woken or waited for first, and whose rule is missing. How a plugin is woken is in `Lazy`, how a wait ends in `Settling`.
 import { Effect, Option } from "effect"
 import { CurrentCorrelation } from "./Attribution.js"
-import type { HostClosed, RuleMissing } from "./Errors.js"
-import type { Wake } from "./HostLink.js"
+import type { HostClosed, RuleMissing, UnknownRealm } from "./Errors.js"
+import type { WakeOptions, WakeReport } from "./HostLink.js"
 import { only } from "./internal/only.js"
 import { isSameTrigger, type LazyTrigger } from "./internal/manifest.js"
 import { isComingBack, isToStay } from "./Observation.js"
 import { isLazy } from "./Plugin.js"
-import { hears } from "./Realm.js"
+import { hears, standing, type Realm } from "./Realm.js"
 import { callerIn } from "./Reentrancy.js"
 import { isIdling, nameOf, turnedOffBy, type Registration } from "./Registration.js"
 import { inactiveOf, type Registry } from "./Resolver.js"
@@ -72,7 +72,9 @@ export interface Audience {
   /** Before somebody asks the registry, or this entry of it, in that realm. */
   readonly contributorsUp: (name: string, realm: string, id?: string) => Effect.Effect<void, HostClosed>
 }
-export const makeAudience = ({ registry, settling, wake }: { readonly registry: Registry; readonly settling: Pick<Settling, "restOfFree">; readonly wake: Wake }): Audience => {
+/** Applies the trigger in this very realm, if that is still there: another one may have its name by now. */
+export type WakeIn = (trigger: LazyTrigger, into: Effect.Effect<Realm, UnknownRealm>, options?: WakeOptions) => Effect.Effect<WakeReport, HostClosed | UnknownRealm>
+export const makeAudience = ({ registry, settling, wake }: { readonly registry: Registry; readonly settling: Pick<Settling, "restOfFree">; /** That of `Lazy`. */ readonly wake: WakeIn }): Audience => {
   /** `toCome` is asked again after each change: others can stop, or fall asleep, while this waits for the first. */
   const broughtUp = (toCome: () => ReadonlyArray<Registration>, triggerOf: (r: Registration) => LazyTrigger | undefined): Effect.Effect<void, HostClosed> => Effect.flatMap(CurrentCorrelation.get, (correlationId) => {
     const wakes = new Map<Registration, number>()
@@ -81,7 +83,7 @@ export const makeAudience = ({ registry, settling, wake }: { readonly registry: 
     const woken = (r: Registration) => {
       wakes.set(r, (wakes.get(r) ?? 0) + 1)
       const trigger = triggerOf(r)
-      return trigger ? Effect.catchTag(wake(trigger, { realm: r.realm.id, context: only("correlationId", Option.getOrUndefined(correlationId)) }), "UnknownRealm", () => Effect.void) : Effect.void
+      return trigger ? Effect.catchTag(wake(trigger, standing(registry, r.realm), { context: only("correlationId", Option.getOrUndefined(correlationId)) }), "UnknownRealm", () => Effect.void) : Effect.void
     }
     const round: Effect.Effect<void, HostClosed> = Effect.suspend(() => {
       const now = toCome()
