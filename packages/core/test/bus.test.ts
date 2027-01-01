@@ -908,7 +908,9 @@ it.effect("BEH-BR-144: a listener runs for the dispatcher, not as the dispatcher
   }).pipe(Annotation.add(Label, "x"), Annotation.add(Hidden, "y"), CurrentCorrelation.with("c-1"), Effect.provideService(CurrentActor, { kind: "user", id: "ada" }), Effect.provideService(Mine, "m"), Effect.annotateLogs({ dispatcher: "yes" }), Effect.withSpan("dispatch"))
   yield* host.use(A, () => dispatch)
   const expected = { actor: "bridger:unattributed", correlation: "c-1", labels: ["test/label"], held: ["a", "p"], transition: false, mine: false, log: "yes", span: true }
-  expect(seen).toEqual({ emit: expected, parallel: expected, ask: expected, waterfall: expected, observe: expected })
+  // Nobody waits for it, so it knows the span by its ids alone.
+  const beside = { ...expected, span: false }
+  expect(seen).toEqual({ emit: beside, parallel: expected, ask: expected, waterfall: expected, observe: beside })
   // The end is the dispatcher's own code.
   expect(final).toEqual(["ada", true, true])
   // During a build, whoever is waited for is part of it.

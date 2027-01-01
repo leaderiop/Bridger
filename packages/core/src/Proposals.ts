@@ -6,7 +6,7 @@ import { runAs } from "./CodeContext.js"
 import type { ContractVersion, LocalMember, MethodSpec } from "./Contract.js"
 import type { ContractReader, ContractRegistry, ImplementationEntry } from "./ContributionRegistry.js"
 import { LeaseTimeout, ProposalsFailed, type ProposalFailure } from "./Errors.js"
-import { HostLink } from "./HostLink.js"
+import { HostLink, mostLeftBehind } from "./HostLink.js"
 import { readers, type Participant } from "./internal/contributors.js"
 import { isPositiveFinite } from "./internal/duration.js"
 import { CurrentWaiters } from "./internal/inside.js"
@@ -173,14 +173,18 @@ const gather = <A, K extends keyof A & string>(from: Asked<A>, method: K, payloa
     return yield* Effect.match(Effect.catchDefect(Effect.flatten(sent(spec.success, said)), Effect.fail), { onFailure: () => failed("invalid"), onSuccess: (value): Answer => ({ value }) })
   }).pipe(Effect.catchCause((cause) => Effect.succeed(failed(Cause.hasFails(cause) ? "failed" : "defect", Cause.squash(cause)))))
 
-  const ask = ({ actsFor, isStill, use }: Participant): Effect.Effect<Answer> => Effect.uninterruptibleMask((restore) => Effect.gen(function* () {
+  const ask = ({ actsFor, isStill, leftBehind, use }: Participant): Effect.Effect<Answer> => Effect.uninterruptibleMask((restore) => Effect.gen(function* () {
     const left = yield* withinDeadline(yield* Annotation.current, timeout)
     if (left === "past") return failed("timeout")
+    if (!isStill()) return failed("withdrawn")
+    if (leftBehind.isFull(yield* mostLeftBehind)) return failed("timeout")
     // A fiber of its own, which was never given what the caller has.
     const fiber = yield* Effect.forkDetach(runAs({ kind: "participant", owner: actsFor })(
       Effect.updateService(use(answerOf, { timeout }), CurrentWaiters, (waiters) => ({ ...waiters, registries: new Set([...waiters.registries, asked]) }))))
-    const end = yield* restore(Effect.timeoutOption(Fiber.await(fiber), Duration.sum(Duration.millis(left), GRACE))).pipe(
-      Effect.onInterrupt(() => Effect.andThen(Effect.forkDetach(Fiber.interrupt(fiber)), Effect.timeoutOption(Fiber.await(fiber), GRACE))))
+    const endsWithin = (most: Duration.Duration) => Effect.timeoutOption(Fiber.await(fiber), most), leave = Effect.sync(() => leftBehind.add(fiber))
+    const end = yield* restore(endsWithin(Duration.sum(Duration.millis(left), GRACE))).pipe(
+      Effect.onInterrupt(() => Effect.andThen(Effect.forkDetach(Fiber.interrupt(fiber)), Effect.flatMap(endsWithin(GRACE), (end) => Option.isNone(end) ? leave : Effect.void))))
+    if (Option.isNone(end)) yield* leave
     if (Option.isNone(end)) return failed("timeout")
     if (Exit.isSuccess(end.value)) return end.value.value
     if (Cause.squash(end.value.cause) instanceof LeaseTimeout) return failed("timeout")

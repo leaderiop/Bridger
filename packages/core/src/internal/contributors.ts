@@ -3,6 +3,7 @@ import type { RegistryEntry } from "../Arrangement.js"
 import type { ContributionUnavailable, LeaseRevoked, LeaseTimeout } from "../Errors.js"
 import type { UseOptions } from "../Lease.js"
 import type { Owner } from "../Registration.js"
+import type { LeftBehind } from "./leftBehind.js"
 
 /** An entry that is to answer for itself, as it is shown to one realm. */
 export interface Participant<Entry extends RegistryEntry<unknown> = RegistryEntry<unknown>> {
@@ -11,6 +12,7 @@ export interface Participant<Entry extends RegistryEntry<unknown> = RegistryEntr
   readonly actsFor: Owner | undefined
   /** Whether that realm still sees this one, with this value: another may have come under its id. */
   readonly isStill: () => boolean
+  readonly leftBehind: LeftBehind
   /** As `use` of the registry, with this one or none. */
   readonly use: <B, E, R>(run: (value: unknown) => Effect.Effect<B, E, R>, options?: UseOptions) => Effect.Effect<B, E | ContributionUnavailable | LeaseRevoked | LeaseTimeout, R>
 }
@@ -30,6 +32,8 @@ export interface Inside {
   readonly participants: Effect.Effect<ReadonlyArray<Participant>>
   /** The same reader, as if there were only what that plugin has added: another that takes the id of an entry is not found in its place. */
   readonly ofPlugin: (id: string) => Holder
+  /** Of the entry that the reader finds under that id now. */
+  readonly leftBehindOf: (id: string) => Effect.Effect<LeftBehind>
 }
 /** By reader. One that is missing here was made by hand. */
 export const readers = new WeakMap<object, Inside>()

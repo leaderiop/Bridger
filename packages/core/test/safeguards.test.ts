@@ -1,9 +1,9 @@
 // What keeps one plugin's mistake from being everybody's riddle: who hangs, who calls itself, who crashed, what is misspelt (references/core BEH-BR-168, 212; ADR-BR-056).
 import { expect } from "@effect/vitest"
-import { Context, Deferred, Effect, Exit, Fiber, Layer, Schema, Scope, Stream } from "effect"
+import { Context, Deferred, Effect, Exit, Fiber, Layer, Option, Schema, Scope, Stream } from "effect"
 import { TestClock } from "effect/testing"
-import { Bridger, Broker, Contract, ContributionRegistry, Event, Extensible, Interception, Plugin } from "../src/index.js"
-import { A, B, closable, containing, fork, gate, installed, logged, pass, service } from "./support.js"
+import { Bridger, Broker, Contract, ContributionRegistry, Event, Extensible, HostLink, Interception, Plugin } from "../src/index.js"
+import { A, B, closable, containing, fork, gate, installed, logged, pass, service, settle } from "./support.js"
 import { it } from "./watched.js"
 
 interface PricesShape { readonly of: (item: string) => Effect.Effect<number>; readonly list: Stream.Stream<number> }
@@ -234,6 +234,21 @@ it.effect("BEH-BR-168: an extension that ignores its interruption holds the call
   expect(removing.pollUnsafe()).toBeUndefined()
   yield* Deferred.succeed(gate, undefined)
   expect(Exit.isSuccess(yield* Fiber.join(removing))).toBe(true)
+}))
+it.effect("BEH-BR-168: once as many calls of one extension are left behind as may be, no other begins until one of them ends; without a host the default holds", () => Effect.gen(function* () {
+  const { host } = yield* closable({ limits: { listenerConcurrency: 2 } }), { registry, service } = yield* Extensible.make(Prices, () => prices(Effect.succeed(1)), { stepTimeout: "5 seconds" })
+  const gate = yield* Deferred.make<void>(), call = Effect.provideService(service.of("x"), HostLink.reference, Option.some(host.link))
+  let begun = 0
+  const stuck: Extensible.Extension<PricesShape> = { of: () => Effect.suspend(() => ++begun > 2 ? Effect.succeed(3) : Effect.uninterruptible(Effect.as(Deferred.await(gate), 2))) }, scope = yield* Scope.make()
+  yield* Scope.provide(registry.add("stuck", stuck), scope)
+  for (const _ of [1, 2]) { yield* fork(call); yield* pass("6 seconds") }
+  expect(died(yield* Effect.exit(call))).toContain("it is not called: 2 calls or more that were given up still run")
+  expect(begun).toBe(2)
+  expect(yield* service.of("x")).toBe(3)
+  yield* Deferred.succeed(gate, undefined)
+  yield* settle
+  expect(yield* call).toBe(3)
+  yield* Scope.close(scope, Exit.void)
 }))
 it.effect("BEH-BR-168: with a `stepTimeout` too, what the service itself dies with is not laid to an extension in front of it", () => Effect.gen(function* () {
   const { layer, lines } = logged()

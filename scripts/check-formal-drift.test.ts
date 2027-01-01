@@ -35,7 +35,7 @@ it("exempts only the model that the line names, with a reason", () => {
   for (const no of ["formal-exempt: M:", "formal-exempt: Other: a rename", "see formal-exempt: M: a rename"]) expect(isExempt("M", no)).toBe(false)
 })
 
-it("every model lists its code, and all that it lists is there", () => {
+it("every model lists its code, and all that it lists is there", { timeout: 30_000 }, () => {
   const unlisted: Array<string> = [], gone: Array<string> = []
   for (const path of globSync("formal/*.tla")) {
     const names = namesIn(readFileSync(path, "utf8"))

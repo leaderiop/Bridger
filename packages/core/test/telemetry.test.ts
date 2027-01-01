@@ -2,14 +2,15 @@
 import { expect } from "@effect/vitest"
 import { Cause, Context, Deferred, Effect, Exit, Fiber, Layer, Logger, Metric, Option, References, Schema, Scope, Tracer } from "effect"
 import { TestClock } from "effect/testing"
-import { CurrentAnnotations, Plugin } from "../src/index.js"
+import { Bridger, CurrentAnnotations, Event, Plugin } from "../src/index.js"
 import { A, B, chain, closable, failureOf, holding, installed, service, settle, pass, the, containing } from "./support.js"
 import { it } from "./watched.js"
 
-/** Keeps every span, with the path of names above it. */
+/** Keeps every span, with the path of names above it. One that is known by its ids alone is found as a tracing system finds it. */
 const traces = () => {
   const spans: Array<Tracer.Span> = []
-  const path = (span: Tracer.AnySpan): string => span._tag === "Span" ? `${Option.match(span.parent, { onNone: () => "", onSome: (p) => `${path(p)} / ` })}${span.name}${span.attributes.has("plugin") ? ` ${String(span.attributes.get("plugin"))}` : ""}` : "external"
+  const known = (span: Tracer.AnySpan) => span._tag === "Span" ? span : spans.find(({ spanId, traceId }) => spanId === span.spanId && traceId === span.traceId)
+  const path = (any: Tracer.AnySpan): string => { const span = known(any); return span ? `${Option.match(span.parent, { onNone: () => "", onSome: (p) => `${path(p)} / ` })}${span.name}${span.attributes.has("plugin") ? ` ${String(span.attributes.get("plugin"))}` : ""}` : "external" }
   return { spans, paths: () => spans.map(path), tracer: Tracer.make({ span: (options) => { const span = new Tracer.NativeSpan(options); spans.push(span); return span } }) }
 }
 interface Line { readonly level: string; readonly text: string; readonly plugin: unknown; readonly realm: unknown; readonly cause: string; readonly span: string | undefined }
@@ -127,6 +128,37 @@ it.effect("BEH-BR-116: builds, stops and leases are spans under the call that be
   }).pipe(Effect.provideService(Tracer.Tracer, tracer))
 })
 
+it.effect("BEH-BR-116: work that may outlive its cause knows that by its ids alone, and stays in its trace; an awaited listener has the span itself", () => {
+  const { tracer } = traces(), Told = Event.emit<string>("test/told"), Asked = Event.parallel<string, unknown>("test/asked")
+  const seen: Record<string, { readonly parent: Tracer.AnySpan | undefined; readonly frame: unknown }> = {}
+  const look = (name: string) => Effect.contextWith((context: Context.Context<never>) => Effect.sync(() => { seen[name] = { parent: Context.getOrUndefined(context, Tracer.ParentSpan), frame: Context.get(context, References.CurrentStackFrame) } }))
+  return Effect.gen(function* () {
+    const { host } = yield* closable()
+    let runtime!: Plugin.RuntimeShape
+    yield* host.install(Plugin.define({ id: "p", requires: [Bridger.Events] }, () => Effect.gen(function* () {
+      const events = yield* Bridger.Events
+      runtime = yield* Plugin.Runtime
+      yield* events.on(Told, () => look("emit"))
+      yield* events.on(Asked, () => look("parallel"))
+      yield* runtime.background("loop", look("background"))
+      yield* runtime.checkHealth(look("health"), { every: "1 second" })
+    }))).pipe(Effect.withSpan("boot"))
+    const events = yield* host.use(Bridger.Events, Effect.succeed)
+    yield* pass("1 second")
+    const cause = yield* Effect.withSpan(Effect.gen(function* () {
+      yield* events.emit(Told, "x")
+      yield* events.parallel(Asked, "x")
+      yield* runtime.start("job", look("start"), { onFailure: "ignore" })
+      yield* settle
+      return yield* Effect.currentSpan
+    }), "cause")
+    const { spanId, traceId } = cause
+    for (const name of ["emit", "start"]) expect(seen[name]).toMatchObject({ parent: { _tag: "ExternalSpan", spanId, traceId }, frame: undefined })
+    for (const name of ["background", "health"]) expect(seen[name]).toMatchObject({ parent: { _tag: "ExternalSpan" }, frame: undefined })
+    expect(the(seen["parallel"]).parent).toBe(cause)
+  }).pipe(Effect.provideService(Tracer.Tracer, tracer))
+})
+
 it.effect("BEH-BR-116: a span shows how its step went", () => {
   const { spans, tracer } = traces()
   return Effect.gen(function* () {
@@ -167,7 +199,7 @@ it.effect("BEH-BR-116: every state change is logged, and every line of a plugin 
       "checking", containing("health check failed: ill"), "Bridger: plugin a went from active to stopping (operator)", "closing", "Bridger: plugin a is removed"
     ])
     expect(lines.filter(({ text }) => !text.includes("this host has no")).filter((l) => l.plugin !== "a" || l.realm !== "default")).toEqual([])
-    expect(lines.filter((l) => ["building", "syncing", "closing"].includes(l.text)).map((l) => l.span)).toEqual(["bridger.plugin.build", "bridger.plugin.build", "bridger.plugin.build"])
+    expect(lines.filter((l) => ["building", "syncing", "closing"].includes(l.text)).map((l) => l.span)).toEqual(["bridger.plugin.build", undefined, "bridger.plugin.build"])
   }).pipe(Effect.provide(layer))
 })
 

@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-ADR-057                                              |
-> | Revision       | 0.3                                                          |
+> | Revision       | 0.4                                                          |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Proposed — withdraws ADR-BR-046; amends ADR-BR-050           |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Architecture Decision Record                                 |
-> | Change History | 0.3 (2027-01-01): `timeout` of an event is no decision (CCR-BR-208)<br>0.2 (2026-12-30): a code has details (CCR-BR-155)<br>0.1 (2026-12-30): Initial draft (CCR-BR-148) |
+> | Change History | 0.4 (2027-01-01): a rule that ignores its interruption is not asked without an end (CCR-BR-211)<br>0.3 (2027-01-01): `timeout` of an event is no decision (CCR-BR-208)<br>0.2 (2026-12-30): a code has details (CCR-BR-155)<br>0.1 (2026-12-30): Initial draft (CCR-BR-148) |
 
 ---
 
@@ -48,7 +48,7 @@ That is most of what a decision needs. Reviewers of the package who had to take 
 
 **Negative**, given up with hook points:
 
-- No breaker: a rule that hangs costs its `timeout` on every decision.
+- No breaker: a rule that hangs costs its `timeout` on every decision. One that also ignores its interruption refuses at once while too many of its calls are left behind (CCR-BR-211).
 - No targets: a rule that concerns some operations answers `Allow` for the others, and its outage refuses those as well.
 - No mix in one list: a plugin that must not block needs a list of its own.
 - No `policy` and `settle` steps around each call, which the entitlement companion used for budgets of a hook.

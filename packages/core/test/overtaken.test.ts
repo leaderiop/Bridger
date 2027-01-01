@@ -106,18 +106,18 @@ const a = service("a", A, [B])
 it.effect("BEH-BR-335: `requireActive` of a realm never says that the plugin of a later realm runs", () => Effect.gen(function* () {
   for (const { exit } of yield* atEachStep(a, (acme) => acme.install(a, { onFailure: "report" }), (acme) => acme.requireActive(["a"])))
     expect([new UnknownRealm({ id: "acme" }), new NotActive({ plugins: [{ ...name, state: "uninstalled" }], waited: "settled" })]).toContainEqual(failureOf(exit))
-}))
+}), { timeout: 30_000 })
 it.effect("BEH-BR-245, 335: `wake` of a realm starts nothing in a later one", () => Effect.gen(function* () {
   const lazy = Plugin.lazy({ manifest: { manifestVersion: 1, id: "a", version: "1.0.0", requires: [], provides: [{ serviceId: A.key }] }, load: Effect.sync(() => ({ ...service("a", A, []), meta: { version: "1.0.0" } })) })
   for (const { exit, inNext } of yield* atEachStep(lazy, () => Effect.void, (acme) => acme.wake({ _tag: "OnService", serviceId: A.key }))) {
     expect(inNext).toBe("dormant")
     if (Exit.isSuccess(exit)) expect(exit.value.triggered).toEqual([])
   }
-}))
+}), { timeout: 30_000 })
 it.effect("BEH-BR-153, 335: a list of a realm takes nothing in a later one for its own, nor for somebody else's in its way", () => Effect.gen(function* () {
   for (const { exit } of yield* atEachStep(a, () => Effect.void, (acme) => acme.reconcile("list", [{ plugin: a }]))) {
     const error = failureOf(exit)
     expect(error).toMatchObject({ _tag: matching(/^(UnknownRealm|RealmRetiring|ListNotApplied)$/) })
     if (error instanceof ListNotApplied) expect([error.report.rejected, error.inactive]).toEqual([[], [{ ...name, state: "uninstalled" }]])
   }
-}))
+}), { timeout: 30_000 })

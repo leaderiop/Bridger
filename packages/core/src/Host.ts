@@ -317,6 +317,7 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
   const link: HostLink = {
     hostId: options.hostId,
     arrangements: options.arrange,
+    listenerConcurrency: options.listenerConcurrency,
     arrangementsOf: (realm) => realms.get(realm)?.arrange ?? [],
     declaredChanges: (name) => Stream.catch(Stream.mapEffect(Stream.suspend(() => revisions.changes), () => link.declaredContributions(name)), () => Stream.empty),
     declaredContributions: (name) => revisions.between(() => isClosing(registry) ? Effect.fail(new HostClosed()) : Effect.succeed(declaredIn(registry, name))),

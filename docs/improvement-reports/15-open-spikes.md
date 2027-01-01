@@ -20,9 +20,22 @@
 - An earlier `Annotation.Deadline` of the caller shortens `stepTimeout`.
 - An extension that ignores its interruption is left behind a second after its `stepTimeout`. It holds its plugin until it ends.
 
-## Left open
+## Left open, and closed since
 
-- Work that causes its next round through an event keeps memory for each round, 0.7 KB for a `start` and 4.6 KB for a restart, until the chain ends: each round is a span below the one before, as BEH-BR-116 asks. Should `background` and `start` begin a trace of their own, linked to their cause?
-- `start` with a new name each time keeps every finished entry for as long as the plugin runs, though its comment shows that use.
-- Each dispatch to a listener that never ends leaves one more call behind, with its lease. There is no breaker.
-- Two tests of `overtaken.test.ts` take 0.7 to 1.8 s alone, and can pass their limit of 5 s on a busy machine.
+| Point | Now |
+|---|---|
+| Work that causes its next round through an event kept memory for each round | Fixed (CCR-BR-210). Such work knows its cause by trace id and span id alone |
+| `start` with a new name each time kept every finished entry | Fixed (CCR-BR-212). It is forgotten once it is over |
+| Each dispatch to a listener that never ends left one more call behind | Limited (CCR-BR-211), also for `Extensible` and `Proposals`: once `limits.listenerConcurrency` of them still run, the next call fails at once |
+| Three tests could pass their limit of 5 s on a busy machine | Their limit is 30 s. The others keep 5 s |
+
+Heap in MB after each 1,000 rounds, one run each:
+
+| Loop | Before | After |
+|---|---|---|
+| build, event, restart | 47.3, 51.2, 55.3, 60.5, 65.4, 70.4 | 42.5, 41.4, 40.7, 40.7, 40.8, 40.9 |
+| background, event, restart | 47.2, 51.1, 55.1, 60.4, 65.0, 70.0 | 42.4, 41.5, 40.5, 40.8, 40.8, 40.9 |
+| `start`, event, `start`, one name | 39.3, 40.1, 40.7, 41.4, 42.1, 42.9 | 38.6, 38.7, 38.6, 38.6, 38.7, 38.7 |
+| `start`, event, `start`, a name each | 39.4, 40.3, 41.1, 41.8, 42.6, 43.5 | 38.7, 38.7, 38.6, 38.7, 38.7, 38.7 |
+
+A restart takes as long as before: 4.5 to 4.9 ms a round for both, three pairs of runs side by side.

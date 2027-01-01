@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-BEH-13                                               |
-> | Revision       | 0.43                                                         |
+> | Revision       | 0.45                                                         |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.43 (2026-12-31): `LateWarnings.ts` (CCR-BR-181)<br>0.42 (2026-12-31): BEH-BR-118: `holders` (CCR-BR-170)<br>0.41 (2026-12-31): the operations have their places (ADR-BR-059) (CCR-BR-167)<br>0.40 (2026-12-30): BEH-BR-114: `contributions-missing`; BEH-BR-118: `registries` and `configFrom` (CCR-BR-156)<br>0.39 (2026-12-30): decisions with `Proposals.decide` in place of hook points (CCR-BR-148)<br>0.38 (2026-12-29): `interceptions`, `mandatoryInterceptions`, `interceptionCatalog`, `mandatoryInterceptionIds` (CCR-BR-136)<br>0.37 (2026-12-29): BEH-BR-118: a contract is shown with its schemas (CCR-BR-135)<br>0.36 (2026-12-29): BEH-BR-120: `plugin-stalled.waitsFor`, and a warning in the log (CCR-BR-127)<br>0.35 (2026-12-29): BEH-BR-119: `source` "host" of an interception (CCR-BR-126)<br>0.34 (2026-12-29): `reconcile-partial` names the realm of the list (CCR-BR-122)<br>0.34 (2026-12-29): BEH-BR-114: `stop` of `drain-timeout`, and `stop-aborted` for each stop that a call out of time undoes; BEH-BR-117: outcome "undone"; BEH-BR-118: an inspection has the fields of the snapshot entry (CCR-BR-109)<br>0.33 (2026-12-29): `resolution-refused` has no `plugin` for the application (CCR-BR-108)<br>0.32 (2026-12-29): Source: an inspection's `contributions` exists (CCR-BR-103)<br>0.31 (2026-12-29): BEH-BR-113: `reason` and `failure` go with the state that `state-changed` leads to (CCR-BR-081)<br>0.30 (2026-12-29): `unmount` belongs to the handle of a child (CCR-BR-078)<br>0.29 (2026-12-28): Source: `Revisions.ts` and `Observation.ts` (CCR-BR-070)<br>0.28 (2026-12-28): BEH-BR-116 a step of the host that dies is rescued (CCR-BR-066)<br>0.27 (2026-12-28): BEH-BR-116 what kills a step of the host is logged (CCR-BR-065)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-13) |
+> | Change History | 0.45 (2027-01-01): BEH-BR-118: work of `start` is listed until it is over (CCR-BR-212)<br>0.44 (2027-01-01): BEH-BR-116: work that may outlive its cause knows the span of that by its ids (CCR-BR-210)<br>0.43 (2026-12-31): `LateWarnings.ts` (CCR-BR-181)<br>0.42 (2026-12-31): BEH-BR-118: `holders` (CCR-BR-170)<br>0.41 (2026-12-31): the operations have their places (ADR-BR-059) (CCR-BR-167)<br>0.40 (2026-12-30): BEH-BR-114: `contributions-missing`; BEH-BR-118: `registries` and `configFrom` (CCR-BR-156)<br>0.39 (2026-12-30): decisions with `Proposals.decide` in place of hook points (CCR-BR-148)<br>0.38 (2026-12-29): `interceptions`, `mandatoryInterceptions`, `interceptionCatalog`, `mandatoryInterceptionIds` (CCR-BR-136)<br>0.37 (2026-12-29): BEH-BR-118: a contract is shown with its schemas (CCR-BR-135)<br>0.36 (2026-12-29): BEH-BR-120: `plugin-stalled.waitsFor`, and a warning in the log (CCR-BR-127)<br>0.35 (2026-12-29): BEH-BR-119: `source` "host" of an interception (CCR-BR-126)<br>0.34 (2026-12-29): `reconcile-partial` names the realm of the list (CCR-BR-122)<br>0.34 (2026-12-29): BEH-BR-114: `stop` of `drain-timeout`, and `stop-aborted` for each stop that a call out of time undoes; BEH-BR-117: outcome "undone"; BEH-BR-118: an inspection has the fields of the snapshot entry (CCR-BR-109)<br>0.33 (2026-12-29): `resolution-refused` has no `plugin` for the application (CCR-BR-108)<br>0.32 (2026-12-29): Source: an inspection's `contributions` exists (CCR-BR-103)<br>0.31 (2026-12-29): BEH-BR-113: `reason` and `failure` go with the state that `state-changed` leads to (CCR-BR-081)<br>0.30 (2026-12-29): `unmount` belongs to the handle of a child (CCR-BR-078)<br>0.29 (2026-12-28): Source: `Revisions.ts` and `Observation.ts` (CCR-BR-070)<br>0.28 (2026-12-28): BEH-BR-116 a step of the host that dies is rescued (CCR-BR-066)<br>0.27 (2026-12-28): BEH-BR-116 what kills a step of the host is logged (CCR-BR-065)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-13) |
 
 ---
 
@@ -370,7 +370,16 @@ REQUIREMENT: The host MUST log each plugin state change.
 ```
 REQUIREMENT: Every activation, background fiber, `whenAvailable` run and
              event listener MUST run with the log annotations `plugin` and
-             `realm` and inside the span of the operation that started it.
+             `realm` and below the span of the operation that started it.
+```
+
+```
+REQUIREMENT: Work that may outlive whoever started it, which is work of
+             `background`, `start` and `whenAvailable`, a health check, and a
+             listener that the dispatcher does not wait for, MUST get that
+             span by its trace id, span id and sampling alone, as Effect's `ExternalSpan`,
+             and none of Effect's stack frames. Its own spans MUST have the
+             same trace and the same parent as with the span itself (CCR-BR-210).
 ```
 
 ```
@@ -405,6 +414,12 @@ always in Effect: its own spans are below the build. (4) State changes, with
 a plugin's installation and removal, are logged at level Info. (5) The cause
 of a "ConfigInvalid" failure is not logged, only its message: it can quote
 the configuration (11 — Configuration, BEH-BR-103).
+
+**Settled here (CCR-BR-210).** A span, and a stack frame, holds the one above it. Work that leads to its own next round through an event, such as a
+listener that restarts the plugin that told it, so kept every round before: 4.6 KB for each restart and 0.7 KB for each `start`, for as long as
+it went on. What a tracing system is sent is the same as before. In the work itself, outside a span of its own, `Effect.currentSpan` finds
+none, `Effect.annotateCurrentSpan` does nothing and a log line is an event of no span; `Effect.currentParentSpan` gives the ids. The printed cause of a failure there ends at the work. **Rejected:** a trace of its
+own with a link to the cause, as it would part a request from what it has set going, in every application. A trace may so grow for as long as a loop goes on.
 
 Annotating at the source means every log line a plugin writes carries its
 identity without a per-plugin logger service, and tracing follows the fiber
@@ -479,7 +494,7 @@ interface PluginInspection {
   readonly revision: number            // of the snapshot this inspection belongs to
   readonly requires: readonly ServiceId[]; readonly optional: readonly ServiceId[]; readonly provides: readonly ServiceId[]
   readonly children: readonly { readonly id: string; readonly realm: string }[]   // a child may sit in another realm (17, BEH-BR-147)
-  readonly background: readonly { readonly name: string; readonly policy: string; readonly restarts: number; readonly running: boolean }[]
+  readonly background: readonly { readonly name: string; readonly policy: string; readonly restarts: number; readonly running: boolean }[]   // work of `start` only until it is over (CCR-BR-212)
   readonly whenAvailable: readonly { readonly name: string; readonly keys: readonly ServiceId[]; readonly running: boolean }[]
   readonly listeners: readonly { readonly event: string; readonly id: string; readonly priority: number; readonly dropped: number }[]
   readonly leases: number

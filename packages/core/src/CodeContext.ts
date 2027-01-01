@@ -6,7 +6,7 @@ import { HostLink } from "./HostLink.js"
 import { CurrentWork, type Work } from "./internal/blame.js"
 import { CurrentDispatchChain, CurrentWaiters, nobodyWaits, type Waiters } from "./internal/inside.js"
 import { Carried } from "./internal/principal.js"
-import { applicationContext, closedContext } from "./internal/closedContext.js"
+import { applicationContext, closedContext, detachedContext } from "./internal/closedContext.js"
 import { HeldPlugins, ScopedPlugins, type Hold } from "./Lease.js"
 import type { PortRun, Wired } from "./Port.js"
 import { ActivePlugin, nameOf, type Owner, type Registration } from "./Registration.js"
@@ -83,7 +83,7 @@ const asDeepAsCaller = (caller: Context.Context<never>) => ({ chain: Context.get
 const ofApplication = (caller: Context.Context<never>, given: Context.Context<never>) => ({ owner: Option.none(), actsFor: undefined, link: Context.get(caller, HostLink.reference), environment: applicationContext(caller, given), ...holdsAsCaller(caller), ...answersNobody })
 
 const seenBy = (run: Run, caller: Context.Context<never>): Sees => {
-  const plugins = { environment: closedContext(caller), actor: Actor.unattributed }
+  const plugins = { environment: closedContext(caller), actor: Actor.unattributed }, beside = () => ({ ...plugins, environment: detachedContext(caller) })
   switch (run.kind) {
     // Its request names the actor and the correlation already.
     case "gate": return { ...ofApplication(caller, run.given), ...asDeepAsCaller(caller), actor: Context.get(caller, CurrentActor), annotations: run.annotations, correlation: Context.get(caller, Correlation) }
@@ -100,9 +100,9 @@ const seenBy = (run: Run, caller: Context.Context<never>): Sees => {
     case "beside": {
       // A service may start it as it answers a call, which it then outlives: what the caller holds for that call is not its concern.
       const scoped = Context.get(caller, ScopedPlugins)
-      return { ...plugins, ...startsAfresh, ...answersNobody, ...ofRun(run.owner), owner: Option.some(run.owner), step: Option.none(), held: scoped, scoped, ...partOfNothing }
+      return { ...beside(), ...startsAfresh, ...answersNobody, ...ofRun(run.owner), owner: Option.some(run.owner), step: Option.none(), held: scoped, scoped, ...partOfNothing }
     }
-    case "health": return { ...plugins, ...startsAfresh, ...answersNobody, ...ofRun(run.owner), owner: Option.some(run.owner), step: Option.none(), held: Context.get(caller, HeldPlugins), scoped: [], ...partOfNothing }
+    case "health": return { ...beside(), ...startsAfresh, ...answersNobody, ...ofRun(run.owner), owner: Option.some(run.owner), step: Option.none(), held: Context.get(caller, HeldPlugins), scoped: [], ...partOfNothing }
     case "participant": return {
       ...plugins, ...asDeepAsCaller(caller), owner: Option.none(), actsFor: run.owner, ...holdsAsCaller(caller),
       annotations: Annotations.filter(Context.get(caller, CurrentAnnotations), "events"), correlation: Effect.succeedNone,
@@ -113,7 +113,7 @@ const seenBy = (run: Run, caller: Context.Context<never>): Sees => {
     case "listener": {
       const { annotations, awaited, correlationId, owner } = run
       return {
-        ...plugins, owner: Option.fromUndefinedOr(owner), actsFor: owner, step: awaited ? Context.get(caller, CurrentTransition) : Option.none(),
+        ...(awaited ? plugins : beside()), owner: Option.fromUndefinedOr(owner), actsFor: owner, step: awaited ? Context.get(caller, CurrentTransition) : Option.none(),
         held: Context.get(caller, HeldPlugins), scoped: Context.get(caller, ScopedPlugins), annotations, correlation: Effect.succeed(correlationId), link: Option.some(run.link),
         partOf: awaited ? Context.get(caller, CurrentWork) : Option.none(),
         // An `emit` leads to another one all the same.

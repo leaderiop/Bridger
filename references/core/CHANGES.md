@@ -23,6 +23,8 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/README.md`
 
+- 0.165 (2026-12-31): CCR-BR-177 registered (CCR-BR-177)
+- 0.164 (2026-12-31): CCR-BR-176 registered (CCR-BR-176)
 - 0.163 (2026-12-31): CCR-BR-175 registered (CCR-BR-175)
 - 0.162 (2026-12-31): CCR-BR-174 registered (CCR-BR-174)
 - 0.161 (2026-12-31): CCR-BR-173 registered (CCR-BR-173)
@@ -626,6 +628,7 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/behaviors/02-host-construction.md`
 
+- 0.44 (2026-12-29): `interceptions`, `mandatoryInterceptions`, `interceptionCatalog`, `mandatoryInterceptionIds` (CCR-BR-136)
 - 0.43 (2026-12-29): BEH-BR-013: a `RealmHandle` takes a `PluginRef` (CCR-BR-133)
 - 0.42 (2026-12-29): BEH-BR-011, BEH-BR-014: an unknown option is refused (CCR-BR-131)
 - 0.41 (2026-12-29): BEH-BR-009, BEH-BR-011: `requires` (CCR-BR-130)
@@ -860,6 +863,8 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/behaviors/10-runtime-failure-and-health.md`
 
+- 0.18 (2026-12-28): BEH-BR-090 a failed finalizer of work whose own scope closes; BEH-BR-092 a threshold is an integer (CCR-BR-064)
+- 0.17 (2026-12-28): Source: `install` and `unmount` exist (CCR-BR-063)
 - 0.16 (2026-12-28): Source: `optional`, `useOptional` and `whenAvailable` exist; the interface shows `optional` as the witness it is (CCR-BR-062)
 - 0.15 (2026-12-28): Source exists; BEH-BR-090 each run has a scope of its own, work ends with the scope it was started in as well, the default schedule, a failed finalizer of background work is a cleanup failure; BEH-BR-091 a signal and a build; BEH-BR-092 a check may use what the plugin provides (CCR-BR-053)
 - 0.15 (2026-11-22): BEH-BR-091/092 abort retains a swallowed signal and resumes the health loop; stale build signals (improvement report 01 audit)

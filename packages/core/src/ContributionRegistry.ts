@@ -10,6 +10,7 @@ import { byCodeUnit } from "./internal/byCodeUnit.js"
 import { madeRegistries, readers, type Participant } from "./internal/contributors.js"
 import { checkLimits, limitOf } from "./internal/duration.js"
 import { idProblem } from "./internal/idProblem.js"
+import { LeftBehind } from "./internal/leftBehind.js"
 import { withNames, checkNames, type Names } from "./internal/options.js"
 import { makeLatest, makeNotices, type Numbered } from "./internal/feeds.js"
 import { placed, reachable } from "./internal/ordered.js"
@@ -179,6 +180,7 @@ interface Contribution<Entry> extends Held {
   readonly actsFor: Owner | undefined
   /** "hidden": `arrange` keeps it out of sight. "leaving": its scope is closing, and its id still taken. */
   state: "listed" | "hidden" | "leaving"
+  readonly leftBehind: LeftBehind
 }
 type Shown<Entry> = Pick<Contribution<Entry>, "entry"> & { readonly state: "listed" | "hidden" }
 /** One that can have another value: how the registry shows it then. */
@@ -305,7 +307,7 @@ const opened = Effect.fnUntraced(function*<A, Entry extends RegistryEntry<A>>({ 
       if (!was) return []
       const { contribution, entry } = was
       const still = () => { const now = found(id, asking); return now?.contribution === contribution && now.entry.value === entry.value ? now : undefined }
-      return [{ entry, actsFor: contribution.actsFor, isStill: () => still() !== undefined, use: (run, { timeout } = {}) => using(id, still, run, timeout) }]
+      return [{ entry, actsFor: contribution.actsFor, isStill: () => still() !== undefined, leftBehind: contribution.leftBehind, use: (run, { timeout } = {}) => using(id, still, run, timeout) }]
     }
     /** The rule of events: who hears what concerns a realm is also who contributes to it. */
     const isFor = (realm: string) => (entry: Entry) => hears(realmOf(entry), realm) && isIn(entry)
@@ -328,7 +330,12 @@ const opened = Effect.fnUntraced(function*<A, Entry extends RegistryEntry<A>>({ 
         return there ? { on: holding([there.contribution]), value: there.entry.value } : Effect.fail(new ContributionUnavailable({ id }))
       }))
     }
-    readers.set(reader, { registry: contributions, realm: from, ofPlugin: (plugin) => reading(from, {}, (entry) => entry.owner?.id === plugin && isIn(entry)), participants: Effect.map(asked, (asking) => only(upToDate(), asking).entries.flatMap(participantOf(asking))) })
+    readers.set(reader, {
+      registry: contributions, realm: from,
+      // One that is not there has left nothing behind: the call itself says that it is gone.
+      leftBehindOf: (id) => Effect.map(asked, (asking) => found(id, asking)?.contribution.leftBehind ?? new LeftBehind()),
+      ofPlugin: (plugin) => reading(from, {}, (entry) => entry.owner?.id === plugin && isIn(entry)), participants: Effect.map(asked, (asking) => only(upToDate(), asking).entries.flatMap(participantOf(asking)))
+    })
     return reader
   }
 
@@ -366,7 +373,7 @@ const opened = Effect.fnUntraced(function*<A, Entry extends RegistryEntry<A>>({ 
       const given = { ...entry, value }
       return Option.match(shownAs(given, arrangements), { onNone: () => ({ entry: given, state: "hidden" }), onSome: (entry) => ({ entry, state: "listed" }) })
     }
-    const contribution: Changing<A, Entry> = { ...shownWith(value), shownWith, plugin, actsFor, leases: new Set() }, shown = contribution.entry
+    const contribution: Changing<A, Entry> = { ...shownWith(value), shownWith, plugin, actsFor, leases: new Set(), leftBehind: new LeftBehind() }, shown = contribution.entry
     const listed = { registry: name, id, policed: policy !== undefined, refresh }
     const ofId = contributions.get(id) ?? new Map<string, Changing<A, Entry>>()
     contributions.set(id, ofId.set(realm, contribution))

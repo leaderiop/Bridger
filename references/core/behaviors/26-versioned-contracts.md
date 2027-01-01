@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-BEH-26                                               |
-> | Revision       | 0.39                                                         |
+> | Revision       | 0.40                                                         |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.39 (2027-01-01): BEH-BR-236: a participant that asks its own registry through code that it waits for (CCR-BR-202)<br>0.38 (2027-01-01): BEH-BR-229: an optional key that meets another key object; Source: `Fit.ts` (CCR-BR-195)<br>0.37 (2026-12-31): BEH-BR-228: `IncompatibleEvent` in `DefinitionError`; BEH-BR-238: a point takes only its own registry (CCR-BR-172)<br>0.36 (2026-12-31): Example: `fromLayer` with a function (CCR-BR-170)<br>0.35 (2026-12-30): BEH-BR-236, 237: a veto is missed by its plugin and id; `requiredFrom` (CCR-BR-169)<br>0.34 (2026-12-30): BEH-BR-227: a package can export a plugin that requires a range with `sometimes` (CCR-BR-168)<br>0.33 (2026-12-30): BEH-BR-225: a local contract says which methods return a `Stream` (CCR-BR-162)<br>0.32 (2026-12-30): BEH-BR-239: the members that an extension changes are compared before anything stops (CCR-BR-160)<br>0.31 (2026-12-30): BEH-BR-227, 228: a method that a provider lacks counts unless `sometimes` lists it; BEH-BR-235: `participants` (CCR-BR-159)<br>0.30 (2026-12-30): BEH-BR-238, 239 added: an extension point is a key with a version (CCR-BR-158)<br>0.29 (2026-12-30): BEH-BR-227: `sometimes` has a key of its own; BEH-BR-233: an earlier version is accepted (CCR-BR-157)<br>0.28 (2026-12-30): BEH-BR-227: `sometimes`; BEH-BR-236, 237: sleeping participants are started first (CCR-BR-156)<br>0.27 (2026-12-30): BEH-BR-237: a refusal has details (CCR-BR-155)<br>0.26 (2026-12-30): `DefinitionError` in place of `InstallError` (CCR-BR-154)<br>0.25 (2026-12-30): BEH-BR-236: a veto that a running plugin has not added (CCR-BR-149)<br>0.24 (2026-12-30): BEH-BR-237, `Proposals.decide`; BEH-BR-236: `deadline` (CCR-BR-148)<br>0.23 (2026-12-30): BEH-BR-236: a declared veto that does not run is absent (CCR-BR-142)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-26) |
+> | Change History | 0.40 (2027-01-01): BEH-BR-236, 237: a participant of which too many calls are left behind counts as late at once (CCR-BR-211)<br>0.39 (2027-01-01): BEH-BR-236: a participant that asks its own registry through code that it waits for (CCR-BR-202)<br>0.38 (2027-01-01): BEH-BR-229: an optional key that meets another key object; Source: `Fit.ts` (CCR-BR-195)<br>0.37 (2026-12-31): BEH-BR-228: `IncompatibleEvent` in `DefinitionError`; BEH-BR-238: a point takes only its own registry (CCR-BR-172)<br>0.36 (2026-12-31): Example: `fromLayer` with a function (CCR-BR-170)<br>0.35 (2026-12-30): BEH-BR-236, 237: a veto is missed by its plugin and id; `requiredFrom` (CCR-BR-169)<br>0.34 (2026-12-30): BEH-BR-227: a package can export a plugin that requires a range with `sometimes` (CCR-BR-168)<br>0.33 (2026-12-30): BEH-BR-225: a local contract says which methods return a `Stream` (CCR-BR-162)<br>0.32 (2026-12-30): BEH-BR-239: the members that an extension changes are compared before anything stops (CCR-BR-160)<br>0.31 (2026-12-30): BEH-BR-227, 228: a method that a provider lacks counts unless `sometimes` lists it; BEH-BR-235: `participants` (CCR-BR-159)<br>0.30 (2026-12-30): BEH-BR-238, 239 added: an extension point is a key with a version (CCR-BR-158)<br>0.29 (2026-12-30): BEH-BR-227: `sometimes` has a key of its own; BEH-BR-233: an earlier version is accepted (CCR-BR-157)<br>0.28 (2026-12-30): BEH-BR-227: `sometimes`; BEH-BR-236, 237: sleeping participants are started first (CCR-BR-156)<br>0.27 (2026-12-30): BEH-BR-237: a refusal has details (CCR-BR-155)<br>0.26 (2026-12-30): `DefinitionError` in place of `InstallError` (CCR-BR-154)<br>0.25 (2026-12-30): BEH-BR-236: a veto that a running plugin has not added (CCR-BR-149)<br>0.24 (2026-12-30): BEH-BR-237, `Proposals.decide`; BEH-BR-236: `deadline` (CCR-BR-148)<br>0.23 (2026-12-30): BEH-BR-236: a declared veto that does not run is absent (CCR-BR-142)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-26) |
 
 ---
 
@@ -1202,7 +1202,11 @@ REQUIREMENT: `collect` MUST return at most one second after a participant's
              `timeout`, or after its own interruption, even when the
              participant ignores being interrupted. Such a participant keeps
              its hold until it ends, and its removal is bounded as in
-             BEH-BR-167. A participant that collects, itself or through code
+             BEH-BR-167. While as many calls of one participant as
+             `listenerConcurrency` of the host whose code asks (default 64
+             without one) are left behind so, it MUST NOT be asked, and
+             MUST be the failure "timeout" at once (16, BEH-BR-142;
+             CCR-BR-211). A participant that collects, itself or through code
              that it waits for, from a registry it is being asked by MUST be
              a "defect". A listener of an `emit` is no such code
              (CCR-BR-202).
@@ -1348,8 +1352,9 @@ stores nor publishes it.
 must not block is asked with `collect` and `onFailure: "report"`. (2) Who may add
 a rule is for the `AccessPolicy` to say (28 — Plugin Principal and Mandatory
 Policy, BEH-BR-264). (3) A rule for some operations answers `Allow` for the
-others; its outage refuses those too. (4) No breaker: a rule that hangs costs
-its `timeout` on each decision. (5) `decide` starts
+others; its outage refuses those too. (4) A rule that hangs costs
+its `timeout` on each decision. Only one that also ignores its interruption is no longer asked once too many of its calls are left behind, and then
+refuses at once (CCR-BR-211): that protects the process, and no breaker opens because a rule fails. (5) `decide` starts
 the plugins that sleep and waits for them, so the first decision is as good as the next. Until
 CCR-BR-156 it did not wait, and refused the first with "absent"; and one that was no veto was not asked, without a word.
 
