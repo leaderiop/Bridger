@@ -1,8 +1,8 @@
 // BEH-BR-237: one decision that several plugins take.
 import { expect } from "@effect/vitest"
-import { Context, Deferred, Effect, Fiber, Schema } from "effect"
-import { Annotation, Bridger, Contract, ContributionRegistry, Plugin, Proposals } from "../src/index.js"
-import { closable, failureOf, fork, pass, untyped } from "./support.js"
+import { Context, Deferred, Effect, Exit, Fiber, Option, Schema, Scope } from "effect"
+import { Annotation, Bridger, Contract, ContributionRegistry, HostLink, Plugin, Proposals } from "../src/index.js"
+import { closable, failureOf, fork, pass, settle, untyped } from "./support.js"
 import { it } from "./watched.js"
 
 const Judgement = Proposals.Answer({ "too-high": { most: Schema.Number }, "below-cost": {} })
@@ -31,6 +31,42 @@ it.effect("BEH-BR-237: it is allowed when each rule allows it, and else the verd
     { _tag: "Refused", by: "limit", code: "too-high", details: { most: 20 } }, { _tag: "Refused", by: "margin", code: "below-cost", details: {} },
     { _tag: "NoAnswer", by: "budget", reason: "absent" }, { _tag: "NoAnswer", by: "broken", reason: "defect" }, { _tag: "NoAnswer", by: "slow", reason: "timeout" }
   ] } })
+}))
+
+it.effect("BEH-BR-236, 237: once as many calls of one rule are left behind as may be, it counts at once as one that is late, until one of them ends", () => Effect.gen(function* () {
+  const { host } = yield* closable({ limits: { listenerConcurrency: 2 } }), rules = yield* makeRules, gate = yield* Deferred.make<void>()
+  let begun = 0
+  yield* rules.add("fine", allows, yes)
+  yield* rules.add("stuck", { judge: () => Effect.suspend(() => ++begun > 2 ? Effect.succeed(Proposals.allow) : Effect.uninterruptible(Effect.as(Deferred.await(gate), Proposals.allow))) }, yes)
+  const decide = Effect.provideService(Proposals.decide(rules, "judge", sale, { timeout: "1 second" }), HostLink.reference, Option.some(host.link))
+  // One that is late, and one that is interrupted.
+  yield* fork(decide)
+  yield* pass("2 seconds")
+  yield* fork(Effect.timeout(decide, "500 millis"))
+  yield* pass("1500 millis")
+  expect(begun).toBe(2)
+  for (const _ of [1, 2]) expect(yield* decide).toEqual({ _tag: "Refused", refusals: [{ _tag: "NoAnswer", by: "stuck", reason: "timeout" }] })
+  expect(begun).toBe(2)
+  yield* Deferred.succeed(gate, undefined)
+  yield* settle
+  expect(yield* decide).toEqual(allowed)
+}))
+
+it.effect("BEH-BR-236: a rule with too many calls left behind that is taken back before its turn is withdrawn, and not late", () => Effect.gen(function* () {
+  const { host } = yield* closable({ limits: { listenerConcurrency: 1 } }), rules = yield* makeRules, gate = yield* Deferred.make<void>(), turn = yield* Deferred.make<void>(), scope = yield* Scope.make()
+  yield* Scope.provide(rules.add("stuck", { judge: () => Effect.uninterruptible(Effect.as(Deferred.await(gate), Proposals.allow)) }, yes), scope)
+  const decide = Effect.provideService(Proposals.decide(rules, "judge", sale, { timeout: "1 second", concurrency: 1 }), HostLink.reference, Option.some(host.link))
+  yield* fork(decide)
+  yield* pass("2 seconds")
+  yield* rules.add("first", { judge: () => Effect.as(Deferred.await(turn), Proposals.allow) }, { ...yes, priority: -1 })
+  const deciding = yield* fork(decide)
+  yield* settle
+  const closing = yield* fork(Scope.close(scope, Exit.void))
+  yield* settle
+  yield* Deferred.succeed(turn, undefined)
+  expect(yield* Fiber.join(deciding)).toMatchObject({ value: { _tag: "Refused", refusals: [{ by: "stuck", reason: "withdrawn" }] } })
+  yield* Deferred.succeed(gate, undefined)
+  yield* Fiber.join(closing)
 }))
 
 it.effect("BEH-BR-237: a code that the contract does not list, or no answer at all, allows nothing", () => Effect.gen(function* () {

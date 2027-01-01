@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-ADR-056                                              |
-> | Revision       | 0.10                                                         |
+> | Revision       | 0.11                                                         |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Proposed                                                     |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Architecture Decision Record                                 |
-> | Change History | 0.10 (2027-01-01): `stepTimeout` also holds for one that ignores its interruption (CCR-BR-208)<br>0.9 (2027-01-01): `requiredFrom` names a plugin and not an id (CCR-BR-207)<br>0.8 (2027-01-01): A call that has begun can miss a required extension (CCR-BR-205)<br>0.7 (2026-12-30): an extension can be required, and is compared before anything stops (CCR-BR-160)<br>0.6 (2026-12-30): the owner can call its service as it is extended (CCR-BR-159)<br>0.5 (2026-12-30): the extension point has a key of its own; a limit for an extension (CCR-BR-158)<br>0.4 (2026-12-30): the application may open a service (CCR-BR-156)<br>0.3 (2026-12-30): a revoked extension is a defect (CCR-BR-155)<br>0.2 (2026-12-30): an owner with a contract has the version of an extension checked (CCR-BR-143)<br>0.1 (2026-12-29): Initial draft (CCR-BR-137) |
+> | Change History | 0.11 (2027-01-01): calls left behind are limited (CCR-BR-211)<br>0.10 (2027-01-01): `stepTimeout` also holds for one that ignores its interruption (CCR-BR-208)<br>0.9 (2027-01-01): `requiredFrom` names a plugin and not an id (CCR-BR-207)<br>0.8 (2027-01-01): A call that has begun can miss a required extension (CCR-BR-205)<br>0.7 (2026-12-30): an extension can be required, and is compared before anything stops (CCR-BR-160)<br>0.6 (2026-12-30): the owner can call its service as it is extended (CCR-BR-159)<br>0.5 (2026-12-30): the extension point has a key of its own; a limit for an extension (CCR-BR-158)<br>0.4 (2026-12-30): the application may open a service (CCR-BR-156)<br>0.3 (2026-12-30): a revoked extension is a defect (CCR-BR-155)<br>0.2 (2026-12-30): an owner with a contract has the version of an extension checked (CCR-BR-143)<br>0.1 (2026-12-29): Initial draft (CCR-BR-137) |
 
 ---
 
@@ -53,7 +53,7 @@ A module often has to change what the service of another module does: a discount
 
 **Trade-off accepted**: a service that nobody opened stays closed to other plugins, so an author has to think of it, or the application has to step in with an interception.
 - The application can open a service whose owner has not, with `Extensible.opening`. A plugin cannot open that of another (CCR-BR-156).
-- An extension that hangs holds up every caller of the service. `stepTimeout` limits what each may take for itself; there is no default, as only the owner knows what is long (CCR-BR-158). One that ignores its interruption is left behind a second later, and holds its plugin until it ends (CCR-BR-208).
+- An extension that hangs holds up every caller of the service. `stepTimeout` limits what each may take for itself; there is no default, as only the owner knows what is long (CCR-BR-158). One that ignores its interruption is left behind a second later, and holds its plugin until it ends (CCR-BR-208); once too many are, the next call fails at once (CCR-BR-211).
 - An extension of one method does not show in another that calls it, unless the owner calls it through what `make` hands over. An application that opens the service of somebody else cannot change that (CCR-BR-159).
 - An owner that is replaced by one with other schemas for a member that somebody extends is refused, although its own consumers would fit. Whoever extends names the members in the key, so that no other one counts (CCR-BR-160).
 

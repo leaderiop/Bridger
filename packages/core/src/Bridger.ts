@@ -16,6 +16,7 @@ import { makeHost, type Host as HostInterface } from "./Host.js"
 import { defaultIdGenerator, IdGenerator } from "./IdGenerator.js"
 import type { Interceptions, MandatoryInterceptions, NamedInterception } from "./Interception.js"
 import { isPositiveFinite, limitOf } from "./internal/duration.js"
+import { LISTENER_CONCURRENCY } from "./HostLink.js"
 import { keysProblem } from "./internal/definition.js"
 import { isCount } from "./internal/isCount.js"
 import { checkNames, type Names } from "./internal/options.js"
@@ -96,7 +97,10 @@ export interface Timeouts {
 export interface Limits {
   /** Concurrent builds; stops are not limited. Default 4. */
   readonly concurrency?: number | "unbounded"
-  /** How many calls of one listener may be in flight under `emit`, or of one observer, and how many listeners `parallel` runs at once, unless the listener or the event says otherwise. Default 64. */
+  /**
+   * How many calls of one listener may be in flight under `emit`, or of one observer, and how many listeners `parallel` runs at once, unless the listener or the event says otherwise. Default 64.
+   * Also how many calls of one listener, extension or rule may still run after their time was up, as they ignore their interruption: until one of those ends, the next call fails at once.
+   */
   readonly listenerConcurrency?: number
   /** How deep dispatches from within listeners may nest. Default 16. */
   readonly emitDepthCap?: number
@@ -227,7 +231,7 @@ export const make = <EBase = never, const Requires extends ReadonlyArray<Port> =
   const { next } = Option.getOrElse(generator, () => defaultIdGenerator), hostId = yield* next
   // A step of the host that nobody waits for may need one, and would be lost with it (BEH-BR-210).
   const nextId = Effect.catchCause(next, (cause) => Effect.andThen(Effect.logError("Bridger: the IdGenerator failed; the default gives this identifier", cause), defaultIdGenerator.next))
-  const { timeouts = {}, limits: { concurrency = 4, emitDepthCap = 16, eventBuffer = 1024, listenerConcurrency = 64, staleFailureLimit = 3, stallWarning = "30 seconds" } = {} } = options
+  const { timeouts = {}, limits: { concurrency = 4, emitDepthCap = 16, eventBuffer = 1024, listenerConcurrency = LISTENER_CONCURRENCY, staleFailureLimit = 3, stallWarning = "30 seconds" } = {} } = options
   const auditTimeout = Duration.fromInputUnsafe(timeouts.audit ?? "10 seconds"), gateTimeout = timeouts.gate === "forever" ? "forever" : Duration.fromInputUnsafe(timeouts.gate ?? "60 seconds")
   const fingerprintTimeout = Duration.fromInputUnsafe(timeouts.fingerprint ?? "5 seconds"), resolutionTimeout = Duration.fromInputUnsafe(timeouts.capability ?? "5 seconds"), callLogTimeout = Duration.fromInputUnsafe(timeouts.callLog ?? "1 second")
   // Added before all else, so they run last: once the plugins have stopped and the base is released, the sink gets what is left.

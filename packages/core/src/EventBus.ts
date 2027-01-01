@@ -14,6 +14,7 @@ import { byCodeUnit } from "./internal/byCodeUnit.js"
 import { CurrentDispatchChain, CurrentWaiters } from "./internal/inside.js"
 import { isPositiveFinite } from "./internal/duration.js"
 import { isCount } from "./internal/isCount.js"
+import { LeftBehind } from "./internal/leftBehind.js"
 import { checkNames, type Names } from "./internal/options.js"
 import { ownTime, type Away } from "./internal/ownTime.js"
 import { RuleMissing } from "./Errors.js"
@@ -255,6 +256,8 @@ interface Registered extends Held, ListenerOptions {
   inFlight: number
   overflow: number
   dropped: number
+  /** Of one that is waited for. */
+  readonly leftBehind: LeftBehind
   /** Done when the latest call of a serialised listener is over. */
   last?: Deferred.Deferred<void>
 }
@@ -370,7 +373,7 @@ export const makeBus = ({ closeTimeout, dispatched, drainTimeout, emitDepthCap, 
     const n = ++registered, owner = Option.getOrUndefined(yield* ActivePlugin)
     if (owner && key.mode === "check" && !listensTo(owner.registration, key.id)) throw new Error(`event ${key.id}: plugin ${owner.registration.def.id} has a rule for it, and its definition does not say so: list the event in \`listens\`, or nobody would miss the rule when the plugin fails`)
     const listener = make({
-      id: String(n), key, owner, priority, prepend, number: n, leases: new Set(), removed: false, inFlight: 0, overflow: 0, dropped: 0,
+      id: String(n), key, owner, priority, prepend, number: n, leases: new Set(), removed: false, inFlight: 0, overflow: 0, dropped: 0, leftBehind: new LeftBehind(),
       ...(serialised && { serialised }), ...(maxInFlight !== undefined && { maxInFlight })
     })
     listeners.set(key.id, [...listeners.get(key.id) ?? [], listener].sort(inOrder))
@@ -437,9 +440,14 @@ export const makeBus = ({ closeTimeout, dispatched, drainTimeout, emitDepthCap, 
 
   const whoseIs = (listener: Listener) => whose(listener).plugin?.id ?? "the application"
   /** One call that the dispatcher waits for, as long as the event lets it. Its lease ends with the call, also once nobody waits any more. */
-  const awaited = <A, E>(dispatch: Dispatch, { id, timeout }: Pick<EventKey<EventArgs, unknown, unknown>, "id" | "timeout">, listener: Listener, call: (away: Away) => Effect.Effect<A, E>): Effect.Effect<A, E> => timeout === undefined
-    ? invoke(dispatch, listener, () => call((other) => other))
-    : ownTime(Duration.fromInputUnsafe(timeout), (allowed) => Effect.die(new Error(`event ${id}: a listener of ${whoseIs(listener)} took more than ${Duration.format(allowed)} for itself`)), (away) => invoke(dispatch, listener, () => call(away)))
+  const awaited = <A, E>(dispatch: Dispatch, { id, timeout }: Pick<EventKey<EventArgs, unknown, unknown>, "id" | "timeout">, listener: Listener, call: (away: Away) => Effect.Effect<A, E>): Effect.Effect<A, E> => Effect.suspend(() => {
+    // `invoke` says of one that is gone that it is, and that is no failure of it.
+    if (timeout === undefined || !admits(listener)) return invoke(dispatch, listener, () => call((other) => other))
+    return ownTime({
+      limit: Duration.fromInputUnsafe(timeout), leftBehind: listener.leftBehind, most: listenerConcurrency,
+      unanswered: (why) => Effect.die(new Error(`event ${id}: a listener of ${whoseIs(listener)} ${why}`))
+    }, (away) => invoke(dispatch, listener, () => call(away)))
+  })
 
   /** One call that nobody waits for, in a fiber of the host. */
   const start = (dispatch: Dispatch, listener: Listener, run: () => Effect.Effect<unknown, unknown>, reserved?: Reserved) => Effect.suspend(() => {

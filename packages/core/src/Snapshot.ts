@@ -250,7 +250,7 @@ export const PluginInspection = PluginSnapshot.mapMembers(Tuple.map(Schema.field
   holders: Schema.Array(Holder),
   /** As in the snapshot, and false in every other state. */
   parked: Schema.Boolean,
-  /** The work it started with `Plugin.Runtime.background`. `running` is false between two restarts and once it has ended. */
+  /** The work it started with `Plugin.Runtime.background`, and that of `start` until it is over. `running` is false between two restarts and once it has ended. */
   background: Schema.Array(Schema.Struct({ name: Schema.String, policy: Schema.Literals(["fail-plugin", "restart", "ignore"]), restarts: Schema.Natural, running: Schema.Boolean })),
   /** What it does while services of `optional` are there; `running` is false while one of `keys` is missing. */
   whenAvailable: Schema.Array(Schema.Struct({ name: Schema.String, keys: Schema.Array(Schema.String), running: Schema.Boolean })),

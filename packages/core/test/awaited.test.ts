@@ -2,8 +2,8 @@
 import { expect } from "@effect/vitest"
 import { Deferred, Effect, Exit, Fiber, Option } from "effect"
 import { Annotation, Bridger, Event, type EventBus, Plugin } from "../src/index.js"
-import { closable, failureOf, fork, pass, recorder } from "./support.js"
-import { it } from "./watched.js"
+import { closable, failureOf, fork, pass, recorder, settle, the } from "./support.js"
+import { it, plants } from "./watched.js"
 
 const timeout = "5 seconds"
 const All = Event.parallel<number, string>("test/all", { timeout }), First = Event.parallel<number, string, string>("test/first", { timeout, failure: "fail-fast" })
@@ -12,8 +12,8 @@ const Rule = Event.check<number>("test/rule", { timeout }), Question = Event.ask
 /** Ends with `gate`, and with nothing else. */
 const stuck = (gate: Deferred.Deferred<void>) => Effect.uninterruptible(Deferred.await(gate))
 /** A plugin that does `listen` while it builds, and the bus. */
-const asking = (listen: (events: EventBus) => ReturnType<EventBus["on"]>) => Effect.gen(function* () {
-  const { host } = yield* closable()
+const asking = (listen: (events: EventBus) => ReturnType<EventBus["on"]>, options: Bridger.BridgerOptions = {}) => Effect.gen(function* () {
+  const { host } = yield* closable(options)
   yield* host.install(Plugin.define({ id: "slow", requires: [Bridger.Events], listens: [Rule] }, () => Effect.flatMap(Bridger.Events, listen)))
   return { host, events: yield* host.use(Bridger.Events, Effect.succeed) }
 })
@@ -71,7 +71,57 @@ for (const [id, { ask, listen }] of Object.entries(ways)) {
     expect(failureOf(yield* Fiber.join(call))).toMatchObject({ _tag: "TimeoutError" })
     yield* Deferred.succeed(gate, undefined)
   }))
+
+  it.effect(`BEH-BR-142: once as many calls of one listener of ${id} are left behind as may be, no other begins until one of them ends, and nothing passes`, () => Effect.gen(function* () {
+    const gates = [yield* Deferred.make<void>(), yield* Deferred.make<void>()]
+    let begun = 0, acted = 0
+    const { events, host } = yield* asking(listen(Effect.suspend(() => { const gate = gates[begun++]; return gate ? stuck(gate) : Effect.void })), { limits: { listenerConcurrency: 2 } })
+    const call = ask(events, Effect.sync(() => { acted++ }))
+    // One that times out, and one whose dispatcher is interrupted.
+    yield* fork(call)
+    yield* pass("6 seconds")
+    yield* fork(Effect.timeout(call, "1 second"))
+    yield* pass("2 seconds")
+    expect(begun).toBe(2)
+    // The fiber of `forEach` has died before the dispatcher waits for it. It reads how that went all the same.
+    if (id === "test/first") yield* plants("defects")
+    for (const _ of [1, 2, 3]) expect(String(failureOf(yield* Effect.exit(call)))).toContain(`event ${id}: a listener of slow is not called: 2 calls or more that were given up still run`)
+    expect([begun, acted]).toEqual([2, 0])
+    yield* Deferred.succeed(the(gates[0]), undefined)
+    yield* settle
+    expect(Exit.isSuccess(yield* Effect.exit(call))).toBe(true)
+    expect([begun, acted]).toEqual([3, 1])
+    yield* Deferred.succeed(the(gates[1]), undefined)
+    yield* host.plugin("slow").remove()
+  }))
 }
+
+it.effect("BEH-BR-142: calls left behind of one listener do not count for another, nor for the same one once it is registered again", () => Effect.gen(function* () {
+  const gate = yield* Deferred.make<void>(), { events } = yield* asking((events) => events.on(Rule, () => Effect.void), { limits: { listenerConcurrency: 1 } })
+  yield* fork(Effect.scoped(Effect.andThen(events.on(All, () => Effect.as(stuck(gate), "x")), Effect.andThen(Effect.exit(events.parallel(All, 1)), events.parallel(All, 1)))))
+  yield* pass("6 seconds")
+  yield* Effect.scoped(Effect.andThen(events.on(First, () => Effect.succeed("y")), Effect.map(events.parallel(First, 1), (all) => { expect(all).toEqual(["y"]) })))
+  yield* events.check(Rule, 1)
+  yield* Deferred.succeed(gate, undefined)
+}))
+
+it.effect("BEH-BR-142: one with too many calls left behind that has to go before its turn is told of as gone, as any other", () => Effect.gen(function* () {
+  const gate = yield* Deferred.make<void>(), turn = yield* Deferred.make<void>()
+  const { events, host } = yield* asking((events) => events.on(Question, () => Effect.as(stuck(gate), Option.some("slow"))), { limits: { listenerConcurrency: 1 } })
+  yield* fork(events.ask(Question, 1))
+  yield* pass("6 seconds")
+  yield* Effect.scoped(Effect.gen(function* () {
+    yield* events.on(Question, () => Effect.as(Deferred.await(turn), Option.none()), { prepend: true })
+    const call = yield* fork(events.ask(Question, 1))
+    yield* settle
+    const removing = yield* fork(host.plugin("slow").remove())
+    yield* settle
+    yield* Deferred.succeed(turn, undefined)
+    expect(yield* messageOf(call)).toBe("a listener of test/question was removed during the dispatch")
+    yield* Deferred.succeed(gate, undefined)
+    yield* Fiber.join(removing)
+  }))
+}))
 
 it.effect("BEH-BR-143: the time inside `next` is not that of the listener, and the operation is never left behind", () => Effect.gen(function* () {
   const { events } = yield* asking((events) => events.around(Step, (_, next) => Effect.tap(next, () => Effect.sleep("4 seconds"))))

@@ -31,6 +31,9 @@ export interface WakeReport { readonly triggered: ReadonlyArray<PluginId> }
 /** Starts the plugins that are `dormant` and that the trigger names in that realm. It does not wait for them. */
 export type Wake = (trigger: LazyTrigger, options?: LinkWakeOptions) => Effect.Effect<WakeReport, UnknownRealm | HostClosed>
 
+/** The default of `Limits.listenerConcurrency`. */
+export const LISTENER_CONCURRENCY = 64
+
 export interface HostLink {
   /** Absent on `HostLink.none`. */
   readonly hostId?: string
@@ -42,6 +45,8 @@ export interface HostLink {
   readonly arrangements: ReadonlyArray<Arrangement>
   /** What that realm makes of them besides, for whoever asks from it. */
   readonly arrangementsOf: (realm: string) => ReadonlyArray<Arrangement>
+  /** `Limits.listenerConcurrency` of the host. */
+  readonly listenerConcurrency: number
   readonly wake: Wake
   /**
    * For a helper that is about to ask everybody who contributes to a registry: starts the lazy plugins that sleep and declare something for it, and waits until each
@@ -59,5 +64,7 @@ export const HostLink: {
   readonly none: HostLink
 } = {
   reference: Context.Reference<Option.Option<HostLink>>("@bridger/core/HostLink", { defaultValue: Option.none }),
-  none: { arrangements: [], arrangementsOf: () => [], declaredContributions: () => Effect.succeed([]), declaredChanges: () => Stream.make([]), wake: () => Effect.succeed({ triggered: [] }), awaitContributors: () => Effect.void }
+  none: { listenerConcurrency: LISTENER_CONCURRENCY, arrangements: [], arrangementsOf: () => [], declaredContributions: () => Effect.succeed([]), declaredChanges: () => Stream.make([]), wake: () => Effect.succeed({ triggered: [] }), awaitContributors: () => Effect.void }
 }
+/** How many calls of one contribution may be left behind before no other one begins: as many as of a listener. Code that no host runs has the default. */
+export const mostLeftBehind: Effect.Effect<number> = Effect.map(HostLink.reference, Option.match({ onNone: () => LISTENER_CONCURRENCY, onSome: ({ listenerConcurrency }) => listenerConcurrency }))

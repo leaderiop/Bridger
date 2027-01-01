@@ -601,7 +601,9 @@ to limit what each listener may take for itself; the time inside `next` does not
 count. Then the dispatch ends with a defect that names the plugin, and a `check`
 lets nothing pass. `Effect.timeout` around the dispatch is enough only while every
 listener can be interrupted: one that cannot keeps you waiting until it ends. With
-a `timeout` on the event you wait a second longer at most.
+a `timeout` on the event you wait a second longer at most. The call you left
+behind runs on and holds its plugin. Once 64 calls of one listener do so
+(`limits.listenerConcurrency`), the next dispatch fails at once, until one ends.
 
 An event is not always the right tool:
 
@@ -649,7 +651,13 @@ export const supervisor = Plugin.define({
 
 Forget the count once the plugin is well again. If only a part of the plugin has to
 run again, you need no event: use `background` with `onFailure: "restart"` and a
-`schedule`. And do not install a plugin from a listener that a build waits for: the
+`schedule`.
+
+**Background work, `start` and a listener of `emit` have no current span at first:**
+they stay in the trace of their cause, but hold only its ids. `Effect.withSpan`
+around the work gives it a span for `Effect.annotateCurrentSpan` and for its log lines.
+
+And do not install a plugin from a listener that a build waits for: the
 build keeps its place meanwhile, and once `limits.concurrency` of them do so, all
 stand still until `timeouts.build` fails them.
 

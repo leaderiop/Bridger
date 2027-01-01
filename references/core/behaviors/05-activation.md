@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-BEH-05                                               |
-> | Revision       | 0.48                                                         |
+> | Revision       | 0.49                                                         |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.48 (2027-01-01): BEH-BR-034: builds that wait for a listener which installs a plugin (CCR-BR-209)<br>0.47 (2027-01-01): BEH-BR-040: a handle stands for its installation (CCR-BR-196)<br>0.46 (2027-01-01): Source: `Fit.ts` (CCR-BR-195)<br>0.45 (2027-01-01): BEH-BR-040: a wait ends when the host begins to close (CCR-BR-193)<br>0.44 (2026-12-31): Source: `Wanted.ts` (CCR-BR-187)<br>0.43 (2026-12-31): BEH-BR-040: `requireActive` is not refused for a plugin that nobody asked for (CCR-BR-176)<br>0.42 (2026-12-31): Source: `Settling.ts` (CCR-BR-174)<br>0.41 (2026-12-31): BEH-BR-040: `NotActive` says why the call waited no longer (CCR-BR-170)<br>0.40 (2026-12-30): BEH-BR-040: `dependents` counts those that a replacement left without a service (CCR-BR-169)<br>0.39 (2026-12-30): BEH-BR-040: `requireActive` waits for what comes back after the plugin; BEH-BR-039: "revoke" ends a build (CCR-BR-162)<br>0.38 (2026-12-30): BEH-BR-040: `awaitIdle` is of one realm, and waits for named plugins in place of `awaitSettled` (CCR-BR-161)<br>0.37 (2026-12-30): BEH-BR-039: a shutdown interrupts a build; BEH-BR-040: `timedOut` (CCR-BR-159)<br>0.36 (2026-12-30): BEH-BR-040: `requireActive` with `dependents` (CCR-BR-158)<br>0.35 (2026-12-30): BEH-BR-040: `SettleTimeout` in place of `IdleTimeout`, and `awaitIdle` of a realm (CCR-BR-157)<br>0.34 (2026-12-30): BEH-BR-034: one realm does not take every build slot (CCR-BR-156)<br>0.33 (2026-12-29): BEH-BR-040: `requireActive` (CCR-BR-128)<br>0.32 (2026-12-29): BEH-BR-036: a lookup that can do without the service does not hide a slip in the declaration (CCR-BR-120)<br>0.31 (2026-12-29): BEH-BR-040: a `dormant` plugin has settled (CCR-BR-112)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-05) |
+> | Change History | 0.49 (2027-01-01): BEH-BR-036: work that may outlive its cause gets the current span by its ids (CCR-BR-210)<br>0.48 (2027-01-01): BEH-BR-034: builds that wait for a listener which installs a plugin (CCR-BR-209)<br>0.47 (2027-01-01): BEH-BR-040: a handle stands for its installation (CCR-BR-196)<br>0.46 (2027-01-01): Source: `Fit.ts` (CCR-BR-195)<br>0.45 (2027-01-01): BEH-BR-040: a wait ends when the host begins to close (CCR-BR-193)<br>0.44 (2026-12-31): Source: `Wanted.ts` (CCR-BR-187)<br>0.43 (2026-12-31): BEH-BR-040: `requireActive` is not refused for a plugin that nobody asked for (CCR-BR-176)<br>0.42 (2026-12-31): Source: `Settling.ts` (CCR-BR-174)<br>0.41 (2026-12-31): BEH-BR-040: `NotActive` says why the call waited no longer (CCR-BR-170)<br>0.40 (2026-12-30): BEH-BR-040: `dependents` counts those that a replacement left without a service (CCR-BR-169)<br>0.39 (2026-12-30): BEH-BR-040: `requireActive` waits for what comes back after the plugin; BEH-BR-039: "revoke" ends a build (CCR-BR-162)<br>0.38 (2026-12-30): BEH-BR-040: `awaitIdle` is of one realm, and waits for named plugins in place of `awaitSettled` (CCR-BR-161)<br>0.37 (2026-12-30): BEH-BR-039: a shutdown interrupts a build; BEH-BR-040: `timedOut` (CCR-BR-159)<br>0.36 (2026-12-30): BEH-BR-040: `requireActive` with `dependents` (CCR-BR-158)<br>0.35 (2026-12-30): BEH-BR-040: `SettleTimeout` in place of `IdleTimeout`, and `awaitIdle` of a realm (CCR-BR-157)<br>0.34 (2026-12-30): BEH-BR-034: one realm does not take every build slot (CCR-BR-156)<br>0.33 (2026-12-29): BEH-BR-040: `requireActive` (CCR-BR-128)<br>0.32 (2026-12-29): BEH-BR-036: a lookup that can do without the service does not hide a slip in the declaration (CCR-BR-120)<br>0.31 (2026-12-29): BEH-BR-040: a `dormant` plugin has settled (CCR-BR-112)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-05) |
 
 ---
 
@@ -280,7 +280,8 @@ REQUIREMENT: The build, the finalizers it registers, the fibers it forks
              `Clock`, which are those that the entry point `effect` exports,
              and the host's, such as `CurrentActor` and
              `HeldPlugins`), and the current span, below which the plugin's
-             own belong (13, BEH-BR-116; CCR-BR-055); no other service
+             own belong (13, BEH-BR-116; CCR-BR-055), which work that may
+             outlive its cause gets by its ids alone (CCR-BR-210); no other service
              does. A service of the install
              caller's or emitter's environment, host ports included, is
              therefore not reachable by `Effect.service`, by a cast or in a

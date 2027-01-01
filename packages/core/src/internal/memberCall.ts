@@ -1,13 +1,16 @@
 // One call of a member of a contribution, for a service that stands in front of a registry (references/core BEH-BR-168; ADR-BR-056).
-import { Duration, Effect, Exit, Stream, type Cause, type Result, type Scope } from "effect"
+import { Effect, Exit, Stream, type Cause, type Duration, type Result, type Scope } from "effect"
 import type { RegistryEntry, RegistryReader } from "../ContributionRegistry.js"
 import type { ContributionUnavailable, LeaseRevoked } from "../Errors.js"
 import { messagesOf } from "../Lifecycle.js"
 import { identified } from "../Telemetry.js"
+import { mostLeftBehind } from "../HostLink.js"
 import { asWorkOf, streamAsWorkOf, type PassedOn } from "./blame.js"
+import { readers } from "./contributors.js"
 import type { AnyStream, Work } from "./members.js"
 import { nested, nestedStream } from "./nested.js"
 import { ownTime, type Away } from "./ownTime.js"
+import { present } from "./present.js"
 
 export const effectFrom = (made: unknown, who: string): Work => {
   if (!Effect.isEffect(made)) throw new Error(`${who} returned no Effect`)
@@ -26,7 +29,7 @@ type MakeWithin<A> = (value: A, passedOn: PassedOn, away: Away) => unknown
 export interface MemberCalls<A> {
   /**
    * Holds the contribution until the member has ended, and gives how that was. An error is one of the registry: it is not there, or had to go before the end.
-   * With `limit`, one that takes longer for itself is a defect of it.
+   * With `limit`, which needs a reader that the registry has made, one that takes longer for itself is a defect of it, and so is one of which too many calls are left behind.
    */
   readonly effect: (entry: Entry, member: string, make: MakeWithin<A>, limit?: Duration.Duration) => Effect.Effect<Result.Result<unknown, unknown>, ContributionUnavailable | LeaseRevoked, unknown>
   /** Holds it until the scope closes, for `Stream.unwrap`. When it has to go before, the fiber that reads is interrupted. */
@@ -49,7 +52,8 @@ export const memberCalls = <A>(registry: Pick<RegistryReader<A>, "name" | "use" 
       const call = (away: Away) => Effect.catchTag(registry.use(entry.id, (value) => Effect.result(asWorkOf(failedIn(entry, member))((passedOn) =>
         nested(...guardOf(entry.id, member))(Effect.suspend(() => effectFrom(make(value, passedOn, away), who(entry.id, member))))))), "LeaseTimeout", Effect.die) // it was given no time limit
       // Around the use, so that one that is left behind still holds its plugin.
-      return limit ? ownTime(limit, (allowed) => asWorkOf(failedIn(entry, member))(() => Effect.die(new Error(`it took more than ${Duration.format(allowed)} for itself`))), call) : call((other) => other)
+      return limit ? Effect.flatMap(Effect.all([present(readers.get(registry), "the registry of a reader").leftBehindOf(entry.id), mostLeftBehind]), ([leftBehind, most]) =>
+        ownTime({ limit, leftBehind, most, unanswered: (why) => asWorkOf(failedIn(entry, member))(() => Effect.die(new Error(`it ${why}`))) }, call)) : call((other) => other)
     },
     stream: (entry, member, make) => Effect.map(registry.acquire(entry.id), (value) => streamAsWorkOf(failedIn(entry, member))((passedOn) =>
       nestedStream(...guardOf(entry.id, member))(Stream.suspend(() => streamFrom(make(value, passedOn), who(entry.id, member))))))

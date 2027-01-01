@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-BEH-16                                               |
-> | Revision       | 0.50                                                         |
+> | Revision       | 0.51                                                         |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.50 (2027-01-01): BEH-BR-138, 142, 143: `timeout` of an event limits what each listener takes for itself (CCR-BR-208)<br>0.49 (2027-01-01): BEH-BR-144: a loop that begins a new run each time has no end (CCR-BR-209)<br>0.48 (2027-01-01): BEH-BR-140: a call that does not end when it is interrupted holds the scope of its listener for a limited time (CCR-BR-203)<br>0.47 (2027-01-01): BEH-BR-140, 143, 144: what a listener waits for counts on, and what it does not wait for does not (CCR-BR-202)<br>0.46 (2027-01-01): BEH-BR-142: a close lets nothing pass (CCR-BR-199)<br>0.45 (2027-01-01): BEH-BR-142: a dispatch asks again for whom it waits; Source: `Audience.ts` (CCR-BR-194)<br>0.44 (2026-12-31): BEH-BR-142: a defect that goes through several listeners or extensions is told once (CCR-BR-180)<br>0.43 (2026-12-31): BEH-BR-138: `IncompatibleEvent`; BEH-BR-141, 142: a rule is part of the definition, and one that is installed is missed (CCR-BR-172)<br>0.42 (2026-12-30): BEH-BR-141, 142: a rule is waited for while its plugin is on its way back (CCR-BR-160)<br>0.41 (2026-12-30): BEH-BR-141: a dispatch that waits for its listeners starts those that sleep (CCR-BR-159)<br>0.40 (2026-12-30): BEH-BR-142: a crash of a listener is told as one of its plugin (CCR-BR-158)<br>0.39 (2026-12-30): BEH-BR-138: an event may say its version and its schemas (CCR-BR-156)<br>0.38 (2026-12-30): BEH-BR-142: a rule returns nothing (CCR-BR-149)<br>0.37 (2026-12-30): decisions with `Proposals.decide` in place of hook points (CCR-BR-148)<br>0.36 (2026-12-30): BEH-BR-138, 141: a listener with another key fails alone under `emit` (CCR-BR-141)<br>0.35 (2026-12-29): BEH-BR-138: an unknown option is refused (CCR-BR-131)<br>0.34 (2026-12-29): BEH-BR-138, BEH-BR-142: `requiredFrom` of a `check` event (CCR-BR-129)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-16) |
+> | Change History | 0.51 (2027-01-01): BEH-BR-142: no call begins while too many of the same listener are left behind (CCR-BR-211)<br>0.50 (2027-01-01): BEH-BR-138, 142, 143: `timeout` of an event limits what each listener takes for itself (CCR-BR-208)<br>0.49 (2027-01-01): BEH-BR-144: a loop that begins a new run each time has no end (CCR-BR-209)<br>0.48 (2027-01-01): BEH-BR-140: a call that does not end when it is interrupted holds the scope of its listener for a limited time (CCR-BR-203)<br>0.47 (2027-01-01): BEH-BR-140, 143, 144: what a listener waits for counts on, and what it does not wait for does not (CCR-BR-202)<br>0.46 (2027-01-01): BEH-BR-142: a close lets nothing pass (CCR-BR-199)<br>0.45 (2027-01-01): BEH-BR-142: a dispatch asks again for whom it waits; Source: `Audience.ts` (CCR-BR-194)<br>0.44 (2026-12-31): BEH-BR-142: a defect that goes through several listeners or extensions is told once (CCR-BR-180)<br>0.43 (2026-12-31): BEH-BR-138: `IncompatibleEvent`; BEH-BR-141, 142: a rule is part of the definition, and one that is installed is missed (CCR-BR-172)<br>0.42 (2026-12-30): BEH-BR-141, 142: a rule is waited for while its plugin is on its way back (CCR-BR-160)<br>0.41 (2026-12-30): BEH-BR-141: a dispatch that waits for its listeners starts those that sleep (CCR-BR-159)<br>0.40 (2026-12-30): BEH-BR-142: a crash of a listener is told as one of its plugin (CCR-BR-158)<br>0.39 (2026-12-30): BEH-BR-138: an event may say its version and its schemas (CCR-BR-156)<br>0.38 (2026-12-30): BEH-BR-142: a rule returns nothing (CCR-BR-149)<br>0.37 (2026-12-30): decisions with `Proposals.decide` in place of hook points (CCR-BR-148)<br>0.36 (2026-12-30): BEH-BR-138, 141: a listener with another key fails alone under `emit` (CCR-BR-141)<br>0.35 (2026-12-29): BEH-BR-138: an unknown option is refused (CCR-BR-131)<br>0.34 (2026-12-29): BEH-BR-138, BEH-BR-142: `requiredFrom` of a `check` event (CCR-BR-129)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-16) |
 
 ---
 
@@ -677,12 +677,24 @@ REQUIREMENT: The constructors of all modes but `emit` MUST accept the option
              limit (CCR-BR-208).
 ```
 
+```
+REQUIREMENT: While as many calls of one listener as `BridgerOptions.limits.listenerConcurrency`
+             were given up in that way and still run, a dispatch of an event with a `timeout`
+             MUST NOT call that listener, and MUST end at once with a defect that names
+             the event and the plugin and says so. A `check` MUST NOT pass then. Once one of them has ended,
+             the listener MUST be called again. A listener that is gone by its turn MUST be
+             treated as without this rule (CCR-BR-211).
+```
+
 **Settled here (CCR-BR-208).** `Effect.timeout` around a dispatch frees the dispatcher only when the listener lets itself
 be interrupted. A dispatch in a fiber of its own frees it always, but then a `waterfall` may run the
 operation after its caller was told that it failed. So only the bus can limit this. The limit is on the key, as the owner of the event knows
 what is long, and it is for each listener: a limit for the whole is the caller's `Deadline` (30, BEH-BR-291). It is a defect and no
 refusal; a decision that has to count a late answer as one uses `Proposals.decide`.
-**Known limits:** each dispatch to a listener that never ends leaves one more call behind, and the wait for plugins on
+**Settled here (CCR-BR-211).** Each call that is left behind keeps its plugin from stopping, and until then nothing limited their number. The limit is that on
+calls of one listener under `emit`. It is not one call, as one payload that hangs would then
+block the event for all others. Nobody sets it back: that one call ends is enough.
+**Known limits:** a call counts from when it is given up, so those that run at the same moment can pass the limit together. The wait for plugins on
 their way (below) is not limited.
 
 **Settled here.** (0) The default is `settle` because the interrupted sibling

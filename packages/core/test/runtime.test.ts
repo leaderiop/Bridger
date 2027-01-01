@@ -549,6 +549,19 @@ it.effect("BEH-BR-090: work that a method starts goes on after the call, until t
   expect(seen).toEqual(["began", "closed"])
 }))
 
+it.effect("BEH-BR-090: work of `start` is listed for as long as it is not over, so that a name for each does not fill the list", () => Effect.gen(function* () {
+  let runtime!: Plugin.RuntimeShape
+  const { host } = yield* installed([working((x) => Effect.sync(() => { runtime = x }))]), gate = yield* Deferred.make<void>()
+  yield* runtime.start("stays", Deferred.await(gate), { onFailure: "ignore" })
+  for (let i = 0; i < 20; i++) yield* runtime.start(`mail ${i}`, i % 2 ? Effect.fail("lost") : Effect.void, { onFailure: "ignore" })
+  yield* settle
+  const names = Effect.map(host.plugin("a").inspect, ({ background }) => background.map(({ name }) => name))
+  expect(yield* names).toEqual(["stays"])
+  yield* Deferred.succeed(gate, undefined)
+  yield* settle
+  expect(yield* names).toEqual([])
+}))
+
 it.effect("BEH-BR-090: work whose scope ends before it begins is not shown as running", () => Effect.gen(function* () {
   let runtime!: Plugin.RuntimeShape
   const { host } = yield* installed([working((x) => Effect.sync(() => { runtime = x }))])
