@@ -44,7 +44,7 @@ import type { Given } from "./Legality.js"
 import { awaitWithin } from "./Lifecycle.js"
 import { CurrentTransition } from "./CodeContext.js"
 import type { DesiredPlugin } from "./Desired.js"
-import { inspectionOf, snapshotOf, withMembers } from "./Observation.js"
+import { inspectionOf, snapshotOf, standingOf } from "./Observation.js"
 import * as Plugin from "./Plugin.js"
 import { makeRuntime } from "./PluginRuntime.js"
 import { defaultRealm, isDefined, REALM, realmNamed, type Realm, type RealmOptions } from "./Realm.js"
@@ -391,7 +391,7 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
   const mayClose = Effect.flatMap(CurrentTransition, (step) => Option.isSome(step) ? Effect.fail(new WouldDeadlock(step.value)) : Effect.void)
 
   const onceSettled = (named: ReadonlyArray<Named>, timeout: Duration.Input | undefined) =>
-    Effect.flatMap(settling.rest(() => named.flatMap(({ find }) => find() ?? []).flatMap((r) => withMembers(registry, r)), revisions.snapshot, { timeout }), (rest): Effect.Effect<HostSnapshot, SettleTimeout | WouldDeadlock> => {
+    Effect.flatMap(settling.rest(() => standingOf(registry, named), revisions.snapshot, { timeout }), (rest): Effect.Effect<HostSnapshot, SettleTimeout | WouldDeadlock> => {
       switch (rest.waited) {
         case "settled": return Effect.succeed(rest.told)
         case "timeout": return Effect.fail(new SettleTimeout({ ids: rest.moving }))

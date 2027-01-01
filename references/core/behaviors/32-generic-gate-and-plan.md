@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-BEH-32                                               |
-> | Revision       | 0.34                                                         |
+> | Revision       | 0.35                                                         |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.34 (2027-01-01): BEH-BR-322: one that is removed during the wait, and one that waits after the undo (CCR-BR-189)<br>0.33 (2026-12-31): BEH-BR-322: when it is decided what an undo starts again (CCR-BR-182)<br>0.32 (2026-12-31): BEH-BR-322: the same of an undo, which also names what has failed (CCR-BR-175)<br>0.31 (2026-12-31): BEH-BR-322: the same of an undo (CCR-BR-174)<br>0.30 (2026-12-31): BEH-BR-322, 323: an undo also for a plugin that the list has broken, which then runs again (CCR-BR-172)<br>0.29 (2026-12-31): BEH-BR-322: `waited` in place of `timedOut` (CCR-BR-170)<br>0.28 (2026-12-30): BEH-BR-326: "undo" for a caller that holds a plugin (CCR-BR-169)<br>0.27 (2026-12-31): BEH-BR-322: `atomic` is `onFailure: "undo"`, with a `timeout` (CCR-BR-167)<br>0.26 (2026-12-30): BEH-BR-322: `awaitSettled` is gone (CCR-BR-161)<br>0.25 (2026-12-30): BEH-BR-322: the failure is told once what ran before runs again (CCR-BR-159)<br>0.24 (2026-12-30): `ReplaceError` is gone (CCR-BR-158)<br>0.23 (2026-12-30): `DefinitionError` in place of `InstallError` (CCR-BR-154)<br>0.22 (2026-12-30): decisions with `Proposals.decide` in place of hook points (CCR-BR-148)<br>0.21 (2026-12-30): BEH-BR-322: what had failed before counts (CCR-BR-139)<br>0.20 (2026-12-29): `interceptions`, `mandatoryInterceptions`, `interceptionCatalog`, `mandatoryInterceptionIds` (CCR-BR-136)<br>0.19 (2026-12-29): BEH-BR-322: a listed plugin that comes to wait for good did not start (CCR-BR-128)<br>0.18 (2026-12-29): BEH-BR-322 to 326 are implemented: `atomic` waits for the listed plugins and undoes when one does not start, and `settle` is dropped; one undo action per change; the errors carry tagged reasons (CCR-BR-122)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-32) |
+> | Change History | 0.35 (2027-01-01): BEH-BR-322: a list that is taken back waits for its own realm only (CCR-BR-201)<br>0.34 (2027-01-01): BEH-BR-322: one that is removed during the wait, and one that waits after the undo (CCR-BR-189)<br>0.33 (2026-12-31): BEH-BR-322: when it is decided what an undo starts again (CCR-BR-182)<br>0.32 (2026-12-31): BEH-BR-322: the same of an undo, which also names what has failed (CCR-BR-175)<br>0.31 (2026-12-31): BEH-BR-322: the same of an undo (CCR-BR-174)<br>0.30 (2026-12-31): BEH-BR-322, 323: an undo also for a plugin that the list has broken, which then runs again (CCR-BR-172)<br>0.29 (2026-12-31): BEH-BR-322: `waited` in place of `timedOut` (CCR-BR-170)<br>0.28 (2026-12-30): BEH-BR-326: "undo" for a caller that holds a plugin (CCR-BR-169)<br>0.27 (2026-12-31): BEH-BR-322: `atomic` is `onFailure: "undo"`, with a `timeout` (CCR-BR-167)<br>0.26 (2026-12-30): BEH-BR-322: `awaitSettled` is gone (CCR-BR-161)<br>0.25 (2026-12-30): BEH-BR-322: the failure is told once what ran before runs again (CCR-BR-159)<br>0.24 (2026-12-30): `ReplaceError` is gone (CCR-BR-158)<br>0.23 (2026-12-30): `DefinitionError` in place of `InstallError` (CCR-BR-154)<br>0.22 (2026-12-30): decisions with `Proposals.decide` in place of hook points (CCR-BR-148)<br>0.21 (2026-12-30): BEH-BR-322: what had failed before counts (CCR-BR-139)<br>0.20 (2026-12-29): `interceptions`, `mandatoryInterceptions`, `interceptionCatalog`, `mandatoryInterceptionIds` (CCR-BR-136)<br>0.19 (2026-12-29): BEH-BR-322: a listed plugin that comes to wait for good did not start (CCR-BR-128)<br>0.18 (2026-12-29): BEH-BR-322 to 326 are implemented: `atomic` waits for the listed plugins and undoes when one does not start, and `settle` is dropped; one undo action per change; the errors carry tagged reasons (CCR-BR-122)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-32) |
 
 ---
 
@@ -876,6 +876,17 @@ REQUIREMENT: Which these are MUST be decided once all that was undone is at rest
 
 "Every plugin is again what it was before" did not hold for one that had failed while the new version of its provider stood: it stayed `failed`
 under the old one, with which it had run.
+
+```
+REQUIREMENT: A list MUST mean the plugins of its own realm at each step, also while
+             it waits and as it is taken back. Once that realm is gone, the list
+             MUST NOT wait for a plugin of another realm that has its name by
+             then, and MUST NOT have a list that waits for its turn refused for
+             one (CCR-BR-201; 17, BEH-BR-147; 33, BEH-BR-335).
+```
+
+It waited by name. A list that was taken back because its realm had been retired went on only once the plugin of the
+same id in the next realm of that name had come to rest, however long that took to build.
 
 ## BEH-BR-323: Undo runs in reverse and restores the previous registration
 

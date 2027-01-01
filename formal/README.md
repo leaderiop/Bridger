@@ -71,7 +71,7 @@ audit and gates, and realms. Of the steps that die: that of a call before it has
 gives up on a cleanup that takes too long: here it ends. `disable` and
 `reconfigure` stop a plugin as `remove` and `restart` do. `reconcile` only makes ordinary calls.
 
-## Eight smaller models
+## The smaller models
 
 | Model | What it is about | Properties |
 | --- | --- | --- |
@@ -84,6 +84,8 @@ gives up on a cleanup that takes too long: here it ends. `disable` and
 | `LateWarning.tla` | What the host tells of once `stallWarning` has passed (`LateWarnings.ts`). `late-plugins.cfg` has one id that is installed twice, with three status objects each: it waits, runs, stops, and comes back from a stop. `late-realms.cfg` has the host, and a realm name that is used twice, while providers come and go | `ToldIsTrue`: a warning is about what is there now, in the very stay or run that it was armed for, and lacks it now (BEH-BR-120, 151, 250, 265). `ToldOnce`: for a stall, for an activation whose stops were undone, for a realm. `NothingOnceClosing`. `TimersEnd`. `LastingIsTold`, `RealmsLookedAt`: what lasts is told of |
 | `Aftermath.tla` | What a call or a list breaks among the plugins that need what it changes (`Aftermath.ts`; `guard` and `revive` in `Operations.ts`; `applyWhole` and `takeBack` in `Reconcile.ts`), while others restart, remove or disable a plugin, or one breaks. `aftermath.cfg` has a chain of three plugins and up to two changes, `aftermath-held.cfg` a plugin that the caller may hold | `NobodyMissed`: what ran when a change was decided, and is down once all is at rest, is told, unless it lacks what was taken away on purpose. `NobodyBlamed`: nobody else is. `InstallTells`: also what an `install` has brought up only to fail (BEH-BR-049, 068, 157, 322). `ToldAtRest`: that is told once only those still move that wait for the caller, and `CallsEnd` (BEH-BR-068). `UndoneRunsAgain`: after "rolled back" all that ran runs again (BEH-BR-049, 322) |
 | `Wanted.tla` | What a call wants of the plugins that it names: whom it waits for and who falls short (`Wanted.ts`; `toRun` and `toStand` in `Reconcile.ts`), once its changes are made. `wanted.cfg` has a group with a member, a lazy plugin and one that needs the group, each anywhere at first, one step of somebody else, and any kind of call | `ToldAtRest`: the answer is about the state in which the wait ended (BEH-BR-040, 068, 157). `JudgedWasAwaited`: nobody is named that the call did not wait for. `OwnFault`: `requireActive` is refused only for what it asks for, and `OthersAside`: without `dependents` nobody hears of one that did not run before (BEH-BR-040, 157). `Agree`: "fail" and "undo" come to the same over one list, but for a lazy plugin that is down, and for one that others have turned off or removed meanwhile (BEH-BR-157, 322). `CallsEnd` |
+| `DispatchWait.tla` | One `check` that wakes and waits for the plugins that have a rule, and sees whose is missing (`Audience.ts`; `begin` and `check` in `EventBus.ts`; `restOfFree` in `Settling.ts`), while they restart, fail, fall asleep, are removed or turned off, and while the host closes. `dispatch-wait.cfg` has two plugins, one of which can sleep, each anywhere at first and any of them held by the caller, and two changes by others | `NothingUnasked`: whoever has a rule and was neither removed nor turned off is asked, also once the host closes. `AllAnswered`. `OffIsNotMissed`. `MissedForCause`: of an open host none is missed that the wait could have brought. `Ends` (all BEH-BR-142) |
+| `ListRealm.tla` | A list that is applied as a whole to a realm that is retired meanwhile, and whose name another realm then has, with the same ids (`applyWhole`, `perform`, `takeBack` and `awaiting` in `Reconcile.ts`; `Reference.ts`), and a second list that waits for its turn while its caller holds a plugin of the next realm. `list-realm.cfg` has two plugins | `OwnRealmOnly`: the list does nothing to the next realm (BEH-BR-147, 153, 335). `NothingNew`. `CallEnds`: whatever the next realm does (BEH-BR-322). `ToldAtRest`. `NotForTheNext`: nobody is refused for what they hold there (BEH-BR-156) |
 | `OwnWait.tla` | One caller that holds plugins (by leases, or as a build, a finalizer or a cleanup that runs again) and waits for one to stop, to go or to come to rest (`callerHolding` in `Reentrancy.ts`; `dismissOnce` in `Children.ts`), while others stop plugins, and builds end or fail. `own-wait.cfg` has every graph of three plugins, `own-wait-four.cfg` those of four that three cannot show | `Sound`: no call that is let through waits for ever for its own caller (BEH-BR-088, 121, 126). `Precise`: none is refused that would have ended, but where another call may free what it waits for |
 
 `OwnWait` has no limit on a drain, no parked stop and none that is taken back, no groups and no realms. It asks its questions of the caller's own wait only: callers that wait for each other are in `ListTurns`.
@@ -122,6 +124,13 @@ a host that closes. Of an undo that is refused halfway it says nothing. Others d
 
 `Wanted` begins once all changes of the call are made, and takes for granted what `Aftermath` remembers of them. It leaves out what waits because its provider was
 taken away on purpose, groups in groups, and what becomes of an undo. Any plugin may be anywhere at first, also where no call would have left it.
+
+`DispatchWait` takes for granted that every build and every stop ends, but for the stop of a plugin that the caller holds. It leaves out listeners that are not rules, those of the
+application, a listener that is registered before its plugin is active, `requiredFrom`, realms, versions of an event, children, and plugins that wait for a service: one on its way
+just starts. `parallel` and `ask` wait in the same way, and miss nobody.
+
+`ListRealm` takes for granted that what the list has begun in its own realm ends. It leaves out what a list replaces, turns off or removes, the retries after an undo, lists that are not
+applied as a whole (they wait by the same references), and what both callers hold in their own realm, which `ListTurns` has.
 
 ## What a pass means
 

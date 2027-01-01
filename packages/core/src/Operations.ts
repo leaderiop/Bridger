@@ -31,7 +31,7 @@ export interface Operations {
   /** Undoes a parked stop, of which nothing has closed yet. It decides and changes in one step, so it waits for nothing (BEH-BR-074). */
   readonly abort: (ask: Ask, target: PluginId, find: () => Registration | undefined) => Effect.Effect<void, Refusal | UnknownPlugin | Conflict | HostClosed>
   /** For a change that is taken back: starts those again that have failed meanwhile, and tells who is still down then. `look` waits until all is at rest, and tells who is down as of that moment. */
-  readonly revive: (ask: Ask, look: Effect.Effect<ReadonlyArray<Down>, HostClosed>) => Effect.Effect<ReadonlyArray<Down>, HostClosed>
+  readonly revive: (askFor: (r: Registration) => Ask, look: Effect.Effect<ReadonlyArray<Down>, HostClosed>) => Effect.Effect<ReadonlyArray<Down>, HostClosed>
   /** For the end of a stop: does what the operation in flight comes to. The plugin is as the stop has left it. */
   readonly fulfil: (w: Writer, r: Registration, verdict: AtRest, unchecked?: Request) => Exit.Exit<void, OperationError>
 }
@@ -292,9 +292,9 @@ export const makeOperations = ({ configurations, drainTimeout, enter, land, lend
     Stream.filter(() => !isInstalled(registry, r) || !isStill() || !isUndecided(r, caller)), Stream.runHead,
     Effect.map(() => isInstalled(registry, r) && isStill() ? failureOf(r) : undefined))
   /** Once each: nobody else would, and it was no failure of theirs. */
-  const revive: Operations["revive"] = (ask, look) => Effect.flatMap(look, (down) => {
+  const revive: Operations["revive"] = (askFor, look) => Effect.flatMap(look, (down) => {
     const failed = down.filter(({ why }) => why.state === "failed"), again = Effect.forEach(failed, ({ r }) => Effect.exit(
-      operate(ask, { operation: "retry" }, () => isInstalled(registry, r) && r.status.state === "failed" ? r : undefined, nameOf(r))), { discard: true })
+      operate(askFor(r), { operation: "retry" }, () => isInstalled(registry, r) && r.status.state === "failed" ? r : undefined, nameOf(r))), { discard: true })
     return failed.length === 0 ? Effect.succeed(down) : Effect.andThen(again, look)
   })
   /** Follows a `replace` that names a fallback: should `def` fail to start, or break one of those that ran with the old one, that takes its place, once (BEH-BR-049). */
@@ -338,7 +338,7 @@ export const makeOperations = ({ configurations, drainTimeout, enter, land, lend
     }
     const message = problem()
     if (message !== undefined || r.def !== asked.def) return yield* new ReplaceRolledBack({ ...target, failure, rollback: message === undefined ? { state: "restored" } : { state: "failed", message } })
-    const broke = yield* revive(undoing(call), followed(broken))
+    const broke = yield* revive(() => undoing(call), followed(broken))
     if (isClosing(registry)) return yield* new HostClosed()
     return yield* new ReplaceRolledBack({ ...target, failure, rollback: broke.length === 0 ? { state: "restored" } : { state: "failed", message: whyBroken(toldOf(broke)) } })
   })

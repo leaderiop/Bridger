@@ -23,7 +23,7 @@ import * as Plugin from "./Plugin.js"
 import { policyWithin, UNBOUND, type Policy } from "./Policy.js"
 import { admitting, isOpen, keyOf, type Realm } from "./Realm.js"
 import { callerIn } from "./Reentrancy.js"
-import { namedIn } from "./Reference.js"
+import { namedIn, namedLike, type Named } from "./Reference.js"
 import { configOf, isSameConfig, nameOf, OFF, pendingOf, turnedOffBy, type Own, type Registration } from "./Registration.js"
 import { checkAgain, checkInstall, childrenOf, isClosing, isRequiredBy, type Defined, type Registry } from "./Resolver.js"
 import type { Revisions } from "./Revisions.js"
@@ -409,19 +409,20 @@ export const makeReconcile = ({ between, byList, fits, install, operate, refusal
     })
   }))
   /** While the list whose turn it is waits for these, for whoever waits for the list. */
-  const awaiting = (realm: Realm, wait: Awaited["wait"], plugins: ReadonlyArray<PluginId>) => <A, E>(during: Effect.Effect<A, E>): Effect.Effect<A, E> => Effect.flatMap(turnsOf(realm), ({ awaited }) => {
+  const awaiting = (realm: Realm, wait: Awaited["wait"], plugins: ReadonlyArray<Named>) => <A, E>(during: Effect.Effect<A, E>): Effect.Effect<A, E> => Effect.flatMap(turnsOf(realm), ({ awaited }) => {
     const these = plugins.map((plugin): Awaited => ({ plugin, wait }))
     return Effect.acquireUseRelease(SubscriptionRef.update(awaited, (all) => [...all, ...these]), () => during, () => SubscriptionRef.update(awaited, (all) => all.filter((x) => !these.includes(x))))
   })
   /** The operation that a caller would use for it. */
   const perform = (ask: Ask, target: PluginId, action: Action, domain: Domain, limits: StopOptions, isMeant: (r: Registration) => boolean = () => true): Effect.Effect<unknown, OperationError> => {
+    const named = namedIn(registry, domain.realm, target.id)
     // By now somebody else may have installed another one under that name, which is not the list's to change.
-    const own = () => { const r = thereIn(domain.realm)(target); return r && isPartOf(domain)(r) && isMeant(r) ? r : undefined }
+    const own = () => { const r = named.find(); return r && isPartOf(domain)(r) && isMeant(r) ? r : undefined }
     switch (action.do) {
       case "install": return install(ask, domain, action.def, action.config, { disabled: action.disabled, ...action.policy })
-      case "replace": return awaiting(domain.realm, "stop", [target])(operate(ask, { operation: "replace", def: action.def, config: action.config }, own, target, limits))
-      case "reconfigure": return awaiting(domain.realm, "stop", [target])(operate(ask, { operation: "reconfigure", config: action.config }, own, target, limits))
-      case "disable": case "remove": return awaiting(domain.realm, "stop", [target])(operate(ask, { operation: action.do }, own, target, limits))
+      case "replace": return awaiting(domain.realm, "stop", [named])(operate(ask, { operation: "replace", def: action.def, config: action.config }, own, target, limits))
+      case "reconfigure": return awaiting(domain.realm, "stop", [named])(operate(ask, { operation: "reconfigure", config: action.config }, own, target, limits))
+      case "disable": case "remove": return awaiting(domain.realm, "stop", [named])(operate(ask, { operation: action.do }, own, target, limits))
       // A list asks for these only of a plugin that is off or has failed for good: they wait for nothing.
       case "enable": case "retry": return operate(ask, { operation: action.do }, own, target)
     }
@@ -498,13 +499,13 @@ export const makeReconcile = ({ between, byList, fits, install, operate, refusal
     const giveUp = Effect.fnUntraced(function* (failed: ApplyRolledBack["failed"], halfDone: PartialApply["notUndone"] = []) {
       const { notUndone, undone } = yield* takeBack(list, applied, domain, limits), left = [...halfDone, ...notUndone]
       // Whoever goes on after the failure finds what ran before running again. A closing host brings nobody back.
-      const back = [...applied.map(({ target }) => target), ...[...ranBefore, ...wants.ran()].map(nameOf)]
+      const back = [...applied.map(({ target }) => namedIn(registry, domain.realm, target.id)), ...[...ranBefore, ...wants.ran()].map((r) => namedLike(registry, r))]
       const last = applied.at(-1), asLeft = new Set(left.map(keyOf))
       /** Also those that failed only while it was taken back: with one half of it still new. What a step has left behind stays as it is. */
       const failedOnes = () => downAmong(registry, wants.broken().forGood.filter((r) => r.status.state === "failed" && !asLeft.has(keyOf(nameOf(r)))))
       const look = awaiting(domain.realm, "rest", back)(Effect.map(settling.rest(() => standingOf(registry, back), Effect.sync(failedOnes), { onStuck: "pass over" }), ({ told }) => told))
       /** One whose cleanup runs again is started only after that. */
-      const retrying = (ask: Ask): Ask => (operation, subject, change) => awaiting(domain.realm, "stop", [present(subject.target, "the plugin that is started again")])(ask(operation, subject, change))
+      const retrying = (ask: Ask) => (r: Registration): Ask => (operation, subject, change) => awaiting(domain.realm, "stop", [namedLike(registry, r)])(ask(operation, subject, change))
       const still = yield* Effect.catchTag(last ? revive(retrying(list.undoing(last.made)), look) : look, "HostClosed", () => Effect.sync(failedOnes))
       // Of a list that has changed nothing none of these is the fault.
       if (last) left.push(...still.map(({ why }) => ({ ...whyNotUp(why), action: "retry" as const })))
@@ -527,7 +528,7 @@ export const makeReconcile = ({ between, byList, fits, install, operate, refusal
       if (!reason) { applied.push(present(change, "the change that was made")); continue }
       return yield* giveUp([{ ...target, reason }], isHalfDone(reason) ? [{ ...target, action: action.do, reason }] : [])
     }
-    const rest = awaiting(domain.realm, "rest", [...watched, ...wants.ran().map(nameOf)])(wants.met(toStand(domain.realm, watched), timeout)), last = applied.at(-1)
+    const stand = toStand(domain.realm, watched), rest = awaiting(domain.realm, "rest", [...stand.named, ...wants.ran().map((r) => namedLike(registry, r))])(wants.met(stand, timeout)), last = applied.at(-1)
     const end = yield* Effect.result(Effect.tap(rest, ({ waited }) => waited === "deadlock" ? Effect.void : list.mayGoOn))
     if (Result.isFailure(end)) return yield* last ? giveUp([{ ...last.target, reason: end.failure }]) : end.failure
     // One that somebody has removed meanwhile is no failure of the list here (BEH-BR-322). With "fail" it is.
