@@ -2,9 +2,9 @@
 import { expect } from "@effect/vitest"
 import { Deferred, Effect, Exit, Fiber, Option, Stream, SubscriptionRef } from "effect"
 import { CurrentTransition, HeldPlugins, HostClosed, WouldDeadlock } from "../src/index.js"
-import type { PluginId } from "../src/index.js"
+import { present } from "../src/internal/present.js"
 import { become, type Registration, type Status } from "../src/Registration.js"
-import { makeSettling } from "../src/Settling.js"
+import { makeSettling, type Awaited } from "../src/Settling.js"
 import { A, B, C, id, pass, settle } from "./support.js"
 import { it } from "./watched.js"
 import { wired } from "./wired.js"
@@ -121,15 +121,32 @@ it.effect("the close of the host ends every wait, also when no change tells of i
   expect(yield* Effect.flip(settling.rest(() => [], Effect.void))).toEqual(new HostClosed())
 }).pipe(Effect.scoped))
 
+const rests = (name: string): Awaited => ({ plugin: id(name), wait: "rest" }), stops = (name: string): Awaited => ({ plugin: id(name), wait: "stop" })
 it.effect("`stuckOn` fails once one of them waits for the caller, whether the plugin or the list changes", () => Effect.gen(function* () {
-  const { add, put, settling } = yield* made, a = add("a", A), c = add("c", C), ids = yield* SubscriptionRef.make<ReadonlyArray<PluginId>>([id("c"), id("gone")])
-  const wait = settling.stuckOn(SubscriptionRef.changes(ids)).pipe(holding("a"))
-  const waiting = yield* Effect.forkScoped(wait), never = yield* Effect.forkScoped(settling.stuckOn(Stream.make([id("c")])).pipe(holding("a")))
+  const { add, put, settling } = yield* made, a = add("a", A), c = add("c", C), awaited = yield* SubscriptionRef.make<ReadonlyArray<Awaited>>([rests("c"), rests("gone"), stops("gone")])
+  const wait = settling.stuckOn(SubscriptionRef.changes(awaited)).pipe(holding("a"))
+  const waiting = yield* Effect.forkScoped(wait), never = yield* Effect.forkScoped(settling.stuckOn(Stream.make([rests("c")])).pipe(holding("a")))
   yield* put(a, "draining")
   yield* put(c, "building")
   expect(waiting.pollUnsafe()).toBeUndefined()
-  yield* SubscriptionRef.set(ids, [id("a")])
+  yield* SubscriptionRef.set(awaited, [rests("a")])
   yield* settle
   expect(waiting.pollUnsafe()).toEqual(Exit.fail(new WouldDeadlock(id("a"))))
   expect(never.pollUnsafe()).toBeUndefined()
+}).pipe(Effect.scoped))
+it.effect("BEH-BR-156: `stuckOn` asks for what each is waited for: an operation waits for a cleanup that runs again, and for no start to come", () => Effect.gen(function* () {
+  /** Of `name`, once all is put so: whether whoever holds "a" is in the way of its stop, and of its rest. */
+  const stuck = Effect.fnUntraced(function* (name: string, ...to: ReadonlyArray<Standing>) {
+    const { add, put, settling } = yield* made, all = [add("a", A), add("b", B, [A])]
+    for (const [i, standing] of to.entries()) yield* put(present(all[i], "a plugin"), standing)
+    const asked = yield* Effect.forEach([stops(name), rests(name)], (x) => Effect.forkScoped(settling.stuckOn(Stream.make([x])).pipe(holding("a"))))
+    yield* settle
+    return asked.map((x) => x.pollUnsafe() !== undefined)
+  })
+  expect({
+    active: yield* stuck("a", "active"), building: yield* stuck("a", "building"), draining: yield* stuck("a", "draining"),
+    parked: yield* stuck("a", "parked"), cleaning: yield* stuck("a", "cleaning"), broken: yield* stuck("a", "broken")
+  }).toEqual({ active: [false, false], building: [true, true], draining: [true, true], parked: [false, false], cleaning: [true, false], broken: [false, false] })
+  // It comes up after a, which an operation on it does not wait for.
+  expect(yield* stuck("b", "building", "waiting")).toEqual([false, true])
 }).pipe(Effect.scoped))

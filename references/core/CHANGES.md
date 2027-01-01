@@ -291,6 +291,9 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/roadmap.md`
 
+- 0.137 (2026-12-30): CCR-BR-154 row (CCR-BR-154)
+- 0.136 (2026-12-30): CCR-BR-153 row (CCR-BR-153)
+- 0.135 (2026-12-30): CCR-BR-152 row (CCR-BR-152)
 - 0.134 (2026-12-30): CCR-BR-151 row (CCR-BR-151)
 - 0.133 (2026-12-30): CCR-BR-150 row (CCR-BR-150)
 - 0.132 (2026-12-30): CCR-BR-149 row (CCR-BR-149)
@@ -1019,6 +1022,9 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/behaviors/18-reconciliation-and-confluence.md`
 
+- 0.32 (2026-12-30): BEH-BR-157: `requireApplied` (CCR-BR-149)
+- 0.31 (2026-12-30): BEH-BR-155: when two groups are the same definition (CCR-BR-145)
+- 0.30 (2026-12-30): BEH-BR-157: `expectedActive` (CCR-BR-139)
 - 0.29 (2026-12-29): `interceptions`, `mandatoryInterceptions`, `interceptionCatalog`, `mandatoryInterceptionIds` (CCR-BR-136)
 - 0.28 (2026-12-29): BEH-BR-153: an entry with an unknown field is rejected (CCR-BR-131)
 - 0.27 (2026-12-29): `atomic` is implemented and waits for the listed plugins; `settle` is dropped (CCR-BR-122)
