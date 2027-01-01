@@ -212,6 +212,14 @@ const forbidden = ({ def, parent }: Registration, withheld: ReadonlySet<string>,
   ...[...def.requires, ...def.optional ?? []].filter((key) => (isClosed && isLocal(key) && !isPoint(key)) || withheld.has(key.key)).map(({ key }) => key), ...(parent ? forbidden(parent.registration, withheld, isClosed) : [])
 ]
 
+/** What an arrangement says. Whoever adds the entry or looks fails with a mistake in it, so the error has to say that the mistake is there. */
+const answerOf = <Made extends EntryPlace>(whose: string, id: string, ask: () => Option.Option<Made>): Option.Option<Made> => {
+  let made: Option.Option<Made>
+  try { made = ask() } catch (cause) { throw new Error(`${whose} throws for ${id}: ${cause instanceof Error ? cause.message : String(cause)}`, { cause }) }
+  if (Option.isSome(made) && !Number.isFinite(made.value.priority)) throw new Error(`${whose} gives ${id} a priority that is no finite number`)
+  return made
+}
+
 /** The names that are taken now, by host. */
 const namesIn = new WeakMap<HostLink, Set<string>>()
 /** What a registry is, whatever its entries say of themselves. */
@@ -274,8 +282,7 @@ const opened = Effect.fnUntraced(function*<A, Entry extends RegistryEntry<A>>({ 
   interface Found { readonly contribution: Contribution<Entry>; readonly entry: Entry }
   /** Who asks: from which realm, and what that makes of the entries. */
   interface Asking { readonly realm: string; readonly by: ReadonlyArray<Arrangement<A>> }
-  /** What there is for the realm that `from` says, as if there were only those that `isIn` lets through. */
-  /** Every reader is made here, with what else it has as `more`: so each is known by its realm. */
+  /** What there is for the realm that `from` says, as if there were only those that `isIn` lets through. Every reader is made here, with what else it has as `more`: so each is known by its realm. */
   const reading = <More extends object>(from: Effect.Effect<string>, more: More, isIn: (entry: Entry) => boolean = () => true): RegistryReader<A, Entry> & More => {
     const asked: Effect.Effect<Asking> = Effect.zipWith(from, HostLink.reference, (realm, link) => ({ realm, by: Option.match(link, { onNone: () => [], onSome: ({ arrangementsOf }) => arrangementsOf(realm).filter(isOf<A>(name)) }) }))
     const shownTo = (entry: Entry, by: Asking["by"]) => by.reduce<Option.Option<Entry>>((shown, arrangement) => Option.flatMap(shown, (now) => arrangedBy(arrangement, now)), Option.some(entry))
@@ -326,12 +333,7 @@ const opened = Effect.fnUntraced(function*<A, Entry extends RegistryEntry<A>>({ 
     const found = schema && Schema.decodeUnknownResult(Schema.toType(schema))(value)
     if (found && Result.isFailure(found)) throw new Error(`registry ${name}: ${what} does not fit: ${found.failure.message}`)
   }
-  /** The plugin that adds the entry fails with it, so it has to say that the mistake is not there. */
-  const arranging = (arrange: (entry: Entry) => Option.Option<Arranged<A>>, entry: Entry, whose: string) => {
-    try { return arrange(entry) } catch (cause) { throw new Error(`registry ${name}: arrange ${whose} throws for ${entry.id}: ${cause instanceof Error ? cause.message : String(cause)}`, { cause }) }
-  }
-  const arrangedOnce = (now: Entry, whose: string, arrange: (entry: Entry) => Option.Option<Arranged<A>>): Option.Option<Entry> => Option.map(arranging(arrange, now, whose), ({ after, before, priority, value }) => {
-    if (!Number.isFinite(priority)) throw new Error(`registry ${name}: arrange ${whose} gives ${now.id} a priority that is no finite number`)
+  const arrangedOnce = (now: Entry, whose: string, arrange: (entry: Entry) => Option.Option<Arranged<A>>): Option.Option<Entry> => Option.map(answerOf(`registry ${name}: arrange ${whose}`, now.id, () => arrange(now)), ({ after, before, priority, value }) => {
     fits(`what arrange ${whose} makes of ${now.id}`, value)
     return { ...now, value, priority, before, after }
   })
@@ -537,11 +539,11 @@ const isToCome = ({ status }: DeclaredContribution): boolean => {
     case "active": case "load-failed": case "refused": case "inactive": return false
   }
 }
-/** Where it stands once the application has arranged it; nothing when that hides it. */
+const placeIn = ({ after, before, priority = 0 }: Partial<EntryPlace>): EntryPlace => ({ priority, ...(before && { before }), ...(after && { after }) })
+/** Where it stands once the application has arranged it; nothing when that hides it. What one arrangement leaves out is gone for the next, as with an entry that is there. */
 const shownDeclared = (one: DeclaredContribution, arrangements: ReadonlyArray<Arrangement>): Option.Option<EntryPlace> => {
-  const { after, before, priority = 0 } = one
-  return arrangements.reduce<Option.Option<EntryPlace>>((place, { declared }) => declared ? Option.flatMap(place, (now) => declared({ ...one, ...now })) : place,
-    Option.some({ priority, ...(before && { before }), ...(after && { after }) }))
+  const { after: _after, before: _before, ...its } = one
+  return arrangements.reduce<Option.Option<EntryPlace>>((place, { declared, registry }) => declared ? Option.flatMap(place, (now) => Option.map(answerOf(`registry ${registry}: the \`declared\` of an arrangement`, one.id, () => declared({ ...its, ...now })), placeIn)) : place, Option.some(placeIn(one)))
 }
 const placeOf = <A>(listed: Listed<A, unknown>): Place => listed._tag === "Present" ? listed.entry : listed
 /** What there is to tell of it, compared by identity. */
@@ -561,8 +563,7 @@ export const listing = <A, Target>(from: RegistryReader<A>, target: Schema.Codec
   const arrangements = Option.match(link, { onNone: () => [], onSome: ({ arrangements, arrangementsOf }) => [...arrangements, ...arrangementsOf(realm)] }).filter(({ registry }) => registry === from.name)
   const read = Effect.fnUntraced(function* (one: DeclaredContribution) {
     const { id, owner } = one, found = Schema.decodeUnknownOption(target)(one.target), place = `${owner.realm}/${owner.id}/${id}`
-    if (Option.isSome(found)) return Option.toArray(Option.map(shownDeclared(one, arrangements), ({ after, before, priority }) =>
-      ({ _tag: "Declared" as const, id, priority, ...(before && { before }), ...(after && { after }), owner, target: found.value })))
+    if (Option.isSome(found)) return Option.toArray(Option.map(shownDeclared(one, arrangements), (place) => ({ _tag: "Declared" as const, id, ...place, owner, target: found.value })))
     if (!warned.has(place)) yield* Effect.logWarning(`Bridger: registry ${from.name}: the target that the manifest of plugin ${owner.id} declares for ${id} does not fit, so it is not listed`)
     warned.add(place)
     return []
