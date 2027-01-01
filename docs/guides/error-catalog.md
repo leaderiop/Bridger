@@ -160,7 +160,7 @@ definition that was not taken.
 *error* · origin: core · raised by: `remove`, `replace`, `restart`, `disable`, `reconfigure`; `ChildHandle.unmount`
 
 - **Cause.** A finalizer failed while the plugin (`id`, `realm`) stopped; it ended `failed` (cleanup). Outside shutdown, a child whose cleanup fails in its removal by the system (its parent's stop, its sub-scope close, `unmount`, a take-over), and a plugin whose cleanup fails in a prune `remove` with `pruneAcknowledgeLeaks` (the prune of a family's or ephemeral realm's eviction, `reset` or teardown), is recorded `failed` (cleanup) and then unregistered by the system acknowledgement of core BEH-BR-047 (no cleanup re-run, a warning log, a `leak-acknowledged` record by `Actor.system`); `unmount` then fails with this error (its records kept), a prune lists the entry in `rejected` with it, a sub-scope close logs `{ id, realm }` at error level, and a later mount or member creation succeeds (BEH-BR-121, BEH-BR-155, BEH-BR-333); under shutdown the plugin stays registered (BEH-BR-105).
-- **Example.** A plugin whose finalizer closes a socket that throws.
+- **Example.** A plugin whose finalizer closes a socket that throws. `causes` has one entry for each finalizer that failed; its `label` names the resource when the plugin acquired it with `Plugin.Runtime.acquire`.
 - **Fix.** Fix the finalizer; the resource may be leaked. A plugin `failed` in cleanup accepts only `retryCleanup` and `remove` (every other operation is a `Conflict`, BEH-BR-071): `retryCleanup` runs again what failed; `remove` acknowledges the leak, and then the fixed version can be installed; a plugin the system acknowledged needs no `remove`: review its `leak-acknowledged` record and recover the resource.
 
 ### DrainTimeout

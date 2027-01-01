@@ -613,7 +613,7 @@ it.effect("BEH-BR-118: inspect describes one plugin at one revision, by id or by
   const handle = yield* host.install(a)
   const { revision } = yield* host.awaitIdle({ everyRealm: true })
   const seen = yield* host.plugin("b").inspect
-  expect(seen).toEqual({ id: "b", realm: "default", revision, state: "active", activation: 2, health: "unknown", providerIds: [{ id: "a", realm: "default", activation: 1 }], ...ids(["test/A"], ["test/B"], ["test/C"]), leases: 0, holders: [], parked: false, configFrom: "none", interceptions: [], children: [], listeners: [], contributions: [], registries: [], contracts: { requires: [], provides: [] }, whenAvailable: [], background: [], lastBuildMs: 0, allowChildren: true, mandatoryServiceIds: [] })
+  expect(seen).toEqual({ id: "b", realm: "default", revision, state: "active", activation: 2, health: "unknown", providerIds: [{ id: "a", realm: "default", activation: 1 }], ...ids(["test/A"], ["test/B"], ["test/C"]), leases: 0, holders: [], parked: false, configFrom: "none", interceptions: [], children: [], listeners: [], contributions: [], resources: [], registries: [], contracts: { requires: [], provides: [] }, whenAvailable: [], background: [], lastBuildMs: 0, allowChildren: true, mandatoryServiceIds: [] })
   expect(yield* Schema.decodeUnknownEffect(PluginInspection)(JSON.parse(JSON.stringify(seen)))).toEqual(seen)
   expect(handle).toMatchObject({ id: "a", realm: "default" })
   expect(yield* host.plugin(handle).inspect).toMatchObject({ id: "a", state: "active" })

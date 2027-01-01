@@ -106,6 +106,10 @@ keys. A host cannot tell the two apart. Rules worth remembering:
   write two definitions and install the one you need.
 - **What `make` acquires is released when the plugin stops**, after all that
   depend on it. It may use `Effect.acquireRelease` and `Effect.addFinalizer`.
+- **Give what matters to an operator a name.** `acquire("socket to the printer", open, close)` of `Plugin.Runtime` is
+  `Effect.acquireRelease` with a name. `host.plugin(id).inspect` lists it under `resources` until it is released, and when
+  its release fails, the error and the audit trail say which one it was. Say `{ irreversible: true }` of something that no release can
+  take back. Keep secrets out of the name: it is shown, and the value never is.
 - **Do not `Effect.provide` a layer that holds something open.** That closes the layer as soon as the effect it is given to has
   ended, so a service made from it works on a pool that is closed. Build it into the plugin:
   `const pool = Context.get(yield* Layer.build(PoolLive), Pool)`.
@@ -907,4 +911,4 @@ it.effect("hears of a new task", () => Effect.scoped(Effect.gen(function* () {
 A host can install a plugin without its code and load it when something needs
 it: [lazy plugins](./lazy-plugins.md).
 
-Change log: 2026-12-31 — the examples follow `install`, which waits, and `configFrom` (CCR-BR-171). 2026-12-29 — rewritten against `packages/core` and `packages/kit`; the page was written for the prototype. Contracts, lazy plugins, hook points, `host.plan`, `ctx.use`, the test harness and the command line moved to [planned](./planned.md). Older entries are in the history of this file. 2026-12-29 — `Plugin.define` in place of the kit's `definePlugin`, and `Plugin.fromLayer` for a layer (CCR-BR-124). 2026-12-30 — new sections on [replacing a plugin with a way back](./hosting-guide.md#replacing-a-plugin-with-a-way-back) and on [the kinds of event](#which-kind-of-event). 2026-12-30 — what an application does moved to [Hosting plugins](./hosting-guide.md); `checkHealth` in place of `health`.
+Change log: 2027-01-01 — `acquire` of `Plugin.Runtime` (CCR-BR-213). 2026-12-31 — the examples follow `install`, which waits, and `configFrom` (CCR-BR-171). 2026-12-29 — rewritten against `packages/core` and `packages/kit`; the page was written for the prototype. Contracts, lazy plugins, hook points, `host.plan`, `ctx.use`, the test harness and the command line moved to [planned](./planned.md). Older entries are in the history of this file. 2026-12-29 — `Plugin.define` in place of the kit's `definePlugin`, and `Plugin.fromLayer` for a layer (CCR-BR-124). 2026-12-30 — new sections on [replacing a plugin with a way back](./hosting-guide.md#replacing-a-plugin-with-a-way-back) and on [the kinds of event](#which-kind-of-event). 2026-12-30 — what an application does moved to [Hosting plugins](./hosting-guide.md); `checkHealth` in place of `health`.

@@ -3,7 +3,7 @@ import type { ChildInstallError } from "./Errors.js"
 import type { ChildHandle, InstallOptions } from "./Handle.js"
 import type { PluginId } from "./Snapshot.js"
 import type { NamedKeys, OptionalService, ServicesOf } from "./internal/servicesOf.js"
-import { Brand, Context, Effect, Layer, Predicate, type Cause, type Duration, type Schedule, type Schema, type Scope, type Stream } from "effect"
+import { Brand, Context, Effect, Layer, Predicate, type Cause, type Duration, type Exit, type Schedule, type Schema, type Scope, type Stream } from "effect"
 import { declaredIn } from "./internal/declared.js"
 import { OPTIONAL } from "./internal/optional.js"
 import type { EventRef, Partly } from "./Contract.js"
@@ -41,6 +41,10 @@ export interface HealthOptions {
   readonly timeout?: Duration.Input
   /** So many failures in a row stop the plugin, and it is `failed`. Until then it is "degraded". Default: 3. */
   readonly failureThreshold?: number
+}
+export interface AcquireOptions {
+  /** Releasing it cannot take back what acquiring it has done, such as a message that is sent. Default: false. */
+  readonly irreversible?: boolean
 }
 /** A mount is part of the parent's own start: it names nobody, and does not wait for the child, which may need what the parent provides. */
 export interface MountOptions<Raw = unknown> extends Omit<InstallOptions<Raw>, "context" | "onFailure"> {
@@ -91,6 +95,17 @@ export interface RuntimeShape {
    * ```
    */
   readonly whenAvailable: <const K extends NamedKeys, A, E, R, const O extends WhenAvailableOptions = {}>(services: K, run: (services: ServicesOf<K>) => Effect.Effect<A, E, R> & Alone<R> & Whole<A> & Decided<E, NoInfer<O>>, options?: O & { readonly [N in Exclude<keyof O, keyof WhenAvailableOptions>]: never }) => Effect.Effect<void, never, Scope.Scope | OptionalsOf<ReadonlyArray<K[keyof K]>>>
+  /**
+   * `Effect.acquireRelease` with a name: `inspect` lists it under `resources` until it is released, and a release that fails is told of by that name.
+   * The name is for people and goes into the audit trail: keep secrets out of it. The value that is acquired is shown nowhere.
+   *
+   * @example
+   * ```ts
+   * const { acquire } = yield* Plugin.Runtime
+   * const socket = yield* acquire("socket to the printer", open(config.printer), (x) => x.close)
+   * ```
+   */
+  readonly acquire: <A, E, R, R2>(label: string, acquire: Effect.Effect<A, E, R>, release: (acquired: A, exit: Exit.Exit<unknown, unknown>) => Effect.Effect<unknown, never, R2>, options?: AcquireOptions) => Effect.Effect<A, E, R | R2 | Scope.Scope>
   /**
    * Installs `child` as a plugin of its own, "<parent>/<child>", for as long as the scope and this activation last: the host
    * removes it, after all that use it, before anything of this plugin closes. It returns before the child has built. The

@@ -94,6 +94,12 @@ test("Plugin.Any takes every defined plugin and no plain literal", () => {
 
 declare const runtime: Plugin.RuntimeShape
 declare const events: EventBus
+test("`acquire` asks for what both of its parts need, and its release cannot fail", () => {
+  expect(runtime.acquire("db", Db, () => Effect.asVoid(Mailer))).type.toBe<Effect.Effect<typeof Db.Service, never, Db | Mailer | Scope.Scope>>()
+  expect(runtime.acquire("db", Effect.fail("no"), () => Effect.void, { irreversible: true })).type.toBe<Effect.Effect<never, string, Scope.Scope>>()
+  expect(runtime.acquire).type.not.toBeCallableWith("db", Effect.void, () => Effect.fail("no"))
+  expect(runtime.acquire).type.not.toBeCallableWith("db", Effect.void, () => Effect.void, { irreversibel: true })
+})
 test("a health check needs nothing any more, and has defaults", () => {
   expect(runtime.checkHealth(Effect.fail("ill"))).type.toBe<Effect.Effect<void>>()
   expect(runtime.checkHealth).type.toBeCallableWith(Effect.void, { every: "1 minute" })

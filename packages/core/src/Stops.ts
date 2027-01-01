@@ -175,7 +175,7 @@ export const makeStops = ({ cleanup, drainTimeout, fulfil, nextRecordId, registr
   }
   const cleanAgain = (r: Registration, running: Activation, leaks: ReadonlyArray<Leak>, over: Deferred.Deferred<void>, outcome: Flight["outcome"]) => rescued(cleanOnce(r, running, leaks, over, outcome), Effect.ensuring(onItsOwn(revisions.commit((w) => Effect.sync(() => {
     // Which of them have run again is not known, so none is kept to be tried once more.
-    if (r.status.state === "failed" && r.status.phase === "cleaning" && r.status.over === over) cleaned(w, r, leakedWith(running, undefined, [{ message: HOST_DIED }, ...leaks.map(({ message }) => ({ message }))]))
+    if (r.status.state === "failed" && r.status.phase === "cleaning" && r.status.over === over) cleaned(w, r, leakedWith(running, undefined, [{ message: HOST_DIED }, ...leaks.map(({ label, message }) => ({ message, ...only("label", label) }))]))
   }))), Effect.suspend(() =>
     Effect.andThen(Deferred.succeed(over, undefined), Deferred.succeed(outcome, { exit: answerAfterCleanup(registry, r) })))))
   const cleanOnce = Effect.fnUntraced(function* (r: Registration, running: Activation, leaks: ReadonlyArray<Leak>, over: Deferred.Deferred<void>, outcome: Flight["outcome"]) {

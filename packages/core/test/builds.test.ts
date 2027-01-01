@@ -36,7 +36,7 @@ const made = (concurrency = Infinity) => Effect.gen(function* () {
     staleFailureLimit: 5, refusalList: undefined, nextId: Effect.succeed("id"), nextRecordId: Effect.succeed("record"),
     runtimeOf: ({ registration, running }, _cause, { fail }) => {
       failOf.set(registration.def.id, fail)
-      return Context.make(Plugin.Runtime, { plugin: { id: registration.def.id, realm: "default" }, mount: () => Effect.never, reportFailure: () => Effect.void, background: () => Effect.void, checkHealth: () => Effect.void, start: () => Effect.void, whenAvailable: () => Effect.void, principal: running.principal, asSelf: (effect) => effect })
+      return Context.make(Plugin.Runtime, { plugin: { id: registration.def.id, realm: "default" }, mount: () => Effect.never, acquire: (_, acquire, release) => Effect.acquireRelease(acquire, release), reportFailure: () => Effect.void, background: () => Effect.void, checkHealth: () => Effect.void, start: () => Effect.void, whenAvailable: () => Effect.void, principal: running.principal, asSelf: (effect) => effect })
     }
   })
   const add = (def: Plugin.Any) => Effect.andThen(revisions.commit(() => Effect.sync(() => {

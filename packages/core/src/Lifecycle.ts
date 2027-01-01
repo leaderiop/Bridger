@@ -38,9 +38,13 @@ const messageOf = (thrown: unknown): string => {
   const [line = ""] = (isText(told) ? told : Predicate.isObject(thrown) ? describe(thrown) : "unknown error").split("\n")
   return line.slice(0, 200)
 }
-/** The message of each failure and defect, in the order they happened. */
-export const messagesOf = (exit: Exit.Exit<unknown, unknown>): ReadonlyArray<string> =>
-  Exit.isSuccess(exit) ? [] : exit.cause.reasons.flatMap((r) => r._tag === "Fail" ? [messageOf(r.error)] : r._tag === "Die" ? [messageOf(r.defect)] : [])
+/** On what the release of a resource of `Plugin.Runtime.acquire` has failed with: the label of that. */
+export class ReleaseOf extends Context.Service<ReleaseOf, string>()("@bridger/core/internal/ReleaseOf") {}
+const failuresIn = (reasons: ReadonlyArray<Cause.Reason<unknown>>): ReadonlyArray<Leak> => reasons.flatMap((reason) =>
+  Cause.isInterruptReason(reason) ? [] : [{ message: messageOf(Cause.isFailReason(reason) ? reason.error : reason.defect), ...only("label", Context.getOrUndefined(Cause.reasonAnnotations(reason), ReleaseOf)) }])
+/** Each failure and defect, in the order they happened. */
+export const failuresOf = (exit: Exit.Exit<unknown, unknown>): ReadonlyArray<Leak> => Exit.isSuccess(exit) ? [] : failuresIn(exit.cause.reasons)
+export const messagesOf = (exit: Exit.Exit<unknown, unknown>): ReadonlyArray<string> => failuresOf(exit).map(({ message }) => message)
 
 /** Bounds the wait, not the fiber: a finalizer cannot be interrupted, so past the limit it is left running and reported. */
 export const awaitWithin = <A, E>(fiber: Fiber.Fiber<A, E>, limit: Duration.Duration): Effect.Effect<Option.Option<Exit.Exit<A, E>>> =>
@@ -64,7 +68,7 @@ export type Remains = { readonly state: "waiting" } | { readonly state: "dormant
 /** What a snapshot and an error say when a step of the host has died; the log has the cause. */
 export const HOST_DIED = "a step of the host died"
 export const leakedWith = (of: Activation, failure: PluginFailure | undefined, leaks: readonly [Leak, ...ReadonlyArray<Leak>]): Leaked => ({ state: "failed", phase: "leaked", of, leaks, failure: {
-  phase: "cleanup", code: "CleanupFailed", causes: leaks.map(({ message }) => ({ message })), message: failure ? `${failure.message}; then its cleanup failed: ${leaks[0].message}` : leaks[0].message
+  phase: "cleanup", code: "CleanupFailed", causes: leaks.map(({ label, message }) => ({ message, ...only("label", label) })), message: failure ? `${failure.message}; then its cleanup failed: ${leaks[0].message}` : leaks[0].message
 } })
 /** Of a run that was active, or was to be: where its stop leads if nothing leaks. */
 export const remainsOf = (of: Activation, course: Course, leaks: ReadonlyArray<Leak>): Remains => {
@@ -91,9 +95,9 @@ export interface BuildFailure {
 }
 
 /** Each failure with the kept finalizer it came from, if there is one; then those that Effect left out, as it joins equal failures into one. */
-const leaksOf = (messages: ReadonlyArray<string>, { failed }: Activation): ReadonlyArray<Leak> => [...messages.map((message) => {
-  const at = failed.findIndex((leak) => leak.message === message)
-  const [kept = { message }] = at < 0 ? [] : failed.splice(at, 1)
+const leaksOf = (failures: ReadonlyArray<Leak>, { failed }: Activation): ReadonlyArray<Leak> => [...failures.map((failure) => {
+  const at = failed.findIndex(({ label, message }) => message === failure.message && label === failure.label)
+  const [kept = failure] = at < 0 ? [] : failed.splice(at, 1)
   return kept
 }), ...failed.splice(0)]
 
@@ -175,17 +179,17 @@ export const build = (
     yield* Effect.forkDetach(Fiber.interrupt(fiber))
     yield* clear
     const end = yield* endOfCleanup(registration, fiber, options.cleanup)
-    if ("late" in end) return leaksOf([end.late], running)
+    if ("late" in end) return leaksOf([{ message: end.late }], running)
     // What the build itself failed with, once it was interrupted, is no failure of its cleanup: that can only die.
-    const messages = Exit.isFailure(end) ? messagesOf(Exit.failCause(Cause.fromReasons(end.cause.reasons.filter(Cause.isDieReason)))) : []
-    if (Exit.isFailure(end) && messages.length > 0) yield* identified(nameOf(registration))(Effect.logError(`Bridger: plugin ${def.id}: a finalizer failed`, end.cause))
-    return leaksOf(messages, running)
+    const failures = Exit.isFailure(end) ? failuresIn(end.cause.reasons.filter(Cause.isDieReason)) : []
+    if (Exit.isFailure(end) && failures.length > 0) yield* identified(nameOf(registration))(Effect.logError(`Bridger: plugin ${def.id}: a finalizer failed`, end.cause))
+    return leaksOf(failures, running)
   }))
   if (Exit.isFailure(built)) {
     const { cause } = built, [first, ...others] = cause.reasons.filter((reason) => !Cause.isInterruptReason(reason))
     // Effect closes the scope of a layer that fails inside the build: what its finalizers threw follows the failure itself, as
     // defects. Another typed failure is that of a step which ran beside the first.
-    const leaks = leaksOf(others.flatMap((reason) => Cause.isDieReason(reason) ? [messageOf(reason.defect)] : []), running)
+    const leaks = leaksOf(failuresIn(others.filter(Cause.isDieReason)), running)
     const failed = (code: PluginFailure["code"], message: string) => fail({ phase: "build", code, message }, (clear) => Effect.as(clear, leaks), cause)
     if (first === undefined) return yield* failed("BuildFailed", "the build was interrupted")
     if (Cause.isFailReason(first)) return yield* failed("BuildFailed", messageOf(first.error))
@@ -213,12 +217,12 @@ const finalize = (owner: Owner, finalizers: Effect.Effect<void>, limits: Cleanup
   const end = yield* endOfCleanup(owner.registration, yield* Effect.forkDetach(runAs({ kind: "finalizers", owner })(finalizers)), limits)
   if ("late" in end) return end
   if (Exit.isFailure(end)) yield* Effect.logError(`Bridger: plugin ${owner.registration.def.id}: a finalizer failed`, end.cause)
-  return messagesOf(end)
+  return failuresOf(end)
 }).pipe(identified(nameOf(owner.registration)))
 /** Closes the activation's scope; returns one leak for each finalizer that failed, in the order they ran. */
 export const close = (r: Registration, running: Activation, limits: CleanupLimits): Effect.Effect<ReadonlyArray<Leak>> => partOfChange(r)(Effect.suspend(() => {
   running.finalizers.watch()
-  return Effect.map(finalize({ registration: r, running }, Scope.close(running.scope, Exit.void), limits), (end) => leaksOf("late" in end ? [end.late] : end, running))
+  return Effect.map(finalize({ registration: r, running }, Scope.close(running.scope, Exit.void), limits), (end) => leaksOf("late" in end ? [{ message: end.late }] : end, running))
 }))
 /** The same for a build that has failed, once what is left of it has ended; `clear` as in `BuildFailure`. */
 export const closeFailed = (r: Registration, running: Activation, { end }: BuildFailure, clear: Effect.Effect<void>, limits: CleanupLimits): Effect.Effect<ReadonlyArray<Leak>> =>
@@ -233,12 +237,12 @@ export const closeAgain = (r: Registration, running: Activation, leaks: Readonly
     if (tried.has(again)) continue
     tried.add(again)
     const end = yield* finalize({ registration: r, running }, again, limits)
-    left.push(..."late" in end ? [{ message: end.late }] : end.map((message) => ({ message, again })))
+    left.push(..."late" in end ? [{ message: end.late, ...only("label", leak.label) }] : end.map((failure) => ({ ...failure, again })))
   }
   return left
 }))
 /** What an activation needs so that its failed finalizers can be kept. */
 export const keeping = (scope: Scope.Closeable): Pick<Activation, "scope" | "finalizers" | "failed"> => {
   const failed: Array<Leak> = []
-  return { scope, failed, finalizers: keepFinalizers(scope, (cause, again) => { failed.push(...messagesOf(Exit.failCause(cause)).map((message) => ({ message, again }))) }) }
+  return { scope, failed, finalizers: keepFinalizers(scope, (cause, again) => { failed.push(...failuresIn(cause.reasons).map((failure) => ({ ...failure, again }))) }) }
 }

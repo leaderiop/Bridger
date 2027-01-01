@@ -41,7 +41,7 @@ test("what goes with a state is there once that state is known, and only then", 
   expect<Changed<"stopping">["reason"]>().type.not.toBeAssignableFrom<undefined>()
   expect<Changed<"failed">["failure"]>().type.toBe<ActivationFailed["failure"]>()
   expect<Extract<HostEvent, { readonly type: "state-changed" }>>().type.not.toBeAssignableFrom<Omit<Changed<"stopping">, "reason">>()
-  expect<Extract<ActivationFailed["failure"], { readonly phase: "cleanup" }>["causes"]>().type.toBe<ReadonlyArray<{ readonly message: string }>>()
+  expect<Extract<ActivationFailed["failure"], { readonly phase: "cleanup" }>["causes"]>().type.toBe<ReadonlyArray<{ readonly message: string; readonly label?: string }>>()
   type Trail = HostSnapshot["audit"]
   expect<Trail>().type.toBeAssignableFrom<{ readonly state: "unwired" }>()
   expect<Trail>().type.not.toBeAssignableFrom<{ readonly state: "degraded" }>()

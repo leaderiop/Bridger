@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-BEH-13                                               |
-> | Revision       | 0.45                                                         |
+> | Revision       | 0.46                                                         |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.45 (2027-01-01): BEH-BR-118: work of `start` is listed until it is over (CCR-BR-212)<br>0.44 (2027-01-01): BEH-BR-116: work that may outlive its cause knows the span of that by its ids (CCR-BR-210)<br>0.43 (2026-12-31): `LateWarnings.ts` (CCR-BR-181)<br>0.42 (2026-12-31): BEH-BR-118: `holders` (CCR-BR-170)<br>0.41 (2026-12-31): the operations have their places (ADR-BR-059) (CCR-BR-167)<br>0.40 (2026-12-30): BEH-BR-114: `contributions-missing`; BEH-BR-118: `registries` and `configFrom` (CCR-BR-156)<br>0.39 (2026-12-30): decisions with `Proposals.decide` in place of hook points (CCR-BR-148)<br>0.38 (2026-12-29): `interceptions`, `mandatoryInterceptions`, `interceptionCatalog`, `mandatoryInterceptionIds` (CCR-BR-136)<br>0.37 (2026-12-29): BEH-BR-118: a contract is shown with its schemas (CCR-BR-135)<br>0.36 (2026-12-29): BEH-BR-120: `plugin-stalled.waitsFor`, and a warning in the log (CCR-BR-127)<br>0.35 (2026-12-29): BEH-BR-119: `source` "host" of an interception (CCR-BR-126)<br>0.34 (2026-12-29): `reconcile-partial` names the realm of the list (CCR-BR-122)<br>0.34 (2026-12-29): BEH-BR-114: `stop` of `drain-timeout`, and `stop-aborted` for each stop that a call out of time undoes; BEH-BR-117: outcome "undone"; BEH-BR-118: an inspection has the fields of the snapshot entry (CCR-BR-109)<br>0.33 (2026-12-29): `resolution-refused` has no `plugin` for the application (CCR-BR-108)<br>0.32 (2026-12-29): Source: an inspection's `contributions` exists (CCR-BR-103)<br>0.31 (2026-12-29): BEH-BR-113: `reason` and `failure` go with the state that `state-changed` leads to (CCR-BR-081)<br>0.30 (2026-12-29): `unmount` belongs to the handle of a child (CCR-BR-078)<br>0.29 (2026-12-28): Source: `Revisions.ts` and `Observation.ts` (CCR-BR-070)<br>0.28 (2026-12-28): BEH-BR-116 a step of the host that dies is rescued (CCR-BR-066)<br>0.27 (2026-12-28): BEH-BR-116 what kills a step of the host is logged (CCR-BR-065)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-13) |
+> | Change History | 0.46 (2027-01-01): BEH-BR-119: `Plugin.Runtime.acquire` exists; how long a resource is listed (CCR-BR-213)<br>0.45 (2027-01-01): BEH-BR-118: work of `start` is listed until it is over (CCR-BR-212)<br>0.44 (2027-01-01): BEH-BR-116: work that may outlive its cause knows the span of that by its ids (CCR-BR-210)<br>0.43 (2026-12-31): `LateWarnings.ts` (CCR-BR-181)<br>0.42 (2026-12-31): BEH-BR-118: `holders` (CCR-BR-170)<br>0.41 (2026-12-31): the operations have their places (ADR-BR-059) (CCR-BR-167)<br>0.40 (2026-12-30): BEH-BR-114: `contributions-missing`; BEH-BR-118: `registries` and `configFrom` (CCR-BR-156)<br>0.39 (2026-12-30): decisions with `Proposals.decide` in place of hook points (CCR-BR-148)<br>0.38 (2026-12-29): `interceptions`, `mandatoryInterceptions`, `interceptionCatalog`, `mandatoryInterceptionIds` (CCR-BR-136)<br>0.37 (2026-12-29): BEH-BR-118: a contract is shown with its schemas (CCR-BR-135)<br>0.36 (2026-12-29): BEH-BR-120: `plugin-stalled.waitsFor`, and a warning in the log (CCR-BR-127)<br>0.35 (2026-12-29): BEH-BR-119: `source` "host" of an interception (CCR-BR-126)<br>0.34 (2026-12-29): `reconcile-partial` names the realm of the list (CCR-BR-122)<br>0.34 (2026-12-29): BEH-BR-114: `stop` of `drain-timeout`, and `stop-aborted` for each stop that a call out of time undoes; BEH-BR-117: outcome "undone"; BEH-BR-118: an inspection has the fields of the snapshot entry (CCR-BR-109)<br>0.33 (2026-12-29): `resolution-refused` has no `plugin` for the application (CCR-BR-108)<br>0.32 (2026-12-29): Source: an inspection's `contributions` exists (CCR-BR-103)<br>0.31 (2026-12-29): BEH-BR-113: `reason` and `failure` go with the state that `state-changed` leads to (CCR-BR-081)<br>0.30 (2026-12-29): `unmount` belongs to the handle of a child (CCR-BR-078)<br>0.29 (2026-12-28): Source: `Revisions.ts` and `Observation.ts` (CCR-BR-070)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-13) |
 
 ---
 
@@ -35,8 +35,8 @@ implemented behaviours give a meaning, among them the `correlationId` of
 `pending`. `packages/core/src/Telemetry.ts` holds
 the metrics, spans and log lines of BEH-BR-116 and 117. Of BEH-BR-119 the reference `ActivePlugin` exists inside the
 package, for the event bus and for `ContributionRegistry`, which list what is
-registered on the activation it names; it is not exported and has no `report`, which waits for a helper outside the package, and
-`Plugin.Runtime.acquire` does not exist. A child that leaves by its
+registered on the activation it names; it is not exported and has no `report`, which waits for a helper outside the package.
+`Plugin.Runtime.acquire` (`packages/core/src/PluginRuntime.ts`) lists on that activation by itself. A child that leaves by its
 sub-scope, by `unmount` or because its parent's activation failed has a
 `state-changed` event with `trigger` "system"; one that leaves with its
 parent's stop has "dependency-loss" and names that stop (14).
@@ -647,13 +647,15 @@ REQUIREMENT: Each registration MUST be reported once. The event bus, which
 ```
 REQUIREMENT: `Plugin.Runtime.acquire(label, acquire, release, { irreversible? })`
              MUST behave as `Effect.acquireRelease` in the activation scope
-             and, in addition, report the resource as
-             `{ kind: "resource", label, irreversible }`. `inspect` MUST list
-             under `resources` each resource acquired this way that is held,
-             and each whose release failed or has not been confirmed
-             (`state` "release-failed" for the first of these, "held"
-             otherwise) after the scope has closed. A released resource MUST
-             NOT be listed. A release that fails MUST make its cause carry
+             — the scope that the code has at that point, which closes with the
+             activation at the latest — and, in addition, list the resource.
+             `inspect` MUST list under `resources`, in the order they were
+             acquired, each resource acquired this way that is held, and each
+             whose release failed or has not been confirmed (`state`
+             "release-failed" for the first of these, "held" otherwise) after
+             the scope has closed: for as long as the activation lasts, and
+             after that while the plugin is `failed` with phase "cleanup"
+             (CCR-BR-213). A released resource MUST NOT be listed. A release that fails MUST make its cause carry
              `label` (06 — Removal, BEH-BR-046). A report names the resource
              and never carries its value (19, BEH-BR-168).
 ```

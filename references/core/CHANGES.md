@@ -315,6 +315,8 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/roadmap.md`
 
+- 0.157 (2026-12-31): CCR-BR-174 row (CCR-BR-174)
+- 0.156 (2026-12-31): CCR-BR-173 row (CCR-BR-173)
 - 0.155 (2026-12-31): CCR-BR-172 row (CCR-BR-172)
 - 0.154 (2026-12-31): CCR-BR-171 row (CCR-BR-171)
 - 0.153 (2026-12-31): CCR-BR-170 row (CCR-BR-170)
@@ -743,6 +745,7 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/behaviors/06-removal.md`
 
+- 0.9 (2026-11-21): BEH-BR-045 a parked stop is republished only by `abort` (improvement report 01, R5)
 - 0.8 (2026-11-11): BEH-BR-043 a child whose cleanup fails in a removal not under shutdown is unregistered at once, the leak acknowledged by the system, and a child whose removal or take-over its sub-scope close or `unmount` began is waited for by the cascade, not removed again (R1, C1, C4); BEH-BR-047 a system removal unregisters a `failed(cleanup)` child, logging the leak as acknowledged by the system; under shutdown it stays (R1, C4, C5); second pass (cleanest design): BEH-BR-047 defines once the system acknowledgement — its triggers (a child's removal by the system, a prune `remove` with `pruneAcknowledgeLeaks` as families and ephemeral realms issue it), its effect (unregister in the removal's turn, no cleanup re-run), its warning log and its `leak-acknowledged` record by `Actor.system`; BEH-BR-043 cites it (SPEC-AUDIT-09) (CCR-BR-041)
 - 0.7 (2026-11-11): BEH-BR-043 a child of the leaving provider whose cleanup fails stays registered `failed` (cleanup) (C3) (SPEC-AUDIT-08) (CCR-BR-040)
 - 0.6 (2026-11-11): BEH-BR-045 `DrainTimeout` carries `realm` beside `id` (absent for a `Generation`) and `target` as `{ id, realm }`; BEH-BR-046 `CleanupError` carries `realm` (C2) (SPEC-AUDIT-05) (CCR-BR-037)
@@ -940,6 +943,8 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/behaviors/13-observability-and-diagnostics.md`
 
+- 0.28 (2026-12-28): BEH-BR-116 a step of the host that dies is rescued (CCR-BR-066)
+- 0.27 (2026-12-28): BEH-BR-116 what kills a step of the host is logged (CCR-BR-065)
 - 0.26 (2026-12-28): Source: `children` of an inspection and the `stop-resumed` origins "sub-scope" and "unmount" exist; the trigger of a child's removal (CCR-BR-063)
 - 0.25 (2026-12-28): Source: the inspection's `whenAvailable` exists (CCR-BR-062)
 - 0.24 (2026-12-28): Source: `listener-failed`, `listener-overflow` and the inspection's `listeners` exist; the bus has no registries to silence (CCR-BR-061)

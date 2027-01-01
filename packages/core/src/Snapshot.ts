@@ -47,7 +47,20 @@ const trail = <const Counts extends Schema.Struct.Fields>(counts: Counts) =>
   Schema.Union([Schema.Struct({ state: Schema.Literal("unwired") }), Schema.Struct({ state: Schema.Literals(["recording", "degraded"]), ...counts })])
 
 /** One per finalizer that failed, in the order they ran. */
-export const Causes = Schema.Array(Schema.Struct({ message: Schema.String }))
+export const Causes = Schema.Array(Schema.Struct({
+  message: Schema.String,
+  /** The resource that was not released, when it was acquired with `Plugin.Runtime.acquire`. */
+  label: Schema.optionalKey(Schema.String)
+}))
+/** What a plugin has acquired with `Plugin.Runtime.acquire` and not released. What it acquires in any other way is not known here. */
+export const Resource = Schema.Struct({
+  label: Schema.String,
+  /** Its release cannot take back what acquiring it has done. */
+  irreversible: Schema.optionalKey(Schema.Literal(true)),
+  /** "release-failed": the latest attempt to release it has failed. "held" also while a release is still running after the limit. */
+  state: Schema.Literals(["held", "release-failed"])
+})
+export type Resource = typeof Resource.Type
 /** The plugin does not run, and holds nothing. */
 const PluginFailure = Schema.Struct({
   /** "load": the code of a lazy plugin did not come, or is not what its manifest says. "build": the plugin's own code. "activation": the host could not set it up. "runtime": it broke while it ran. */
@@ -265,6 +278,8 @@ export const PluginInspection = PluginSnapshot.mapMembers(Tuple.map(Schema.field
   /** What it has added to registries of the application, by the name of each, while it is there or being removed. */
   /** `policed`: whether its registry was made with an `AccessPolicy`. */
   contributions: Schema.Array(Schema.Struct({ registry: Schema.String, id: Schema.String, policed: Schema.Boolean })),
+  /** What it has acquired with `Plugin.Runtime.acquire` and not released, in that order; also what a failed cleanup has left. None does not mean that it holds nothing. */
+  resources: Schema.Array(Resource),
   /** The names of the registries that it has made itself, for others to add to. One that the application has made is in none. */
   registries: Schema.Array(Schema.String),
   /** Of its keys that have a version. `bound`: the version it got, while it runs. */
