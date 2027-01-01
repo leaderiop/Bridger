@@ -225,7 +225,7 @@ export interface Host extends RealmOperations<never> {
    */
   readonly shutdown: (options?: ShutdownOptions) => Effect.Effect<CloseReport, WouldDeadlock | Exclude<Refusal, AuditUnavailable>>
   /**
-   * The first snapshot in which nothing of this realm is starting or stopping. Plugins that wait for a missing provider, that have failed, and parked ones, do not
+   * The first snapshot in which nothing of this realm is starting or stopping. A plugin of another realm does not hold it up, also when it is about to bring what one here waits for: for that there is `plugins`, or `everyRealm`. Plugins that wait for a missing provider, that have failed, and parked ones, do not
    * count: whether all is well is for `requireActive`. Nor does what listeners of `emit` still do.
    */
   readonly awaitIdle: (options?: IdleOptions & { /** Of all realms, and not only of this one. */ readonly everyRealm?: boolean }) => Effect.Effect<HostSnapshot, SettleTimeout | WouldDeadlock | HostClosed>
@@ -492,9 +492,9 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
     const { everyRealm = false, plugins: named, timeout } = options, isMeant = (plugin: PluginId) => everyRealm || plugin.realm === realm.id
     if (named) return yield* onceSettled(named.map(idOf), timeout)
     yield* notHolding
-    if (isClosing(registry)) return yield* new HostClosed()
     const movingIn = ({ plugins }: HostSnapshot) => plugins.filter((x) => isMeant(x) && isMoving(x))
-    const idle = changes.pipe(Stream.filter((s) => movingIn(s).length === 0), Stream.runHead,
+    // A close ends every wait, whatever still stops then.
+    const idle = changes.pipe(Stream.filter((s) => isClosing(registry) || movingIn(s).length === 0), Stream.runHead,
       Effect.flatMap((s) => isClosing(registry) || Option.isNone(s) ? Effect.fail(new HostClosed()) : Effect.succeed(s.value)))
     return yield* timeout === undefined ? idle
       : Effect.timeoutOrElse(idle, { duration: timeout, orElse: () => Effect.flatMap(revisions.snapshot, (snapshot) => Effect.fail(new SettleTimeout({ ids: movingIn(snapshot).map(({ id, realm }) => ({ id, realm })) }))) })

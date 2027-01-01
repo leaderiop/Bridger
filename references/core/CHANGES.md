@@ -23,6 +23,8 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/README.md`
 
+- 0.149 (2026-12-30): CCR-BR-161 registered (CCR-BR-161)
+- 0.148 (2026-12-30): CCR-BR-160 registered (CCR-BR-160)
 - 0.147 (2026-12-30): CCR-BR-159 registered (CCR-BR-159)
 - 0.146 (2026-12-30): CCR-BR-158 registered (CCR-BR-158)
 - 0.145 (2026-12-30): CCR-BR-157 registered (CCR-BR-157)
@@ -293,6 +295,9 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/roadmap.md`
 
+- 0.140 (2026-12-30): CCR-BR-157 row (CCR-BR-157)
+- 0.139 (2026-12-30): CCR-BR-156 row (CCR-BR-156)
+- 0.138 (2026-12-30): CCR-BR-155 row (CCR-BR-155)
 - 0.137 (2026-12-30): CCR-BR-154 row (CCR-BR-154)
 - 0.136 (2026-12-30): CCR-BR-153 row (CCR-BR-153)
 - 0.135 (2026-12-30): CCR-BR-152 row (CCR-BR-152)
@@ -665,6 +670,7 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/behaviors/05-activation.md`
 
+- 0.27 (2026-12-28): Source: what of BEH-BR-036 does not hold for work started from a call (CCR-BR-070)
 - 0.26 (2026-12-28): BEH-BR-037 a failed interception fails the activation (CCR-BR-068)
 - 0.25 (2026-12-28): BEH-BR-036 which of Effect's References survive (CCR-BR-065)
 - 0.24 (2026-12-28): Source: children exist (CCR-BR-063)
