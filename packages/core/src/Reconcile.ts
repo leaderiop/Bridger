@@ -382,6 +382,8 @@ export const makeReconcile = ({ between, byList, fits, install, operate, refusal
   const byName = (id: PluginId): Named => ({ id, find: () => find(registry, id) })
   /** What a list asks for that is not to be taken back. */
   const toRun = ({ expectedActive }: Pick<ReconcileReport, "expectedActive">): Wanted => ({ named: expectedActive.map(byName), enough: "runs", dependents: "awaited" })
+  /** What a list asks for that is taken back otherwise: also of those that it does not ask to run. */
+  const toStand = (listed: ReadonlyArray<PluginId>): Wanted => ({ named: listed.map(byName), enough: "in place", dependents: "left alone" })
   /** One list of a realm at a time: two would each act on what the other is changing. Other realms do not wait for a call, or an approval, that holds this one up. */
   const turns = new WeakMap<Realm, Turns>()
   const turnsOf = (realm: Realm) => Effect.suspend(() => {
@@ -519,10 +521,10 @@ export const makeReconcile = ({ between, byList, fits, install, operate, refusal
       if (!reason) { applied.push(present(change, "the change that was made")); continue }
       return yield* giveUp([{ ...target, reason }], isHalfDone(reason) ? [{ ...target, action: action.do, reason }] : [])
     }
-    const rest = awaiting(domain.realm, [...watched, ...wants.ran().map(nameOf)])(wants.met({ named: watched.map(byName), enough: "in place", dependents: "left alone" }, timeout)), last = applied.at(-1)
+    const rest = awaiting(domain.realm, [...watched, ...wants.ran().map(nameOf)])(wants.met(toStand(watched), timeout)), last = applied.at(-1)
     const end = yield* Effect.result(Effect.tap(rest, ({ waited }) => waited === "deadlock" ? Effect.void : list.mayGoOn))
     if (Result.isFailure(end)) return yield* last ? giveUp([{ ...last.target, reason: end.failure }]) : end.failure
-    // One that somebody has removed meanwhile is no failure of the list here, as BEH-BR-322 names none such. With "fail" it is.
+    // One that somebody has removed meanwhile is no failure of the list here (BEH-BR-322). With "fail" it is.
     const rested = end.success, down = [...rested.told.own.filter((x) => x.state !== "uninstalled"), ...rested.told.others]
     switch (rested.waited) {
       case "deadlock": {
@@ -553,9 +555,16 @@ export const makeReconcile = ({ between, byList, fits, install, operate, refusal
         }
         return done(yield* apply(list, found))
       }))).pipe(Effect.catchTag("OperationRejected", Effect.die)) // no gate is asked about the list itself
+      const listed = desired.map((entry): PluginId => ({ id: idOf(entry), realm: realm.id }))
+      const wantedOf = (found: Diff): Wanted => {
+        switch (onFailure) {
+          case "fail": case "report": return toRun(found)
+          case "undo": return toStand(listed)
+        }
+      }
       /** The report on a list that leaves nothing to do or to wait for. */
       const inPlace = between(() => Effect.sync((): ReconcileReport | undefined => {
-        const found = now(), isUp = shortOf(registry, toRun(found)).length === 0
+        const found = now(), isUp = shortOf(registry, wantedOf(found)).length === 0
         return !isClosing(registry) && isOpen(realm) && found.steps.length === 0 && found.rejected.length === 0 && isUp ? reportOf(found) : undefined
       }))
       const unlessInPlace = <E>(call: Effect.Effect<ReconcileReport, E>): Effect.Effect<ReconcileReport, E> => {
@@ -574,7 +583,7 @@ export const makeReconcile = ({ between, byList, fits, install, operate, refusal
           const { told, waited } = yield* wants.met(toRun(report), timeout), down = [...told.own, ...told.others]
           return report.rejected.length + down.length === 0 ? report : yield* new ListNotApplied({ list: scope, realm: realm.id, report, inactive: down, waited })
         })))
-        case "undo": return unlessInPlace(applied((list, found) => applyWhole(list, found, domain, limits, desired.map((entry) => ({ id: idOf(entry), realm: realm.id })), timeout)))
+        case "undo": return unlessInPlace(applied((list, found) => applyWhole(list, found, domain, limits, listed, timeout)))
       }
     }
   }

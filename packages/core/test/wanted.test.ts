@@ -129,7 +129,7 @@ describe("the wait of a call that changes nothing", () => {
 
 describe("BEH-BR-157, 322: where \"fail\" and \"undo\" part over the same list", () => {
   const end = <E extends { readonly _tag: string }>(call: Effect.Effect<unknown, E>) => Effect.match(call, { onFailure: ({ _tag }) => _tag, onSuccess: () => "applied" })
-  it.effect("a lazy plugin that had failed before: \"fail\" asks of it only that it is there, \"undo\" asks more, unless the call is skipped", () => Effect.gen(function* () {
+  it.effect("a lazy plugin that had failed before: \"fail\" asks of it only that it is there, \"undo\" asks more, also of a list that may be skipped", () => Effect.gen(function* () {
     const code: Plugin.Any = { ...service("z", B, []), meta: { version: "1.0.0" }, build: Layer.effect(B, Effect.fail("boom")) }, list = [{ plugin: Plugin.lazy({ manifest: Manifest.of(code, {}), load: Effect.succeed(code) }) }]
     const { host } = yield* installed([])
     yield* host.reconcile("l", list)
@@ -137,7 +137,8 @@ describe("BEH-BR-157, 322: where \"fail\" and \"undo\" part over the same list",
     expect(states(yield* host.snapshot)).toEqual({ z: "failed", u: "waiting" })
     expect(yield* end(host.reconcile("l", list))).toBe("applied")
     expect(yield* end(host.reconcile("l", list, { onFailure: "undo" }))).toBe("ApplyRolledBack")
-    expect(yield* end(host.reconcile("l", list, { onFailure: "undo", onUnchanged: "skip" }))).toBe("applied")
+    expect(yield* end(host.reconcile("l", list, { onFailure: "undo", onUnchanged: "skip" }))).toBe("ApplyRolledBack")
+    expect(yield* end(host.reconcile("l", list, { onUnchanged: "skip" }))).toBe("applied")
   }))
   it.effect.each(["disable", "remove"] as const)("one that somebody turns off or removes during the wait: %s", (operation) => Effect.gen(function* () {
     const ends: Array<unknown> = []
@@ -152,8 +153,7 @@ describe("BEH-BR-157, 322: where \"fail\" and \"undo\" part over the same list",
   }))
 })
 
-// Not decided yet: BEH-BR-322 to the letter wants it in `notUndone`, but formal/Aftermath.tla (`UndoneRunsAgain`, `NobodyBlamed`) lets off one that misses what somebody else has turned off.
-it.effect.fails("BEH-BR-322: one that is started again after the undo, and then waits, is told", () => Effect.gen(function* () {
+it.effect("BEH-BR-322: one that is started again after the undo, and then waits for what somebody else has turned off, is not told", () => Effect.gen(function* () {
   const provider = (version: string): Plugin.Any => Plugin.fromLayer({ id: "a", requires: [], provides: [A], meta: { version: `${version}.0.0` } }, () => Layer.succeed(A, version)), until = yield* Deferred.make<void>()
   const picky = Plugin.fromLayer({ id: "u", requires: [A, D], provides: [] }, () => Layer.effectDiscard(Effect.flatMap(A, (a) => a === "1" ? Effect.void : Effect.fail(`not with ${a}`))))
   const { host } = yield* installed([service("p", D, []), picky])
@@ -164,5 +164,9 @@ it.effect.fails("BEH-BR-322: one that is started again after the undo, and then 
   // It has failed beside the second version, and misses this one only once it is started again.
   yield* host.plugin("p").disable()
   yield* Deferred.succeed(until, undefined)
-  expect(yield* Fiber.join(call)).toMatchObject({ _tag: "PartialApply", notUndone: [{ id: "u", action: "retry" }] })
+  expect(yield* Fiber.join(call)).toMatchObject({ _tag: "ApplyRolledBack", failed: [{ id: "z" }, { id: "u" }] })
+  expect(states(yield* host.snapshot)).toMatchObject({ a: "active", p: "disabled", u: "waiting" })
+  yield* host.plugin("p").enable()
+  yield* settle
+  expect(states(yield* host.snapshot)).toMatchObject({ u: "active" })
 }))

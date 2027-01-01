@@ -13,7 +13,7 @@
 (***************************************************************************)
 (* Code in packages/core/src, as scripts/check-formal-drift.ts reads it:
    Wanted.ts: isAwaited, isInPlace, notRunning, shortIn, awaitedOf, shortOf, makeWanting
-   Reconcile.ts: toRun
+   Reconcile.ts: toRun, toStand
    Observation.ts: withMembers *)
 EXTENDS Naturals, FiniteSets
 CONSTANTS Budget, Mutant
