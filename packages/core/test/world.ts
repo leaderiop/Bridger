@@ -33,7 +33,7 @@ export const world = () => {
       leases: new Set(), listeners: new Set(), contributions: new Set(), registries: new Set(), resources: new Set(), reactive: [], background: [], health: "unknown", failedChecks: 0
     }
     const r: Registration = {
-      def: service(name, key, requires), realm, ...(scope !== undefined && { scope }), interceptions: { source: "install", list: [] }, policy: UNBOUND, link: HostLink.none, discardedFailures: 0,
+      def: service(name, key, requires), realm, ...(scope !== undefined && { scope }), interceptions: { source: "install", list: [] }, policy: UNBOUND, link: HostLink.none, discardedFailures: 0, registeredAt: 0,
       status: { state: "active", running, built: { services: Context.make(key, name), offered: Context.make(key, name), captured: Context.mergeAll<Array<unknown>>(), config: Effect.runSync(SubscriptionRef.make<unknown>(undefined)) }, leaving: Deferred.makeUnsafe() },
       ...(parent?.status.state === "active" && { parent: { registration: parent, running: parent.status.running, mounted: origin, bond: { state: "kept" } } })
     }

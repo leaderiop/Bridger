@@ -3,6 +3,7 @@ import { Deferred, Effect, Exit } from "effect"
 import { Actor, type Origin } from "./Attribution.js"
 import type { AuditRecord, SystemTransition } from "./Audit.js"
 import { versionOf, type RecordDraft } from "./AuditWriter.js"
+import { keep } from "./Configuration.js"
 import type { CleanupError } from "./Errors.js"
 import type { HostEvent } from "./Events.js"
 import type { Plugins } from "./Installed.js"
@@ -11,7 +12,7 @@ import { reasonOf } from "./Observation.js"
 import type { Subject } from "./Oversight.js"
 import type * as Plugin from "./Plugin.js"
 import { keyOf } from "./Realm.js"
-import { become, leakOf, nameOf, pendingIn, resourcesOf, type Activation, type Active, type Built, type Registration, type Status, type Stopping, type Unnumbered } from "./Registration.js"
+import { become, holdsIrreversible, isSameConfig, leakOf, nameOf, pendingIn, resourcesOf, turnedOffBy, type Activation, type Active, type Built, type Own, type Registration, type Status, type Stopping, type Unnumbered } from "./Registration.js"
 import { logRefusal } from "./RefusalList.js"
 import { isInstalled, type Registry, type Placed } from "./Resolver.js"
 import type { Why, Writer } from "./Revisions.js"
@@ -42,6 +43,8 @@ export interface Transitions {
   readonly register: (w: Writer, r: Registration) => void
   /** The one way to give an installed plugin another definition. */
   readonly redefine: (w: Writer, r: Registration, def: Plugin.Installable) => void
+  /** The one way to give an installed plugin another configuration for its own. */
+  readonly configure: (w: Writer, r: Registration, own: Own) => void
   /** Puts on record, and in the log, that the refusal list has kept it from starting or from going on; before that shows. `origin` is what the start would have followed from. */
   readonly turnAway: (w: Writer, r: Placed, reason: string, origin: Pick<Origin, "correlationId" | "recordId">, recordId?: string) => void
   /** Takes a plugin that holds nothing out of the host. */
@@ -68,7 +71,7 @@ export const makeTransitions = ({ follows, plugins, redacted, registry, revision
   const shown = (r: Placed): RecordDraft["before"] => isInstalled(registry, r) ? { state: r.status.state, ...versionOf(r.def), revision: revision() } : undefined
   const installedAs: Transitions["installedAs"] = (find) => () => {
     const r = find()
-    return r && { def: r.def, policy: r.policy, shown: shown(r) }
+    return r && { def: r.def, policy: r.policy, shown: shown(r), holdsIrreversible: holdsIrreversible(r) }
   }
   const note: Transitions["note"] = (w, operation, r, origin, more = {}, recordId) => {
     const { [operation]: told }: { readonly [O in SystemTransition]?: { readonly before?: PluginState; readonly after: PluginState } } = TOLD_AS
@@ -112,6 +115,7 @@ export const makeTransitions = ({ follows, plugins, redacted, registry, revision
     })
     const status: Status = next.state === "stopping" ? { ...next, seq } : next
     become(w, r, status)
+    if ((turnedOffBy(from) === "operator") !== (turnedOffBy(status) === "operator")) r.registeredAt = w.revision
     const ends = endsHold(r, from, next)
     if (ends) letGo(w, r, ends)
     if (from.state === "active") Deferred.doneUnsafe(from.leaving, Exit.void)
@@ -150,5 +154,13 @@ export const makeTransitions = ({ follows, plugins, redacted, registry, revision
     note(w, leak ? "leak-acknowledged" : "system-stop", r, origin, only("error", leak && acknowledged(r, leak)))
     forget(w, r)
   }
-  return { installedAs, note, letGo, failed, move, turnAway, register, redefine: (w, r, def) => plugins.redefine(w, r, def), unregister, forget, drop }
+  const redefine = (w: Writer, r: Registration, def: Plugin.Installable) => {
+    plugins.redefine(w, r, def)
+    r.registeredAt = w.revision
+  }
+  const configure = (w: Writer, r: Registration, own: Own) => {
+    if (!isSameConfig(r.override, own.override)) r.registeredAt = w.revision
+    keep(r, own)
+  }
+  return { installedAs, note, letGo, failed, move, turnAway, register, redefine, configure, unregister, forget, drop }
 }

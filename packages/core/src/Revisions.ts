@@ -29,6 +29,8 @@ export interface Writer extends Locked {
   readonly record: (make: () => RecordDraft, recordId?: string) => void
   /** Sets something going once the change is published, in a fiber of the host: no caller can interrupt it. */
   readonly after: (work: Effect.Effect<unknown>) => void
+  /** Under which this change is published. */
+  readonly revision: number
 }
 /** What the fiber that has the lock can do. Nobody else changes anything meanwhile. */
 export interface UnderLock extends Locked {
@@ -74,7 +76,7 @@ export const makeRevisions = ({ audit, complete, eventBuffer, hostId, observe, s
   const notLocked = () => new Error("Bridger: a change by a fiber that does not have the lock")
   const assertLocked = () => { if (!holder || Fiber.getCurrent() !== holder) throw notLocked() }
   /** Runs `change` with a writer of its own, and takes back what it wrote if it fails. */
-  const written = <A, E>(change: (w: Writer) => Effect.Effect<A, E>): Effect.Effect<A, E> => Effect.contextWith((context: Context.Context<never>) => {
+  const written = <A, E>(change: (w: Writer) => Effect.Effect<A, E>, as: number): Effect.Effect<A, E> => Effect.contextWith((context: Context.Context<never>) => {
     let isOpen = true
     const put = <X>(list: Array<X>, x: X) => {
       if (!isOpen) throw new Error("Bridger: this change has been made already, and can tell nothing more")
@@ -83,6 +85,7 @@ export const makeRevisions = ({ audit, complete, eventBuffer, hostId, observe, s
     const lengths = [events, records, work].map((list) => ({ list, length: list.length }))
     return change({
       assertLocked,
+      revision: as,
       origin: () => originIn(context),
       events,
       event: (draft) => { put(events, { ...draft, seq: ++seq }); return seq },
@@ -109,7 +112,7 @@ export const makeRevisions = ({ audit, complete, eventBuffer, hostId, observe, s
   const under: UnderLock = {
     assertLocked,
     // Each step also when the one before it dies: the change is made, and who waits for it, or for the last one of a closing host, hears of it.
-    commit: (change) => held(Effect.tap(written(change), () => thenWork(written(complete).pipe(
+    commit: (change) => held(Effect.tap(Effect.suspend(() => written(change, revision + 1)), () => thenWork(Effect.suspend(() => written(complete, revision + 1)).pipe(
       Effect.ensuring(Effect.suspend(() => {
         revision++
         if (isClosed()) last ??= revision
@@ -118,7 +121,7 @@ export const makeRevisions = ({ audit, complete, eventBuffer, hostId, observe, s
       })),
       Effect.ensuring(Effect.suspend(() => SubscriptionRef.set(feed, snapshotAt(revision)))),
       Effect.andThen(publish))))),
-    report: (write) => held(Effect.andThen(written((w) => Effect.sync(() => write(w))), thenWork(Effect.andThen(handOver, publish))))
+    report: (write) => held(Effect.andThen(Effect.suspend(() => written((w) => Effect.sync(() => write(w)), revision)), thenWork(Effect.andThen(handOver, publish))))
   }
   const alone = <A, E>(step: () => Effect.Effect<A, E>) => Effect.withFiber<A, E>((fiber) => fiber === holder
     ? Effect.die(new Error("Bridger: a change inside another one, which it would wait for: use what `locked` gives"))

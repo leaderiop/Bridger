@@ -8,6 +8,13 @@ import type { PluginManifest } from "./internal/manifest.js"
 import { askPort, type Wired } from "./Port.js"
 import type { Mutation, PluginId, PrincipalRef } from "./Snapshot.js"
 
+/**
+ * Whether a change can be taken back. "irreversible": it stops a plugin that holds something which was acquired as `irreversible`. "compensable": something else makes up for it; the host never says so, as only
+ * whoever plans that can know. "reversible": an opposite change brings the plugin back, though not what it did outside the program.
+ */
+export const Reversibility = Schema.Literals(["reversible", "compensable", "irreversible"])
+export type Reversibility = typeof Reversibility.Type
+
 /** What a gate is asked about, in the words of the audit record that follows. It holds no configuration value. */
 export interface OperationRequest {
   /** "shutdown" only when it is asked for on behalf of a plugin. */
@@ -31,6 +38,8 @@ export interface OperationRequest {
   readonly configChange?: ConfigChange
   /** Of a `replace` and a `reconfigure`: where the configuration comes from now, and where it would. */
   readonly configFrom?: ConfigMove
+  /** Only of a `remove` or a `replace` that is "irreversible". */
+  readonly reversibility?: Reversibility
   /** The labels of the call whose key declares "gate". `authorize` runs with these alone. */
   readonly annotations: Annotations
   /** The host asks for this one, to take back a change that it asked about before: the fallback of a `replace` that failed. */

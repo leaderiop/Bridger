@@ -1,5 +1,5 @@
 // The list of plugins that an application wants, and how lists are put together (references/core behaviour 18). Asks no host.
-import { emptyLike, isRecord } from "./internal/copied.js"
+import { copied, emptyLike, isRecord } from "./internal/copied.js"
 import type { Names } from "./internal/options.js"
 import type * as Plugin from "./Plugin.js"
 
@@ -30,6 +30,9 @@ export interface DesiredChange extends DesiredFields {
 export type DesiredPatch = DesiredPlugin | DesiredChange
 
 export const idOf = ({ id, plugin }: DesiredPatch): string => plugin === undefined ? id : plugin.id
+
+/** As it is now: what the caller does to a configuration later changes nothing. */
+export const asGiven = (list: ReadonlyArray<DesiredPlugin>): ReadonlyArray<DesiredPlugin> => list.map((entry) => ({ ...entry, config: copied(entry.config) }))
 
 const merged = (below: unknown, above: unknown): unknown => {
   if (!isRecord(below) || !isRecord(above)) return above

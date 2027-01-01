@@ -493,14 +493,14 @@ const tunable = (built: Array<string> = [], told: Array<string> = [], requires: 
 it.effect("BEH-BR-100, 101, 102: a change in volatile fields reaches the running plugin, any other restarts it, none does nothing; the value is its own from then on", () => Effect.gen(function* () {
   const built: Array<string> = [], told: Array<string> = []
   const { host } = yield* installed([tunable(built, told), service("b", B, [A])], { config: () => Effect.succeed({ port: 1, level: "info" }) })
-  const seen = yield* recorder(host), before = yield* host.snapshot
+  const seen = yield* recorder(host), before = yield* host.snapshot, after = { ...before, revision: before.revision + 1 }
   // A lease is no obstacle, not even the caller's own: nothing stops.
   yield* host.use(A, () => host.plugin("a").reconfigure({ config: { port: 1, level: "debug", key: "s3cret" } }))
   yield* settle
-  expect([yield* host.snapshot, seen.splice(0).map(brief), told]).toEqual([before, ["config-updated a level,key"], ["1 info", "1 debug"]])
+  expect([yield* host.snapshot, seen.splice(0).map(brief), told]).toEqual([after, ["config-updated a level,key"], ["1 info", "1 debug"]])
   yield* host.plugin("a").reconfigure({ config: { port: 1, level: "debug", key: "s3cret" } })
   yield* settle
-  expect([yield* host.snapshot, seen]).toEqual([before, []])
+  expect([yield* host.snapshot, seen]).toEqual([after, []])
   yield* host.plugin("a").restart()
   yield* host.awaitIdle()
   yield* host.plugin("a").reconfigure({ config: { port: 2, level: "debug" } })
@@ -708,7 +708,7 @@ it.effect("BEH-BR-061, 099, 101: a plugin that waits or is disabled gets the val
   const { host } = yield* installed([tunable(built, [], [B])], { config: () => Effect.succeed({ port: 0, level: "bad" }) })
   const before = yield* host.snapshot
   yield* host.plugin("a").reconfigure({ config: { port: 1, level: "waited" }, onFailure: "report" })
-  expect(yield* host.snapshot).toEqual(before)
+  expect(yield* host.snapshot).toEqual({ ...before, revision: before.revision + 1 })
   yield* host.install(service("b", B, []))
   yield* host.awaitIdle()
   yield* host.plugin("a").disable()

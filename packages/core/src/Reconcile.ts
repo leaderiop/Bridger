@@ -2,10 +2,9 @@
 import { Cause, Deferred, type Duration, Effect, Exit, Option, Result, SubscriptionRef } from "effect"
 import { downAmong, type Aftermath } from "./Aftermath.js"
 import type { Origin } from "./Attribution.js"
-import { idOf, type DesiredPlugin } from "./Desired.js"
+import { asGiven, idOf, type DesiredPlugin } from "./Desired.js"
 import { ActivationFailed, ApplyRolledBack, ChangedSinceApply, ListNotApplied, NotActive, PartialApply, UnknownRealm, HostClosed, type AuditUnavailable, type NotOwned, type OperationError, type PolicyMismatch, type RealmRetiring, type ReasonRequired, type RemovalHeldBack, type ReplaceRolledBack, type Superseded, type Unattributed, WouldDeadlock } from "./Errors.js"
 import { STOP, type InstallOptions, type StopOptions } from "./Handle.js"
-import { copied } from "./internal/copied.js"
 import { only } from "./internal/only.js"
 import { reachable, waitsAmong } from "./internal/ordered.js"
 import type { Names } from "./internal/options.js"
@@ -14,7 +13,7 @@ import type { Asked } from "./Legality.js"
 import { standingOf } from "./Observation.js"
 import type { Operations } from "./Operations.js"
 import { done, type Ask, type ListCall, type Oversight } from "./Oversight.js"
-import { isPartOf, isStop, planAhead, planOf, refusedStart, undoOf, type Action, type Checks, type Domain, type Plan, type Refused, type Step, type Undo } from "./Plan.js"
+import { isPartOf, isStop, LIST, operationsOf, planAhead, planOf, refusedStart, undoOf, type Action, type Checks, type Domain, type ListOptions, type OnListFailure, type Plan, type Refused, type Step, type Undo } from "./Plan.js"
 import type * as Plugin from "./Plugin.js"
 import { admitting, isOpen, keyOf, type Realm } from "./Realm.js"
 import { callerIn } from "./Reentrancy.js"
@@ -27,29 +26,12 @@ import type { PluginId } from "./Snapshot.js"
 import { makeWanting, shortOf, type Wanted } from "./Wanted.js"
 import { identified } from "./Telemetry.js"
 
-/**
- * What a call does about a plugin that is not as the list wants it.
- * "fail": it makes all the other changes, waits until the listed plugins run, and fails with `ListNotApplied` when a change was not possible, or a plugin has failed or
- * waits for a service that nobody is about to bring; also one that the list does not name, but that ran just before a change of the list and that this has broken. The error says all of that, and what was changed. A plugin that the list no longer names stays (`RemovalHeldBack`)
- * when the one that was to provide its service instead is known to be refused: else the call would only take something away. "report" does the same.
- * "report": the same changes, but it does not wait and does not fail: `rejected` of the report says what was not possible, and nothing tells of a build that then fails.
- * "undo": all of the list or nothing. It waits as "fail" does, and when a change is not possible, or a listed plugin does not run,
- * every change is taken back, the last one first, what has failed meanwhile because of it is started again, and the call fails:
- * `ApplyRolledBack`, or `PartialApply` when that did not work for all. Each step back is an ordinary change, with its own approval and records,
- * and leaves alone what another call has changed meanwhile. It is no transaction: others see the steps, plugins start afresh, and
- * what they did outside the program stays done.
- */
-export type OnListFailure = "fail" | "report" | "undo"
 /** `drain` and `onDrainTimeout` are for each plugin that the list stops, whatever for, with all that has to stop with it. What the list has done before one runs out of time stays done. */
-export interface ReconcileOptions<Mode extends OnListFailure = OnListFailure> extends StopOptions {
+export interface ReconcileOptions<Mode extends OnListFailure = OnListFailure> extends ListOptions, StopOptions {
   /** Default: "fail". */
   readonly onFailure?: Mode
   /** How long to wait until the listed plugins run. One that is still on its way then counts as one that does not. Default: until none of them changes by itself any more. */
   readonly timeout?: Mode extends "report" ? never : Duration.Input
-  /** Removes the plugins that the last list of this name has installed and this one does not name. Default: true. */
-  readonly prune?: boolean
-  /** Also starts the listed plugins that have failed and are as the list wants them, as `retry` does. Default: false, so that a list applied again and again does not repeat a build that fails. */
-  readonly retryFailed?: boolean
   /**
    * When each plugin is as the list wants it, and runs. "record": the call is on record like any other, which tells who applied the list, and when. "skip": it ends with its report and
    * asks nobody: for a list that is applied on each request, such as that of a tenant. As soon as there is anything to do or to wait for, both are the same. Default: "record".
@@ -306,23 +288,15 @@ export const makeReconcile = ({ between, byList, fits, install, operate, refusal
     for (const { action, target } of applied) report[LISTS[action.do]].push(target)
     return report
   })
-  return (scope: string, given: ReadonlyArray<DesiredPlugin>, { drain, onDrainTimeout, onFailure = "fail", onUnchanged = "record", prune = true, retryFailed = false, timeout, ...options }: ReconcileOptions = {}) => {
-    const desired = given.map((entry) => ({ ...entry, config: copied(entry.config) })), limits: StopOptions = { ...only("drain", drain), ...only("onDrainTimeout", onDrainTimeout) }
-    /** What it may do, and so needs a reason for. */
-    const operations = ({ steps }: Plan): ReadonlyArray<Action["do"]> => {
-      const forward = steps.flatMap(({ actions }) => actions)
-      switch (onFailure) {
-        case "fail": case "report": return forward.map((x) => x.do)
-        case "undo": return [...forward, ...steps.flatMap(({ undo }) => undo)].map((x) => x.do)
-      }
-    }
+  return (scope: string, given: ReadonlyArray<DesiredPlugin>, { drain, onDrainTimeout, onFailure = LIST.onFailure, onUnchanged = "record", prune = LIST.prune, retryFailed = LIST.retryFailed, timeout, ...options }: ReconcileOptions = {}) => {
+    const desired = asGiven(given), limits: StopOptions = { ...only("drain", drain), ...only("onDrainTimeout", onDrainTimeout) }
     return (realm: Realm): Effect.Effect<ReconcileReport, UnknownRealm | AnyFailure> => {
       const domain = { realm, scope }, now = (refused?: Refused) => planOf(registry, desired, domain, { prune, retryFailed, ...only("refused", refused) })
-      const applied = <A extends object>(apply: (list: ListCall, found: Plan) => Effect.Effect<A, ReconcileError | UnknownRealm | WouldDeadlock | ApplyError>) => byList<A, ReconcileError | UnknownRealm | WouldDeadlock | ApplyError>(options, { realm: realm.id, scope }, () => operations(now()), (list) => inTurn(realm, list, Effect.gen(function* () {
+      const applied = <A extends object>(apply: (list: ListCall, found: Plan) => Effect.Effect<A, ReconcileError | UnknownRealm | WouldDeadlock | ApplyError>) => byList<A, ReconcileError | UnknownRealm | WouldDeadlock | ApplyError>(options, { realm: realm.id, scope }, () => operationsOf(now(), onFailure), (list) => inTurn(realm, list, Effect.gen(function* () {
         if (isClosing(registry)) return yield* new HostClosed()
         // In one step with the realm: the wait for its turn may have been long, and another realm of that name has plugins of its own.
         const found = yield* planAhead((refused) => between(() => Effect.map(admitting(registry, realm), () => now(refused))), realm, { fits, refusal })
-        yield* list.reasonFor(operations(found))
+        yield* list.reasonFor(operationsOf(found, onFailure))
         for (const target of found.unidentified) yield* identified(target)(Effect.logWarning(`Bridger: a list replaces plugin ${target.id}, as nothing tells whether it is the same: give it a meta.version and a meta.digest`))
         return done(yield* apply(list, found))
       }))).pipe(Effect.catchTag("OperationRejected", Effect.die)) // no gate is asked about the list itself

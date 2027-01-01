@@ -49,7 +49,9 @@ import * as Plugin from "./Plugin.js"
 import { makeRuntime } from "./PluginRuntime.js"
 import { defaultRealm, isDefined, REALM, realmNamed, type Realm, type RealmOptions } from "./Realm.js"
 import { makeRealms, type Realms } from "./Realms.js"
-import { failingFor, makeReconcile, RECONCILE, type OnListFailure, type ReconcileFailure, type ReconcileOptions, type ReconcileReport } from "./Reconcile.js"
+import type { Checks, ListOptions, OnListFailure } from "./Plan.js"
+import { makePlanning, PLAN, type ReconcilePlan } from "./ReconcilePlan.js"
+import { failingFor, makeReconcile, RECONCILE, type ReconcileFailure, type ReconcileOptions, type ReconcileReport } from "./Reconcile.js"
 import { policyWithin, UNBOUND } from "./Policy.js"
 import type { Wired } from "./Port.js"
 import { callingRealm, callingOwner } from "./Principal.js"
@@ -125,6 +127,11 @@ export interface RealmOperations<E> {
    * `Raws` are the encoded forms of the configurations, entry by entry; in a list typed as `DesiredPlugin`s each can be anything.
    */
   readonly reconcile: <const Raws extends ReadonlyArray<unknown>, Mode extends OnListFailure = "fail">(list: string, desired: { readonly [I in keyof Raws]: DesiredPlugin<Raws[I]> }, options?: ReconcileOptions<Mode>) => Effect.Effect<ReconcileReport, ReconcileFailure<Mode> | E>
+  /**
+   * What `reconcile` would do now with the same list and options, for a person or a program that has to agree to it first. It changes nothing, asks no gate, records nothing and waits for no list that has its turn.
+   * It reads the configuration of each plugin that changes, and asks the refusal list. What a gate will say, or whether a plugin will start, it cannot tell.
+   */
+  readonly plan: <const Raws extends ReadonlyArray<unknown>>(list: string, desired: { readonly [I in keyof Raws]: DesiredPlugin<Raws[I]> }, options?: ListOptions) => Effect.Effect<ReconcilePlan, HostClosed | RealmRetiring | E>
   /**
    * All of these run, or it fails and says of each that does not why: it has failed, waits for a service that nobody is about to
    * bring, is off, `dormant` or not installed. It answers as soon as none of them changes by itself any more, or when `timeout` has passed.
@@ -273,7 +280,8 @@ const leasedOrLost = <A, E>(acquire: Effect.Effect<A, E, Scope.Scope>): Effect.E
 export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.Scope> => Effect.gen(function* () {
   const plugins = new Plugins(), realms = new Map([[DEFAULT, defaultRealm]]), telemetry = makeTelemetry(yield* Effect.context<never>()), scheduler = yield* CurrentScheduler, injection = yield* CurrentInjection
   const { audit, callLog: log } = options
-  const configurations = makeConfigurations({ source: options.config, buildTimeout: options.buildTimeout, fingerprinter: options.fingerprinter, fingerprintTimeout: options.controls.timeouts.fingerprint })
+  const configuring = (fingerprinter: typeof options.fingerprinter) => makeConfigurations({ source: options.config, buildTimeout: options.buildTimeout, fingerprinter, fingerprintTimeout: options.controls.timeouts.fingerprint })
+  const configurations = configuring(options.fingerprinter)
   /** For a record that others follow from before it is written. Without a sink there is none, and no identifier is used up. */
   const nextRecordId = audit ? options.nextId : Effect.undefined
   /** The audit state as the latest snapshot shows it. */
@@ -444,6 +452,11 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
         const list = reconcile(name, desired, options), known = options?.onFailure === "report" ? RECONCILE.report : RECONCILE.waiting
         return withNames("reconcile", known, options)(Effect.flatMap(into.realm, (realm) => lendingHere(Effect.catch(list(realm), (error): Effect.Effect<never, E | ReconcileFailure<Mode>> => error._tag === "UnknownRealm" ? into.gone(error) : failingFor(options?.onFailure)(error)))))
       },
+      plan: (name, desired, options) => {
+        // Read now, not when the effect runs.
+        const plan = planning(name, desired, options)
+        return withNames("plan", PLAN, options)(Effect.flatMap(into.realm, (realm) => Effect.catchTag(plan(realm), "UnknownRealm", into.gone)))
+      },
       requireActive: (refs, options = {}) => withNames("requireActive", ACTIVE, options)(Effect.andThen(into.realm, Effect.suspend(() => activeOnceSettled(refs.map(into.meant), options)))),
       wake: (trigger, options) => withNames("wake", WAKE, options)(Effect.andThen(into.realm, lazies.wake(trigger, into.realm, options)))
     }
@@ -569,11 +582,19 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
   const installing = makeInstalling({ access: options.access, refusalList: options.refusalList, link, registry, revisions, transitions, builds, configurations })
   const children: Children = makeChildren({ installing, registry, revisions, scheduler, transitions, stops, builds, nextId: options.nextId, nextRecordId, handleOf })
   const operations: Operations = makeOperations({ registry, settling, revisions, scheduler, transitions, stops, configurations, undoing: oversight.undoing, drainTimeout: options.drainTimeout, land: builds.land, enter: builds.enter, lending: lendingHere })
+  const checks: Checks = {
+    fits: (def, realm, config) => configurations.fits({ def, realm, link }, config),
+    refusal: (def, { id }) => refusalOf(options.refusalList, { def, realm: id })
+  }
+  const planning = makePlanning({
+    ...checks, hostId: options.hostId, link, registry, attribution: options.attribution, between: revisions.between, drainTimeout: options.drainTimeout, startedBy: operations.startedBy,
+    configurations: configuring(undefined)
+  })
   const reconcile = makeReconcile({
+    ...checks,
     registry, settling, between: revisions.between, byList: oversight.byList, operate: operations.operate, revive: operations.revive,
     install: (ask, { realm, scope }, def, config, options) => installs(references.fromRealm(realm), def, config, options, scope)(ask),
-    fits: (def, realm, config) => configurations.fits({ def, realm, link }, config),
-    refusal: (def, { id }) => refusalOf(options.refusalList, { def, realm: id }), tell: (event) => revisions.report((w) => { w.event(event) })
+    tell: (event) => revisions.report((w) => { w.event(event) })
   })
   yield* Effect.addFinalizer(() => Effect.suspend(() => {
     const begun = close.reported() ? Effect.void : oversight.closing(({ origin }) => close.shutdown(origin, options.shutdownTimeout, true))

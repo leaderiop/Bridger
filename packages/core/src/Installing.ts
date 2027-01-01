@@ -101,7 +101,7 @@ export const makeInstalling = ({ access, builds, configurations, link, refusalLi
       if (Option.isSome(misfit)) return yield* misfit.value
       // What has waited for it is on its way from here on: also a lazy one starts for that in the same revision.
       return yield* under.commit((w) => Effect.sync(() => {
-        const r: Registration = { def, realm, interceptions, policy, link, discardedFailures: 0, ...only("parent", parent), ...only("scope", scope), ...only("override", override), status: builds.firstStatus(realm, def, disabled) }
+        const r: Registration = { def, realm, interceptions, policy, link, discardedFailures: 0, registeredAt: w.revision, ...only("parent", parent), ...only("scope", scope), ...only("override", override), status: builds.firstStatus(realm, def, disabled) }
         comes(w, r)
         register(w, r)
         return r

@@ -3,7 +3,7 @@ import { Deferred, Effect, Equal, Exit, Fiber, Option, Stream, type Duration } f
 import { brokenBy, changeOf, downAmong, type Change, type Down } from "./Aftermath.js"
 import type { Builds } from "./Builds.js"
 import { CurrentTransition, stepsHere } from "./CodeContext.js"
-import { asFound, askedOf, broughtBack, keep, moveOf, type Configurations, type Found, type Reads } from "./Configuration.js"
+import { asFound, askedOf, broughtBack, keep, leavesRunning, moveOf, type Configurations, type Found, type Reads } from "./Configuration.js"
 import { ConfigInvalid, HostClosed, InvalidDefinition, OperationRejected, ReplaceRolledBack, UnknownPlugin, WouldDeadlock, whyBroken, whyDown, type ConfigFingerprintUnavailable, type Conflict, type DefinitionError, type OperationError, type Refusal } from "./Errors.js"
 import type { StopOptions } from "./Handle.js"
 import { limitOf } from "./internal/duration.js"
@@ -32,10 +32,12 @@ export interface Operations {
   readonly abort: (ask: Ask, target: PluginId, find: () => Registration | undefined) => Effect.Effect<void, Refusal | UnknownPlugin | Conflict | HostClosed>
   /** For a change that is taken back: starts those again that have failed meanwhile, and tells who is still down then. `look` waits until all is at rest, and tells who is down as of that moment. */
   readonly revive: (askFor: (r: Registration) => Ask, look: Effect.Effect<ReadonlyArray<Down>, HostClosed>) => Effect.Effect<ReadonlyArray<Down>, HostClosed>
+  /** What the call would have start, as things are. A value that a run can take over starts nothing. */
+  readonly startedBy: (find: () => Registration | undefined, given: Given) => (found: Found) => Startable | undefined
   /** For the end of a stop: does what the operation in flight comes to. The plugin is as the stop has left it. */
   readonly fulfil: (w: Writer, r: Registration, verdict: AtRest, unchecked?: Request) => Exit.Exit<void, OperationError>
 }
-export const makeOperations = ({ configurations, drainTimeout, enter, land, lending, registry, revisions, scheduler, settling, stops: { beginStop, cleanAgain, resume, takeOver, undo }, transitions: { forget, installedAs, letGo, move, redefine }, undoing }: {
+export const makeOperations = ({ configurations, drainTimeout, enter, land, lending, registry, revisions, scheduler, settling, stops: { beginStop, cleanAgain, resume, takeOver, undo }, transitions: { configure, forget, installedAs, letGo, move, redefine }, undoing }: {
   readonly registry: Registry
   readonly revisions: Revisions
   readonly transitions: Transitions
@@ -66,9 +68,9 @@ export const makeOperations = ({ configurations, drainTimeout, enter, land, lend
       case "forgets": return (w) => forget(w, r)
       case "disables": return (w) => move(w, r, OFF, { trigger })
       case "enables": return checkAgain(registry, r, r.def, false) ?? ((w) => enter(w, r, trigger))
-      case "stores": return () => keep(r, verdict.config)
+      case "stores": return (w) => configure(w, r, verdict.config)
       case "starts": return (w) => {
-        if (verdict.config) keep(r, verdict.config)
+        if (verdict.config) configure(w, r, verdict.config)
         land(w, r, trigger)
       }
       case "replaces": return (w) => {
@@ -79,7 +81,7 @@ export const makeOperations = ({ configurations, drainTimeout, enter, land, lend
         letGo(w, r, "ended")
         redefine(w, r, def)
         r.discardedFailures = 0
-        keep(r, config)
+        configure(w, r, config)
         if (turnedOffBy(r.status) !== "operator") enter(w, r, trigger)
       }
     }
@@ -145,7 +147,7 @@ export const makeOperations = ({ configurations, drainTimeout, enter, land, lend
   const refuse = (report: UnderLock["report"], r: Registration, error: ConfigInvalid | ConfigFingerprintUnavailable) =>
     Effect.andThen(error instanceof ConfigInvalid ? report((w) => { w.event({ type: "config-rejected", ...about(r), message: error.message }) }) : Effect.void, Effect.fail(error))
   /** Has the configuration that the call brings read, refused, or applied if nothing has to stop for that. Nothing when it goes with the operation. */
-  const configured = ({ report }: UnderLock, asking: AskingOf, r: Registration, verdict: Verdict, again: Attempt): Decided | undefined => {
+  const configured = ({ commit, report }: UnderLock, asking: AskingOf, r: Registration, verdict: Verdict, again: Attempt): Decided | undefined => {
     const { by, call, reads, request } = asking
     // What a rollback brings back the plugin has had before.
     if (by === "system") return undefined
@@ -158,9 +160,19 @@ export const makeOperations = ({ configurations, drainTimeout, enter, land, lend
         return Effect.succeed(Effect.flatMap(call.waits(settled.read), (more) => { asking.reads = { ...asking.reads, ...more }; return again }))
       }
       case "refused": return refuse(report, r, settled.error)
+      case "changes nothing": {
+        keep(r, settled.config)
+        return Effect.succeed(Effect.succeed(NOOP))
+      }
+      // A revision of its own: else a plan made before it could not be told from one made after it.
       case "in place": {
-        const { apply, isNoop, paths } = settled
-        return Effect.as(Effect.andThen(apply, paths ? report((w) => { w.event({ type: "config-updated", ...about(r), paths }) }) : Effect.void), Effect.succeed(isNoop ? NOOP : DONE))
+        const { config, updates } = settled
+        return Effect.as(commit((w) => Effect.suspend(() => {
+          configure(w, r, config)
+          if (!updates) return Effect.void
+          w.event({ type: "config-updated", ...about(r), paths: updates.paths })
+          return updates.apply
+        })), Effect.succeed(DONE))
       }
       case "goes with the operation": return undefined
     }
@@ -252,12 +264,11 @@ export const makeOperations = ({ configurations, drainTimeout, enter, land, lend
     if (refused) return yield* refused
     return yield* Effect.catch(configurations.prepare(r, request), (error) => refuse(revisions.report, r, error))
   })
-  /** What the call would have start, as things are. A value that a run can take over starts nothing. */
-  const startedBy = (find: () => Registration | undefined, given: Given) => (found: Found): Startable | undefined => {
+  const startedBy: Operations["startedBy"] = (find, given) => (found) => {
     const r = find()
     if (!r) return undefined
     const request = asFound(r, given, found), verdict = verdictOn(registry, r, request)
-    if (!letsStart(r, request, verdict) || configurations.settle(r, request, found, false).kind === "in place") return undefined
+    if (!letsStart(r, request, verdict) || leavesRunning(configurations.settle(r, request, found, false))) return undefined
     return { def: definitionOf(request) ?? r.def, realm: r.realm.id }
   }
   /** `ErrorOf` is what the tables of behaviour 08 leave possible for the operation, which the compiler cannot read from them. */
@@ -355,5 +366,5 @@ export const makeOperations = ({ configurations, drainTimeout, enter, land, lend
     undo(w, verdict.back, call.origin)
     return Effect.void
   }), done))
-  return { operate, abort, fulfil, revive }
+  return { operate, abort, fulfil, revive, startedBy }
 }
