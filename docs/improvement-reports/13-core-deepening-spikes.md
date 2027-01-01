@@ -38,7 +38,7 @@ Each has a test that was seen to fail on the source of main, and that passes wit
 | A `before` or `after` that one `declared` leaves out comes back for the next | 6 |
 | `declared` may give `NaN` as a priority, and one that throws does not say where | 6 |
 
-**Found, not fixed:** `AuditWriter` has the fault that the call log had. When the sink fails once and the logger throws as that is told, its loop ends: no record is written any more. The trail says "degraded". Shown with a throwaway test on main.
+**Found, not fixed:** `AuditWriter` has the fault that the call log had. When the sink fails once and the logger throws as that is told, its loop ends: no record is written any more. The trail says "degraded". Shown with a throwaway test on main. Fixed since, in CCR-BR-198.
 
 ## What was settled where the specification is open
 
@@ -76,6 +76,5 @@ No model in `formal/` has changed. Six name a function that has; the commits say
 
 ## Left open
 
-- The fault of `AuditWriter`.
 - While the host closes, a `check` passes without its rule (spike 3).
 - No model covers the wait of a dispatch for its listeners, or a second realm of the same id during a list.

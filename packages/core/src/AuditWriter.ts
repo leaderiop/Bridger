@@ -1,7 +1,8 @@
 // Hands the records of one host to its sink, one at a time and in order (references/core behaviours 23 and 24).
-import { Cause, DateTime, Deferred, Effect, Exit, Fiber, Option, Queue, Scope, Struct } from "effect"
+import { Cause, Clock, DateTime, Deferred, Effect, Exit, Fiber, Option, Queue, Scope, Struct } from "effect"
 import { AuditWriteFailed, type AuditRecord, type AuditSink } from "./Audit.js"
 import { only } from "./internal/only.js"
+import { rescued } from "./internal/rescued.js"
 import { storable } from "./internal/wellFormed.js"
 import type * as Plugin from "./Plugin.js"
 import type { Wired } from "./Port.js"
@@ -59,9 +60,11 @@ export const makeAuditWriter = (options: { readonly sink: Wired<AuditSink["Servi
     if (sinceRequest.state === "recording") sinceRequest = degraded
   }
   const tell = Effect.suspend(() => Effect.forkDetach(told))
+  /** What is said of a record is for the operator: a logger that fails must not end the writer, a close or a call. */
+  const say = (log: Effect.Effect<void>) => Effect.ignoreCause(log)
   const degrade = (why: string) => Effect.suspend(() => {
     doubt(why)
-    return Effect.andThen(Effect.logError(`Bridger: records may be missing from the audit trail: ${why}`), tell)
+    return Effect.andThen(say(Effect.logError(`Bridger: records may be missing from the audit trail: ${why}`)), tell)
   })
   const writer: AuditWriter = {
     trail: () => ({ ...latch, dropped, lastNumbered, lastWritten }),
@@ -87,7 +90,8 @@ export const makeAuditWriter = (options: { readonly sink: Wired<AuditSink["Servi
       Queue.offerUnsafe(queue, pending)
       const written = Effect.map(Effect.timeoutOption(Deferred.await(pending.written), options.timeout), Option.isSome)
       if (!matters(pending)) return { recordId, written }
-      const watch = yield* Effect.forkIn(Effect.tap(written, (inTime) => inTime ? Effect.void : degrade(`${nameOf(pending)} was not written in ${options.timeout} ms`)), watching)
+      const judged = Effect.tap(written, (inTime) => inTime ? Effect.void : degrade(`${nameOf(pending)} was not written in ${options.timeout} ms`))
+      const watch = yield* Effect.forkIn(rescued(judged, Effect.as(degrade(`nobody can tell whether ${nameOf(pending)} was written in time: the clock has failed`), false)), watching)
       return { recordId, written: Fiber.join(watch) }
     })
   }
@@ -98,7 +102,7 @@ export const makeAuditWriter = (options: { readonly sink: Wired<AuditSink["Servi
     for (let delay = 100, tries = 1; ; tries++) {
       const exit = yield* Effect.exit(Effect.timeoutOrElse(Effect.suspend(() => options.sink.port.record(record)), { duration: options.timeout, orElse: () => Effect.fail(new AuditWriteFailed({ message: `no answer in ${options.timeout} ms` })) }))
       if (Exit.isSuccess(exit)) break
-      if (tries === 1) yield* Effect.logWarning(`Bridger: the audit sink did not take ${nameOf(pending)}, number ${record.auditSeq}; it is tried again`, exit.cause)
+      if (tries === 1) yield* say(Effect.logWarning(`Bridger: the audit sink did not take ${nameOf(pending)}, number ${record.auditSeq}; it is tried again`, exit.cause))
       const error = Cause.squash(exit.cause)
       if (!stub && error instanceof AuditWriteFailed && error.permanent) {
         const { annotations: _, configChange: __, list: ___, reason: ____, ...rest } = record
@@ -106,7 +110,9 @@ export const makeAuditWriter = (options: { readonly sink: Wired<AuditSink["Servi
         stub = true
         continue
       }
-      yield* Effect.sleep(Math.min(delay, options.timeout))
+      const pause = Effect.sleep(Math.min(delay, options.timeout))
+      // By the clock of the machine when that of the host fails: without a pause it would try without end.
+      yield* rescued(pause, Effect.provideService(pause, Clock.Clock, Clock.Clock.defaultValue()))
       delay *= 2
     }
     lastWritten = record.auditSeq
@@ -115,13 +121,15 @@ export const makeAuditWriter = (options: { readonly sink: Wired<AuditSink["Servi
   })
   const loop = yield* Effect.forkDetach(options.sink.runs({ kind: "told" })(Effect.forever(Effect.flatMap(Queue.take(queue), write))))
 
+  /** Ends with the last record, or its time. */
+  const emptied = Effect.suspend(() => last ? Effect.asVoid(Effect.timeoutOption(Deferred.await(last), options.timeout)) : Effect.void)
   yield* Effect.addFinalizer(() => Effect.gen(function* () {
-    if (last) yield* Effect.timeoutOption(Deferred.await(last), options.timeout)
+    yield* rescued(emptied, rescued(emptied, Effect.void))
     // Not awaited: a sink that cannot be interrupted would hold up the close.
     loop.interruptUnsafe()
     yield* Scope.close(watching, Exit.void)
     if (unwritten.size > 0) doubt("records were lost as the host closed")
-    for (const pending of unwritten) yield* Effect.logError(`Bridger: ${nameOf(pending)} is lost: the host closed before the audit sink took it`)
+    for (const pending of unwritten) yield* say(Effect.logError(`Bridger: ${nameOf(pending)} is lost: the host closed before the audit sink took it`))
   }))
   return writer
 })

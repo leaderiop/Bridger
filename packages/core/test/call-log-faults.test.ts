@@ -1,28 +1,14 @@
 // What becomes of the call log, and of whoever waits for it, when something that it relies on fails: the clock, the logger, the generator of identifiers (BEH-BR-279).
 import { expect } from "@effect/vitest"
-import { Clock, Deferred, Duration, Effect, Exit, Fiber, Logger, Scope } from "effect"
+import { Clock, Deferred, Duration, Effect, Exit, Fiber, Scope } from "effect"
 import { CallLog, CallLogUnavailable, IdGenerator, type CallEntry, type CallLogShape } from "../src/index.js"
 import { makeCallLogWriter } from "../src/CallLogWriter.js"
+import { breaking } from "./breaking.js"
 import { Stock, stock, type StockShape } from "./calls.js"
 import { based, changed, closable, failureOf, fork, pass, settle } from "./support.js"
 import { it, plants } from "./watched.js"
 import { alone } from "./world.js"
 
-type Part = "time" | "sleep" | "logger"
-/** Runs a test in which the next use of one part dies, once it is told to. */
-const breaking = <E, R>(test: (breaks: (part: Part) => void) => Effect.Effect<void, E, R>) => Effect.gen(function* () {
-  const real = yield* Clock.Clock
-  let broken: Part | undefined
-  const use = (part: Part) => {
-    if (broken !== part) return
-    broken = undefined
-    throw new Error("out of order")
-  }
-  const after = <X>(part: Part, work: Effect.Effect<X>) => Effect.andThen(Effect.sync(() => { use(part) }), work)
-  const clock = changed(real, { currentTimeMillis: after("time", real.currentTimeMillis), currentTimeMillisUnsafe: () => { use("time"); return real.currentTimeMillisUnsafe() }, sleep: (time) => after("sleep", real.sleep(time)) })
-  yield* test((part) => { broken = part }).pipe(Effect.provideService(Clock.Clock, clock), Effect.provide(Logger.layer([Logger.make(() => { use("logger") })])))
-  expect(broken, "nothing broke").toBeUndefined()
-})
 /** The application provides `Stock`. `service` is what a caller gets, who keeps it. */
 const withStock = (log: Partial<CallLogShape> = {}, real?: StockShape) => Effect.gen(function* () {
   const entries: Array<CallEntry> = [], record: CallLogShape["record"] = (entry) => Effect.sync(() => { entries.push(entry) })
