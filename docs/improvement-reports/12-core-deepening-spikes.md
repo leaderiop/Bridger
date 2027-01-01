@@ -69,5 +69,5 @@ Spike 1 has none: it is about which object carries what, not about an order of s
 
 ## Left open
 
-- Measured since, with up to 400 plugins (chains up to 100): installs, lists and a refused restart take as long as before the spikes, also for a caller that holds a plugin. Mounts and `unmount` were not measured. A list took long before and after them, for another reason: CCR-BR-191.
+- Measured since, with up to 400 plugins (chains up to 100): installs, lists, mounts, `unmount`, the end of a scope, the stop of a parent and a refused restart take no longer than before the spikes; installs by list and `unmount` also for a caller that holds a plugin. Lists, and mounts of many children, took long before and after them, for another reason: CCR-BR-191. It brought 400 mounts from 1.8 s to 0.1 s.
 - `Precise` of `OwnWait` is narrower than its name: some calls are refused that another call might have freed.
