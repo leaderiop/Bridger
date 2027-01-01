@@ -1,5 +1,5 @@
 // Typed events between plugins (references/core behaviour 16). What happens to plugins themselves is on `Host.events`.
-import { Cause, Context, Deferred, Effect, Equal, Exit, Fiber, Option, Scope, type Duration, Schema, type Types } from "effect"
+import { Cause, Context, Deferred, Duration, Effect, Equal, Exit, Fiber, Option, Scope, Schema, type Types } from "effect"
 import { permitted, type AccessPolicyShape } from "./AccessPolicy.js"
 import { Annotation, Annotations } from "./Annotations.js"
 import { CurrentCorrelation } from "./Attribution.js"
@@ -11,12 +11,13 @@ import { HostLink } from "./HostLink.js"
 import type { EventMode } from "./internal/eventMode.js"
 import { asWorkOf } from "./internal/blame.js"
 import { byCodeUnit } from "./internal/byCodeUnit.js"
+import { CurrentDispatchChain, CurrentWaiters } from "./internal/inside.js"
 import { isCount } from "./internal/isCount.js"
 import { checkNames, type Names } from "./internal/options.js"
 import { RuleMissing } from "./Errors.js"
-import { giveUp, holdingAs, holdingNothing, leasing, noLeases, reserve, revoke, type Reserved } from "./Lease.js"
+import { endWithin, giveUp, holdingAs, holdingNothing, leasing, reserve, takeBack, type Reserved } from "./Lease.js"
 import { messagesOf } from "./Lifecycle.js"
-import { ActivePlugin, isOver, nameOf, type Activation, type Held, type HeldEvent, type Lease, type Owner } from "./Registration.js"
+import { ActivePlugin, isHeldOpen, isOver, nameOf, type Activation, type Held, type HeldEvent, type Lease, type Owner } from "./Registration.js"
 import { hears } from "./Realm.js"
 import type { Registry } from "./Resolver.js"
 import { DEFAULT } from "./Snapshot.js"
@@ -224,10 +225,6 @@ export interface EventBus {
 /** A base service of every host: list it in `requires`. */
 export class Events extends Context.Service<Events, EventBus>()("@bridger/core/Events") {}
 
-/** What the fiber is inside, outermost first: the dispatches, and the listeners they run, of which a waterfall can have several. */
-interface Chain { readonly events: ReadonlyArray<string>; readonly listeners: ReadonlyArray<Listener> }
-const CurrentDispatchChain = Context.Reference<Chain>("@bridger/core/CurrentDispatchChain", { defaultValue: () => ({ events: [], listeners: [] }) })
-
 /** What the bus reads of a key that it does not have to call. */
 interface Declared extends EventIdentity { readonly mode: EventMode; readonly realm?: unknown; readonly requiredFrom?: unknown }
 interface Registered extends Held, ListenerOptions {
@@ -296,7 +293,7 @@ const outdated = ({ key, owner }: Listener, dispatched: EventIdentity): RuleMiss
 const isConcerned = ({ owner }: Listener, realm: string | undefined) => hears(owner?.registration.realm.id ?? DEFAULT, realm)
 
 /** `scope` is that of the host: its end interrupts what `emit` started. */
-export const makeBus = ({ dispatched, drainTimeout, emitDepthCap, link, listenerConcurrency, listenersUp, policy, registry, scope, tell }: {
+export const makeBus = ({ closeTimeout, dispatched, drainTimeout, emitDepthCap, link, listenerConcurrency, listenersUp, policy, registry, scope, tell }: {
   readonly registry: Registry
   readonly policy: AccessPolicyShape | undefined
   readonly link: HostLink
@@ -306,7 +303,9 @@ export const makeBus = ({ dispatched, drainTimeout, emitDepthCap, link, listener
   readonly listenersUp: (eventId: string, realm: string | undefined) => Effect.Effect<void>
   readonly listenerConcurrency: number
   readonly emitDepthCap: number
+  /** How long a call may run on once its listener is removed, and then, once it is interrupted, as for a holder that a stop has interrupted. */
   readonly drainTimeout: Duration.Duration
+  readonly closeTimeout: Duration.Duration
   readonly scope: Scope.Scope
   readonly tell: Tell
 }): {
@@ -362,29 +361,34 @@ export const makeBus = ({ dispatched, drainTimeout, emitDepthCap, link, listener
     listeners.set(key.id, [...listeners.get(key.id) ?? [], listener].sort(inOrder))
     owner?.running.listeners.add(listener)
     if (owner && key.mode !== "emit") (owner.registration.asked ??= new Set()).add(key.id)
-    yield* Effect.addFinalizer((exit) => Effect.gen(function* () {
-      // Its plugin is over: a stop has waited for its leases by now, and a build that failed is not to be held up. A listener that ends itself cannot wait for its own end.
-      const over = !admits(listener) || (owner?.registration.status.state === "starting" && Exit.isFailure(exit)), own = (yield* CurrentDispatchChain).listeners.includes(listener)
+    const scope = yield* Effect.scope, context = yield* Effect.context<never>()
+    // Of `Effect.addFinalizer` it would only see who waited for the registration, and not who waits for whoever closes the scope.
+    yield* Scope.addFinalizerExit(scope, (exit) => Effect.flatMap(CurrentWaiters, (waiters) => Effect.provideContext(Effect.gen(function* () {
+      // A stop has waited for its leases by now, and a build that failed is not to be held up. A listener that ends itself cannot wait for its own end.
+      const closesNow = owner !== undefined && (!isHeldOpen(owner) || (owner.registration.status.state === "starting" && Exit.isFailure(exit))), own = waiters.listeners.includes(listener)
       listener.removed = true
       const left = (listeners.get(key.id) ?? []).filter((x) => x !== listener)
       if (left.length > 0) listeners.set(key.id, left)
       else listeners.delete(key.id)
-      if (!own && listener.leases.size > 0 && (over || !(yield* drained(listener)))) {
-        yield* revoke(listener).interrupt
-        // Also for a call that somebody else interrupts already, such as a removal that ran out of time.
-        yield* noLeases(listener)
-      }
+      if (!own && listener.leases.size > 0) yield* closesNow ? endNow(listener) : endInTime(listener)
       owner?.running.listeners.delete(listener)
-    }))
+    }), context)))
   }))
-  const drained = Effect.fnUntraced(function* (listener: Listener) {
-    if (Option.isSome(yield* Effect.timeoutOption(noLeases(listener), drainTimeout))) return true
+  /** What to say of the calls that have not ended, though interrupted. Nothing when all have. They keep their leases until they end. */
+  const interrupted = (listener: Listener) => Effect.map(takeBack(listener, closeTimeout), ({ left }) => left === 0 ? undefined
+    : `a listener of ${listener.key.id} was removed, and ${left} of its calls still run ${Duration.toMillis(closeTimeout)} ms after they were interrupted`)
+  /** While its plugin runs on, or it has none. */
+  const endInTime = Effect.fnUntraced(function* (listener: Listener) {
+    if (yield* endWithin(listener, drainTimeout)) return
     yield* Effect.logWarning(`Bridger: a listener of ${listener.key.id} is interrupted: it was removed, and still runs once the host's drain time has passed`)
-    return false
+    const stuck = yield* interrupted(listener)
+    if (stuck !== undefined) yield* Effect.logWarning(`Bridger: ${stuck}${listener.owner ? `: plugin ${listener.owner.registration.def.id} cannot stop before they end` : ""}`)
   })
+  /** While its plugin closes: nobody else waits for those calls, so that what still runs is a failure of this cleanup. */
+  const endNow = (listener: Listener) => Effect.flatMap(interrupted(listener), (stuck) => stuck === undefined ? Effect.void : Effect.die(new Error(stuck)))
 
   const begin = Effect.fnUntraced(function*<Args extends EventArgs>(key: Declared & OfRealm<Args>, mode: EventMode, args: Args) {
-    const outer = (yield* CurrentDispatchChain).events, chain = [...outer, key.id]
+    const outer = yield* CurrentDispatchChain, chain = [...outer, key.id]
     if (outer.length >= emitDepthCap) throw new Error(`events nest deeper than emitDepthCap, ${emitDepthCap}: ${chain.join(" -> ")}`)
     claim(key, `\`${mode}\``, [mode])
     yield* permitted(policy, { kind: "emit", event: key.id, mode })
@@ -396,7 +400,7 @@ export const makeBus = ({ dispatched, drainTimeout, emitDepthCap, link, listener
     // Without them a rule would not be asked, or an answer be missing. `emit` waits for nobody: there they only fail themselves.
     // One that only has to be brought up to date is told of by `check` itself, with its plugin.
     if (mode !== "emit") refuseOtherKey(key, mode === "check" ? listeners.filter((x) => !outdated(x, key)) : listeners)
-    if (mode === "emit") yield* dispatched({ key, args, realm, annotations: dispatch.annotations, correlationId: dispatch.correlationId })
+    if (mode === "emit") yield* dispatched({ ...dispatch, key, args, realm })
     return { dispatch, listeners, realm }
   })
   /** What one call of a listener holds: itself, and the run of its plugin. */
@@ -405,10 +409,10 @@ export const makeBus = ({ dispatched, drainTimeout, emitDepthCap, link, listener
     return new Map<Held, typeof held>([[listener, held], ...(owner ? [[owner.running, held] as const] : [])])
   }
   /** One call of a listener. Dies with `Removed` when it is gone, or has to go before it is done. `unawaited`: the dispatcher does not wait for it, and may have reserved its lease. */
-  const invoke = <A, E>(dispatch: Dispatch, listener: Listener, call: () => Effect.Effect<A, E>, unawaited?: { readonly reserved: Reserved | undefined }): Effect.Effect<A, E> => Effect.flatMap(CurrentDispatchChain, (outer) => {
+  const invoke = <A, E>(dispatch: Dispatch, listener: Listener, call: () => Effect.Effect<A, E>, unawaited?: { readonly reserved: Reserved | undefined }): Effect.Effect<A, E> => Effect.suspend(() => {
     const gone = Effect.die(new Removed(listener)), { owner } = listener, { annotations, chain, correlationId } = dispatch, reserved = unawaited?.reserved
     const work = Effect.suspend(call).pipe(
-      Effect.provideService(CurrentDispatchChain, { events: chain, listeners: [...outer.listeners, listener] }), runAs({ kind: "listener", link, owner, awaited: !unawaited, annotations, correlationId }))
+      Effect.updateService(CurrentWaiters, (waiters) => ({ ...waiters, listeners: [...waiters.listeners, listener] })), Effect.provideService(CurrentDispatchChain, chain), runAs({ kind: "listener", link, owner, awaited: !unawaited, annotations, correlationId }))
     // A lease that is reserved was admitted when it was taken.
     return leasing(() => !reserved && !admits(listener) ? gone : {
       on: heldBy(listener), reserved,
@@ -437,10 +441,10 @@ export const makeBus = ({ dispatched, drainTimeout, emitDepthCap, link, listener
     })), scope, { startImmediately: true })
   })
 
-  const deliver = (running: Activation, { annotations, args, correlationId, key }: HeldEvent) => {
+  const deliver = (running: Activation, { annotations, args, chain, correlationId, key }: HeldEvent) => {
     const heard = of(key.id).filter((x): x is On<ReadonlyArray<unknown>, unknown, unknown> => x.by === "on" && x.owner?.running === running)
     if (heard.length === 0) return undefined
-    const dispatch: Dispatch = { chain: [key.id], annotations, correlationId }
+    const dispatch: Dispatch = { chain, annotations, correlationId }
     // It runs in the fiber context of whatever woke the plugin, which waits for none of this.
     const calls = heard.map((listener) => isSameKey(listener.key, key)
       ? start(dispatch, listener, () => listener.run(args), reserve({ on: heldBy(listener), by: Option.none() }))
@@ -506,7 +510,7 @@ export const makeBus = ({ dispatched, drainTimeout, emitDepthCap, link, listener
       const from = (i: number): Effect.Effect<Result, E> => {
         const listener = listeners[i]
         // `final` is the dispatcher's own code, but runs while the listeners around it hold their plugins.
-        if (!listener) return Effect.updateContext(final, (inner: Context.Context<never>) => holdingAs(inner)(dispatcher))
+        if (!listener) return Effect.updateContext(final, (inner: Context.Context<never>) => Context.add(holdingAs(inner)(dispatcher), CurrentWaiters, Context.get(inner, CurrentWaiters)))
         return blamed(listener)((passedOn) => invoke(dispatch, listener, () => {
           let next: "unused" | "used" | "used twice" | "too late" = "unused"
           const twice = Effect.die(new Error(`a listener of ${event.id} ran \`next\` twice`))

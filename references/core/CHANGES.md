@@ -23,6 +23,10 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/README.md`
 
+- 0.161 (2026-12-31): CCR-BR-173 registered (CCR-BR-173)
+- 0.160 (2026-12-31): CCR-BR-172 registered (CCR-BR-172)
+- 0.159 (2026-12-31): CCR-BR-171 registered (CCR-BR-171)
+- 0.158 (2026-12-31): CCR-BR-170 registered (CCR-BR-170)
 - 0.157 (2026-12-30): CCR-BR-169 registered (CCR-BR-169)
 - 0.156 (2026-12-30): CCR-BR-168 registered (CCR-BR-168)
 - 0.155 (2026-12-31): CCR-BR-167 registered (CCR-BR-167)
@@ -208,6 +212,8 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/invariants.md`
 
+- 0.61 (2026-12-29): Source: `Contract.ts` exists (CCR-BR-105)
+- 0.60 (2026-12-29): Source: `Generation.ts` exists (CCR-BR-104)
 - 0.59 (2026-12-29): Source: `ContributionRegistry.ts` exists (CCR-BR-103)
 - 0.58 (2026-12-29): INV-BR-024: `TestHost.ts` exists (CCR-BR-102)
 - 0.57 (2026-12-29): INV-BR-016: `awaitActive` (CCR-BR-101)
@@ -305,6 +311,12 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/roadmap.md`
 
+- 0.152 (2026-12-30): CCR-BR-169 row (CCR-BR-169)
+- 0.151 (2026-12-30): CCR-BR-168 row (CCR-BR-168)
+- 0.150 (2026-12-31): CCR-BR-167 row (CCR-BR-167)
+- 0.149 (2026-12-31): CCR-BR-166 row (CCR-BR-166)
+- 0.148 (2026-12-31): CCR-BR-165 row (CCR-BR-165)
+- 0.147 (2026-12-31): CCR-BR-164 row (CCR-BR-164)
 - 0.146 (2026-12-31): CCR-BR-163 row (CCR-BR-163)
 - 0.145 (2026-12-30): CCR-BR-162 row (CCR-BR-162)
 - 0.144 (2026-12-30): CCR-BR-161 row (CCR-BR-161)
@@ -609,6 +621,8 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/behaviors/02-host-construction.md`
 
+- 0.43 (2026-12-29): BEH-BR-013: a `RealmHandle` takes a `PluginRef` (CCR-BR-133)
+- 0.42 (2026-12-29): BEH-BR-011, BEH-BR-014: an unknown option is refused (CCR-BR-131)
 - 0.41 (2026-12-29): BEH-BR-009, BEH-BR-011: `requires` (CCR-BR-130)
 - 0.40 (2026-12-29): `requireActive` (CCR-BR-128)
 - 0.39 (2026-12-29): BEH-BR-011: `interceptors` (CCR-BR-126)
@@ -983,6 +997,9 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/behaviors/16-event-bus.md`
 
+- 0.31 (2026-12-29): BEH-BR-137 to 144: `check` and `ask` in place of `serial`; `observe` beside `around`, without roles; `realm` of an event (CCR-BR-111)
+- 0.30 (2026-12-29): The `AccessPolicy` and `CurrentPlugin` exist (CCR-BR-107)
+- 0.29 (2026-12-29): `OnEvent` triggers and held events exist (CCR-BR-106)
 - 0.28 (2026-12-29): BEH-BR-137, 138, 141 and 143: one named payload, and one constructor for each dispatch mode (CCR-BR-077)
 - 0.27 (2026-12-28): Source: `CodeContext.ts` (CCR-BR-070)
 - 0.26 (2026-12-28): Source: `defineRealm` exists (CCR-BR-067)
@@ -1053,6 +1070,8 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/behaviors/18-reconciliation-and-confluence.md`
 
+- 0.34 (2026-12-30): BEH-BR-153, 154: `retryFailed`; BEH-BR-156: removals that need not wait for each other do not (CCR-BR-156)
+- 0.33 (2026-12-30): `DefinitionError` in place of `InstallError` (CCR-BR-154)
 - 0.32 (2026-12-30): BEH-BR-157: `requireApplied` (CCR-BR-149)
 - 0.31 (2026-12-30): BEH-BR-155: when two groups are the same definition (CCR-BR-145)
 - 0.30 (2026-12-30): BEH-BR-157: `expectedActive` (CCR-BR-139)
@@ -1265,6 +1284,9 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/behaviors/26-versioned-contracts.md`
 
+- 0.22 (2026-12-29): BEH-BR-225, 228 and 230: a later version may add fields; `shapes`, `schemaVersion` (CCR-BR-135)
+- 0.21 (2026-12-29): BEH-BR-236: the view of one realm (CCR-BR-134)
+- 0.20 (2026-12-29): Examples: `Plugin.fromLayer` (CCR-BR-124)
 - 0.19 (2026-12-29): BEH-BR-227 and 228: a base service declares its contract in `Bridger.base` (CCR-BR-113); BEH-BR-233: `implements` is a `ContractClaim` (CCR-BR-116)
 - 0.18 (2026-12-29): Contracts, contract registries and proposals exist; `IncompatibleContract` names both sides by `PluginId`; a `replace` in flight counts; what a digest is; `Host.use` with a range; what a participant keeps of its caller (CCR-BR-105)
 - 0.17 (2026-12-29): an optional service is reached through `Plugin.Optional` (CCR-BR-080)
@@ -1289,6 +1311,8 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/behaviors/27-manifest-and-lazy-activation.md`
 
+- 0.24 (2026-12-29): BEH-BR-251: a stop that begins once the plugin is active waits for the delivery (CCR-BR-125)
+- 0.23 (2026-12-29): BEH-BR-251: a held event does not reach a listener under another key object (CCR-BR-118)
 - 0.22 (2026-12-29): BEH-BR-245 and 251: the modes `check` and `ask`, and an event that stays in its realm (CCR-BR-111); BEH-BR-252: a user of a contribution keeps the plugin from being idle (CCR-BR-116)
 - 0.21 (2026-12-29): The principal of a wake and the status "refused" exist (CCR-BR-107)
 - 0.20 (2026-12-29): Implemented but for BEH-BR-253; `DeclaredContribution.owner` is a `PluginId`; a held event and a `restart` (CCR-BR-106)
@@ -1417,6 +1441,9 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/traceability.md`
 
+- 0.66 (2026-12-29): `Generation.ts` exists (CCR-BR-104)
+- 0.65 (2026-12-29): `ContributionRegistry.ts` exists (CCR-BR-103)
+- 0.64 (2026-12-29): `TestHost.ts` exists (CCR-BR-102)
 - 0.63 (2026-12-29): `Scheduler.ts`; `Transitions.ts` for BEH-BR-017 to 024 (CCR-BR-100)
 - 0.62 (2026-12-29): `Close.ts` (CCR-BR-097)
 - 0.61 (2026-12-29): `Children.ts` (CCR-BR-096)
@@ -1539,5 +1566,6 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/decisions/020-typed-event-bus.md`
 
+- 0.3 (2026-11-08): References: hook points for policied dispatch (ADR-BR-046), the bus unchanged (CCR-BR-019); listeners run under their owner's principal and a wired access policy (CCR-BR-018); the companion `@bridger/durable-bus` is a separate contract (CCR-BR-021)
 - 0.2 (2026-10-03): Listeners run with `CurrentActor` reset (BEH-BR-144) (consistency pass) (CCR-BR-013)
 - 0.1 (2026-10-02): Initial draft (CCR-BR-001)

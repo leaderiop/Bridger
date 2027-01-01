@@ -72,9 +72,9 @@ export type Port = (typeof PORTS)[number]
 export interface Timeouts {
   /** Per build. Default 60 seconds. */
   readonly build?: Duration.Input
-  /** How long closing one activation may take. Default 30 seconds. */
+  /** How long closing one activation may take, and how long whoever was interrupted to let something go has to end, such as a call of a listener that was removed. Default 30 seconds. */
   readonly close?: Duration.Input | "forever"
-  /** How long a stopping plugin waits for its leases, and a `remove` for a dependent that is building. `remove` can say otherwise. Default 30 seconds. */
+  /** How long a stopping plugin waits for its leases, and a `remove` for a dependent that is building. `remove` can say otherwise. So long too the calls of a listener whose own scope closes may go on. Default 30 seconds. */
   readonly drain?: Duration.Input | "forever"
   /**
    * How long the whole close of the host may take. Builds are interrupted at once, and leases taken back after half of it; then each cleanup gets half of

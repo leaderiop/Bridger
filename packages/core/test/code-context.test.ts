@@ -3,6 +3,7 @@
 import { expect } from "@effect/vitest"
 import { Context, Deferred, Effect, Exit, Layer, Option, Schema, Scope, Stream } from "effect"
 import { Annotation, Annotations, AuditSink, Bridger, CallLog, CapabilityPolicy, ConfigFingerprinter, ContributionRegistry, CurrentActor, CurrentAnnotations, CurrentCorrelation, CurrentPlugin, CurrentRealm, CurrentTransition, Event, HeldPlugins, OperationGate, Plugin } from "../src/index.js"
+import { CurrentDispatchChain, CurrentWaiters, nobodyWaits } from "../src/internal/inside.js"
 import { ActivePlugin } from "../src/Registration.js"
 import { heldIds, A, B, C, ann, closable, pass, service, settle, listed } from "./support.js"
 import { it } from "./watched.js"
@@ -25,11 +26,13 @@ const seeing = (seen: Seen, run: string) => Effect.gen(function* () {
     `step ${Option.match(yield* CurrentTransition, { onNone: () => "-", onSome: ({ id }) => id })}`,
     `held ${orNone(yield* heldIds)}`,
     `actor ${(yield* CurrentActor).id.replace("bridger:", "")}`, `labels ${orNone(labels)}`,
-    `part of ${Option.getOrElse(yield* CurrentCorrelation.get, () => "-")}`
+    `part of ${Option.getOrElse(yield* CurrentCorrelation.get, () => "-")}`,
+    `after ${orNone(yield* CurrentDispatchChain)}`, `waited for by ${yield* Effect.map(CurrentWaiters, ({ listeners, registries }) => registries.size + listeners.length)}`
   ].join(", ")
 })
 const known = (request: string) => <X, E, R>(effect: Effect.Effect<X, E, R>) => effect.pipe(
   Effect.provideService(CurrentActor, ann), CurrentCorrelation.with(request),
+  Effect.provideService(CurrentDispatchChain, [request]), Effect.provideService(CurrentWaiters, { ...nobodyWaits, registries: new Set([request]) }),
   Effect.provideService(CurrentAnnotations, Annotations.add(Annotations.add(Annotations.empty, Shared, "x"), Private, "y")))
 /** Somebody with everything that a run could inherit: a service, an identity, labels, a correlation. */
 const as = (request: string) => <X, E, R>(effect: Effect.Effect<X, E, R>) => known(request)(Effect.provideService(effect, Outside, "outside"))
@@ -81,24 +84,24 @@ it.effect("each kind of run sees this of what started it, and nothing else", () 
   yield* close
   expect(seen).toMatchInlineSnapshot(`
     {
-      "background, from a build": "outside -, owner p, acts for p, step -, held -, actor unattributed, labels -, part of -",
-      "background, from a build: finalizer": "outside -, owner p, acts for p, step -, held -, actor unattributed, labels -, part of -",
-      "background, from a call": "outside -, owner p, acts for p, step -, held -, actor unattributed, labels -, part of -",
-      "background, from a call: finalizer": "outside -, owner p, acts for p, step -, held -, actor unattributed, labels -, part of -",
-      "build": "outside -, owner p, acts for p, step p, held -, actor unattributed, labels -, part of install",
-      "config, for a build": "outside -, owner p, acts for p, step p, held -, actor unattributed, labels -, part of install",
-      "config, for reconfigure": "outside -, owner -, acts for -, step p, held -, actor unattributed, labels -, part of -",
-      "emit": "outside -, owner p, acts for p, step -, held holder+p, actor unattributed, labels shared, part of request",
-      "emit, from a build": "outside -, owner p, acts for p, step -, held p, actor unattributed, labels -, part of install",
-      "finalizer": "outside -, owner p, acts for p, step p, held -, actor unattributed, labels -, part of reconfigure",
-      "finalizer, by hand": "outside -, owner -, acts for p, step p, held -, actor unattributed, labels -, part of reconfigure",
-      "health check": "outside -, owner p, acts for p, step -, held p, actor unattributed, labels -, part of -",
-      "parallel": "outside -, owner p, acts for p, step -, held holder+p, actor unattributed, labels shared, part of request",
-      "parallel, from a build": "outside -, owner p, acts for p, step p, held p, actor unattributed, labels -, part of install",
-      "waterfall": "outside -, owner p, acts for p, step -, held holder+p, actor unattributed, labels shared, part of request",
-      "waterfall: final": "outside seen, owner -, acts for -, step -, held holder+p, actor u-1, labels private+shared, part of request",
-      "whenAvailable, from a build": "outside -, owner p, acts for p, step -, held b, actor unattributed, labels -, part of -",
-      "whenAvailable, from a call": "outside -, owner p, acts for p, step -, held b, actor unattributed, labels -, part of -",
+      "background, from a build": "outside -, owner p, acts for p, step -, held -, actor unattributed, labels -, part of -, after -, waited for by 0",
+      "background, from a build: finalizer": "outside -, owner p, acts for p, step -, held -, actor unattributed, labels -, part of -, after -, waited for by 0",
+      "background, from a call": "outside -, owner p, acts for p, step -, held -, actor unattributed, labels -, part of -, after -, waited for by 0",
+      "background, from a call: finalizer": "outside -, owner p, acts for p, step -, held -, actor unattributed, labels -, part of -, after -, waited for by 0",
+      "build": "outside -, owner p, acts for p, step p, held -, actor unattributed, labels -, part of install, after -, waited for by 0",
+      "config, for a build": "outside -, owner p, acts for p, step p, held -, actor unattributed, labels -, part of install, after -, waited for by 0",
+      "config, for reconfigure": "outside -, owner -, acts for -, step p, held -, actor unattributed, labels -, part of -, after reconfigure, waited for by 1",
+      "emit": "outside -, owner p, acts for p, step -, held holder+p, actor unattributed, labels shared, part of request, after request+test/emitted, waited for by 1",
+      "emit, from a build": "outside -, owner p, acts for p, step -, held p, actor unattributed, labels -, part of install, after test/emitted, waited for by 1",
+      "finalizer": "outside -, owner p, acts for p, step p, held -, actor unattributed, labels -, part of reconfigure, after -, waited for by 0",
+      "finalizer, by hand": "outside -, owner -, acts for p, step p, held -, actor unattributed, labels -, part of reconfigure, after -, waited for by 0",
+      "health check": "outside -, owner p, acts for p, step -, held p, actor unattributed, labels -, part of -, after -, waited for by 0",
+      "parallel": "outside -, owner p, acts for p, step -, held holder+p, actor unattributed, labels shared, part of request, after request+test/asked, waited for by 2",
+      "parallel, from a build": "outside -, owner p, acts for p, step p, held p, actor unattributed, labels -, part of install, after test/asked, waited for by 1",
+      "waterfall": "outside -, owner p, acts for p, step -, held holder+p, actor unattributed, labels shared, part of request, after request+test/wrapped, waited for by 2",
+      "waterfall: final": "outside seen, owner -, acts for -, step -, held holder+p, actor u-1, labels private+shared, part of request, after request, waited for by 2",
+      "whenAvailable, from a build": "outside -, owner p, acts for p, step -, held b, actor unattributed, labels -, part of -, after -, waited for by 0",
+      "whenAvailable, from a call": "outside -, owner p, acts for p, step -, held b, actor unattributed, labels -, part of -, after -, waited for by 0",
     }
   `)
 }))
@@ -135,13 +138,13 @@ it.effect("each port sees this of whoever caused it to run, and nothing else", (
   expect(Object.values(hasGiven)).toEqual(Array(7).fill(true))
   expect(seen).toMatchInlineSnapshot(`
     {
-      "audit": "outside -, owner -, acts for -, step -, held -, actor unattributed, labels -, part of -",
-      "call log": "outside -, owner -, acts for -, step -, held -, actor unattributed, labels -, part of -",
-      "changes": "outside -, owner -, acts for -, step -, held -, actor unattributed, labels -, part of -",
-      "fingerprinter": "outside -, owner -, acts for -, step -, held elsewhere, actor unattributed, labels -, part of -",
-      "gate": "outside -, owner -, acts for -, step -, held elsewhere, actor u-1, labels -, part of request",
-      "onClose": "outside -, owner -, acts for -, step -, held -, actor unattributed, labels -, part of -",
-      "policy": "outside -, owner -, acts for -, step -, held elsewhere+greeter, actor unattributed, labels -, part of -",
+      "audit": "outside -, owner -, acts for -, step -, held -, actor unattributed, labels -, part of -, after -, waited for by 0",
+      "call log": "outside -, owner -, acts for -, step -, held -, actor unattributed, labels -, part of -, after -, waited for by 0",
+      "changes": "outside -, owner -, acts for -, step -, held -, actor unattributed, labels -, part of -, after -, waited for by 0",
+      "fingerprinter": "outside -, owner -, acts for -, step -, held elsewhere, actor unattributed, labels -, part of -, after request, waited for by 1",
+      "gate": "outside -, owner -, acts for -, step -, held elsewhere, actor u-1, labels -, part of request, after request, waited for by 1",
+      "onClose": "outside -, owner -, acts for -, step -, held -, actor unattributed, labels -, part of -, after -, waited for by 0",
+      "policy": "outside -, owner -, acts for -, step -, held elsewhere+greeter, actor unattributed, labels -, part of -, after request, waited for by 1",
     }
   `)
 }))

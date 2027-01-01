@@ -317,6 +317,8 @@ export interface HeldEvent {
   readonly args: ReadonlyArray<unknown>
   /** The one that it concerns, if it says so. */
   readonly realm: string | undefined
+  /** The events that have led to it, itself the last. */
+  readonly chain: ReadonlyArray<string>
   readonly annotations: Annotations
   readonly correlationId: Option.Option<string>
 }
@@ -405,6 +407,18 @@ export const isOver = ({ registration: { status }, running }: Owner): boolean =>
     case "starting": return status.phase !== "building" || status.running !== running
     case "active": return status.running !== running
     case "dormant": case "waiting": case "stopping": case "failed": case "disabled": return true
+  }
+}
+/** Whether the scope of this very run stays open for its leases: a stop waits for them before it closes that, where the end of a build does not. */
+export const isHeldOpen = ({ registration: { status }, running }: Owner): boolean => {
+  switch (status.state) {
+    case "starting": return status.phase === "building" && status.running === running
+    case "active": return status.running === running
+    case "stopping": switch (status.phase) {
+      case "draining": case "parked": case "ending": return status.running === running
+      case "closing": return false
+    }
+    case "dormant": case "waiting": case "failed": case "disabled": return false
   }
 }
 /** Active in this very run: what fails now is no part of a build or of a stop. */

@@ -137,7 +137,8 @@ Revoke(e) ==
      /\ IF rest = <<>> THEN air' = <<>> /\ UNCHANGED <<by, heard>> ELSE Dies(Removed, NoOne)
      /\ ever' = Known(e)
   /\ UNCHANGED <<left, out>>
-(* A dispatch has found the listener, which is gone when its turn comes. A contribution would be passed over. *)
+(* A dispatch has found the listener, which is gone when its turn comes. A contribution would be passed over, unless it is
+   required: then the call dies as that of a listener does (BEH-BR-168). *)
 CallGone(e) ==
   /\ stack # <<>> /\ Quiet /\ e \in Bus /\ state[e] # "there" /\ Top.e \notin Loops /\ left.inner > 0
   /\ left' = [left EXCEPT !.inner = @ - 1] /\ stack' = Marked(stack) /\ Dies(Removed, NoOne)

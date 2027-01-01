@@ -103,7 +103,8 @@ it.effect("BEH-BR-244: what the manifest of a lazy plugin does not say is told o
   yield* Effect.gen(function* () {
     const { add, enters, lazily } = yield* made({ after: "never" }), a = add("a", A), broken = add("broken", B)
     for (const r of [a, broken]) {
-      lazily(r)
+      // Another entry of the same registry is not this one.
+      lazily(r, { contributions: [{ registry: "menu", id: "other" }] })
       the(runOf(r)).contributions.add({ registry: "menu", id: "x", policed: false, refresh: Effect.void })
     }
     the(runOf(broken)).signal = { message: "lost" }

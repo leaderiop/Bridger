@@ -1,0 +1,275 @@
+diff --git a/packages/core/src/Bridger.ts b/packages/core/src/Bridger.ts
+index b259ac9b..c3c58b1a 100644
+--- a/packages/core/src/Bridger.ts
++++ b/packages/core/src/Bridger.ts
+@@ -72,9 +72,9 @@ export type Port = (typeof PORTS)[number]
+ export interface Timeouts {
+   /** Per build. Default 60 seconds. */
+   readonly build?: Duration.Input
+-  /** How long closing one activation may take. Default 30 seconds. */
++  /** How long closing one activation may take, and how long whoever was interrupted to let something go has to end, such as a call of a listener that was removed. Default 30 seconds. */
+   readonly close?: Duration.Input | "forever"
+-  /** How long a stopping plugin waits for its leases, and a `remove` for a dependent that is building. `remove` can say otherwise. Default 30 seconds. */
++  /** How long a stopping plugin waits for its leases, and a `remove` for a dependent that is building. `remove` can say otherwise. So long too the calls of a listener whose own scope closes may go on. Default 30 seconds. */
+   readonly drain?: Duration.Input | "forever"
+   /**
+    * How long the whole close of the host may take. Builds are interrupted at once, and leases taken back after half of it; then each cleanup gets half of
+diff --git a/packages/core/src/EventBus.ts b/packages/core/src/EventBus.ts
+index 7e0e34db..0d1976f6 100644
+--- a/packages/core/src/EventBus.ts
++++ b/packages/core/src/EventBus.ts
+@@ -1,5 +1,5 @@
+ // Typed events between plugins (references/core behaviour 16). What happens to plugins themselves is on `Host.events`.
+-import { Cause, Context, Deferred, Effect, Equal, Exit, Fiber, Option, Scope, type Duration, Schema, type Types } from "effect"
++import { Cause, Context, Deferred, Duration, Effect, Equal, Exit, Fiber, Option, Scope, Schema, type Types } from "effect"
+ import { permitted, type AccessPolicyShape } from "./AccessPolicy.js"
+ import { Annotation, Annotations } from "./Annotations.js"
+ import { CurrentCorrelation } from "./Attribution.js"
+@@ -14,9 +14,9 @@ import { byCodeUnit } from "./internal/byCodeUnit.js"
+ import { isCount } from "./internal/isCount.js"
+ import { checkNames, type Names } from "./internal/options.js"
+ import { RuleMissing } from "./Errors.js"
+-import { giveUp, holdingAs, holdingNothing, leasing, noLeases, reserve, revoke, type Reserved } from "./Lease.js"
++import { endWithin, giveUp, holdingAs, holdingNothing, leasing, reserve, takeBack, type Reserved } from "./Lease.js"
+ import { messagesOf } from "./Lifecycle.js"
+-import { ActivePlugin, isOver, nameOf, type Activation, type Held, type HeldEvent, type Lease, type Owner } from "./Registration.js"
++import { ActivePlugin, isHeldOpen, isOver, nameOf, type Activation, type Held, type HeldEvent, type Lease, type Owner } from "./Registration.js"
+ import { hears } from "./Realm.js"
+ import type { Registry } from "./Resolver.js"
+ import { DEFAULT } from "./Snapshot.js"
+@@ -296,7 +296,7 @@ const outdated = ({ key, owner }: Listener, dispatched: EventIdentity): RuleMiss
+ const isConcerned = ({ owner }: Listener, realm: string | undefined) => hears(owner?.registration.realm.id ?? DEFAULT, realm)
+ 
+ /** `scope` is that of the host: its end interrupts what `emit` started. */
+-export const makeBus = ({ dispatched, drainTimeout, emitDepthCap, link, listenerConcurrency, listenersUp, policy, registry, scope, tell }: {
++export const makeBus = ({ closeTimeout, dispatched, drainTimeout, emitDepthCap, link, listenerConcurrency, listenersUp, policy, registry, scope, tell }: {
+   readonly registry: Registry
+   readonly policy: AccessPolicyShape | undefined
+   readonly link: HostLink
+@@ -306,7 +306,9 @@ export const makeBus = ({ dispatched, drainTimeout, emitDepthCap, link, listener
+   readonly listenersUp: (eventId: string, realm: string | undefined) => Effect.Effect<void>
+   readonly listenerConcurrency: number
+   readonly emitDepthCap: number
++  /** How long a call may run on once its listener is removed, and then, once it is interrupted, as for a holder that a stop has interrupted. */
+   readonly drainTimeout: Duration.Duration
++  readonly closeTimeout: Duration.Duration
+   readonly scope: Scope.Scope
+   readonly tell: Tell
+ }): {
+@@ -363,25 +365,28 @@ export const makeBus = ({ dispatched, drainTimeout, emitDepthCap, link, listener
+     owner?.running.listeners.add(listener)
+     if (owner && key.mode !== "emit") (owner.registration.asked ??= new Set()).add(key.id)
+     yield* Effect.addFinalizer((exit) => Effect.gen(function* () {
+-      // Its plugin is over: a stop has waited for its leases by now, and a build that failed is not to be held up. A listener that ends itself cannot wait for its own end.
+-      const over = !admits(listener) || (owner?.registration.status.state === "starting" && Exit.isFailure(exit)), own = (yield* CurrentDispatchChain).listeners.includes(listener)
++      // A stop has waited for its leases by now, and a build that failed is not to be held up. A listener that ends itself cannot wait for its own end.
++      const closesNow = owner !== undefined && (!isHeldOpen(owner) || (owner.registration.status.state === "starting" && Exit.isFailure(exit))), own = (yield* CurrentDispatchChain).listeners.includes(listener)
+       listener.removed = true
+       const left = (listeners.get(key.id) ?? []).filter((x) => x !== listener)
+       if (left.length > 0) listeners.set(key.id, left)
+       else listeners.delete(key.id)
+-      if (!own && listener.leases.size > 0 && (over || !(yield* drained(listener)))) {
+-        yield* revoke(listener).interrupt
+-        // Also for a call that somebody else interrupts already, such as a removal that ran out of time.
+-        yield* noLeases(listener)
+-      }
++      if (!own && listener.leases.size > 0) yield* closesNow ? endNow(listener) : endInTime(listener)
+       owner?.running.listeners.delete(listener)
+     }))
+   }))
+-  const drained = Effect.fnUntraced(function* (listener: Listener) {
+-    if (Option.isSome(yield* Effect.timeoutOption(noLeases(listener), drainTimeout))) return true
++  /** What to say of the calls that have not ended, though interrupted. Nothing when all have. They keep their leases until they end. */
++  const interrupted = (listener: Listener) => Effect.map(takeBack(listener, closeTimeout), ({ left }) => left === 0 ? undefined
++    : `a listener of ${listener.key.id} was removed, and ${left} of its calls still run ${Duration.toMillis(closeTimeout)} ms after they were interrupted`)
++  /** While its plugin runs on, or it has none. */
++  const endInTime = Effect.fnUntraced(function* (listener: Listener) {
++    if (yield* endWithin(listener, drainTimeout)) return
+     yield* Effect.logWarning(`Bridger: a listener of ${listener.key.id} is interrupted: it was removed, and still runs once the host's drain time has passed`)
+-    return false
++    const stuck = yield* interrupted(listener)
++    if (stuck !== undefined) yield* Effect.logWarning(`Bridger: ${stuck}${listener.owner ? `: plugin ${listener.owner.registration.def.id} cannot stop before they end` : ""}`)
+   })
++  /** While its plugin closes: nobody else waits for those calls, so that what still runs is a failure of this cleanup. */
++  const endNow = (listener: Listener) => Effect.flatMap(interrupted(listener), (stuck) => stuck === undefined ? Effect.void : Effect.die(new Error(stuck)))
+ 
+   const begin = Effect.fnUntraced(function*<Args extends EventArgs>(key: Declared & OfRealm<Args>, mode: EventMode, args: Args) {
+     const outer = (yield* CurrentDispatchChain).events, chain = [...outer, key.id]
+diff --git a/packages/core/src/Registration.ts b/packages/core/src/Registration.ts
+index 57b13eac..9681c25e 100644
+--- a/packages/core/src/Registration.ts
++++ b/packages/core/src/Registration.ts
+@@ -407,6 +407,18 @@ export const isOver = ({ registration: { status }, running }: Owner): boolean =>
+     case "dormant": case "waiting": case "stopping": case "failed": case "disabled": return true
+   }
+ }
++/** Whether the scope of this very run stays open for its leases: a stop waits for them before it closes that, where the end of a build does not. */
++export const isHeldOpen = ({ registration: { status }, running }: Owner): boolean => {
++  switch (status.state) {
++    case "starting": return status.phase === "building" && status.running === running
++    case "active": return status.running === running
++    case "stopping": switch (status.phase) {
++      case "draining": case "parked": case "ending": return status.running === running
++      case "closing": return false
++    }
++    case "dormant": case "waiting": case "failed": case "disabled": return false
++  }
++}
+ /** Active in this very run: what fails now is no part of a build or of a stop. */
+ export const isUp = ({ registration: { status }, running }: Owner) => status.state === "active" && status.running === running
+ /** Code may still run for it: it is not over before its scope has closed, and what failed of that may run again. */
+diff --git a/packages/core/test/bus.test.ts b/packages/core/test/bus.test.ts
+index 998302fe..4f5958cc 100644
+--- a/packages/core/test/bus.test.ts
++++ b/packages/core/test/bus.test.ts
+@@ -2,7 +2,7 @@ import { describe, expect } from "@effect/vitest"
+ import { Cause, Context, Deferred, Effect, Exit, Fiber, Layer, Logger, Option, References, Schema, Scope } from "effect"
+ import { TestClock } from "effect/testing"
+ import { Annotation, Bridger, CurrentActor, CurrentCorrelation, CurrentTransition, Event, type EventBus, HostEvent, type OrderOptions, Plugin } from "../src/index.js"
+-import { heldIds, A, B, brief, closable, entry, failureOf, id, installed, logged, recorder, service, settle, states, the, loaded } from "./support.js"
++import { heldIds, A, B, brief, closable, entry, failureOf, id, installed, logged, pass, recorder, service, settle, states, the, loaded } from "./support.js"
+ import { it, plants } from "./watched.js"
+ 
+ const Told = Event.emit<number>("test/told")
+@@ -552,6 +552,141 @@ it.effect("BEH-BR-142: a rule that returns a value is a defect, and lets nothing
+   expect(Exit.isFailure(exit) && String(Cause.squash(exit.cause))).toBe("Error: event test/rule: the rule of limit returned a value: a rule refuses by failing, and returns nothing")
+ }))
+ 
++/** A call that nothing ends but `gate`. */
++const stuckOn = (gate: Deferred.Deferred<void>, log: Array<string> = []) => Effect.uninterruptible(Effect.andThen(Deferred.await(gate), Effect.sync(() => { log.push("call ended") })))
++const LIMITS = { drain: "5 seconds", close: "3 seconds" } as const
++const INTERRUPTED = "Warn Bridger: a listener of test/told is interrupted: it was removed, and still runs once the host's drain time has passed"
++const STUCK = "a listener of test/told was removed, and 1 of its calls still run 3000 ms after they were interrupted"
++
++it.effect("BEH-BR-140: a call that does not end when it is interrupted holds its scope for the host's closeTimeout, and no longer", () => Effect.gen(function* () {
++  const { layer, lines } = logged(), gate = yield* Deferred.make<void>()
++  const { events } = yield* bus({ timeouts: LIMITS }), scope = yield* Scope.make()
++  yield* Scope.provide(events.on(Told, () => stuckOn(gate)), scope)
++  yield* events.emit(Told, 1)
++  yield* settle
++  const closing = yield* Effect.forkChild(Effect.provide(Scope.close(scope, Exit.void), layer))
++  yield* pass("5 seconds")
++  expect(lines).toEqual([INTERRUPTED])
++  yield* pass("2 seconds")
++  expect(closing.pollUnsafe()).toBeUndefined()
++  yield* pass("1 second")
++  expect(closing.pollUnsafe()).toEqual(Exit.void)
++  expect(lines).toEqual([INTERRUPTED, `Warn Bridger: ${STUCK}`])
++  yield* Deferred.succeed(gate, undefined)
++}))
++
++it.effect("BEH-BR-140: a closeTimeout of \"forever\" waits for such a call", () => Effect.gen(function* () {
++  const gate = yield* Deferred.make<void>(), { events } = yield* bus({ timeouts: { drain: "5 seconds", close: "forever" } }), scope = yield* Scope.make()
++  yield* Scope.provide(events.on(Told, () => stuckOn(gate)), scope)
++  yield* events.emit(Told, 1)
++  yield* settle
++  const closing = yield* Effect.forkChild(Scope.close(scope, Exit.void))
++  yield* pass("1 hour")
++  expect(closing.pollUnsafe()).toBeUndefined()
++  yield* Deferred.succeed(gate, undefined)
++  yield* Fiber.join(closing)
++}))
++
++it.effect("BEH-BR-140, 085: once its scope has given it up, such a call still holds its plugin, which closes nothing under it", () => Effect.gen(function* () {
++  const { layer, lines } = logged(), log: Array<string> = [], gate = yield* Deferred.make<void>(), scope = yield* Scope.make()
++  const { events, host } = yield* bus({ timeouts: LIMITS }, [listening("p", (events) => Effect.gen(function* () {
++    yield* Effect.addFinalizer(() => Effect.sync(() => { log.push("p closed") }))
++    yield* Scope.provide(events.on(Told, () => stuckOn(gate, log)), scope)
++  }))])
++  yield* events.emit(Told, 1)
++  yield* settle
++  const closing = yield* Effect.forkChild(Effect.provide(Scope.close(scope, Exit.void), layer))
++  yield* pass("8 seconds")
++  expect(closing.pollUnsafe()).toEqual(Exit.void)
++  expect(lines).toEqual([INTERRUPTED, `Warn Bridger: ${STUCK}: plugin p cannot stop before they end`])
++  expect(yield* host.plugin("p").inspect).toMatchObject({ leases: 1, listeners: [] })
++  const removing = yield* Effect.forkChild(Effect.exit(host.plugin("p").remove({ drain: "1 second" })))
++  yield* pass("1 second")
++  expect(failureOf(yield* Fiber.join(removing))).toMatchObject({ _tag: "DrainTimeout", holders: [{ of: { kind: "listener", id: "test/told" }, leases: 1 }] })
++  const again = yield* Effect.forkChild(host.plugin("p").remove())
++  yield* settle
++  expect(log).toEqual([])
++  yield* Deferred.succeed(gate, undefined)
++  yield* Fiber.join(again)
++  expect(log).toEqual(["call ended", "p closed"])
++}))
++
++it.effect("BEH-BR-140: the limit counts also for a call that a removal which ran out of time has interrupted before", () => Effect.gen(function* () {
++  const gate = yield* Deferred.make<void>(), scope = yield* Scope.make()
++  const { events, host } = yield* bus({ timeouts: LIMITS }, [listening("p", (events) => Scope.provide(events.on(Told, () => stuckOn(gate)), scope))])
++  yield* events.emit(Told, 1)
++  yield* settle
++  const removing = yield* Effect.forkChild(Effect.exit(host.plugin("p").remove({ drain: "1 second", onDrainTimeout: "revoke" })))
++  yield* pass("1 second")
++  yield* pass("3 seconds")
++  expect(failureOf(yield* Fiber.join(removing))).toMatchObject({ stop: { state: "parked", because: "still-in-use" } })
++  const closing = yield* Effect.forkChild(Scope.close(scope, Exit.void))
++  yield* pass("5 seconds")
++  yield* pass("3 seconds")
++  expect(closing.pollUnsafe()).toEqual(Exit.void)
++  yield* Deferred.succeed(gate, undefined)
++}))
++
++it.effect("BEH-BR-140, 046: a build that fails keeps its own failure, and a call that is stuck then is what its cleanup leaves behind", () => Effect.gen(function* () {
++  const build = yield* Deferred.make<void>(), gate = yield* Deferred.make<void>(), { events, host } = yield* bus({ timeouts: LIMITS })
++  yield* host.install(listening("p", (events) => Effect.gen(function* () {
++    yield* events.on(Told, () => stuckOn(gate))
++    yield* Deferred.await(build)
++    return yield* Effect.fail("no")
++  })), { onFailure: "report" })
++  yield* settle
++  yield* events.emit(Told, 1)
++  yield* settle
++  yield* Deferred.succeed(build, undefined)
++  yield* pass("3 seconds")
++  expect(yield* entry(host, "p")).toMatchObject({ state: "failed", failure: { phase: "cleanup", message: `no; then its cleanup failed: ${STUCK}` } })
++  yield* Deferred.succeed(gate, undefined)
++  yield* settle
++  // Once the call has ended, the same cleanup has nothing left to fail on.
++  yield* host.plugin("p").retryCleanup()
++  expect(yield* entry(host, "p")).not.toMatchObject({ failure: { phase: "cleanup" } })
++}))
++
++it.effect("BEH-BR-140, 107: a host that closes over such a call releases the rest of its plugin all the same", () => Effect.gen(function* () {
++  // The host has reported this cleanup, and waits for it no longer, when that fails.
++  yield* plants("defects")
++  const log: Array<string> = [], gate = yield* Deferred.make<void>()
++  const { close, events } = yield* bus({ timeouts: { ...LIMITS, shutdown: "12 seconds" } }, [listening("p", (events) => Effect.gen(function* () {
++    yield* Effect.addFinalizer(() => Effect.sync(() => { log.push("p closed") }))
++    yield* events.on(Told, () => stuckOn(gate, log))
++  }))])
++  yield* events.emit(Told, 1)
++  yield* settle
++  const closing = yield* Effect.forkChild(close)
++  // Half of the time for the call to end, and half of what is left once it is interrupted. Then the scope closes.
++  yield* pass("6 seconds")
++  yield* pass("3 seconds")
++  expect(log).toEqual([])
++  yield* pass("3 seconds")
++  expect(log).toEqual(["p closed"])
++  yield* pass("3 seconds")
++  expect(closing.pollUnsafe()).toEqual(Exit.void)
++  yield* Deferred.succeed(gate, undefined)
++}))
++
++it.effect("BEH-BR-140: a listener that is removed while its plugin drains or is parked gets the time to end, as both can be undone", () => Effect.gen(function* () {
++  for (const onDrainTimeout of ["abort", "park"] as const) {
++    const ends: Array<string> = [], scope = yield* Scope.make(), limit = onDrainTimeout === "park" ? "1 second" : "4 seconds"
++    const { events, host } = yield* bus({ timeouts: LIMITS }, [listening("p", (events) => Scope.provide(events.on(Told, () => Effect.onExit(Effect.sleep("3 seconds"), ({ _tag }) => Effect.sync(() => { ends.push(_tag) }))), scope))])
++    yield* events.emit(Told, 1)
++    yield* settle
++    const removing = yield* Effect.forkChild(Effect.exit(host.plugin("p").remove({ drain: limit, onDrainTimeout })))
++    yield* pass("1 second")
++    const closing = yield* Effect.forkChild(Scope.close(scope, Exit.void))
++    yield* settle
++    expect([ends, closing.pollUnsafe()]).toEqual([[], undefined])
++    yield* pass("2 seconds")
++    yield* Fiber.join(closing)
++    expect(ends).toEqual(["Success"])
++    yield* Fiber.join(removing)
++  }
++}))
++
+ it.effect("BEH-BR-142: a listener that has to go during a dispatch is missed, not skipped", () => Effect.gen(function* () {
+   const missed = (name: string) => `Error: a listener of test/${name} was removed during the dispatch`
+   const { events, host } = yield* bus({}, ["busy", "next"].map((name) => listening(name, (events) => Effect.all([

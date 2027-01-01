@@ -1,0 +1,587 @@
+diff --git a/packages/core/src/CodeContext.ts b/packages/core/src/CodeContext.ts
+index dbf9f960..f2f9803b 100644
+--- a/packages/core/src/CodeContext.ts
++++ b/packages/core/src/CodeContext.ts
+@@ -4,6 +4,7 @@ import { Annotations, CurrentAnnotations } from "./Annotations.js"
+ import { Actor, Correlation, CurrentActor } from "./Attribution.js"
+ import { HostLink } from "./HostLink.js"
+ import { CurrentWork, type Work } from "./internal/blame.js"
++import { CurrentDispatchChain, CurrentWaiters, nobodyWaits, type Waiters } from "./internal/inside.js"
+ import { Carried } from "./internal/principal.js"
+ import { applicationContext, closedContext } from "./internal/closedContext.js"
+ import { HeldPlugins, ScopedPlugins, type Hold } from "./Lease.js"
+@@ -60,9 +61,14 @@ interface Sees {
+   readonly link: Option.Option<HostLink>
+   /** Whose work it is part of: whoever awaits it, as what it dies with goes there. */
+   readonly partOf: Option.Option<Work>
++  /** The events that have led to it. */
++  readonly chain: ReadonlyArray<string>
++  readonly waiters: Waiters
+ }
+ const answersNobody = { partOf: Option.none() }
+ const holdsNothing = { held: [], scoped: [] }
++/** It may outlive whoever made it start, and is no part of their dispatch or answer: with their depth it would be refused, for as long as it lives, what it may do. */
++const startsAfresh = { chain: [], waiters: nobodyWaits }
+ const partOfNothing = { annotations: Annotations.empty, correlation: Effect.succeedNone }
+ /** Asked each time, as a finalizer keeps the context of its build but belongs to the stop. */
+ const partOfItsChange = (r: Registration) => ({ annotations: Annotations.empty, correlation: Effect.sync(() => Option.fromUndefinedOr(r.correlation)) })
+@@ -71,6 +77,8 @@ const ofRun = (owner: Owner) => ({ actsFor: owner, link: Option.some(owner.regis
+ 
+ /** Whoever waits for the answer cannot stop until it is there, so the code holds what they hold. */
+ const holdsAsCaller = (caller: Context.Context<never>) => ({ step: Context.get(caller, CurrentTransition), held: Context.get(caller, HeldPlugins), scoped: Context.get(caller, ScopedPlugins) })
++/** Nor can a dispatch or an answer that it is in: a loop through the code would else have no end (BEH-BR-144). */
++const asDeepAsCaller = (caller: Context.Context<never>) => ({ chain: Context.get(caller, CurrentDispatchChain), waiters: Context.get(caller, CurrentWaiters) })
+ /** Also when a plugin has caused the call, or made the host: what it registers is not that plugin's, and does not go with it. */
+ const ofApplication = (caller: Context.Context<never>, given: Context.Context<never>) => ({ owner: Option.none(), actsFor: undefined, link: Context.get(caller, HostLink.reference), environment: applicationContext(caller, given), ...holdsAsCaller(caller), ...answersNobody })
+ 
+@@ -78,25 +86,25 @@ const seenBy = (run: Run, caller: Context.Context<never>): Sees => {
+   const plugins = { environment: closedContext(caller), actor: Actor.unattributed }
+   switch (run.kind) {
+     // Its request names the actor and the correlation already.
+-    case "gate": return { ...ofApplication(caller, run.given), actor: Context.get(caller, CurrentActor), annotations: run.annotations, correlation: Context.get(caller, Correlation) }
++    case "gate": return { ...ofApplication(caller, run.given), ...asDeepAsCaller(caller), actor: Context.get(caller, CurrentActor), annotations: run.annotations, correlation: Context.get(caller, Correlation) }
+     // It decides for code and never for a person, and the correlation goes to the gate, the sink and the call log alone.
+-    case "policy": return { ...ofApplication(caller, run.given), actor: Actor.unattributed, annotations: run.annotations, correlation: Effect.succeedNone }
++    case "policy": return { ...ofApplication(caller, run.given), ...asDeepAsCaller(caller), actor: Actor.unattributed, annotations: run.annotations, correlation: Effect.succeedNone }
+     // It sees values, so it does not learn whose they are.
+-    case "fingerprinter": return { ...ofApplication(caller, run.given), actor: Actor.unattributed, ...partOfNothing }
++    case "fingerprinter": return { ...ofApplication(caller, run.given), ...asDeepAsCaller(caller), actor: Actor.unattributed, ...partOfNothing }
+     // One loop serves every request, and whoever made the host is none of them.
+-    case "told": return { ...ofApplication(caller, run.given), actor: Actor.unattributed, ...partOfNothing }
+-    case "build": return { ...plugins, ...answersNobody, ...ofRun(run.owner), owner: Option.some(run.owner), step: Option.some(nameOf(run.owner.registration)), ...holdsNothing, ...partOfItsChange(run.owner.registration) }
++    case "told": return { ...ofApplication(caller, run.given), ...startsAfresh, actor: Actor.unattributed, ...partOfNothing }
++    case "build": return { ...plugins, ...startsAfresh, ...answersNobody, ...ofRun(run.owner), owner: Option.some(run.owner), step: Option.some(nameOf(run.owner.registration)), ...holdsNothing, ...partOfItsChange(run.owner.registration) }
+     // Whoever asked waits for the read, so what it holds, or whose code it runs, cannot stop until that is done.
+-    case "config": return { ...plugins, ...answersNobody, link: Option.some(run.of.link), actsFor: undefined, owner: Option.none(), step: Option.some(nameOf(run.of)), held: heldBy(Context.get(caller, CurrentTransition), Context.get(caller, HeldPlugins)), scoped: Context.get(caller, ScopedPlugins), ...partOfNothing }
+-    case "finalizers": return { ...plugins, ...answersNobody, ...ofRun(run.owner), owner: Option.none(), step: Option.some(nameOf(run.owner.registration)), ...holdsNothing, ...partOfItsChange(run.owner.registration) }
++    case "config": return { ...plugins, ...asDeepAsCaller(caller), ...answersNobody, link: Option.some(run.of.link), actsFor: undefined, owner: Option.none(), step: Option.some(nameOf(run.of)), held: heldBy(Context.get(caller, CurrentTransition), Context.get(caller, HeldPlugins)), scoped: Context.get(caller, ScopedPlugins), ...partOfNothing }
++    case "finalizers": return { ...plugins, ...startsAfresh, ...answersNobody, ...ofRun(run.owner), owner: Option.none(), step: Option.some(nameOf(run.owner.registration)), ...holdsNothing, ...partOfItsChange(run.owner.registration) }
+     case "beside": {
+       // A service may start it as it answers a call, which it then outlives: what the caller holds for that call is not its concern.
+       const scoped = Context.get(caller, ScopedPlugins)
+-      return { ...plugins, ...answersNobody, ...ofRun(run.owner), owner: Option.some(run.owner), step: Option.none(), held: scoped, scoped, ...partOfNothing }
++      return { ...plugins, ...startsAfresh, ...answersNobody, ...ofRun(run.owner), owner: Option.some(run.owner), step: Option.none(), held: scoped, scoped, ...partOfNothing }
+     }
+-    case "health": return { ...plugins, ...answersNobody, ...ofRun(run.owner), owner: Option.some(run.owner), step: Option.none(), held: Context.get(caller, HeldPlugins), scoped: [], ...partOfNothing }
++    case "health": return { ...plugins, ...startsAfresh, ...answersNobody, ...ofRun(run.owner), owner: Option.some(run.owner), step: Option.none(), held: Context.get(caller, HeldPlugins), scoped: [], ...partOfNothing }
+     case "participant": return {
+-      ...plugins, owner: Option.none(), actsFor: run.owner, ...holdsAsCaller(caller),
++      ...plugins, ...asDeepAsCaller(caller), owner: Option.none(), actsFor: run.owner, ...holdsAsCaller(caller),
+       annotations: Annotations.filter(Context.get(caller, CurrentAnnotations), "events"), correlation: Effect.succeedNone,
+       link: Context.get(caller, HostLink.reference),
+       // What it dies with is a part of the answer that they get, and goes no further.
+@@ -107,7 +115,9 @@ const seenBy = (run: Run, caller: Context.Context<never>): Sees => {
+       return {
+         ...plugins, owner: Option.fromUndefinedOr(owner), actsFor: owner, step: awaited ? Context.get(caller, CurrentTransition) : Option.none(),
+         held: Context.get(caller, HeldPlugins), scoped: Context.get(caller, ScopedPlugins), annotations, correlation: Effect.succeed(correlationId), link: Option.some(run.link),
+-        partOf: awaited ? Context.get(caller, CurrentWork) : Option.none()
++        partOf: awaited ? Context.get(caller, CurrentWork) : Option.none(),
++        // An `emit` leads to another one all the same.
++        chain: Context.get(caller, CurrentDispatchChain), waiters: awaited ? Context.get(caller, CurrentWaiters) : nobodyWaits
+       }
+     }
+   }
+@@ -115,10 +125,11 @@ const seenBy = (run: Run, caller: Context.Context<never>): Sees => {
+ 
+ /** Runs code as the kind of run it is. It needs nothing from outside, as it would not get it: what it may use is provided inside. */
+ export const runAs = (run: Run) => <A, E>(code: Effect.Effect<A, E>): Effect.Effect<A, E> => Effect.updateContext(code, (caller: Context.Context<never>) => {
+-  const { actor, actsFor, annotations, correlation, environment, held, link, owner, partOf, scoped, step } = seenBy(run, caller)
++  const { actor, actsFor, annotations, chain, correlation, environment, held, link, owner, partOf, scoped, step, waiters } = seenBy(run, caller)
+   return environment.pipe(
+     Context.add(ActivePlugin, owner), Context.add(Carried, Option.map(Option.fromUndefinedOr(actsFor), ({ running }) => running.principal)), Context.add(CurrentTransition, step), Context.add(HeldPlugins, held), Context.add(ScopedPlugins, scoped),
+-    Context.add(CurrentActor, actor), Context.add(CurrentAnnotations, annotations), Context.add(Correlation, correlation), Context.add(HostLink.reference, link), Context.add(CurrentWork, partOf))
++    Context.add(CurrentActor, actor), Context.add(CurrentAnnotations, annotations), Context.add(Correlation, correlation), Context.add(HostLink.reference, link), Context.add(CurrentWork, partOf),
++    Context.add(CurrentDispatchChain, chain), Context.add(CurrentWaiters, waiters))
+ })
+ /** What the application gives a host in that context. */
+ export const wiredIn = (given: Context.Context<never>) => <Port>(port: Port): Wired<Port> => ({ port, runs: (run) => runAs({ ...run, given }) })
+diff --git a/packages/core/src/EventBus.ts b/packages/core/src/EventBus.ts
+index 7e0e34db..01569eb3 100644
+--- a/packages/core/src/EventBus.ts
++++ b/packages/core/src/EventBus.ts
+@@ -11,6 +11,7 @@ import { HostLink } from "./HostLink.js"
+ import type { EventMode } from "./internal/eventMode.js"
+ import { asWorkOf } from "./internal/blame.js"
+ import { byCodeUnit } from "./internal/byCodeUnit.js"
++import { CurrentDispatchChain, CurrentWaiters } from "./internal/inside.js"
+ import { isCount } from "./internal/isCount.js"
+ import { checkNames, type Names } from "./internal/options.js"
+ import { RuleMissing } from "./Errors.js"
+@@ -224,10 +225,6 @@ export interface EventBus {
+ /** A base service of every host: list it in `requires`. */
+ export class Events extends Context.Service<Events, EventBus>()("@bridger/core/Events") {}
+ 
+-/** What the fiber is inside, outermost first: the dispatches, and the listeners they run, of which a waterfall can have several. */
+-interface Chain { readonly events: ReadonlyArray<string>; readonly listeners: ReadonlyArray<Listener> }
+-const CurrentDispatchChain = Context.Reference<Chain>("@bridger/core/CurrentDispatchChain", { defaultValue: () => ({ events: [], listeners: [] }) })
+-
+ /** What the bus reads of a key that it does not have to call. */
+ interface Declared extends EventIdentity { readonly mode: EventMode; readonly realm?: unknown; readonly requiredFrom?: unknown }
+ interface Registered extends Held, ListenerOptions {
+@@ -362,9 +359,11 @@ export const makeBus = ({ dispatched, drainTimeout, emitDepthCap, link, listener
+     listeners.set(key.id, [...listeners.get(key.id) ?? [], listener].sort(inOrder))
+     owner?.running.listeners.add(listener)
+     if (owner && key.mode !== "emit") (owner.registration.asked ??= new Set()).add(key.id)
+-    yield* Effect.addFinalizer((exit) => Effect.gen(function* () {
++    const scope = yield* Effect.scope, context = yield* Effect.context<never>()
++    // Of `Effect.addFinalizer` it would only see who waited for the registration, and not who waits for whoever closes the scope.
++    yield* Scope.addFinalizerExit(scope, (exit) => Effect.flatMap(CurrentWaiters, (waiters) => Effect.provideContext(Effect.gen(function* () {
+       // Its plugin is over: a stop has waited for its leases by now, and a build that failed is not to be held up. A listener that ends itself cannot wait for its own end.
+-      const over = !admits(listener) || (owner?.registration.status.state === "starting" && Exit.isFailure(exit)), own = (yield* CurrentDispatchChain).listeners.includes(listener)
++      const over = !admits(listener) || (owner?.registration.status.state === "starting" && Exit.isFailure(exit)), own = waiters.listeners.includes(listener)
+       listener.removed = true
+       const left = (listeners.get(key.id) ?? []).filter((x) => x !== listener)
+       if (left.length > 0) listeners.set(key.id, left)
+@@ -375,7 +374,7 @@ export const makeBus = ({ dispatched, drainTimeout, emitDepthCap, link, listener
+         yield* noLeases(listener)
+       }
+       owner?.running.listeners.delete(listener)
+-    }))
++    }), context)))
+   }))
+   const drained = Effect.fnUntraced(function* (listener: Listener) {
+     if (Option.isSome(yield* Effect.timeoutOption(noLeases(listener), drainTimeout))) return true
+@@ -384,7 +383,7 @@ export const makeBus = ({ dispatched, drainTimeout, emitDepthCap, link, listener
+   })
+ 
+   const begin = Effect.fnUntraced(function*<Args extends EventArgs>(key: Declared & OfRealm<Args>, mode: EventMode, args: Args) {
+-    const outer = (yield* CurrentDispatchChain).events, chain = [...outer, key.id]
++    const outer = yield* CurrentDispatchChain, chain = [...outer, key.id]
+     if (outer.length >= emitDepthCap) throw new Error(`events nest deeper than emitDepthCap, ${emitDepthCap}: ${chain.join(" -> ")}`)
+     claim(key, `\`${mode}\``, [mode])
+     yield* permitted(policy, { kind: "emit", event: key.id, mode })
+@@ -396,7 +395,7 @@ export const makeBus = ({ dispatched, drainTimeout, emitDepthCap, link, listener
+     // Without them a rule would not be asked, or an answer be missing. `emit` waits for nobody: there they only fail themselves.
+     // One that only has to be brought up to date is told of by `check` itself, with its plugin.
+     if (mode !== "emit") refuseOtherKey(key, mode === "check" ? listeners.filter((x) => !outdated(x, key)) : listeners)
+-    if (mode === "emit") yield* dispatched({ key, args, realm, annotations: dispatch.annotations, correlationId: dispatch.correlationId })
++    if (mode === "emit") yield* dispatched({ ...dispatch, key, args, realm })
+     return { dispatch, listeners, realm }
+   })
+   /** What one call of a listener holds: itself, and the run of its plugin. */
+@@ -405,10 +404,10 @@ export const makeBus = ({ dispatched, drainTimeout, emitDepthCap, link, listener
+     return new Map<Held, typeof held>([[listener, held], ...(owner ? [[owner.running, held] as const] : [])])
+   }
+   /** One call of a listener. Dies with `Removed` when it is gone, or has to go before it is done. `unawaited`: the dispatcher does not wait for it, and may have reserved its lease. */
+-  const invoke = <A, E>(dispatch: Dispatch, listener: Listener, call: () => Effect.Effect<A, E>, unawaited?: { readonly reserved: Reserved | undefined }): Effect.Effect<A, E> => Effect.flatMap(CurrentDispatchChain, (outer) => {
++  const invoke = <A, E>(dispatch: Dispatch, listener: Listener, call: () => Effect.Effect<A, E>, unawaited?: { readonly reserved: Reserved | undefined }): Effect.Effect<A, E> => Effect.suspend(() => {
+     const gone = Effect.die(new Removed(listener)), { owner } = listener, { annotations, chain, correlationId } = dispatch, reserved = unawaited?.reserved
+     const work = Effect.suspend(call).pipe(
+-      Effect.provideService(CurrentDispatchChain, { events: chain, listeners: [...outer.listeners, listener] }), runAs({ kind: "listener", link, owner, awaited: !unawaited, annotations, correlationId }))
++      Effect.updateService(CurrentWaiters, (waiters) => ({ ...waiters, listeners: [...waiters.listeners, listener] })), Effect.provideService(CurrentDispatchChain, chain), runAs({ kind: "listener", link, owner, awaited: !unawaited, annotations, correlationId }))
+     // A lease that is reserved was admitted when it was taken.
+     return leasing(() => !reserved && !admits(listener) ? gone : {
+       on: heldBy(listener), reserved,
+@@ -437,10 +436,10 @@ export const makeBus = ({ dispatched, drainTimeout, emitDepthCap, link, listener
+     })), scope, { startImmediately: true })
+   })
+ 
+-  const deliver = (running: Activation, { annotations, args, correlationId, key }: HeldEvent) => {
++  const deliver = (running: Activation, { annotations, args, chain, correlationId, key }: HeldEvent) => {
+     const heard = of(key.id).filter((x): x is On<ReadonlyArray<unknown>, unknown, unknown> => x.by === "on" && x.owner?.running === running)
+     if (heard.length === 0) return undefined
+-    const dispatch: Dispatch = { chain: [key.id], annotations, correlationId }
++    const dispatch: Dispatch = { chain, annotations, correlationId }
+     // It runs in the fiber context of whatever woke the plugin, which waits for none of this.
+     const calls = heard.map((listener) => isSameKey(listener.key, key)
+       ? start(dispatch, listener, () => listener.run(args), reserve({ on: heldBy(listener), by: Option.none() }))
+@@ -506,7 +505,7 @@ export const makeBus = ({ dispatched, drainTimeout, emitDepthCap, link, listener
+       const from = (i: number): Effect.Effect<Result, E> => {
+         const listener = listeners[i]
+         // `final` is the dispatcher's own code, but runs while the listeners around it hold their plugins.
+-        if (!listener) return Effect.updateContext(final, (inner: Context.Context<never>) => holdingAs(inner)(dispatcher))
++        if (!listener) return Effect.updateContext(final, (inner: Context.Context<never>) => Context.add(holdingAs(inner)(dispatcher), CurrentWaiters, Context.get(inner, CurrentWaiters)))
+         return blamed(listener)((passedOn) => invoke(dispatch, listener, () => {
+           let next: "unused" | "used" | "used twice" | "too late" = "unused"
+           const twice = Effect.die(new Error(`a listener of ${event.id} ran \`next\` twice`))
+diff --git a/packages/core/src/Proposals.ts b/packages/core/src/Proposals.ts
+index 641d21d0..052a860b 100644
+--- a/packages/core/src/Proposals.ts
++++ b/packages/core/src/Proposals.ts
+@@ -1,5 +1,5 @@
+ // Asks several plugins what they would do, or whether something may be done, and leaves it to the caller to do it (references/core BEH-BR-236 and 237; ADR-BR-055, 057).
+-import { Cause, Clock, Context, Duration, Effect, Exit, Fiber, Option, Predicate, Schema, type Stream } from "effect"
++import { Cause, Clock, Duration, Effect, Exit, Fiber, Option, Predicate, Schema, type Stream } from "effect"
+ import { Annotation, withinDeadline } from "./Annotations.js"
+ import type { DeclaredContribution } from "./Arrangement.js"
+ import { runAs } from "./CodeContext.js"
+@@ -9,6 +9,7 @@ import { LeaseTimeout, ProposalsFailed, type ProposalFailure } from "./Errors.js
+ import { HostLink } from "./HostLink.js"
+ import { readers, type Participant } from "./internal/contributors.js"
+ import { isPositiveFinite } from "./internal/duration.js"
++import { CurrentWaiters } from "./internal/inside.js"
+ import { isCount } from "./internal/isCount.js"
+ import { withNames, type Names } from "./internal/options.js"
+ import { present } from "./internal/present.js"
+@@ -94,8 +95,6 @@ const isAnswer = (answer: unknown): answer is Effect.Effect<unknown, unknown> =>
+ 
+ const isAnswerOfRule = Schema.is(Schema.Union([Schema.TaggedStruct("Allow", {}), Schema.TaggedStruct("Refuse", { code: Schema.String, details: Schema.ObjectKeyword })]))
+ 
+-/** The registries that the fiber is an answer to: one who asked its own again would do so for ever. */
+-const Collecting = Context.Reference<ReadonlySet<unknown>>("@bridger/core/Collecting", { defaultValue: () => new Set() })
+ /** How long one who ignores its interruption can still keep the caller. After that it is left behind. */
+ const GRACE = Duration.seconds(1)
+ 
+@@ -160,8 +159,7 @@ const gather = <A, K extends keyof A & string>(from: Asked<A>, method: K, payloa
+   if (!gives<SuccessOf<A[K]>>(spec)) throw new Error(`proposals: registry ${name} has no proposal contract with a method ${method}`)
+   if (!isPositiveFinite(timeout)) throw new Error("proposals: timeout must be a positive finite duration")
+   if (!isCount(concurrency)) throw new Error("proposals: concurrency must be a positive integer")
+-  const collecting = yield* Collecting
+-  if (collecting.has(asked)) throw new Error(`proposals: registry ${name} is asked by one that it is asking`)
++  if ((yield* CurrentWaiters).registries.has(asked)) throw new Error(`proposals: registry ${name} is asked by one that it is asking`)
+   // Its own mistake, and no failure of anybody. The message quotes nothing of it.
+   const given = yield* Effect.catchCause(sent(spec.payload, payload), () => Effect.die(new Error(`proposals: the payload of ${method} in registry ${name} does not fit its schema`)))
+ 
+@@ -181,7 +179,8 @@ const gather = <A, K extends keyof A & string>(from: Asked<A>, method: K, payloa
+     const left = yield* withinDeadline(yield* Annotation.current, timeout)
+     if (left === "past") return failed("timeout")
+     // A fiber of its own, which was never given what the caller has.
+-    const fiber = yield* Effect.forkDetach(runAs({ kind: "participant", owner: actsFor })(Effect.provideService(use(answerOf, { timeout }), Collecting, new Set([...collecting, asked]))))
++    const fiber = yield* Effect.forkDetach(runAs({ kind: "participant", owner: actsFor })(
++      Effect.updateService(use(answerOf, { timeout }), CurrentWaiters, (waiters) => ({ ...waiters, registries: new Set([...waiters.registries, asked]) }))))
+     const end = yield* restore(Effect.timeoutOption(Fiber.await(fiber), Duration.sum(Duration.millis(left), GRACE))).pipe(
+       Effect.onInterrupt(() => Effect.andThen(Effect.forkDetach(Fiber.interrupt(fiber)), Effect.timeoutOption(Fiber.await(fiber), GRACE))))
+     if (Option.isNone(end)) return failed("timeout")
+diff --git a/packages/core/src/Registration.ts b/packages/core/src/Registration.ts
+index 57b13eac..b7e31c37 100644
+--- a/packages/core/src/Registration.ts
++++ b/packages/core/src/Registration.ts
+@@ -317,6 +317,8 @@ export interface HeldEvent {
+   readonly args: ReadonlyArray<unknown>
+   /** The one that it concerns, if it says so. */
+   readonly realm: string | undefined
++  /** The events that have led to it, itself the last. */
++  readonly chain: ReadonlyArray<string>
+   readonly annotations: Annotations
+   readonly correlationId: Option.Option<string>
+ }
+diff --git a/packages/core/src/internal/closedContext.ts b/packages/core/src/internal/closedContext.ts
+index 77a090b9..11917f22 100644
+--- a/packages/core/src/internal/closedContext.ts
++++ b/packages/core/src/internal/closedContext.ts
+@@ -10,13 +10,8 @@ import { Context } from "effect"
+  */
+ const KEPT = /^effect\/(Clock|ConfigProvider|Console|ErrorReporter\/.*|Logger\/.*|Metric\/.*|Random|References\/.*|Scheduler(\/.*)?|Supervisor|Tracer|Tracer\/(ParentSpan|CurrentTraceLevel|DisablePropagation|MinimumTraceLevel))$/
+ 
+-/** How deep the fiber is in calls, dispatches and rounds of proposals. A port that calls back into one of them would else go round without an end. */
+-const DEPTHS = /^@bridger\/core\/(Inside|CurrentDispatchChain|Collecting)$/
+-
+ const only = (context: Context.Context<never>, isKept: (id: string) => boolean): Context.Context<never> => Context.makeUnsafe(new Map([...context.mapUnsafe].filter(([id]) => isKept(id))))
+ export const closedContext = (caller: Context.Context<never>): Context.Context<never> => only(caller, (id) => KEPT.test(id))
+ /** The same for code of the application's own, which has its services from where that `given` it to the host, and not from whoever caused it to run. */
+-export const applicationContext = (caller: Context.Context<never>, given: Context.Context<never>): Context.Context<never> => {
+-  const isCallers = (id: string) => KEPT.test(id) || DEPTHS.test(id)
+-  return Context.merge(only(given, (id) => !isCallers(id)), only(caller, isCallers))
+-}
++export const applicationContext = (caller: Context.Context<never>, given: Context.Context<never>): Context.Context<never> =>
++  Context.merge(only(given, (id) => !KEPT.test(id)), closedContext(caller))
+diff --git a/packages/core/src/internal/inside.ts b/packages/core/src/internal/inside.ts
+new file mode 100644
+index 00000000..bfe9264f
+--- /dev/null
++++ b/packages/core/src/internal/inside.ts
+@@ -0,0 +1,17 @@
++// What the code of a fiber is inside of, so that no loop goes round without an end. Each guard adds to its own part and looks at no other; what a run of other code keeps is for `CodeContext` to say.
++import { Context } from "effect"
++
++/** The events that have led to this, outermost first, also those of an `emit`, which has not waited for it (references/core BEH-BR-144). */
++export const CurrentDispatchChain = Context.Reference<ReadonlyArray<string>>("@bridger/core/CurrentDispatchChain", { defaultValue: () => [] })
++
++/** What cannot end before the fiber does, as it waits for its answer. */
++export interface Waiters {
++  /** Calls of listeners: one whose scope is closed from here would wait for itself (BEH-BR-140). */
++  readonly listeners: ReadonlyArray<unknown>
++  /** The registries that it is an answer to: one who asked its own again would do so for ever (BEH-BR-236). */
++  readonly registries: ReadonlySet<unknown>
++  /** How many times each member runs inside itself (BEH-BR-168). */
++  readonly members: ReadonlyMap<string, number>
++}
++export const nobodyWaits: Waiters = { listeners: [], registries: new Set(), members: new Map() }
++export const CurrentWaiters = Context.Reference<Waiters>("@bridger/core/CurrentWaiters", { defaultValue: () => nobodyWaits })
+diff --git a/packages/core/src/internal/nested.ts b/packages/core/src/internal/nested.ts
+index c3df8077..a22d1c2b 100644
+--- a/packages/core/src/internal/nested.ts
++++ b/packages/core/src/internal/nested.ts
+@@ -1,17 +1,15 @@
+-import { Context, Effect, Stream } from "effect"
++import { Effect, Stream } from "effect"
++import { CurrentWaiters, type Waiters } from "./inside.js"
+ 
+-type Depths = ReadonlyMap<string, number>
+-/** How many times each of them runs inside itself, in this fiber. */
+-const Inside = Context.Reference<Depths>("@bridger/core/Inside", { defaultValue: () => new Map() })
+ /** Far more than a call that goes down a tree needs, and reached at once by one that never ends. */
+ const DEEPEST = 1000
+ 
+-/** The depths for one more run of `who`. Dies with `why` when that has called itself again and again, which would else fill the memory without a word. */
+-const deeper = (who: string, why: () => string): Effect.Effect<Depths> => Effect.flatMap(Inside, (inside) => {
+-  const depth = (inside.get(who) ?? 0) + 1
+-  return depth > DEEPEST ? Effect.die(new Error(why())) : Effect.succeed(new Map([...inside, [who, depth]]))
++/** Adds one more run of `who` to those that wait. Dies with `why` when that has called itself again and again, which would else fill the memory without a word. */
++const deeper = (who: string, why: () => string): Effect.Effect<(waiters: Waiters) => Waiters> => Effect.flatMap(CurrentWaiters, ({ members }) => {
++  const depth = (members.get(who) ?? 0) + 1
++  return depth > DEEPEST ? Effect.die(new Error(why())) : Effect.succeed((waiters) => ({ ...waiters, members: new Map([...waiters.members, [who, depth]]) }))
+ })
+ /** Runs `work` of `who`, unless that has called itself without an end: then it dies with `why`. */
+-export const nested = (who: string, why: () => string) => <A, E, R>(work: Effect.Effect<A, E, R>): Effect.Effect<A, E, R> => Effect.flatMap(deeper(who, why), (depths) => Effect.provideService(work, Inside, depths))
++export const nested = (who: string, why: () => string) => <A, E, R>(work: Effect.Effect<A, E, R>): Effect.Effect<A, E, R> => Effect.flatMap(deeper(who, why), (deepen) => Effect.updateService(work, CurrentWaiters, deepen))
+ /** The same of a stream, which calls itself while it runs. */
+-export const nestedStream = (who: string, why: () => string) => <A, E, R>(work: Stream.Stream<A, E, R>): Stream.Stream<A, E, R> => Stream.unwrap(Effect.map(deeper(who, why), (depths) => Stream.provideService(work, Inside, depths)))
++export const nestedStream = (who: string, why: () => string) => <A, E, R>(work: Stream.Stream<A, E, R>): Stream.Stream<A, E, R> => Stream.unwrap(Effect.map(deeper(who, why), (deepen) => Stream.updateService(work, CurrentWaiters, deepen)))
+diff --git a/packages/core/test/code-context.test.ts b/packages/core/test/code-context.test.ts
+index 2bfb71c3..724d06e5 100644
+--- a/packages/core/test/code-context.test.ts
++++ b/packages/core/test/code-context.test.ts
+@@ -3,6 +3,7 @@
+ import { expect } from "@effect/vitest"
+ import { Context, Deferred, Effect, Exit, Layer, Option, Schema, Scope, Stream } from "effect"
+ import { Annotation, Annotations, AuditSink, Bridger, CallLog, CapabilityPolicy, ConfigFingerprinter, ContributionRegistry, CurrentActor, CurrentAnnotations, CurrentCorrelation, CurrentPlugin, CurrentRealm, CurrentTransition, Event, HeldPlugins, OperationGate, Plugin } from "../src/index.js"
++import { CurrentDispatchChain, CurrentWaiters, nobodyWaits } from "../src/internal/inside.js"
+ import { ActivePlugin } from "../src/Registration.js"
+ import { heldIds, A, B, C, ann, closable, pass, service, settle, listed } from "./support.js"
+ import { it } from "./watched.js"
+@@ -25,11 +26,13 @@ const seeing = (seen: Seen, run: string) => Effect.gen(function* () {
+     `step ${Option.match(yield* CurrentTransition, { onNone: () => "-", onSome: ({ id }) => id })}`,
+     `held ${orNone(yield* heldIds)}`,
+     `actor ${(yield* CurrentActor).id.replace("bridger:", "")}`, `labels ${orNone(labels)}`,
+-    `part of ${Option.getOrElse(yield* CurrentCorrelation.get, () => "-")}`
++    `part of ${Option.getOrElse(yield* CurrentCorrelation.get, () => "-")}`,
++    `after ${orNone(yield* CurrentDispatchChain)}`, `waited for by ${yield* Effect.map(CurrentWaiters, ({ listeners, registries }) => registries.size + listeners.length)}`
+   ].join(", ")
+ })
+ const known = (request: string) => <X, E, R>(effect: Effect.Effect<X, E, R>) => effect.pipe(
+   Effect.provideService(CurrentActor, ann), CurrentCorrelation.with(request),
++  Effect.provideService(CurrentDispatchChain, [request]), Effect.provideService(CurrentWaiters, { ...nobodyWaits, registries: new Set([request]) }),
+   Effect.provideService(CurrentAnnotations, Annotations.add(Annotations.add(Annotations.empty, Shared, "x"), Private, "y")))
+ /** Somebody with everything that a run could inherit: a service, an identity, labels, a correlation. */
+ const as = (request: string) => <X, E, R>(effect: Effect.Effect<X, E, R>) => known(request)(Effect.provideService(effect, Outside, "outside"))
+@@ -81,24 +84,24 @@ it.effect("each kind of run sees this of what started it, and nothing else", ()
+   yield* close
+   expect(seen).toMatchInlineSnapshot(`
+     {
+-      "background, from a build": "outside -, owner p, acts for p, step -, held -, actor unattributed, labels -, part of -",
+-      "background, from a build: finalizer": "outside -, owner p, acts for p, step -, held -, actor unattributed, labels -, part of -",
+-      "background, from a call": "outside -, owner p, acts for p, step -, held -, actor unattributed, labels -, part of -",
+-      "background, from a call: finalizer": "outside -, owner p, acts for p, step -, held -, actor unattributed, labels -, part of -",
+-      "build": "outside -, owner p, acts for p, step p, held -, actor unattributed, labels -, part of install",
+-      "config, for a build": "outside -, owner p, acts for p, step p, held -, actor unattributed, labels -, part of install",
+-      "config, for reconfigure": "outside -, owner -, acts for -, step p, held -, actor unattributed, labels -, part of -",
+-      "emit": "outside -, owner p, acts for p, step -, held holder+p, actor unattributed, labels shared, part of request",
+-      "emit, from a build": "outside -, owner p, acts for p, step -, held p, actor unattributed, labels -, part of install",
+-      "finalizer": "outside -, owner p, acts for p, step p, held -, actor unattributed, labels -, part of reconfigure",
+-      "finalizer, by hand": "outside -, owner -, acts for p, step p, held -, actor unattributed, labels -, part of reconfigure",
+-      "health check": "outside -, owner p, acts for p, step -, held p, actor unattributed, labels -, part of -",
+-      "parallel": "outside -, owner p, acts for p, step -, held holder+p, actor unattributed, labels shared, part of request",
+-      "parallel, from a build": "outside -, owner p, acts for p, step p, held p, actor unattributed, labels -, part of install",
+-      "waterfall": "outside -, owner p, acts for p, step -, held holder+p, actor unattributed, labels shared, part of request",
+-      "waterfall: final": "outside seen, owner -, acts for -, step -, held holder+p, actor u-1, labels private+shared, part of request",
+-      "whenAvailable, from a build": "outside -, owner p, acts for p, step -, held b, actor unattributed, labels -, part of -",
+-      "whenAvailable, from a call": "outside -, owner p, acts for p, step -, held b, actor unattributed, labels -, part of -",
++      "background, from a build": "outside -, owner p, acts for p, step -, held -, actor unattributed, labels -, part of -, after -, waited for by 0",
++      "background, from a build: finalizer": "outside -, owner p, acts for p, step -, held -, actor unattributed, labels -, part of -, after -, waited for by 0",
++      "background, from a call": "outside -, owner p, acts for p, step -, held -, actor unattributed, labels -, part of -, after -, waited for by 0",
++      "background, from a call: finalizer": "outside -, owner p, acts for p, step -, held -, actor unattributed, labels -, part of -, after -, waited for by 0",
++      "build": "outside -, owner p, acts for p, step p, held -, actor unattributed, labels -, part of install, after -, waited for by 0",
++      "config, for a build": "outside -, owner p, acts for p, step p, held -, actor unattributed, labels -, part of install, after -, waited for by 0",
++      "config, for reconfigure": "outside -, owner -, acts for -, step p, held -, actor unattributed, labels -, part of -, after reconfigure, waited for by 1",
++      "emit": "outside -, owner p, acts for p, step -, held holder+p, actor unattributed, labels shared, part of request, after request+test/emitted, waited for by 1",
++      "emit, from a build": "outside -, owner p, acts for p, step -, held p, actor unattributed, labels -, part of install, after test/emitted, waited for by 1",
++      "finalizer": "outside -, owner p, acts for p, step p, held -, actor unattributed, labels -, part of reconfigure, after -, waited for by 0",
++      "finalizer, by hand": "outside -, owner -, acts for p, step p, held -, actor unattributed, labels -, part of reconfigure, after -, waited for by 0",
++      "health check": "outside -, owner p, acts for p, step -, held p, actor unattributed, labels -, part of -, after -, waited for by 0",
++      "parallel": "outside -, owner p, acts for p, step -, held holder+p, actor unattributed, labels shared, part of request, after request+test/asked, waited for by 2",
++      "parallel, from a build": "outside -, owner p, acts for p, step p, held p, actor unattributed, labels -, part of install, after test/asked, waited for by 1",
++      "waterfall": "outside -, owner p, acts for p, step -, held holder+p, actor unattributed, labels shared, part of request, after request+test/wrapped, waited for by 2",
++      "waterfall: final": "outside seen, owner -, acts for -, step -, held holder+p, actor u-1, labels private+shared, part of request, after request, waited for by 2",
++      "whenAvailable, from a build": "outside -, owner p, acts for p, step -, held b, actor unattributed, labels -, part of -, after -, waited for by 0",
++      "whenAvailable, from a call": "outside -, owner p, acts for p, step -, held b, actor unattributed, labels -, part of -, after -, waited for by 0",
+     }
+   `)
+ }))
+@@ -135,13 +138,13 @@ it.effect("each port sees this of whoever caused it to run, and nothing else", (
+   expect(Object.values(hasGiven)).toEqual(Array(7).fill(true))
+   expect(seen).toMatchInlineSnapshot(`
+     {
+-      "audit": "outside -, owner -, acts for -, step -, held -, actor unattributed, labels -, part of -",
+-      "call log": "outside -, owner -, acts for -, step -, held -, actor unattributed, labels -, part of -",
+-      "changes": "outside -, owner -, acts for -, step -, held -, actor unattributed, labels -, part of -",
+-      "fingerprinter": "outside -, owner -, acts for -, step -, held elsewhere, actor unattributed, labels -, part of -",
+-      "gate": "outside -, owner -, acts for -, step -, held elsewhere, actor u-1, labels -, part of request",
+-      "onClose": "outside -, owner -, acts for -, step -, held -, actor unattributed, labels -, part of -",
+-      "policy": "outside -, owner -, acts for -, step -, held elsewhere+greeter, actor unattributed, labels -, part of -",
++      "audit": "outside -, owner -, acts for -, step -, held -, actor unattributed, labels -, part of -, after -, waited for by 0",
++      "call log": "outside -, owner -, acts for -, step -, held -, actor unattributed, labels -, part of -, after -, waited for by 0",
++      "changes": "outside -, owner -, acts for -, step -, held -, actor unattributed, labels -, part of -, after -, waited for by 0",
++      "fingerprinter": "outside -, owner -, acts for -, step -, held elsewhere, actor unattributed, labels -, part of -, after request, waited for by 1",
++      "gate": "outside -, owner -, acts for -, step -, held elsewhere, actor u-1, labels -, part of request, after request, waited for by 1",
++      "onClose": "outside -, owner -, acts for -, step -, held -, actor unattributed, labels -, part of -, after -, waited for by 0",
++      "policy": "outside -, owner -, acts for -, step -, held elsewhere+greeter, actor unattributed, labels -, part of -, after request, waited for by 1",
+     }
+   `)
+ }))
+diff --git a/packages/core/test/depth.test.ts b/packages/core/test/depth.test.ts
+new file mode 100644
+index 00000000..c1e18406
+--- /dev/null
++++ b/packages/core/test/depth.test.ts
+@@ -0,0 +1,160 @@
++// How deep a fiber is in dispatches, rounds of proposals and calls of members, where these lead to each other, and who waits for it (BEH-BR-140, 144, 168, 236 and 251).
++import { expect } from "@effect/vitest"
++import { Context, Deferred, Effect, Exit, Layer, Schema, Scope, Stream } from "effect"
++import { AuditSink, Bridger, Contract, ContributionRegistry, Event, Extensible, Plugin, Proposals } from "../src/index.js"
++import { A, closable, failureOf, pass, recorder, service, settle } from "./support.js"
++import { closeAfter, it } from "./watched.js"
++
++interface Reviewing { readonly review: (n: number) => Effect.Effect<string> }
++class Review extends Context.Service<Review, Reviewing>()("test/Review@1") {}
++const contract = Contract.proposal(Review, { version: "1.0.0", methods: { review: Contract.method({ payload: Schema.Number, success: Schema.String }) } })
++interface Pricing { readonly of: (n: number) => Effect.Effect<number>; readonly each: (n: number) => Stream.Stream<number> }
++class Prices extends Context.Service<Prices, Pricing>()("test/Prices") {}
++const Told = Event.emit<number>("test/told"), Asked = Event.parallel<number, unknown>("test/asked"), Other = Event.parallel<number, unknown>("test/other"), Wrapped = Event.waterfall<string>("test/wrapped")
++
++/** More rounds than any guard lets by that counts dispatches: a loop that gets there would never have ended. */
++const ENDLESS = 60
++const counted = () => {
++  let rounds = 0
++  return { rounds: () => rounds, round: <X, E>(work: () => Effect.Effect<X, E>) => Effect.suspend((): Effect.Effect<X | undefined, E> => ++rounds > ENDLESS ? Effect.undefined : work()) }
++}
++/** What `list` has before the clock moves. Then it does, so that what waits for itself is given up. */
++const withoutWaiting = <X>(list: ReadonlyArray<X>) => Effect.gen(function* () {
++  yield* settle
++  const now = [...list]
++  yield* pass("1 minute")
++  return now
++})
++const bus = (limits: NonNullable<Bridger.BridgerOptions["limits"]> = {}) => Effect.gen(function* () {
++  const { close, host } = yield* closable({ limits })
++  return { close, host, events: yield* host.use(Bridger.Events, Effect.succeed) }
++})
++const reviews = (name = "reviews") => ContributionRegistry.make({ name, contract })
++const asking = (registry: Effect.Success<ReturnType<typeof reviews>>) => Proposals.collect(registry, "review", 1, { timeout: "5 seconds", onFailure: "report" }).pipe(Effect.orDie)
++
++it.effect("BEH-BR-144: a round of proposals inside a dispatch counts on, so a loop through both ends at the cap", () => Effect.gen(function* () {
++  const { events } = yield* bus({ emitDepthCap: 3 }), { round, rounds } = counted(), ends: Array<unknown> = []
++  // A registry for each round: the guard of a round sees no loop in this.
++  yield* events.on(Asked, (n) => Effect.gen(function* () {
++    const registry = yield* reviews(`reviews ${n}`)
++    yield* registry.add("asks", { review: () => round(() => Effect.onExit(events.parallel(Asked, n + 1), (exit) => Effect.sync(() => { ends.push(String(failureOf(exit))) }))).pipe(Effect.as("")) }, { implements: contract })
++    yield* asking(registry)
++  }).pipe(Effect.scoped, Effect.orDie))
++  yield* events.parallel(Asked, 1)
++  expect([rounds(), ends[0]]).toEqual([3, "Error: events nest deeper than emitDepthCap, 3: test/asked -> test/asked -> test/asked -> test/asked"])
++}))
++
++it.effect("BEH-BR-236: a registry is not asked again by a listener that one of its participants waits for", () => Effect.gen(function* () {
++  const { events } = yield* bus(), registry = yield* reviews(), { round, rounds } = counted(), ends: Array<unknown> = []
++  yield* events.on(Asked, () => Effect.onExit(asking(registry), (exit) => Effect.sync(() => { ends.push(String(failureOf(exit))) })))
++  yield* registry.add("asks", { review: () => round(() => events.parallel(Asked, 1)).pipe(Effect.as("")) }, { implements: contract })
++  expect(yield* asking(registry)).toMatchObject({ failures: [{ id: "asks", reason: "defect" }] })
++  expect([rounds(), ends]).toEqual([1, ["Error: proposals: registry reviews is asked by one that it is asking"]])
++}))
++
++it.effect("BEH-BR-236: a listener that no participant waits for may ask the registry again, and a loop of that ends at the cap", () => Effect.gen(function* () {
++  const { events, host } = yield* bus({ emitDepthCap: 3 }), registry = yield* reviews(), { round, rounds } = counted(), seen = yield* recorder(host), ends: Array<unknown> = []
++  yield* events.on(Told, () => Effect.flatMap(asking(registry), ({ failures, proposals }) => Effect.sync(() => { ends.push([failures, proposals.length]) })))
++  yield* registry.add("tells", { review: () => round(() => events.emit(Told, 1)).pipe(Effect.as("")) }, { implements: contract })
++  yield* asking(registry)
++  yield* settle
++  expect(rounds()).toBe(4)
++  expect(ends.filter((end) => JSON.stringify(end) === "[[],1]")).toHaveLength(2)
++  expect(seen).toEqual([])
++}))
++
++it.effect("BEH-BR-144, 168: a loop through a member, a dispatch and a round of proposals ends, also in a stream", () => Effect.gen(function* () {
++  for (const member of ["of", "each"] as const) {
++    const { events } = yield* bus(), { round, rounds } = counted(), calls = (n: number): Effect.Effect<unknown> => member === "of" ? extended.service.of(n) : Stream.runDrain(extended.service.each(n))
++    const extended = yield* Extensible.make(Prices, () => ({ of: Effect.succeed, each: (n) => Stream.make(n) }))
++    const through = (n: number) => Effect.gen(function* () {
++      const registry = yield* reviews(`reviews ${n}`)
++      yield* registry.add("asks", { review: () => round(() => events.parallel(Asked, n + 1)).pipe(Effect.as("")) }, { implements: contract })
++      yield* asking(registry)
++    }).pipe(Effect.scoped, Effect.orDie)
++    yield* extended.registry.add("asks", { of: (next, n) => Effect.andThen(through(n), next(n)), each: (next, n) => Stream.unwrap(Effect.as(through(n), next(n))) })
++    yield* events.on(Asked, calls)
++    yield* calls(1)
++    expect([member, rounds()]).toEqual([member, 17])
++  }
++}))
++
++it.effect("BEH-BR-144: the code that gives a configuration is inside the dispatch that asks for it", () => Effect.gen(function* () {
++  let source: Effect.Effect<unknown, unknown> = Effect.void
++  const { host } = yield* closable({ limits: { emitDepthCap: 1 }, config: () => Effect.as(Effect.suspend(() => source), "x") })
++  const events = yield* host.use(Bridger.Events, Effect.succeed), ends: Array<unknown> = []
++  yield* host.install(Plugin.fromLayer({ id: "p", requires: [], provides: [], config: Schema.String }, () => Layer.empty))
++  yield* host.awaitIdle()
++  source = Effect.onExit(events.parallel(Other, 1), (exit) => Effect.sync(() => { ends.push(Exit.isSuccess(exit) ? "done" : String(failureOf(exit))) }))
++  yield* events.on(Asked, () => Effect.orDie(host.plugin("p").reconfigure({ configFrom: "source" })))
++  yield* Effect.exit(events.parallel(Asked, 1))
++  yield* settle
++  expect(ends).toEqual(["Error: events nest deeper than emitDepthCap, 1: test/asked -> test/other"])
++}))
++
++it.effect("BEH-BR-144, 251: the event that woke a plugin is as deep as the dispatch that woke it", () => Effect.gen(function* () {
++  const { events, host } = yield* bus({ emitDepthCap: 2 }), seen = yield* recorder(host)
++  yield* host.install(Plugin.lazy({
++    manifest: { manifestVersion: 1, id: "sleeper", version: "1.0.0", provides: [], requires: [{ serviceId: Bridger.Events.key }], activation: [{ _tag: "OnEvent", eventId: Told.id }] },
++    load: Effect.succeed({ ...Plugin.fromLayer({ id: "sleeper", requires: [Bridger.Events], provides: [] }, () => Layer.effectDiscard(Effect.flatMap(Bridger.Events, (events) => events.on(Told, () => events.parallel(Other, 1))))), meta: { version: "1.0.0" } })
++  }))
++  yield* events.on(Asked, () => events.emit(Told, 1))
++  yield* events.parallel(Asked, 1)
++  yield* settle
++  expect(seen.filter(({ type }) => type === "listener-failed")).toMatchObject([{ plugin: { id: "sleeper" }, message: "events nest deeper than emitDepthCap, 2: test/asked -> test/told -> test/other" }])
++}))
++
++it.effect("BEH-BR-140: a listener that a participant closes the scope of, for whom it waits, is not waited for", () => Effect.gen(function* () {
++  const { events } = yield* bus(), registry = yield* reviews(), scope = yield* Scope.make()
++  yield* registry.add("closes", { review: () => Effect.as(Scope.close(scope, Exit.void), "closed") }, { implements: contract })
++  const ended: Array<unknown> = []
++  yield* Scope.provide(events.on(Asked, () => Effect.map(asking(registry), (answer) => { ended.push(answer) })), scope)
++  yield* Effect.forkChild(events.parallel(Asked, 1))
++  expect(yield* withoutWaiting(ended)).toMatchObject([{ failures: [], proposals: [{ value: "closed" }] }])
++}))
++
++it.effect("BEH-BR-140, 143: a listener whose scope is closed by what it runs with `next` is not waited for", () => Effect.gen(function* () {
++  const { events } = yield* bus(), scope = yield* Scope.make(), done: Array<string> = []
++  yield* Scope.provide(events.around(Wrapped, (_, next) => next), scope)
++  yield* Effect.forkChild(Effect.as(Scope.close(scope, Exit.void), "closed").pipe(events.waterfall(Wrapped, "x"), Effect.tap((end) => Effect.sync(() => { done.push(String(end)) }))))
++  expect(yield* withoutWaiting(done)).toEqual(["closed"])
++}))
++
++it.effect("BEH-BR-140: a listener that was registered in another one may end itself", () => Effect.gen(function* () {
++  const { events } = yield* bus(), scope = yield* Scope.make(), done: Array<string> = []
++  yield* Effect.scoped(Effect.gen(function* () {
++    yield* events.on(Asked, () => Scope.provide(events.on(Other, () => Effect.andThen(Scope.close(scope, Exit.void), Effect.sync(() => { done.push("closed") }))), scope))
++    yield* events.parallel(Asked, 1)
++  }))
++  yield* Effect.forkChild(events.parallel(Other, 1))
++  expect(yield* withoutWaiting(done)).toEqual(["closed"])
++}))
++
++it.effect("BEH-BR-140: a listener is waited for when one that it has told, and does not wait for, closes its scope", () => Effect.gen(function* () {
++  const { events } = yield* bus(), scope = yield* Scope.make(), log: Array<string> = [], go = yield* Deferred.make<void>()
++  yield* events.on(Told, () => Effect.andThen(Scope.close(scope, Exit.void), Effect.sync(() => { log.push("scope closed") })))
++  yield* Scope.provide(events.on(Asked, () => Effect.andThen(events.emit(Told, 1), Effect.andThen(Deferred.await(go), Effect.sync(() => { log.push("listener ended") })))), scope)
++  yield* Effect.forkChild(events.parallel(Asked, 1))
++  yield* settle
++  expect(log).toEqual([])
++  yield* Deferred.succeed(go, undefined)
++  yield* settle
++  expect(log).toEqual(["listener ended", "scope closed"])
++}))
++
++it.effect("BEH-BR-192: what a host tells an audit sink is no part of whoever made the host", () => Effect.gen(function* () {
++  const registry = yield* reviews(), { events } = yield* bus({ emitDepthCap: 1 }), ends: Array<string> = []
++  const note = (what: string, work: Effect.Effect<unknown, unknown>) => Effect.map(Effect.exit(work), (exit) => { ends.push(`${what}: ${Exit.isSuccess(exit) ? "done" : String(failureOf(exit))}`) })
++  // A participant does not see who watches over this test.
++  const scope = yield* Scope.make(), made = Bridger.make().pipe(Scope.provide(scope), Effect.provideService(AuditSink, { record: () => Effect.andThen(note("asks", asking(registry)), note("dispatches", events.parallel(Other, 1))) }))
++  const hosts: Array<Bridger.Host> = []
++  yield* closeAfter(Scope.close(scope, Exit.void))
++  yield* registry.add("makes", { review: () => hosts.length > 0 ? Effect.succeed("") : Effect.map(made, (host) => { hosts.push(host); return "" }) }, { implements: contract })
++  yield* events.on(Asked, () => asking(registry))
++  yield* events.parallel(Asked, 1)
++  yield* settle
++  ends.length = 0
++  for (const host of hosts) yield* host.install(service("a", A, []))
++  yield* settle
++  expect([...new Set(ends)].sort()).toEqual(["asks: done", "dispatches: done"])
++}))

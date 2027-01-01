@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-BEH-16                                               |
-> | Revision       | 0.46                                                         |
+> | Revision       | 0.48                                                         |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.46 (2027-01-01): BEH-BR-142: a close lets nothing pass (CCR-BR-199)<br>0.45 (2027-01-01): BEH-BR-142: a dispatch asks again for whom it waits; Source: `Audience.ts` (CCR-BR-194)<br>0.44 (2026-12-31): BEH-BR-142: a defect that goes through several listeners or extensions is told once (CCR-BR-180)<br>0.43 (2026-12-31): BEH-BR-138: `IncompatibleEvent`; BEH-BR-141, 142: a rule is part of the definition, and one that is installed is missed (CCR-BR-172)<br>0.42 (2026-12-30): BEH-BR-141, 142: a rule is waited for while its plugin is on its way back (CCR-BR-160)<br>0.41 (2026-12-30): BEH-BR-141: a dispatch that waits for its listeners starts those that sleep (CCR-BR-159)<br>0.40 (2026-12-30): BEH-BR-142: a crash of a listener is told as one of its plugin (CCR-BR-158)<br>0.39 (2026-12-30): BEH-BR-138: an event may say its version and its schemas (CCR-BR-156)<br>0.38 (2026-12-30): BEH-BR-142: a rule returns nothing (CCR-BR-149)<br>0.37 (2026-12-30): decisions with `Proposals.decide` in place of hook points (CCR-BR-148)<br>0.36 (2026-12-30): BEH-BR-138, 141: a listener with another key fails alone under `emit` (CCR-BR-141)<br>0.35 (2026-12-29): BEH-BR-138: an unknown option is refused (CCR-BR-131)<br>0.34 (2026-12-29): BEH-BR-138, BEH-BR-142: `requiredFrom` of a `check` event (CCR-BR-129)<br>0.33 (2026-12-29): BEH-BR-140: among equals the application goes first, then plugins by id, whenever they started (CCR-BR-121)<br>0.32 (2026-12-29): BEH-BR-138: another key object of the same identifier is refused while somebody listens (CCR-BR-118)<br>0.31 (2026-12-29): BEH-BR-137 to 144: `check` and `ask` in place of `serial`; `observe` beside `around`, without roles; `realm` of an event (CCR-BR-111)<br>0.30 (2026-12-29): The `AccessPolicy` and `CurrentPlugin` exist (CCR-BR-107)<br>0.29 (2026-12-29): `OnEvent` triggers and held events exist (CCR-BR-106)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-16) |
+> | Change History | 0.48 (2027-01-01): BEH-BR-140: a call that does not end when it is interrupted holds the scope of its listener for a limited time (CCR-BR-203)<br>0.47 (2027-01-01): BEH-BR-140, 143, 144: what a listener waits for counts on, and what it does not wait for does not (CCR-BR-202)<br>0.46 (2027-01-01): BEH-BR-142: a close lets nothing pass (CCR-BR-199)<br>0.45 (2027-01-01): BEH-BR-142: a dispatch asks again for whom it waits; Source: `Audience.ts` (CCR-BR-194)<br>0.44 (2026-12-31): BEH-BR-142: a defect that goes through several listeners or extensions is told once (CCR-BR-180)<br>0.43 (2026-12-31): BEH-BR-138: `IncompatibleEvent`; BEH-BR-141, 142: a rule is part of the definition, and one that is installed is missed (CCR-BR-172)<br>0.42 (2026-12-30): BEH-BR-141, 142: a rule is waited for while its plugin is on its way back (CCR-BR-160)<br>0.41 (2026-12-30): BEH-BR-141: a dispatch that waits for its listeners starts those that sleep (CCR-BR-159)<br>0.40 (2026-12-30): BEH-BR-142: a crash of a listener is told as one of its plugin (CCR-BR-158)<br>0.39 (2026-12-30): BEH-BR-138: an event may say its version and its schemas (CCR-BR-156)<br>0.38 (2026-12-30): BEH-BR-142: a rule returns nothing (CCR-BR-149)<br>0.37 (2026-12-30): decisions with `Proposals.decide` in place of hook points (CCR-BR-148)<br>0.36 (2026-12-30): BEH-BR-138, 141: a listener with another key fails alone under `emit` (CCR-BR-141)<br>0.35 (2026-12-29): BEH-BR-138: an unknown option is refused (CCR-BR-131)<br>0.34 (2026-12-29): BEH-BR-138, BEH-BR-142: `requiredFrom` of a `check` event (CCR-BR-129)<br>0.33 (2026-12-29): BEH-BR-140: among equals the application goes first, then plugins by id, whenever they started (CCR-BR-121)<br>0.32 (2026-12-29): BEH-BR-138: another key object of the same identifier is refused while somebody listens (CCR-BR-118)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-16) |
 
 ---
 
@@ -380,13 +380,28 @@ REQUIREMENT: A running listener MUST count as a lease (09 — Leases) on the
 
 ```
 REQUIREMENT: When the scope of a listener closes while its plugin runs on,
-             or that of a listener outside any plugin, the close MUST wait
+             or while a stop of its plugin still waits for its leases, or
+             that of a listener outside any plugin, the close MUST wait
              for its running calls up to `BridgerOptions.drainTimeout` (02 —
-             Host Construction), and then interrupt them and await their
-             finalizers. It MUST NOT wait first when the plugin's build has
-             failed, and MUST NOT wait at all when the scope is closed from
-             within a call of that very listener, which could never end
-             (CCR-BR-061).
+             Host Construction), and then interrupt them. It MUST NOT wait
+             first when the plugin's build has failed or its scope has begun
+             to close, and MUST NOT wait at all when the scope is closed by
+             code that a call of that very listener waits for, which could
+             never end. Whoever dispatched does not wait for a listener of
+             `emit`, or for one that observes (CCR-BR-061, CCR-BR-202,
+             CCR-BR-203).
+```
+
+```
+REQUIREMENT: The close MUST then wait for the calls that were interrupted, by
+             it or by somebody else, and for their finalizers, up to
+             `BridgerOptions.closeTimeout`, and MUST end when that has
+             passed. A call that still runs MUST keep its lease on its
+             plugin until it ends. It MUST be logged at warning level, with
+             the event and the number of such calls; when the plugin's build
+             has failed or its scope has begun to close, it MUST instead be a
+             failure of that cleanup (06 — Removal, BEH-BR-046), as nobody
+             waits for its lease any more (CCR-BR-203).
 ```
 
 ```
@@ -425,6 +440,10 @@ or report who holds it, and its wait competes with `closeTimeout`. As a
 lease, a running listener is waited for where every other user of the plugin
 is, by the one mechanism that core has for it (CCR-BR-061). A dispatch that saw listeners added
 mid-flight would make its results depend on timing.
+
+(4) Until CCR-BR-203 the close awaited the finalizers of an interrupted call
+without a limit, so one that could not be interrupted kept the scope open for
+ever. The limit is the one that a stop with "revoke" gives such a holder.
 
 ## BEH-BR-141: emit is fire and forget
 
@@ -783,7 +802,9 @@ REQUIREMENT: `next` MUST run the rest of the chain at most once per listener
 REQUIREMENT: `final` MUST run in the dispatcher's own context, its actor
              and services included, with the plugins of the listeners around
              it added to `HeldPlugins`: it is the dispatcher's code, and
-             those listeners wait for it (CCR-BR-061).
+             those listeners wait for it (CCR-BR-061). So when it closes the
+             scope of one of them, that close MUST NOT wait for that
+             listener (CCR-BR-202).
 ```
 
 **Settled here.** (1) `waterfall` runs only `around` and `observe` listeners,
@@ -846,6 +867,17 @@ REQUIREMENT: The bus MUST carry, in the running fiber's context, the chain of
              defect naming the chain, from the outermost event to the refused
              one. In a listener that nobody awaits the defect ends that listener and is reported
              as `listener-failed` like any listener defect (BEH-BR-141).
+```
+
+```
+REQUIREMENT: The chain MUST go on through an `emit`, and through whatever a
+             listener waits for: a round of proposals, a configuration that a
+             call reads, the gate, the capability policy and the
+             fingerprinter. A build, a finalizer, `background`, `start`,
+             `whenAvailable`, a health check and what the host only tells,
+             such as an audit sink, MUST start with an empty chain: they may
+             outlive whoever caused them, and would be refused legitimate
+             work for as long as they live (CCR-BR-202).
 ```
 
 ```

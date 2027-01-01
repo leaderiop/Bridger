@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-ADR-042                                              |
-> | Revision       | 0.4                                                          |
+> | Revision       | 0.5                                                          |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Proposed — amends ADR-BR-014, ADR-BR-027 and ADR-BR-029; amended by ADR-BR-050 |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Architecture Decision Record                                 |
-> | Change History | 0.4 (2026-11-10): Status names the ADRs this one amends (ADR-BR-014, ADR-BR-027 and ADR-BR-029), pairing their "amended by" (C22) (CCR-BR-034)<br>0.3 (2026-11-08): Amended by ADR-BR-050 (CCR-BR-024)<br>0.2 (2026-11-08): the lazy definition's digest is supplied beside the manifest (`Plugin.lazy({ manifest, load, digest })`) and is its identity for loading, reconcile and the gate (CCR-BR-022)<br>0.1 (2026-11-08): Initial draft (CCR-BR-017) |
+> | Change History | 0.5 (2027-01-01): An event in `listens` is a trigger too (CCR-BR-204)<br>0.4 (2026-11-10): Status names the ADRs this one amends (ADR-BR-014, ADR-BR-027 and ADR-BR-029), pairing their "amended by" (C22) (CCR-BR-034)<br>0.3 (2026-11-08): Amended by ADR-BR-050 (CCR-BR-024)<br>0.2 (2026-11-08): the lazy definition's digest is supplied beside the manifest (`Plugin.lazy({ manifest, load, digest })`) and is its identity for loading, reconcile and the gate (CCR-BR-022)<br>0.1 (2026-11-08): Initial draft (CCR-BR-017) |
 
 ---
 
@@ -26,7 +26,7 @@ Deferral can be done outside core: a companion holds manifests, watches snapshot
 
 - **`Plugin.lazy({ manifest, load })`** is a definition the host registers from its manifest alone ([27 — Manifest and lazy activation](../behaviors/27-manifest-and-lazy-activation.md), BEH-BR-244). `load` is an Effect the caller supplies — typically built by the loader companion, which checks digest and signatures before evaluating code. The digest that identifies the code is supplied beside the manifest (`digest` option; a manifest signed inside its own package cannot carry that package's digest) and, with the manifest's `version`, is the lazy definition's identity `meta`: the loaded definition's `meta.digest` must equal it, `reconcile` compares by it, and the gate request carries it.
 - **A seventh state, `dormant`.** Registered, slots reserved from the manifest, cycles and contract ranges checked from the manifest, nothing loaded, nothing provided. A snapshot variant lists its triggers.
-- **Three triggers.** `OnService` (implicit for each provided key: a dependent that is neither dormant nor disabled requires it, or `Host.wake` names it), `OnContribution` (implicit for each declared contribution, through `wake`) and `OnEvent` (declared; any dispatch of that event, without redelivery). Reads never trigger (BEH-BR-245).
+- **Three triggers.** `OnService` (implicit for each provided key: a dependent that is neither dormant nor disabled requires it, or `Host.wake` names it), `OnContribution` (implicit for each declared contribution, through `wake`) and `OnEvent` (declared; any dispatch of an event in `activation`, and any but an `emit` of one in `listens`, without redelivery; CCR-BR-204). Reads never trigger (BEH-BR-245).
 - **Leaving `dormant` is a system transition**, recorded as `lazy-triggered` and not gated: the gated decision was the install or replace of the lazy definition with its manifest (BEH-BR-248).
 - **Loading is part of the build step**: same slot, same `buildTimeout`, same in-flight rules. A load that fails, or a loaded definition that does not match its manifest, leaves the plugin `failed` with a new sticky phase, "load" (BEH-BR-246).
 - **A total legality row for `dormant`**; every operation on a dormant plugin completes at once (BEH-BR-247).

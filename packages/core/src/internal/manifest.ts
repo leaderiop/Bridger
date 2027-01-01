@@ -28,14 +28,14 @@ export const LazyTrigger = Schema.Union([
   Schema.TaggedStruct("OnService", { serviceId: Schema.String }),
   /** `Host.wake` names the contribution. */
   Schema.TaggedStruct("OnContribution", { registry: Schema.String, id: Schema.String }),
-  /** Somebody dispatches the event, in any realm, or `Host.wake` names it. */
+  /** Somebody dispatches the event, in any realm, or `Host.wake` names it. An `emit` starts only who has the event in `activation`, and any other dispatch also who has it in `listens`. */
   Schema.TaggedStruct("OnEvent", { eventId: Schema.String })
 ])
 export type LazyTrigger = typeof LazyTrigger.Type
 
 /**
  * The host reads `id`, `version`, `digest`, `provides`, `requires`, `optional`, `engines["@bridger/core"]`, `activation`,
- * `contributions`, `asks` and `mounts`. All else are labels, which it passes on and which mean what the application says they do. A manifest is
+ * `contributions`, `asks`, `listens`, `emits` and `mounts`. All else are labels, which it passes on and which mean what the application says they do. A manifest is
  * public: it must hold no configuration value.
  */
 export const PluginManifest = Schema.Struct({
@@ -50,7 +50,7 @@ export const PluginManifest = Schema.Struct({
   optional: Schema.optionalKey(Schema.Array(RequiredRef)),
   /** Ranges by name. */
   engines: Schema.optionalKey(Schema.Record(Schema.String, Schema.String)),
-  /** What starts it beside a service that it provides and a contribution that it declares. */
+  /** What starts it beside a service that it provides, a contribution that it declares, and a dispatch that waits for an event of `listens`. An event that is sent with `emit` has to be here to start it. */
   activation: Schema.optionalKey(Schema.Array(LazyTrigger)),
   /** `target` is for the registry to understand; `priority`, `before` and `after` are those of `add`. */
   contributions: Schema.optionalKey(Schema.Array(Schema.Struct({
@@ -126,10 +126,11 @@ export const unsaidIn = ({ asks = [], contributions = [], optional = [], require
   [...requires, ...optional].map(({ serviceId }) => serviceId).find((id) => isTakingPart(id) && !asks.includes(id) && !contributions.some(({ registry }) => registry === id))
 
 // ---- what starts its plugin
-/** All that starts the plugin, each once: the services it provides, its contributions, then what `activation` adds. */
-export const triggersOf = ({ activation = [], contributions = [], provides }: PluginManifest): ReadonlyArray<LazyTrigger> => {
+/** All that starts the plugin, each once: the services it provides, its contributions, what `activation` adds, then the events of `listens`, for which an `emit` does not start it. */
+export const triggersOf = ({ activation = [], contributions = [], listens = [], provides }: PluginManifest): ReadonlyArray<LazyTrigger> => {
   const all: ReadonlyArray<LazyTrigger> = [
-    ...provides.map(({ serviceId }) => ({ _tag: "OnService" as const, serviceId })), ...contributions.map(({ id, registry }) => ({ _tag: "OnContribution" as const, registry, id })), ...activation
+    ...provides.map(({ serviceId }) => ({ _tag: "OnService" as const, serviceId })), ...contributions.map(({ id, registry }) => ({ _tag: "OnContribution" as const, registry, id })), ...activation,
+    ...listens.map((eventId) => ({ _tag: "OnEvent" as const, eventId }))
   ]
   return all.filter((trigger, i) => all.findIndex((x) => isSameTrigger(x, trigger)) === i)
 }

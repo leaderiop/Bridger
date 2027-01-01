@@ -1,0 +1,1147 @@
+diff --git a/packages/core/src/Plan.ts b/packages/core/src/Plan.ts
+new file mode 100644
+index 00000000..e7cf63b4
+--- /dev/null
++++ b/packages/core/src/Plan.ts
+@@ -0,0 +1,307 @@
++// What a list needs (references/core behaviour 18; 32, BEH-BR-322, 323): which changes, in which order, what stands in the way of the others, and what takes each back. Reads the registrations and asks who can refuse an entry; changes nothing.
++import { Context, Effect, Equal, Option } from "effect"
++import { ownOf } from "./Configuration.js"
++import { ENTRY, idOf, type DesiredPlugin } from "./Desired.js"
++import { Conflict, InvalidDefinition, NotOwned, OperationRejected, PolicyMismatch, RemovalHeldBack, type ConfigInvalid, type DefinitionError } from "./Errors.js"
++import { HostLink } from "./HostLink.js"
++import { Plugins } from "./Installed.js"
++import { byCodeUnit } from "./internal/byCodeUnit.js"
++import { checkDefinition } from "./internal/definition.js"
++import { ordered, reachable } from "./internal/ordered.js"
++import { notOneOf, unknownName } from "./internal/options.js"
++import { present } from "./internal/present.js"
++import { isLeaving, verdictOn } from "./Legality.js"
++import * as Plugin from "./Plugin.js"
++import { policyWithin, UNBOUND, type Policy } from "./Policy.js"
++import { keyOf, scopeOf, type Realm } from "./Realm.js"
++import { namedIn } from "./Reference.js"
++import { configOf, isSameConfig, nameOf, OFF, pendingOf, turnedOffBy, type Own, type Registration } from "./Registration.js"
++import { checkAgain, checkInstall, childrenOf, familyOf, isRequiredBy, needsIn, type Registry } from "./Resolver.js"
++import type { PluginId } from "./Snapshot.js"
++
++/** One thing to do with one plugin. */
++export type Action =
++  | { readonly do: "install"; readonly def: Plugin.Installable; readonly config: Own; readonly disabled: boolean; readonly policy: Policy }
++  | { readonly do: "replace"; readonly def: Plugin.Installable; readonly config: Own }
++  /** Without a value the plugin gives up the one it has. */
++  | { readonly do: "reconfigure"; readonly config: Own }
++  | { readonly do: "disable" | "enable" | "remove" | "retry" }
++/** Whether the plugin stops for it. A `reconfigure` may, or change it live: the operation tells. */
++export const isStop = (action: Action): boolean => {
++  switch (action.do) {
++    case "replace": case "disable": case "remove": return true
++    case "install": case "reconfigure": case "enable": case "retry": return false
++  }
++}
++/** All that one plugin needs, in this order. */
++export interface Step {
++  readonly target: PluginId
++  readonly actions: ReadonlyArray<Action>
++  /** What takes all of that back, in this order. */
++  readonly undo: ReadonlyArray<Action>
++  /** What is there afterwards. */
++  readonly leaves: "nothing" | { readonly def: Plugin.Installable; readonly disabled: boolean; readonly policy: Policy }
++}
++const REMOVE: Action = { do: "remove" }
++/** What is known to be wrong with an entry, or to keep a removal from being made, before anything is done. */
++export type Objection = DefinitionError | ConfigInvalid | OperationRejected | PolicyMismatch | NotOwned | Conflict | RemovalHeldBack
++export interface Plan {
++  /** In the order in which they are to be taken. */
++  readonly steps: ReadonlyArray<Step>
++  /** Of a step that stops something: those of the others that do, and whose plugin needs this one. */
++  readonly usersOf: (step: Step) => ReadonlyArray<Step>
++  /** Those of the steps that bring what a plugin provides which another of them removes. */
++  readonly successors: ReadonlyArray<Step>
++  /** Those that it replaces only because nothing tells that they are the same. */
++  readonly unidentified: ReadonlyArray<PluginId>
++  readonly unchanged: ReadonlyArray<PluginId>
++  readonly rejected: ReadonlyArray<PluginId & { readonly reason: Objection }>
++  readonly expectedActive: ReadonlyArray<PluginId>
++}
++
++/** Without a digest, equal versions prove nothing: that may be another build of it. */
++const isSame = (a: Plugin.Installable, b: Plugin.Installable): boolean => {
++  if (a === b) return true
++  const hasSameMeta = a.meta?.version === b.meta?.version && a.meta?.digest === b.meta?.digest
++  if (membersOf(a) || membersOf(b)) return hasSameMeta && isSameGroup(membersOf(a), membersOf(b))
++  return hasSameMeta && a.meta?.version !== undefined && a.meta.digest !== undefined
++}
++/** Whether it counts as another one only because nothing tells that it is the same. */
++const isUnidentified = (a: Plugin.Installable, b: Plugin.Installable) => a.meta?.version === b.meta?.version && a.meta?.digest === b.meta?.digest && (a.meta?.version === undefined || a.meta.digest === undefined)
++const membersOf = (def: Plugin.Installable) => Plugin.isLazy(def) ? undefined : def.group
++/** A group has no code of its own, but settings for its members, which no version of it would tell of. */
++const isSameGroup = (a: ReadonlyArray<Plugin.Member> | undefined, b: ReadonlyArray<Plugin.Member> | undefined): boolean =>
++  a !== undefined && a.length === b?.length && a.every(({ plugin, ...options }, i) => {
++    const { plugin: other, ...others } = present(b[i], "a member of a group")
++    return isSame(plugin, other) && Equal.equals(options, others)
++  })
++
++/** What gives the plugin the definition and the configuration of the entry. What an operation in flight will still make of it counts as well as what it has now. */
++const changeFor = (r: Registration, { config, plugin }: DesiredPlugin): Action | undefined => {
++  const { def, override } = r, pending = pendingOf(r), listed = ownOf(config)
++  // One in flight refuses a `reconfigure`, and may wait for good: only another `replace` completes it or puts it right.
++  // So also while a stop of the host's own delays it, when `incoming` does not count it: that asks what is reserved, this what is still to come.
++  if (!isSame(def, plugin) || pending?.request.operation === "replace") return { do: "replace", def: plugin, config: listed }
++  const coming = pending && configOf(pending.request)
++  const isKept = isSameConfig(override, listed.override) && (!coming || isSameConfig(coming.override, listed.override))
++  return isKept ? undefined : { do: "reconfigure", config: listed }
++}
++const actionsFor = (r: Registration, entry: DesiredPlugin): ReadonlyArray<Action> => {
++  const change = changeFor(r, entry), changes = change ? [change] : [], isOff = turnedOffBy(r.status) === "operator"
++  // Off first and on last, so that nothing is built that would stop again at once.
++  if (entry.disabled) return isOff ? changes : [{ do: "disable" }, ...changes]
++  return isOff || pendingOf(r)?.request.operation === "disable" ? [...changes, { do: "enable" }] : changes
++}
++
++/** Its list of interceptions names one that there is not, or one twice. */
++const misnamed = ({ catalog }: Registry, { mandatoryInterceptionIds: ids = [] }: DesiredPlugin, { id }: PluginId) => {
++  const wrong = ids.find((x, i) => !catalog.has(x) || ids.indexOf(x) !== i)
++  return wrong === undefined ? undefined : new InvalidDefinition({ id, reason: catalog.has(wrong) ? `mandatoryInterceptionIds names ${wrong} twice` : `mandatoryInterceptionIds names ${wrong}, which the host does not know` })
++}
++/** What the plugin has for as long as it is installed, and the entry wants otherwise. */
++const mismatched = ({ policy }: Registration, { allowChildren = true, mandatoryInterceptionIds: ids = [] }: DesiredPlugin, target: PluginId) => {
++  const has = policy.mandatoryInterceptions.map(({ id }) => id), fields: PolicyMismatch["fields"] = [
++    ...(has.length !== ids.length || ids.some((id, i) => id !== has[i]) ? ["mandatoryInterceptionIds" as const] : []), ...(policy.allowChildren !== allowChildren ? ["allowChildren" as const] : [])
++  ]
++  return fields.length > 0 ? new PolicyMismatch({ ...target, fields }) : undefined
++}
++
++/** What a list speaks for: what it has installed under its name, the `scope`, in one realm, whatever the other realms call theirs. */
++export interface Domain { readonly realm: Realm; readonly scope: string }
++export const isPartOf = ({ realm, scope }: Domain) => (r: Registration): boolean => r.realm === realm && r.scope === scope
++
++const ownerOf = ({ parent, scope }: Registration): NotOwned["owner"] =>
++  parent ? { by: "plugin", id: parent.registration.def.id } : scope === undefined ? { by: "install" } : { by: "list", scope }
++
++/** Goes through the steps without taking them: says what each would be refused for once those before it are done. */
++const rehearsal = (registry: Registry, realm: Realm) => {
++  const plugins = Plugins.of(registry.plugins.values()), then: Registry = { ...registry, plugins }
++  /** Children go with the run that mounted them. */
++  const withoutChildren = (parent: Registration) => {
++    for (const child of childrenOf(then, parent)) {
++      plugins.delete(keyOf(nameOf(child)))
++      withoutChildren(child)
++    }
++  }
++  return ({ actions, leaves, target }: Step): DefinitionError | undefined => {
++    // It holds what it held: one that the refusal list keeps off stays off, and has no service.
++    if (actions.every((x) => x.do === "reconfigure")) return undefined
++    const name = keyOf(target), r = plugins.get(name)
++    if (leaves !== "nothing") {
++      const { def, disabled } = leaves, isNew = actions.some((x) => x.do === "replace" || x.do === "enable" || x.do === "retry")
++      const error = r === undefined ? checkInstall(then, { realm }, def, disabled) : isNew ? checkAgain(then, { realm }, def, disabled) : undefined
++      if (error) return error
++    }
++    if (r && actions.some((x) => x.do !== "reconfigure" && x.do !== "enable")) withoutChildren(r)
++    if (leaves === "nothing") plugins.delete(name)
++    else plugins.set(name, { def: leaves.def, realm, interceptions: { source: "install", list: [] }, policy: leaves.policy, link: HostLink.none, discardedFailures: 0, status: leaves.disabled ? OFF : { state: "waiting" } })
++    return undefined
++  }
++}
++
++/** The places that a plugin of this definition fills: each service that it provides, for the realms that share it. Also asked of one that was refused for what it has in place of that. */
++const placesOf = ({ provides }: Plugin.Installable, realm: Realm): ReadonlyArray<string> => (Array.isArray(provides) ? provides : []).filter(Context.isKey).map(({ key }) => keyOf({ id: key, realm: scopeOf(realm, key) }))
++/** The same of a plugin that is to come, with the members that a group is going to mount. What other code mounts nobody knows before. */
++const placesToFill = ({ realms }: Pick<Registry, "realms">, def: Plugin.Installable, realm: Realm): ReadonlyArray<string> => [...placesOf(def, realm), ...(membersOf(def) ?? []).flatMap(({ disabled = false, plugin, realm: elsewhere }) => {
++  const where = elsewhere === undefined ? realm : realms.get(elsewhere)
++  return disabled || !where ? [] : placesToFill({ realms }, plugin, where)
++})]
++
++/** What a list, or a call with "undo" that takes it back, makes of a plugin. */
++interface Shape { readonly def: Plugin.Installable; readonly override: Own["override"]; readonly isOff: boolean; readonly policy: Policy }
++const shapeOf = ({ def, override, policy, status }: Registration): Shape => ({ def, override, policy, isOff: turnedOffBy(status) === "operator" })
++const hasShape = (r: Registration, x: Shape) => r.def === x.def && isSameConfig(r.override, x.override) && shapeOf(r).isOff === x.isOff
++/** What the action makes of a plugin that was so, and what gives it that shape again; nothing of one that is not there. A `retry` leaves the shape alone. */
++const turned = (action: Action, before: Shape | undefined): { readonly back: Action | undefined; readonly left: Shape | undefined } => {
++  if (action.do === "install") return { back: { do: "remove" }, left: { def: action.def, override: action.config.override, isOff: action.disabled, policy: action.policy } }
++  const was = present(before, "an installed plugin"), { def, isOff, override, policy } = was, config: Own = { override }
++  switch (action.do) {
++    case "remove": return { back: { do: "install", def, config, disabled: isOff, policy }, left: undefined }
++    case "replace": return { back: { do: "replace", def, config }, left: { ...was, def: action.def, override: action.config.override } }
++    case "reconfigure": return { back: { do: "reconfigure", config }, left: { ...was, override: action.config.override } }
++    case "enable": return { back: { do: "disable" }, left: { ...was, isOff: false } }
++    case "disable": return { back: { do: "enable" }, left: { ...was, isOff: true } }
++    case "retry": return { back: undefined, left: was }
++  }
++}
++export interface Undo {
++  readonly back: Action
++  /** Whether the plugin is still as the action left it: else another call has changed it since, and that is not to be undone. */
++  readonly isDue: (r: Registration) => boolean
++}
++/** What takes the action back, asked right before it is done to `r`, or to nothing. */
++export const undoOf = (action: Action, r: Registration | undefined): Undo | undefined => {
++  const { back, left } = turned(action, r && shapeOf(r))
++  return back && { back, isDue: (now) => left !== undefined && hasShape(now, left) }
++}
++/** What takes all of them back, the last one first. No step gives a plugin two definitions or configurations, so each goes back to what there is now. */
++const undosOf = (actions: ReadonlyArray<Action>, r: Registration | undefined): ReadonlyArray<Action> => actions.flatMap((action) => undoOf(action, r)?.back ?? []).reverse()
++
++/** A step for an entry of the list. */
++type Change = Step & { readonly leaves: Exclude<Step["leaves"], "nothing"> }
++/** By the id of an entry, what is known to be wrong with it beside what the registrations tell. */
++export type Refused = ReadonlyMap<string, ConfigInvalid | OperationRejected>
++export interface PlanOptions { readonly prune: boolean; readonly retryFailed: boolean; readonly refused?: Refused }
++/** A function of what it is given alone, so that the same list and registrations always give the same plan. */
++export const planOf = (registry: Registry, desired: ReadonlyArray<DesiredPlugin>, domain: Domain, { prune, refused = new Map(), retryFailed }: PlanOptions): Plan => {
++  const { realm } = domain, isOwn = isPartOf(domain)
++  const listed = new Map<string, number>(), rejected: Array<Plan["rejected"][number]> = [], unchanged: Array<PluginId> = [], blind = new Set<PluginId>(), entries: Array<Change> = [], refusedEntries: Array<Step> = []
++  for (const entry of desired) listed.set(idOf(entry), (listed.get(idOf(entry)) ?? 0) + 1)
++  const objectionTo = (entry: DesiredPlugin, target: PluginId, r: Registration | undefined): Objection | undefined => {
++    // The types rule it out, but a list may come from a file: taken for one of this realm, it would run for the wrong tenant.
++    if (entry.realm !== undefined) return new InvalidDefinition({ id: target.id, reason: "a list is that of one realm, and its entries name none: give each realm its own, by `reconcile` of its handle" })
++    // `disable` for `disabled` would start it.
++    const unknown = unknownName({ ...ENTRY, realm: true }, entry)
++    if (unknown !== undefined) return new InvalidDefinition({ id: target.id, reason: `in its entry ${notOneOf(ENTRY, unknown)}` })
++    if ((listed.get(target.id) ?? 0) > 1) return new InvalidDefinition({ id: target.id, reason: "the list names it more than once" })
++    if (r && !isOwn(r)) return new NotOwned({ ...target, list: domain.scope, owner: ownerOf(r) })
++    return checkDefinition(entry.plugin) ?? misnamed(registry, entry, target) ?? (r && mismatched(r, entry, target)) ?? (r && isLeaving(registry, r) ? new Conflict({ ...target, pending: "remove" }) : undefined)
++  }
++  /** One that failed to close is not for a list to start: somebody has to see to what it left. */
++  const withRetry = (r: Registration, actions: ReadonlyArray<Action>): ReadonlyArray<Action> =>
++    retryFailed && actions.length === 0 && verdictOn(registry, r, { operation: "retry" }).kind === "starts" ? [{ do: "retry" }] : actions
++  for (const entry of desired) {
++    const target = { id: idOf(entry), realm: realm.id }, r = namedIn(registry, realm, target.id).find(), reason = objectionTo(entry, target, r) ?? refused.get(target.id), { config, disabled = false, plugin: def } = entry
++    if (reason) {
++      rejected.push({ ...target, reason })
++      refusedEntries.push({ target, actions: [], undo: [], leaves: { def, disabled, policy: UNBOUND } })
++      continue
++    }
++    const policy = policyWithin(UNBOUND, { ...entry, mandatoryInterceptions: (entry.mandatoryInterceptionIds ?? []).map((id) => present(registry.catalog.get(id), `the interception ${id}`)) })
++    const actions: ReadonlyArray<Action> = r ? withRetry(r, actionsFor(r, entry)) : [{ do: "install", def, config: ownOf(config), disabled, policy }]
++    if (r && actions.some((x) => x.do === "replace" && isUnidentified(r.def, x.def))) blind.add(target)
++    if (actions.length === 0) unchanged.push(target)
++    else entries.push({ target, actions, undo: undosOf(actions, r), leaves: { def, disabled, policy } })
++  }
++
++  // First what stops, dependents before their providers: that makes room for what comes.
++  const all = [...registry.plugins.values()], needs = needsIn(registry)
++  const removes = prune ? all.filter((r) => isOwn(r) && !listed.has(r.def.id)).map((r): Step => ({ target: nameOf(r), actions: [REMOVE], undo: undosOf([REMOVE], r), leaves: "nothing" })) : []
++  removes.sort(({ target: a }, { target: b }) => byCodeUnit(a.id, b.id))
++  const stopsFirst = ({ actions }: Step) => actions[0]?.do === "disable", stops = [...removes, ...entries.filter(stopsFirst)]
++  const installed = ({ target }: Step) => present(registry.plugins.get(keyOf(target)), `the plugin ${target.id}`)
++  const uses = new Map(stops.map((step) => [step, reachable(installed(step), needs)]))
++  const inUseBy = new Map(stops.map((step) => [step, stops.filter((x) => x !== step && present(uses.get(x), "a step that stops").has(installed(step)))]))
++  // Then what changes, providers before their dependents, as the list describes them.
++  const changes = entries.filter((step) => !stopsFirst(step)).map((step) => ({ step, realm, def: step.leaves.def }))
++  const inOrder = [...ordered(stops, (step) => present(inUseBy.get(step), "a step that stops")), ...ordered(changes, (x) => changes.filter((provider) => isRequiredBy(provider, x))).map(({ step }) => step)]
++
++  const parents = new Set(all.flatMap(({ parent }) => parent?.registration ?? []))
++  /** What a removal leaves empty: the places of the plugin, and of the children that go with it. */
++  const left = new Map(removes.map((step) => { const r = installed(step); return [step, new Set((parents.has(r) ? familyOf(registry, r) : [r]).flatMap((x) => placesOf(x.def, x.realm)))] }))
++  const fills = ({ leaves }: Step): ReadonlyArray<string> => leaves === "nothing" || leaves.disabled ? [] : placesToFill(registry, leaves.def, realm)
++  /** Those of the removals that would only take something away once these entries are refused: of a plugin in whose place one was to come, and of what a plugin that stays needs. */
++  const pointless = (going: ReadonlyArray<Step>, without: ReadonlyArray<Step>): ReadonlyMap<Step, RemovalHeldBack> => {
++    const missed = without.map((step) => ({ step, places: fills(step) }))
++    const stay = new Map(going.flatMap((step): Array<[Step, RemovalHeldBack]> => {
++      const instead = missed.find(({ places }) => places.some((place) => present(left.get(step), "a removal").has(place)))
++      return instead ? [[step, new RemovalHeldBack({ ...step.target, because: { is: "refused", plugin: instead.step.target } })]] : []
++    }))
++    // Its children stay with it, and need what they need.
++    for (const user of stay.keys()) {
++      const needed = reachable(installed(user), (r) => parents.has(r) ? [...needs(r), ...childrenOf(registry, r)] : needs(r))
++      for (const step of going) if (!stay.has(step) && needed.has(installed(step))) stay.set(step, new RemovalHeldBack({ ...step.target, because: { is: "still there", plugin: user.target } }))
++    }
++    return stay
++  }
++  /**
++   * What stays may be in the way of an entry, whose own removals are then pointless too; and an entry that was refused for another may come once that one does not.
++   * So all entries are looked at again without the removals that are not to be, until no other has to stay.
++   */
++  const heldBack = new Map<Step, RemovalHeldBack>()
++  const possible = (): ReadonlyArray<Step> => {
++    const refuses = rehearsal(registry, realm), steps = inOrder.filter((step) => !heldBack.has(step)), going = removes.filter((step) => !heldBack.has(step))
++    const wrong = new Map(steps.flatMap((step): Array<[Step, DefinitionError]> => { const reason = refuses(step); return reason ? [[step, reason]] : [] }))
++    // First for those that are refused whatever else happens.
++    const certain = pointless(going, refusedEntries), stay = certain.size > 0 ? certain : pointless(going, [...wrong.keys()])
++    for (const [step, reason] of stay) heldBack.set(step, reason)
++    if (stay.size > 0) return possible()
++    for (const [{ target }, reason] of [...wrong, ...heldBack]) rejected.push({ ...target, reason })
++    return steps.filter((step) => !wrong.has(step))
++  }
++  const steps = possible(), emptied = new Set(steps.flatMap((step) => [...left.get(step) ?? []]))
++  const wanted = new Set(desired.filter(({ disabled = false, plugin }) => !disabled && !Plugin.isLazy(plugin)).map(idOf))
++  return {
++    steps, usersOf: (step) => present(inUseBy.get(step), "a step that stops"), successors: emptied.size === 0 ? [] : steps.filter((step) => fills(step).some((place) => emptied.has(place))),
++    unidentified: steps.flatMap(({ target }) => blind.has(target) ? [target] : []), unchanged, rejected, expectedActive: Array.from(wanted, (id) => ({ id, realm: realm.id }))
++  }
++}
++
++/** Who can tell what is wrong with an entry, beside the registrations. */
++export interface Checks {
++  /** Whether the configuration fits a plugin that is not there yet. */
++  readonly fits: (def: Plugin.Installable, realm: Realm, config: Own) => Effect.Effect<void, ConfigInvalid>
++  /** What the refusal list has against its start. */
++  readonly refusal: (def: Plugin.Installable, realm: Realm) => string | undefined
++}
++/** What the refusal list has against one of the steps, as far as that can be told: whether a `reconfigure` restarts the plugin, only the operation knows. */
++export const refusedStart = ({ actions, leaves, target }: Step, realm: Realm, { refusal }: Pick<Checks, "refusal">): OperationRejected | undefined => {
++  const start = leaves !== "nothing" && !leaves.disabled ? actions.find((x) => x.do !== "reconfigure") : undefined, reason = start && leaves !== "nothing" ? refusal(leaves.def, realm) : undefined
++  return start && reason !== undefined ? new OperationRejected({ operation: start.do, target, refusal: { by: "refusal-list", reason } }) : undefined
++}
++const objectionOf = Effect.fnUntraced(function* (step: Step, realm: Realm, checks: Checks) {
++  const refused = refusedStart(step, realm, checks), { actions, leaves } = step
++  if (refused) return refused
++  for (const action of actions) if (leaves !== "nothing" && "config" in action) {
++    const wrong = yield* Effect.option(Effect.flip(checks.fits(leaves.def, realm, action.config)))
++    if (Option.isSome(wrong)) return wrong.value
++  }
++  return undefined
++})
++/**
++ * The plan that `look` gives once it is known what is wrong with each entry that is to take the place of a plugin which goes: asked before that one does.
++ * What a gate says, or the build comes to, nobody knows until then. An entry that is refused may let another come, which is asked about then.
++ */
++export const planAhead = Effect.fnUntraced(function* <E>(look: (refused: Refused) => Effect.Effect<Plan, E>, realm: Realm, checks: Checks) {
++  const asked = new Set<string>(), refused = new Map<string, ConfigInvalid | OperationRejected>()
++  // Each round but the last refuses an entry more, so the last one comes.
++  while (true) {
++    const plan = yield* look(refused), known = refused.size
++    for (const step of plan.successors) if (!asked.has(step.target.id)) {
++      asked.add(step.target.id)
++      const reason = yield* objectionOf(step, realm, checks)
++      if (reason) refused.set(step.target.id, reason)
++    }
++    if (refused.size === known) return plan
++  }
++})
+diff --git a/packages/core/src/Reconcile.ts b/packages/core/src/Reconcile.ts
+index 4e924927..ab64bce1 100644
+--- a/packages/core/src/Reconcile.ts
++++ b/packages/core/src/Reconcile.ts
+@@ -1,31 +1,26 @@
+-// Making the plugins of a realm match a list (references/core behaviour 18): what has to be done, in which order, and doing it. Reads the registrations; changes them only by the operations it is given.
+-import { Cause, Deferred, type Duration, Effect, Equal, Exit, Option, Result, SubscriptionRef } from "effect"
++// Making the plugins of a realm match a list (references/core behaviour 18): carrying out what `Plan.ts` says that it needs, and taking it back. Changes the registrations only by the operations it is given.
++import { Cause, Deferred, type Duration, Effect, Exit, Option, Result, SubscriptionRef } from "effect"
+ import { downAmong, type Aftermath } from "./Aftermath.js"
+ import type { Origin } from "./Attribution.js"
+-import { ownOf } from "./Configuration.js"
+-import { ENTRY, idOf, type DesiredPlugin } from "./Desired.js"
+-import { ActivationFailed, ApplyRolledBack, ChangedSinceApply, Conflict, InvalidDefinition, ListNotApplied, NotActive, NotOwned, OperationRejected, PartialApply, PolicyMismatch, RemovalHeldBack, UnknownRealm, HostClosed, type AuditUnavailable, type ConfigInvalid, type DefinitionError, type OperationError, type RealmRetiring, type ReasonRequired, type ReplaceRolledBack, type Superseded, type Unattributed, WouldDeadlock } from "./Errors.js"
++import { idOf, type DesiredPlugin } from "./Desired.js"
++import { ActivationFailed, ApplyRolledBack, ChangedSinceApply, ListNotApplied, NotActive, PartialApply, UnknownRealm, HostClosed, type AuditUnavailable, type NotOwned, type OperationError, type PolicyMismatch, type RealmRetiring, type ReasonRequired, type RemovalHeldBack, type ReplaceRolledBack, type Superseded, type Unattributed, WouldDeadlock } from "./Errors.js"
+ import { STOP, type InstallOptions, type StopOptions } from "./Handle.js"
+-import { HostLink } from "./HostLink.js"
+-import { Plugins } from "./Installed.js"
+-import { byCodeUnit } from "./internal/byCodeUnit.js"
+ import { copied } from "./internal/copied.js"
+-import { checkDefinition } from "./internal/definition.js"
+ import { only } from "./internal/only.js"
+-import { ordered, reachable, waitsAmong } from "./internal/ordered.js"
+-import { notOneOf, unknownName, type Names } from "./internal/options.js"
++import { reachable, waitsAmong } from "./internal/ordered.js"
++import type { Names } from "./internal/options.js"
+ import { present } from "./internal/present.js"
+-import { isLeaving, verdictOn, type Asked } from "./Legality.js"
++import type { Asked } from "./Legality.js"
+ import { standingOf } from "./Observation.js"
+ import type { Operations } from "./Operations.js"
+ import { done, type Ask, type ListCall, type Oversight } from "./Oversight.js"
+-import * as Plugin from "./Plugin.js"
+-import { policyWithin, UNBOUND, type Policy } from "./Policy.js"
++import { isPartOf, isStop, planAhead, planOf, refusedStart, undoOf, type Action, type Checks, type Domain, type Plan, type Refused, type Step, type Undo } from "./Plan.js"
++import type * as Plugin from "./Plugin.js"
+ import { admitting, isOpen, keyOf, type Realm } from "./Realm.js"
+ import { callerIn } from "./Reentrancy.js"
+ import { namedIn, namedLike, type Named } from "./Reference.js"
+-import { configOf, isSameConfig, nameOf, OFF, pendingOf, turnedOffBy, type Own, type Registration } from "./Registration.js"
+-import { checkAgain, checkInstall, childrenOf, isClosing, isRequiredBy, type Defined, type Registry } from "./Resolver.js"
++import { nameOf, type Own, type Registration } from "./Registration.js"
++import { isClosing, needsIn, type Registry } from "./Resolver.js"
+ import type { Revisions } from "./Revisions.js"
+ import type { Awaited, Settling } from "./Settling.js"
+ import type { PluginId } from "./Snapshot.js"
+@@ -97,84 +92,6 @@ export interface ReconcileReport {
+   readonly expectedActive: ReadonlyArray<PluginId>
+ }
+ 
+-type Action =
+-  | { readonly do: "install"; readonly def: Plugin.Installable; readonly config: Own; readonly disabled: boolean; readonly policy: Policy }
+-  | { readonly do: "replace"; readonly def: Plugin.Installable; readonly config: Own }
+-  /** Without a value the plugin gives up the one it has. */
+-  | { readonly do: "reconfigure"; readonly config: Own }
+-  | { readonly do: "disable" | "enable" | "remove" | "retry" }
+-/** Whether the plugin stops for it. A `reconfigure` may, or change it live: the operation tells. */
+-const isStop = (action: Action): boolean => {
+-  switch (action.do) {
+-    case "replace": case "disable": case "remove": return true
+-    case "install": case "reconfigure": case "enable": case "retry": return false
+-  }
+-}
+-/** All that one plugin needs, in this order. */
+-interface Step {
+-  readonly target: PluginId
+-  readonly actions: ReadonlyArray<Action>
+-  /** What is there afterwards. */
+-  readonly leaves: "nothing" | { readonly def: Plugin.Installable; readonly disabled: boolean; readonly policy: Policy }
+-}
+-interface Diff {
+-  readonly steps: ReadonlyArray<Step>
+-  /** Of a step that stops something: those of the others that do, and whose plugin needs this one. */
+-  readonly usersOf: (step: Step) => ReadonlyArray<Step>
+-  readonly unchanged: ReadonlyArray<PluginId>
+-  readonly rejected: ReadonlyArray<PluginId & { readonly reason: EntryError }>
+-  readonly expectedActive: ReadonlyArray<PluginId>
+-}
+-
+-/** Without a digest, equal versions prove nothing: that may be another build of it. */
+-const isSame = (a: Plugin.Installable, b: Plugin.Installable): boolean => {
+-  if (a === b) return true
+-  const hasSameMeta = a.meta?.version === b.meta?.version && a.meta?.digest === b.meta?.digest
+-  if (membersOf(a) || membersOf(b)) return hasSameMeta && isSameGroup(membersOf(a), membersOf(b))
+-  return hasSameMeta && a.meta?.version !== undefined && a.meta.digest !== undefined
+-}
+-/** Whether it counts as another one only because nothing tells that it is the same. */
+-const isUnidentified = (a: Plugin.Installable, b: Plugin.Installable) => a.meta?.version === b.meta?.version && a.meta?.digest === b.meta?.digest && (a.meta?.version === undefined || a.meta.digest === undefined)
+-const membersOf = (def: Plugin.Installable) => Plugin.isLazy(def) ? undefined : def.group
+-/** A group has no code of its own, but settings for its members, which no version of it would tell of. */
+-const isSameGroup = (a: ReadonlyArray<Plugin.Member> | undefined, b: ReadonlyArray<Plugin.Member> | undefined): boolean =>
+-  a !== undefined && a.length === b?.length && a.every(({ plugin, ...options }, i) => {
+-    const { plugin: other, ...others } = present(b[i], "a member of a group")
+-    return isSame(plugin, other) && Equal.equals(options, others)
+-  })
+-
+-/** What gives the plugin the definition and the configuration of the entry. What an operation in flight will still make of it counts as well as what it has now. */
+-const changeFor = (r: Registration, { config, plugin }: DesiredPlugin): Action | undefined => {
+-  const { def, override } = r, pending = pendingOf(r), listed = ownOf(config)
+-  // One in flight refuses a `reconfigure`, and may wait for good: only another `replace` completes it or puts it right.
+-  // So also while a stop of the host's own delays it, when `incoming` does not count it: that asks what is reserved, this what is still to come.
+-  if (!isSame(def, plugin) || pending?.request.operation === "replace") return { do: "replace", def: plugin, config: listed }
+-  const coming = pending && configOf(pending.request)
+-  const isKept = isSameConfig(override, listed.override) && (!coming || isSameConfig(coming.override, listed.override))
+-  return isKept ? undefined : { do: "reconfigure", config: listed }
+-}
+-const actionsFor = (r: Registration, entry: DesiredPlugin): ReadonlyArray<Action> => {
+-  const change = changeFor(r, entry), changes = change ? [change] : [], isOff = turnedOffBy(r.status) === "operator"
+-  // Off first and on last, so that nothing is built that would stop again at once.
+-  if (entry.disabled) return isOff ? changes : [{ do: "disable" }, ...changes]
+-  return isOff || pendingOf(r)?.request.operation === "disable" ? [...changes, { do: "enable" }] : changes
+-}
+-
+-/** Its list of interceptions names one that there is not, or one twice. */
+-const misnamed = ({ catalog }: Registry, { mandatoryInterceptionIds: ids = [] }: DesiredPlugin, { id }: PluginId) => {
+-  const wrong = ids.find((x, i) => !catalog.has(x) || ids.indexOf(x) !== i)
+-  return wrong === undefined ? undefined : new InvalidDefinition({ id, reason: catalog.has(wrong) ? `mandatoryInterceptionIds names ${wrong} twice` : `mandatoryInterceptionIds names ${wrong}, which the host does not know` })
+-}
+-/** What the plugin has for as long as it is installed, and the entry wants otherwise. */
+-const mismatched = ({ policy }: Registration, { allowChildren = true, mandatoryInterceptionIds: ids = [] }: DesiredPlugin, target: PluginId) => {
+-  const has = policy.mandatoryInterceptions.map(({ id }) => id), fields: PolicyMismatch["fields"] = [
+-    ...(has.length !== ids.length || ids.some((id, i) => id !== has[i]) ? ["mandatoryInterceptionIds" as const] : []), ...(policy.allowChildren !== allowChildren ? ["allowChildren" as const] : [])
+-  ]
+-  return fields.length > 0 ? new PolicyMismatch({ ...target, fields }) : undefined
+-}
+-
+-/** By what the definitions declare: the ones that provide what `x` requires, as it means it in its realm. */
+-const providersAmong = <X extends Defined>(all: ReadonlyArray<X>) => (x: Defined): ReadonlyArray<X> => all.filter((provider) => isRequiredBy(provider, x))
+ /** Runs `run` for all at the same time, but for those that need one of the others: each goes once all that need it have ended, however that went. */
+ const usersFirst = <X, A, E>(items: ReadonlyArray<X>, usersOf: (x: X) => ReadonlyArray<X>, run: (x: X) => Effect.Effect<A, E>): Effect.Effect<Array<A>, E> => Effect.suspend(() => {
+   const waitsFor = waitsAmong(items, usersOf), ended = new Map(items.map((x) => [x, Deferred.makeUnsafe<void>()])), endOf = (x: X) => present(ended.get(x), "an item to run")
+@@ -183,148 +100,15 @@ const usersFirst = <X, A, E>(items: ReadonlyArray<X>, usersOf: (x: X) => Readonl
+ })
+ /** The same for plugins as they are now. */
+ export const dependentsFirst = <A, E>(registry: Registry, plugins: ReadonlyArray<Registration>, run: (r: Registration) => Effect.Effect<A, E>): Effect.Effect<Array<A>, E> => {
+-  const providers = providersAmong([...registry.plugins.values()]), uses = new Map(plugins.map((r) => [r, reachable(r, providers)]))
++  const needs = needsIn(registry), uses = new Map(plugins.map((r) => [r, reachable(r, needs)]))
+   return usersFirst(plugins, (r) => plugins.filter((x) => x !== r && present(uses.get(x), "a plugin that goes").has(r)), run)
+ }
+ 
+-/** Goes through the steps without taking them: says what each would be refused for once those before it are done. */
+-const rehearsal = (registry: Registry, realm: Realm) => {
+-  const plugins = Plugins.of(registry.plugins.values()), then: Registry = { ...registry, plugins }
+-  /** Children go with the run that mounted them. */
+-  const withoutChildren = (parent: Registration) => {
+-    for (const child of childrenOf(then, parent)) {
+-      plugins.delete(keyOf(nameOf(child)))
+-      withoutChildren(child)
+-    }
+-  }
+-  return ({ actions, leaves, target }: Step): DefinitionError | undefined => {
+-    const name = keyOf(target), r = plugins.get(name)
+-    if (leaves !== "nothing") {
+-      const { def, disabled } = leaves, isNew = actions.some((x) => x.do === "replace" || x.do === "enable" || x.do === "retry")
+-      const error = r === undefined ? checkInstall(then, { realm }, def, disabled) : isNew ? checkAgain(then, { realm }, def, disabled) : undefined
+-      if (error) return error
+-    }
+-    if (r && actions.some((x) => x.do !== "reconfigure" && x.do !== "enable")) withoutChildren(r)
+-    if (leaves === "nothing") plugins.delete(name)
+-    else plugins.set(name, { def: leaves.def, realm, interceptions: { source: "install", list: [] }, policy: leaves.policy, link: HostLink.none, discardedFailures: 0, status: leaves.disabled ? OFF : { state: "waiting" } })
+-    return undefined
+-  }
+-}
+-
+-/** A step for an entry of the list. */
+-type Change = Step & { readonly leaves: Exclude<Step["leaves"], "nothing"> }
+-
+-/** What a list speaks for: what it has installed under its name, the `scope`, in one realm, whatever the other realms call theirs. */
+-interface Domain { readonly realm: Realm; readonly scope: string }
+-const isPartOf = ({ realm, scope }: Domain) => (r: Registration): boolean => r.realm === realm && r.scope === scope
+-
+-const ownerOf = ({ parent, scope }: Registration): NotOwned["owner"] =>
+-  parent ? { by: "plugin", id: parent.registration.def.id } : scope === undefined ? { by: "install" } : { by: "list", scope }
+-
+-/** Whether the step brings a plugin that provides what `r`, of the same realm, does: the two cannot both be there. */
+-const takesPlaceOf = (r: Registration, { leaves }: Step): boolean => leaves !== "nothing" && !leaves.disabled && r.def.provides.some(({ key }) => leaves.def.provides.some((x) => x.key === key))
+-interface HowToDiffer { readonly prune: boolean; readonly retryFailed: boolean; /** By id, what is known to be wrong with an entry beside what the registrations tell. */ readonly refused: ReadonlyMap<string, EntryError> }
+-/** A function of what it is given alone, so that the same list and registrations always give the same steps. */
+-const diff = (registry: Registry, desired: ReadonlyArray<DesiredPlugin>, domain: Domain, { prune, refused, retryFailed }: HowToDiffer): Diff => {
+-  const { realm } = domain, isOwn = isPartOf(domain)
+-  const listed = new Map<string, number>(), rejected: Array<Diff["rejected"][number]> = [], unchanged: Array<PluginId> = [], entries: Array<Change> = [], refusedEntries: Array<Step> = []
+-  for (const entry of desired) listed.set(idOf(entry), (listed.get(idOf(entry)) ?? 0) + 1)
+-  const refusalOf = (entry: DesiredPlugin, target: PluginId, r: Registration | undefined): EntryError | undefined => {
+-    // The types rule it out, but a list may come from a file: taken for one of this realm, it would run for the wrong tenant.
+-    if (entry.realm !== undefined) return new InvalidDefinition({ id: target.id, reason: "a list is that of one realm, and its entries name none: give each realm its own, by `reconcile` of its handle" })
+-    // `disable` for `disabled` would start it.
+-    const unknown = unknownName({ ...ENTRY, realm: true }, entry)
+-    if (unknown !== undefined) return new InvalidDefinition({ id: target.id, reason: `in its entry ${notOneOf(ENTRY, unknown)}` })
+-    if ((listed.get(target.id) ?? 0) > 1) return new InvalidDefinition({ id: target.id, reason: "the list names it more than once" })
+-    if (r && !isOwn(r)) return new NotOwned({ ...target, list: domain.scope, owner: ownerOf(r) })
+-    return checkDefinition(entry.plugin) ?? misnamed(registry, entry, target) ?? (r && mismatched(r, entry, target)) ?? (r && isLeaving(registry, r) ? new Conflict({ ...target, pending: "remove" }) : undefined)
+-  }
+-  /** One that failed to close is not for a list to start: somebody has to see to what it left. */
+-  const withRetry = (r: Registration, actions: ReadonlyArray<Action>): ReadonlyArray<Action> =>
+-    retryFailed && actions.length === 0 && verdictOn(registry, r, { operation: "retry" }).kind === "starts" ? [{ do: "retry" }] : actions
+-  for (const entry of desired) {
+-    const target = { id: idOf(entry), realm: realm.id }, r = namedIn(registry, realm, target.id).find(), reason = refusalOf(entry, target, r) ?? refused.get(target.id), { config, disabled = false, plugin: def } = entry
+-    if (reason) {
+-      rejected.push({ ...target, reason })
+-      refusedEntries.push({ target, actions: [], leaves: { def, disabled, policy: UNBOUND } })
+-      continue
+-    }
+-    const policy = policyWithin(UNBOUND, { ...entry, mandatoryInterceptions: (entry.mandatoryInterceptionIds ?? []).map((id) => present(registry.catalog.get(id), `the interception ${id}`)) })
+-    const actions: ReadonlyArray<Action> = r ? withRetry(r, actionsFor(r, entry)) : [{ do: "install", def, config: ownOf(config), disabled, policy }]
+-    if (actions.length === 0) unchanged.push(target)
+-    else entries.push({ target, actions, leaves: { def, disabled, policy } })
+-  }
+-
+-  // First what stops, dependents before their providers: that makes room for what comes.
+-  const all = [...registry.plugins.values()], providers = providersAmong(all)
+-  const pruned = prune ? all.filter((r) => isOwn(r) && !listed.has(r.def.id)).map((r): Step => ({ target: nameOf(r), actions: [{ do: "remove" }], leaves: "nothing" })) : []
+-  pruned.sort(({ target: a }, { target: b }) => byCodeUnit(a.id, b.id))
+-  const stopsFirst = ({ actions }: Step) => actions[0]?.do === "disable", stops = [...pruned, ...entries.filter(stopsFirst)]
+-  const installed = ({ target }: Step) => present(registry.plugins.get(keyOf(target)), `the plugin ${target.id}`)
+-  const uses = new Map(stops.map((step) => [step, reachable(installed(step), providers)]))
+-  const inUseBy = new Map(stops.map((step) => [step, stops.filter((x) => x !== step && present(uses.get(x), "a step that stops").has(installed(step)))]))
+-  // Then what changes, providers before their dependents, as the list describes them.
+-  const changes = entries.filter((step) => !stopsFirst(step)).map((step) => ({ step, realm, def: step.leaves.def })), providersOf = providersAmong(changes)
+-
+-  const inOrder = [...ordered(stops, (step) => present(inUseBy.get(step), "a step that stops")), ...ordered(changes, providersOf).map(({ step }) => step)]
+-  /** The removals that would only take something away: of a plugin in whose place a refused one was to come, and of what that plugin needs. */
+-  const pointless = (steps: ReadonlyArray<Step>, refused: ReadonlyArray<Step>): ReadonlyMap<Step, EntryError> => {
+-    const removes = steps.filter(({ leaves }) => leaves === "nothing")
+-    const stay = new Map(removes.flatMap((step): Array<[Step, EntryError]> => {
+-      const instead = refused.find((x) => takesPlaceOf(installed(step), x))
+-      return instead ? [[step, new RemovalHeldBack({ ...step.target, because: { is: "refused", plugin: instead.target } })]] : []
+-    }))
+-    for (const user of stay.keys()) for (const step of removes)
+-      if (!stay.has(step) && present(uses.get(user), "a step that stops").has(installed(step))) stay.set(step, new RemovalHeldBack({ ...step.target, because: { is: "still there", plugin: user.target } }))
+-    return stay
+-  }
+-  /** What stays may be in the way of another entry, whose own removal is then pointless too. Each round takes a step away, so the last one comes. */
+-  const possible = (steps: ReadonlyArray<Step>, before: ReadonlyArray<Step>): ReadonlyArray<Step> => {
+-    const refuses = rehearsal(registry, realm), wrong = new Map(steps.flatMap((step): Array<[Step, EntryError]> => { const reason = refuses(step); return reason ? [[step, reason]] : [] }))
+-    const refused = [...before, ...wrong.keys()], left = steps.filter((step) => !wrong.has(step)), stay = pointless(left, refused)
+-    for (const [{ target }, reason] of [...wrong, ...stay]) rejected.push({ ...target, reason })
+-    return stay.size === 0 ? left : possible(left.filter((step) => !stay.has(step)), refused)
+-  }
+-  const steps = possible(inOrder, refusedEntries)
+-  const wanted = new Set(desired.filter(({ disabled = false, plugin }) => !disabled && !Plugin.isLazy(plugin)).map(idOf))
+-  return { steps, usersOf: (step) => present(inUseBy.get(step), "a step that stops"), unchanged, rejected, expectedActive: Array.from(wanted, (id) => ({ id, realm: realm.id })) }
+-}
+-
+-/** What a list, or a call with "undo" that takes it back, makes of a plugin. */
+-interface Shape { readonly def: Plugin.Installable; readonly override: Own["override"]; readonly isOff: boolean; readonly policy: Policy }
+-const shapeOf = ({ def, override, policy, status }: Registration): Shape => ({ def, override, policy, isOff: turnedOffBy(status) === "operator" })
+-const isShape = (r: Registration, x: Shape) => r.def === x.def && isSameConfig(r.override, x.override) && shapeOf(r).isOff === x.isOff
+-/** What there is once the action is done; nothing of a plugin that is not installed. */
+-const shapedBy = (before: Shape | undefined, action: Action): Shape | undefined => {
+-  if (action.do === "install") return { def: action.def, override: action.config.override, isOff: action.disabled, policy: action.policy }
+-  const x = present(before, "an installed plugin")
+-  switch (action.do) {
+-    case "remove": return undefined
+-    case "replace": return { ...x, def: action.def, override: action.config.override }
+-    case "reconfigure": return { ...x, override: action.config.override }
+-    case "enable": return { ...x, isOff: false }
+-    case "retry": return x
+-    case "disable": return { ...x, isOff: true }
+-  }
+-}
+-/** What gives the plugin the shape again that it had `before` the action. Nothing for a `retry`, which leaves the shape alone. */
+-const opposite = (action: Action, before: Shape | undefined): Action | undefined => {
+-  if (action.do === "install") return { do: "remove" }
+-  const { def, isOff, override, policy } = present(before, "an installed plugin"), config = { override }
+-  switch (action.do) {
+-    case "remove": return { do: "install", def, config, disabled: isOff, policy }
+-    case "replace": return { do: "replace", def, config }
+-    case "reconfigure": return { do: "reconfigure", config }
+-    case "enable": return { do: "disable" }
+-    case "retry": return undefined
+-    case "disable": return { do: "enable" }
+-  }
+-}
+ /** A change that a call with "undo" has made, with what it takes to take it back. */
+-interface Applied { readonly target: PluginId; readonly action: Action; readonly before: Shape | undefined; /** Its own record. */ readonly made: Origin }
++interface Applied { readonly target: PluginId; readonly action: Action; /** Nothing when there is nothing to take back. */ readonly undo: Undo | undefined; /** Its own record. */ readonly made: Origin }
+ 
+ /** What it needs of the host. Each operation has its own approval and records, by `ask`. */
+-export interface Hosting {
++export interface Hosting extends Checks {
+   readonly registry: Registry
+   readonly between: Revisions["between"]
+   readonly byList: Oversight["byList"]
+@@ -334,15 +118,11 @@ export interface Hosting {
+   readonly operate: (ask: Ask, request: Asked, find: () => Registration | undefined, target: PluginId, options?: StopOptions) => Effect.Effect<unknown, OperationError>
+   readonly revive: Operations["revive"]
+   readonly settling: Settling
+-  /** Whether the configuration fits a plugin that is not there yet. */
+-  readonly fits: (def: Plugin.Installable, realm: Realm, config: Own) => Effect.Effect<void, ConfigInvalid>
+-  /** What the refusal list has against its start. */
+-  readonly refusal: (def: Plugin.Installable, realm: Realm) => string | undefined
+   readonly tell: (event: { readonly type: "reconcile-partial"; readonly realm: string; readonly scope: string; readonly correlationId: string; readonly notUndone: ReadonlyArray<PluginId & { readonly action: Action["do"] }> }) => Effect.Effect<void>
+ }
+ const LISTS = { install: "installed", replace: "replaced", reconfigure: "reconfigured", enable: "enabled", disable: "disabled", remove: "removed", retry: "retried" } as const satisfies Record<Action["do"], keyof ReconcileReport>
+ 
+-const reportOf = ({ expectedActive, rejected, unchanged }: Diff): { readonly [K in keyof ReconcileReport]: Array<ReconcileReport[K][number]> } =>
++const reportOf = ({ expectedActive, rejected, unchanged }: Plan): { readonly [K in keyof ReconcileReport]: Array<ReconcileReport[K][number]> } =>
+   ({ installed: [], replaced: [], reconfigured: [], enabled: [], disabled: [], removed: [], retried: [], unchanged: [...unchanged], rejected: [...rejected], expectedActive: [...expectedActive] })
+ /** It concerns the whole list, and no plugin of it. */
+ export const isOfList = (reason: { readonly _tag: string }): reason is ReconcileError | UnknownRealm => {
+@@ -427,7 +207,7 @@ export const makeReconcile = ({ between, byList, fits, install, operate, refusal
+       case "enable": case "retry": return operate(ask, { operation: action.do }, own, target)
+     }
+   }
+-  const carryOut = Effect.fnUntraced(function* ({ ask, mayGoOn }: ListCall, found: Diff, domain: Domain, limits: StopOptions, { of }: Pick<Aftermath, "of">) {
++  const carryOut = Effect.fnUntraced(function* ({ ask, mayGoOn }: ListCall, found: Plan, domain: Domain, limits: StopOptions, { of }: Pick<Aftermath, "of">) {
+     const report = reportOf(found), noted = of(ask)
+     /** What was done of one step, and what stopped it. */
+     const take = Effect.fnUntraced(function* (step: Step) {
+@@ -456,41 +236,23 @@ export const makeReconcile = ({ between, byList, fits, install, operate, refusal
+   /** Takes back what was made, the last one first. */
+   const takeBack = Effect.fnUntraced(function* ({ mayGoOn, undoing }: ListCall, applied: ReadonlyArray<Applied>, domain: Domain, limits: StopOptions) {
+     const undone: Array<ApplyRolledBack["undone"][number]> = [], notUndone: Array<PartialApply["notUndone"][number]> = []
+-    for (const { action, before, made, target } of applied.toReversed()) {
+-      const back = opposite(action, before)
+-      if (!back) continue
+-      const left = shapedBy(before, action), isAsLeft = (r: Registration) => left !== undefined && isShape(r, left)
+-      const reason = yield* Effect.matchEffect(mayGoOn, { onFailure: Effect.succeed, onSuccess: () => wrongWith(perform(undoing(made), target, back, domain, limits, isAsLeft)) })
++    for (const { action, made, target, undo } of applied.toReversed()) {
++      if (!undo) continue
++      const reason = yield* Effect.matchEffect(mayGoOn, { onFailure: Effect.succeed, onSuccess: () => wrongWith(perform(undoing(made), target, undo.back, domain, limits, undo.isDue)) })
+       const change = { ...target, action: action.do }
+       if (!reason) undone.push(change)
+       else notUndone.push({ ...change, reason: reason._tag === "UnknownPlugin" ? new ChangedSinceApply(target) : reason })
+     }
+     return { undone, notUndone }
+   })
+-  /** What the list gives up for before it changes anything, as far as that can be told. */
+-  const refusedStarts = ({ steps }: Diff, realm: Realm) => steps.flatMap(({ actions, leaves, target }): ReadonlyArray<PluginId & { readonly reason: OperationRejected }> => {
+-    const start = leaves !== "nothing" && !leaves.disabled ? actions.find((x) => x.do !== "reconfigure") : undefined, reason = start && leaves !== "nothing" ? refusal(leaves.def, realm) : undefined
+-    return start && reason !== undefined ? [{ ...target, reason: new OperationRejected({ operation: start.do, target, refusal: { by: "refusal-list", reason } }) }] : []
+-  })
+-  /** What is wrong with an entry that is to take the place of a plugin which goes: asked before that one does. What a gate says, or the build comes to, nobody knows until then. */
+-  const refusedSuccessors = Effect.fnUntraced(function* (found: Diff, realm: Realm) {
+-    const going = found.steps.filter(({ leaves }) => leaves === "nothing").flatMap(({ target }) => thereIn(realm)(target) ?? [])
+-    const successors = found.steps.filter((step) => going.some((r) => takesPlaceOf(r, step)))
+-    const refused = new Map<string, EntryError>(refusedStarts({ ...found, steps: successors }, realm).map(({ id, reason }) => [id, reason]))
+-    for (const { actions, leaves, target } of successors) for (const action of actions) if (leaves !== "nothing" && "config" in action && !refused.has(target.id)) {
+-      const wrong = yield* Effect.flip(fits(leaves.def, realm, action.config)).pipe(Effect.option)
+-      if (Option.isSome(wrong)) refused.set(target.id, wrong.value)
+-    }
+-    return refused
+-  })
+   /** The first plugin that the list would stop, and that cannot close before the caller lets go of what it holds: nothing is begun then. */
+-  const heldAgainst = ({ steps }: Diff, realm: Realm) => Effect.flatMap(callerIn(registry), (caller) => between(() => Effect.sync(() => steps.find(({ actions, target }) => {
++  const heldAgainst = ({ steps }: Plan, realm: Realm) => Effect.flatMap(callerIn(registry), (caller) => between(() => Effect.sync(() => steps.find(({ actions, target }) => {
+     const r = thereIn(realm)(target)
+     return r !== undefined && actions.some(isStop) && caller.holdsUp("stop")(r)
+   })?.target)))
+   /** All of it, or as it was before (BEH-BR-322 to 326). */
+-  const applyWhole = Effect.fnUntraced(function* (list: ListCall, found: Diff, domain: Domain, limits: StopOptions, watched: ReadonlyArray<PluginId>, timeout: Duration.Input | undefined) {
+-    const wrong = [...found.rejected, ...refusedStarts(found, domain.realm)]
++  const applyWhole = Effect.fnUntraced(function* (list: ListCall, found: Plan, domain: Domain, limits: StopOptions, watched: ReadonlyArray<PluginId>, timeout: Duration.Input | undefined) {
++    const wrong = [...found.rejected, ...found.steps.flatMap((step) => { const reason = refusedStart(step, domain.realm, { refusal }); return reason ? [{ ...step.target, reason }] : [] })]
+     if (wrong.length > 0) return yield* new ApplyRolledBack({ failed: wrong, undone: [] })
+     const stuck = yield* heldAgainst(found, domain.realm)
+     if (stuck) return yield* new WouldDeadlock(stuck)
+@@ -520,8 +282,7 @@ export const makeReconcile = ({ between, byList, fits, install, operate, refusal
+       let change: Applied | undefined
+       // Read when it is approved: that may take long, and others go on meanwhile.
+       const ask: Ask = (operation, subject, run) => list.ask(operation, subject, (call) => Effect.suspend(() => {
+-        const r = thereIn(domain.realm)(target)
+-        change = { target, action, before: r && shapeOf(r), made: call.origin }
++        change = { target, action, undo: undoOf(action, thereIn(domain.realm)(target)), made: call.origin }
+         return run(call)
+       }))
+       const reason = yield* Effect.matchEffect(list.mayGoOn, { onFailure: Effect.succeed, onSuccess: () => wrongWith(perform(wants.of(ask), target, action, domain, limits)) })
+@@ -547,24 +308,26 @@ export const makeReconcile = ({ between, byList, fits, install, operate, refusal
+   })
+   return (scope: string, given: ReadonlyArray<DesiredPlugin>, { drain, onDrainTimeout, onFailure = "fail", onUnchanged = "record", prune = true, retryFailed = false, timeout, ...options }: ReconcileOptions = {}) => {
+     const desired = given.map((entry) => ({ ...entry, config: copied(entry.config) })), limits: StopOptions = { ...only("drain", drain), ...only("onDrainTimeout", onDrainTimeout) }
+-    const operations = ({ steps }: Diff) => steps.flatMap(({ actions }) => actions.map((x) => x.do))
++    /** What it may do, and so needs a reason for. */
++    const operations = ({ steps }: Plan): ReadonlyArray<Action["do"]> => {
++      const forward = steps.flatMap(({ actions }) => actions)
++      switch (onFailure) {
++        case "fail": case "report": return forward.map((x) => x.do)
++        case "undo": return [...forward, ...steps.flatMap(({ undo }) => undo)].map((x) => x.do)
++      }
++    }
+     return (realm: Realm): Effect.Effect<ReconcileReport, UnknownRealm | AnyFailure> => {
+-      const domain = { realm, scope }, now = (refused: HowToDiffer["refused"] = new Map()) => diff(registry, desired, domain, { prune, retryFailed, refused })
+-      const applied = <A extends object>(apply: (list: ListCall, found: Diff) => Effect.Effect<A, ReconcileError | UnknownRealm | WouldDeadlock | ApplyError>) => byList<A, ReconcileError | UnknownRealm | WouldDeadlock | ApplyError>(options, { realm: realm.id, scope }, () => operations(now()), (list) => inTurn(realm, list, Effect.gen(function* () {
++      const domain = { realm, scope }, now = (refused?: Refused) => planOf(registry, desired, domain, { prune, retryFailed, ...only("refused", refused) })
++      const applied = <A extends object>(apply: (list: ListCall, found: Plan) => Effect.Effect<A, ReconcileError | UnknownRealm | WouldDeadlock | ApplyError>) => byList<A, ReconcileError | UnknownRealm | WouldDeadlock | ApplyError>(options, { realm: realm.id, scope }, () => operations(now()), (list) => inTurn(realm, list, Effect.gen(function* () {
+         if (isClosing(registry)) return yield* new HostClosed()
+         // In one step with the realm: the wait for its turn may have been long, and another realm of that name has plugins of its own.
+-        const look = (refused?: HowToDiffer["refused"]) => between(() => Effect.map(admitting(registry, realm), () => now(refused)))
+-        const first = yield* look(), refused = yield* refusedSuccessors(first, realm)
+-        const found = refused.size === 0 ? first : yield* look(refused)
++        const found = yield* planAhead((refused) => between(() => Effect.map(admitting(registry, realm), () => now(refused))), realm, { fits, refusal })
+         yield* list.reasonFor(operations(found))
+-        for (const { actions, target } of found.steps) for (const action of actions) {
+-          const r = thereIn(realm)(target)
+-          if (r && action.do === "replace" && isUnidentified(r.def, action.def)) yield* identified(target)(Effect.logWarning(`Bridger: a list replaces plugin ${target.id}, as nothing tells whether it is the same: give it a meta.version and a meta.digest`))
+-        }
++        for (const target of found.unidentified) yield* identified(target)(Effect.logWarning(`Bridger: a list replaces plugin ${target.id}, as nothing tells whether it is the same: give it a meta.version and a meta.digest`))
+         return done(yield* apply(list, found))
+       }))).pipe(Effect.catchTag("OperationRejected", Effect.die)) // no gate is asked about the list itself
+       const listed = desired.map((entry): PluginId => ({ id: idOf(entry), realm: realm.id }))
+-      const wantedOf = (found: Diff): Wanted => {
++      const wantedOf = (found: Plan): Wanted => {
+         switch (onFailure) {
+           case "fail": case "report": return toRun(realm, found)
+           case "undo": return toStand(realm, listed)
+diff --git a/packages/core/src/Resolver.ts b/packages/core/src/Resolver.ts
+index a5f1408c..92039b19 100644
+--- a/packages/core/src/Resolver.ts
++++ b/packages/core/src/Resolver.ts
+@@ -324,6 +324,15 @@ export const dependentsOf = ({ plugins }: Registry, r: Registration): ReadonlyAr
+   const running = runOf(d), uses = (owner: Provider["owner"]) => owner !== "base" && owner.registration === r
+   return running && (d.parent?.registration === r || Array.from(running.providers.values()).some(({ owner }) => uses(owner))) ? [{ d, running }] : []
+ })
++/** Answers for any plugin what it cannot do without: all that provide a service that it requires, running or not, and the parent that has mounted it. Only until the next change. */
++export const needsIn = ({ plugins }: Registry): (r: Registration) => ReadonlyArray<Registration> => {
++  const known = new Map<Registration, ReadonlyArray<Registration>>()
++  return (r) => {
++    const needs = known.get(r) ?? [...r.def.requires.flatMap(({ key }) => [...plugins.providing(r.realm, key)]), ...(r.parent ? [r.parent.registration] : [])]
++    known.set(r, needs)
++    return needs
++  }
++}
+ /** Answers `relyingOn` for any plugin after one pass over all of them. Only until the next change. */
+ export const relyingIn = (registry: Registry): (r: Registration) => ReadonlyArray<Registration> => {
+   const all = [...registry.plugins.values()], consumers = new Map<string, Array<Registration>>(), members = new Map<Registration, Array<Registration>>()
+diff --git a/packages/core/src/internal/ordered.ts b/packages/core/src/internal/ordered.ts
+index 06643571..7b2aa034 100644
+--- a/packages/core/src/internal/ordered.ts
++++ b/packages/core/src/internal/ordered.ts
+@@ -8,7 +8,15 @@ export const reachable = <X>(from: X, next: (x: X) => ReadonlyArray<X>): Readonl
+   return found
+ }
+ /** Which of them go before each. Those on a cycle do not wait for each other. */
+-export const waitsAmong = <X>(items: ReadonlyArray<X>, before: (x: X) => ReadonlyArray<X>): ReadonlyMap<X, ReadonlyArray<X>> => new Map(items.map((x) => [x, before(x).filter((y) => !reachable(y, before).has(x))]))
++export const waitsAmong = <X>(items: ReadonlyArray<X>, before: (x: X) => ReadonlyArray<X>): ReadonlyMap<X, ReadonlyArray<X>> => {
++  const all = new Map<X, ReadonlySet<X>>()
++  const allBefore = (x: X) => {
++    const known = all.get(x) ?? reachable(x, before)
++    all.set(x, known)
++    return known
++  }
++  return new Map(items.map((x) => [x, before(x).filter((y) => !allBefore(y).has(x))]))
++}
+ /** Each after those that go before it, which are brought forward for that, and otherwise as they were. */
+ export const ordered = <X>(items: ReadonlyArray<X>, before: (x: X) => ReadonlyArray<X>): ReadonlyArray<X> => {
+   const waitsFor = waitsAmong(items, before), result = new Set<X>()
+diff --git a/packages/core/test/atomic.test.ts b/packages/core/test/atomic.test.ts
+index 2b6a960f..925f7c23 100644
+--- a/packages/core/test/atomic.test.ts
++++ b/packages/core/test/atomic.test.ts
+@@ -253,3 +253,12 @@ it.effect("BEH-BR-322: once the failure is told, what the list had stopped runs
+   yield* pass("1 second")
+   expect(yield* Effect.flatten(Fiber.join(call))).toBe("b")
+ }))
++
++it.effect("BEH-BR-158, 323: a reason that only taking it back needs is required of the list too, before anything changes", () => Effect.gen(function* () {
++  const { records, wired } = audit(), { host } = yield* wired(closable({ attribution: { requireReason: ["remove"] } })), list = [listing(a), listing(broken("x"))]
++  expect(failureOf(yield* Effect.exit(host.reconcile("default", list, { ...whole, ...by("c") })))).toMatchObject({ _tag: "ReasonRequired", operation: "remove" })
++  expect(records).toEqual([])
++  // Only such a list takes back.
++  yield* host.reconcile("default", [listing(a)], { onFailure: "report", ...by("c") })
++  expect(yield* outcome(host.reconcile("default", list, { ...whole, ...by("c", "why") }))).toEqual(["ApplyRolledBack", ["x ActivationFailed"], ["install x"], []])
++}))
+diff --git a/packages/core/test/plan.test.ts b/packages/core/test/plan.test.ts
+new file mode 100644
+index 00000000..c1006071
+--- /dev/null
++++ b/packages/core/test/plan.test.ts
+@@ -0,0 +1,187 @@
++// What a list needs (behaviour 18; 32), asked of registrations as plain data: no host, and no operation.
++import { expect, it } from "@effect/vitest"
++import { Effect } from "effect"
++import { ConfigInvalid, OperationRejected, Plugin, type DesiredPlugin } from "../src/index.js"
++import { planAhead, planOf, refusedStart, undoOf, type Checks, type Domain, type Plan, type PlanOptions, type Refused } from "../src/Plan.js"
++import { defaultRealm, realmOf } from "../src/Realm.js"
++import { become, define, incoming, OFF, type Request } from "../src/Registration.js"
++import type { Registry } from "../src/Resolver.js"
++import { A, B, C, D, id, service, the } from "./support.js"
++import { ask, elsewhere, PUT, stop, unlocked, world } from "./world.js"
++
++const ours = { scope: "default" }
++const listing = (plugin: Plugin.Installable, more: Omit<DesiredPlugin, "plugin"> = {}): DesiredPlugin => ({ plugin, ...more })
++const plan = (registry: Registry, list: ReadonlyArray<DesiredPlugin>, realm: Domain["realm"] = defaultRealm, options: Partial<PlanOptions> = {}) => planOf(registry, list, { realm, scope: "default" }, { prune: true, retryFailed: false, ...options })
++const said = ({ rejected, steps, unchanged }: Plan) => ({
++  calls: steps.flatMap(({ actions, target }) => actions.map((x) => `${x.do} ${target.id}`)), ...(unchanged.length > 0 && { unchanged: unchanged.map((x) => x.id) }), ...(rejected.length > 0 && { rejected: rejected.map((x) => `${x.id} ${x.reason._tag}`) })
++})
++const planned = (registry: Registry, list: ReadonlyArray<DesiredPlugin>, realm = defaultRealm) => said(plan(registry, list, realm))
++/** Provides both. */
++const both = (name: string, ...provides: Plugin.Keys) => ({ ...service(name, D, []), provides })
++const wrong = new ConfigInvalid({ ...id("x"), reason: "bad" })
++/** Who finds the configuration of these wrong, and is asked for the plan until it stands. */
++const ahead = (registry: Registry, list: ReadonlyArray<DesiredPlugin>, bad: ReadonlyArray<string>, refusal: Checks["refusal"] = () => undefined) => Effect.map(Effect.suspend(() => {
++  const asked: Array<string> = [], looks: Array<number> = []
++  const look = (refused: Refused) => Effect.sync(() => { looks.push(refused.size); return plan(registry, list, defaultRealm, { refused }) })
++  return Effect.map(planAhead(look, defaultRealm, { refusal, fits: ({ id }) => Effect.suspend(() => { asked.push(id); return bad.includes(id) ? Effect.fail(wrong) : Effect.void }) }), (found) => ({ asked, found, looks }))
++}), ({ asked, found, looks }) => ({ asked, looks, ...said(found) }))
++
++it("BEH-BR-154: what an operation in flight will still make of a plugin counts, also while a stop of the host's own delays it", () => {
++  const { add, registry } = world(), a = add("a", A, [], ours), of = elsewhere(), listed = { override: { raw: 1 } }, other = { override: { raw: 2 } }
++  a.override = listed.override
++  const cases: ReadonlyArray<readonly [Request, ReturnType<typeof planned>]> = [
++    [{ operation: "replace", def: a.def, config: listed }, { calls: ["replace a"] }],
++    [{ operation: "reconfigure", config: listed }, { calls: [], unchanged: ["a"] }],
++    [{ operation: "reconfigure", config: other }, { calls: ["reconfigure a"] }],
++    [{ operation: "restart" }, { calls: [], unchanged: ["a"] }],
++    [{ operation: "restart", config: other }, { calls: ["reconfigure a"] }],
++    [{ operation: "disable" }, { calls: ["enable a"] }],
++    [{ operation: "remove" }, { calls: [], rejected: ["a Conflict"] }]
++  ]
++  for (const system of [false, true]) for (const [request, expected] of cases) {
++    stop(a, of, { system })
++    ask(a, request, of)
++    // What it brings is reserved only by a stop of its own (BEH-BR-074).
++    expect(incoming(a) !== undefined).toBe(request.operation === "replace" && !system)
++    expect(planned(registry, [listing(a.def, { config: 1 })]), `${request.operation}, system: ${system}`).toEqual(expected)
++  }
++})
++
++it("BEH-BR-154, 156: off first and on last; what stops goes before what comes, dependents first and then providers first", () => {
++  const { add, registry } = world(), a = add("a", A, [], ours), b = add("b", B, [A], ours), c = add("c", C, [B], ours), d = add("d", D, [], ours)
++  become(unlocked, d, OFF)
++  expect(planned(registry, [])).toEqual({ calls: ["remove c", "remove b", "remove a", "remove d"] })
++  expect(planned(registry, [listing(a.def, { config: 1, disabled: true }), listing(b.def, { disabled: true }), listing(c.def), listing(d.def, { config: 1 })]))
++    .toEqual({ calls: ["disable b", "disable a", "reconfigure a", "reconfigure d", "enable d"], unchanged: ["c"] })
++  expect(planned(world().registry, [listing(c.def), listing(b.def), listing(a.def)])).toEqual({ calls: ["install a", "install b", "install c"] })
++})
++
++it("BEH-BR-153, 156: a list is about its own realm, but what stops goes before its provider also through a plugin of another", () => {
++  const { add, registry } = world(), tenant = realmOf("t", { isolate: [D], provideNonIsolated: "allow" })
++  add("a", A, [], ours)
++  add("b", B, [A], { ...ours, realm: tenant })
++  add("c", C, [B], ours)
++  add("a", D, [], { ...ours, realm: tenant })
++  expect(planned(registry, [])).toEqual({ calls: ["remove c", "remove a"] })
++  expect(planned(registry, [listing(service("b", B, [A])), listing(service("d", D, [A]))], tenant)).toEqual({ calls: ["remove a", "replace b", "install d"] })
++})
++
++it("BEH-BR-153, 155: an entry that cannot be is refused, and what others have installed is left alone", () => {
++  const { add, registry } = world(), theirs = add("theirs", A, [], { scope: "other" }), nobodys = add("nobodys", B)
++  const twice = service("twice", C, []), second = service("second", A, [])
++  expect(planned(registry, [listing(theirs.def), listing(nobodys.def), listing(twice), listing(twice), listing(second)])).toEqual({
++    calls: [], rejected: ["theirs NotOwned", "nobodys NotOwned", "twice InvalidDefinition", "twice InvalidDefinition", "second DuplicateProvider"]
++  })
++})
++
++it("BEH-BR-154: what comes before a service of a child goes before its parent", () => {
++  const { add, registry } = world(), group = add("a", D, [], ours)
++  add("a/m", A, [], { parent: group })
++  add("b", B, [A], ours)
++  expect(planned(registry, [])).toEqual({ calls: ["remove b", "remove a"] })
++  const { steps, usersOf } = plan(registry, [])
++  expect(steps.map((step) => usersOf(step).map((x) => x.target.id))).toEqual([[], ["b"]])
++})
++
++it("BEH-BR-156: a parent stays with the child that is needed, with what that needs, and when a refused entry was to bring what the child does", () => {
++  const { add, registry } = world(), group = add("a", D, [], ours)
++  add("c", C, [], ours)
++  add("a/m", A, [C], { parent: group })
++  add("b", B, [A], ours)
++  const refused = (name: string): Partial<PlanOptions> => ({ refused: new Map([[name, wrong]]) })
++  expect(said(plan(registry, [listing(service("next", B, []))], defaultRealm, refused("next")))).toEqual({ calls: [], rejected: ["next ConfigInvalid", "b RemovalHeldBack", "a RemovalHeldBack", "c RemovalHeldBack"] })
++  expect(said(plan(registry, [listing(service("next", A, []))], defaultRealm, refused("next")))).toEqual({ calls: ["remove b"], rejected: ["next ConfigInvalid", "a RemovalHeldBack", "c RemovalHeldBack"] })
++})
++
++it("BEH-BR-156: a group stands for the members that it is to mount, each in its realm, but for one that is turned off", () => {
++  const { add, realms, registry } = world(), tenant = realmOf("t", { isolate: [A] })
++  realms.set("t", tenant)
++  add("old", A, [], ours)
++  const kept = (member: Pick<Plugin.Member, "disabled" | "realm">) => said(plan(registry, [listing(Plugin.group({ id: "next" }, [{ plugin: Plugin.group({ id: "inner" }, [{ plugin: service("m", A, []) }]), ...member }]))], defaultRealm, { refused: new Map([["next", wrong]]) })).calls
++  expect([kept({}), kept({ disabled: true }), kept({ realm: "t" }), kept({ realm: "nowhere" })]).toEqual([[], ["remove old"], ["remove old"], ["remove old"]])
++})
++
++it("BEH-BR-156: an entry that was refused only for one that does not come itself is there in its place", () => {
++  const { add, registry } = world()
++  add("a", A, [], ours)
++  add("b", B, [A], ours)
++  // b stays for want of u, and so a does, in the way of s; then nobody else brings what t does.
++  const list = [listing(both("s", A, C)), listing(service("t", C, [])), listing(service("u", B, []), { mandatoryInterceptionIds: ["none"] })]
++  expect(planned(registry, list)).toEqual({ calls: ["install t"], rejected: ["u InvalidDefinition", "s DuplicateProvider", "b RemovalHeldBack", "a RemovalHeldBack"] })
++  // So also when t takes the place of another, which nothing keeps then.
++  add("c", C, [], ours)
++  expect(planned(registry, [listing(both("s", A, D)), listing(both("t", C, D)), ...list.slice(2)])).toEqual({ calls: ["remove c", "install t"], rejected: ["u InvalidDefinition", "s DuplicateProvider", "b RemovalHeldBack", "a RemovalHeldBack"] })
++})
++
++it("BEH-BR-154, 267: one that the refusal list keeps off has no service, also once it has another configuration", () => {
++  const { add, registry } = world(), a = add("a", A, [], ours)
++  become(unlocked, a, PUT.refused())
++  for (const config of [undefined, 1]) expect(planned(registry, [listing(a.def, { config }), listing(service("b", A, []))]).calls).toEqual(config === undefined ? ["install b"] : ["reconfigure a", "install b"])
++})
++
++it.effect("BEH-BR-156: who is to take the place of another is asked about before that goes, once, and so is who may come then", () => Effect.gen(function* () {
++  const { add, registry } = world()
++  add("a", A, [], ours)
++  add("b", B, [], ours)
++  // t cannot come beside s, as both bring C: whether it fits matters only once s is refused.
++  const list = [listing(both("s", A, C), { config: 1 }), listing(both("t", B, C), { config: 1 }), listing(service("d", D, []), { config: 1 })]
++  expect(yield* ahead(registry, list, [])).toEqual({ asked: ["s"], looks: [0], calls: ["remove a", "install s", "install d"], rejected: ["t DuplicateProvider", "b RemovalHeldBack"] })
++  expect(yield* ahead(registry, list, ["s"])).toEqual({ asked: ["s", "t"], looks: [0, 1], calls: ["remove b", "install t", "install d"], rejected: ["s ConfigInvalid", "a RemovalHeldBack"] })
++  expect(yield* ahead(registry, list, ["s", "t", "d"])).toEqual({ asked: ["s", "t"], looks: [0, 1, 2], calls: ["install d"], rejected: ["s ConfigInvalid", "t ConfigInvalid", "a RemovalHeldBack", "b RemovalHeldBack"] })
++  expect(yield* ahead(registry, [listing(service("s", A, []), { config: 1 }), listing(service("t", B, []), { config: 1 })], ["s"])).toEqual({ asked: ["s", "t"], looks: [0, 1], calls: ["remove b", "install t"], rejected: ["s ConfigInvalid", "a RemovalHeldBack"] })
++  // The refusal list goes first: what it refuses nobody else is asked about.
++  expect(yield* ahead(registry, [listing(service("s", A, []), { config: 1 })], ["s"], () => "revoked")).toEqual({ asked: [], looks: [0, 1], calls: ["remove b"], rejected: ["s OperationRejected", "a RemovalHeldBack"] })
++}))
++
++it("BEH-BR-317: what the refusal list has against a step is known before it is taken, but for a `reconfigure`", () => {
++  const { add, registry } = world(), a = add("a", A, [], ours), b = add("b", B, [], ours), c = add("c", C, [], ours)
++  become(unlocked, b, OFF)
++  const { steps } = plan(registry, [listing(a.def, { config: 1 }), listing(b.def), listing(service("c", C, []), { disabled: true }), listing(service("d", D, []))]), no = { refusal: () => "revoked" }
++  expect(steps.map((step) => refusedStart(step, defaultRealm, no))).toEqual([undefined, undefined, ...(["enable", "install"] as const).map((operation, i) => new OperationRejected({ operation, target: id(i === 0 ? "b" : "d"), refusal: { by: "refusal-list", reason: "revoked" } }))])
++  expect(refusedStart(the(steps.at(-1)), defaultRealm, { refusal: () => undefined })).toBeUndefined()
++  expect(c.status.state).toBe("active")
++})
++
++it("BEH-BR-318, 323: each step says what takes it back, the last of its changes first", () => {
++  const { add, registry } = world(), a = add("a", A, [], ours), b = add("b", B, [], ours), c = add("c", C, [], ours), d = add("d", D, [], ours), policy = a.policy
++  a.override = { raw: 1 }
++  become(unlocked, b, OFF)
++  const other = service("b", B, [])
++  expect(plan(registry, [listing(other, { config: 2 }), listing(c.def, { config: 3, disabled: true }), listing(service("new", A, []))]).steps.map(({ target, undo }) => [target.id, undo])).toEqual([
++    ["a", [{ do: "install", def: a.def, config: { override: { raw: 1 } }, disabled: false, policy }]],
++    ["d", [{ do: "install", def: d.def, config: { override: undefined }, disabled: false, policy }]],
++    ["c", [{ do: "reconfigure", config: { override: undefined } }, { do: "enable" }]],
++    ["b", [{ do: "disable" }, { do: "replace", def: b.def, config: { override: undefined } }]],
++    ["new", [{ do: "remove" }]]
++  ])
++  become(unlocked, a, PUT.broken())
++  expect(plan(registry, [listing(a.def, { config: 1 })], defaultRealm, { prune: false, retryFailed: true }).steps).toMatchObject([{ actions: [{ do: "retry" }], undo: [] }])
++})
++
++it("BEH-BR-323: a change is taken back only while the plugin is as that left it", () => {
++  const { add } = world(), a = add("a", A, [], ours), other = service("a", A, [])
++  const config = { override: { raw: 1 } }, due = (action: Parameters<typeof undoOf>[0]) => the(undoOf(action, a)).isDue
++  const replaced = due({ do: "replace", def: other, config }), reconfigured = due({ do: "reconfigure", config }), disabled = due({ do: "disable" }), removed = due({ do: "remove" }), enabled = due({ do: "enable" })
++  const now = () => [replaced(a), reconfigured(a), disabled(a), removed(a), enabled(a)]
++  expect(now()).toEqual([false, false, false, false, true])
++  a.override = { raw: 1 }
++  expect(now()).toEqual([false, true, false, false, false])
++  define(unlocked, a, other)
++  expect(now()).toEqual([true, false, false, false, false])
++  expect(undoOf({ do: "retry" }, a)).toBeUndefined()
++})
++
++it("BEH-BR-154: names those that it replaces only because nothing tells that they are the same", () => {
++  const { add, registry } = world()
++  add("a", A, [], ours)
++  add("b", B, [], ours)
++  const next = { ...service("b", B, []), meta: { version: "2.0.0", digest: "two" } }
++  expect(plan(registry, [listing(service("a", A, [])), listing(next)])).toMatchObject({ steps: [{ target: id("a") }, { target: id("b") }], unidentified: [id("a")] })
++})
++
++it("BEH-BR-317: a plan changes nothing, and is the same when asked again", () => {
++  const { add, registry } = world(), a = add("a", A, [], ours), list = [listing(a.def, { config: 1 }), listing(service("b", B, [A]))], before = { ...a }
++  const first = plan(registry, list), { expectedActive, rejected, steps, unchanged } = plan(registry, list)
++  expect({ expectedActive, rejected, steps, unchanged }).toEqual({ expectedActive: first.expectedActive, rejected: first.rejected, steps: first.steps, unchanged: first.unchanged })
++  expect([{ ...a }, [...registry.plugins.values()]]).toEqual([before, [a]])
++})
+diff --git a/packages/core/test/reconcile.test.ts b/packages/core/test/reconcile.test.ts
+index 88bd682a..cdd1462c 100644
+--- a/packages/core/test/reconcile.test.ts
++++ b/packages/core/test/reconcile.test.ts
+@@ -1,8 +1,8 @@
+ // Making the plugins of a host match a list (references/core behaviour 18).
+ import { expect } from "@effect/vitest"
+-import { Deferred, Effect, Exit, Fiber, Layer, Predicate, Schema } from "effect"
+-import { GateRefused, Actor, AuditWriteFailed, type Bridger, Desired, type DesiredPlugin, HostClosed, HostSnapshot, Plugin, type ReconcileOptions, type ReconcileReport, verifyAuditSequence } from "../src/index.js"
+-import { A, audit, B, broken, by, C, closable, D, entry, failureOf, fingerprints, fork, gate, holding, logged, next, pass, recorder, service, settle, states, told, the, including } from "./support.js"
++import { Deferred, Effect, Exit, Fiber, Layer, Option, Predicate, Schema } from "effect"
++import { GateRefused, Actor, AuditWriteFailed, type Bridger, Desired, type DesiredPlugin, HostClosed, HostSnapshot, Plugin, RefusalList, type ReconcileOptions, type ReconcileReport, verifyAuditSequence } from "../src/index.js"
++import { A, audit, B, broken, by, C, closable, D, entry, failureOf, fingerprints, fork, gate, holding, loaded, logged, next, pass, recorder, service, settle, states, told, the, including, untyped } from "./support.js"
+ import { it } from "./watched.js"
+ 
+ const one = (id: string) => ({ id, realm: "default" })
+@@ -628,3 +628,67 @@ it.effect("BEH-BR-153: plugins that do not need each other go at the same time,
+   yield* Deferred.succeed(until, undefined)
+   expect(shown(yield* yield* Fiber.join(going))).toEqual({ removed: ["b", "a", "d"] })
+ }))
++
++const port = Schema.Struct({ port: Schema.Number })
++/** Provides these, and is given a configuration that does not fit. */
++const unfit = (name: string, ...keys: ReadonlyArray<typeof A | typeof B | typeof C>): DesiredPlugin => ({ plugin: { ...service(name, D, []), provides: keys, config: port }, config: { port: "none" } })
++const why = (report: ReconcileReport) => report.rejected.map((x) => `${x.id} ${x.reason._tag}`).sort()
++
++it.effect("BEH-BR-156: an entry that may come only as another is refused is asked about too, before what it replaces goes", () => Effect.gen(function* () {
++  const { host } = yield* closable()
++  yield* host.reconcile("default", [listing(a), listing(service("b", B, []))])
++  const report = yield* host.reconcile("default", [unfit("s", A, C), unfit("t", B, C)], { onFailure: "report" })
++  expect([why(report), report.removed]).toEqual([["a RemovalHeldBack", "b RemovalHeldBack", "s ConfigInvalid", "t ConfigInvalid"], []])
++  expect(states(yield* host.snapshot)).toEqual({ a: "active", b: "active" })
++}))
++
++it.effect("BEH-BR-156: a group is kept for what its members provide: to one that stays, or in place of one that is refused", () => Effect.gen(function* () {
++  for (const [next, kept] of [[unfit("next", B), { a: "active", "a/m": "active", b: "active" }], [unfit("next", A), { a: "active", "a/m": "active" }]] as const) {
++    const { host } = yield* closable()
++    yield* host.reconcile("default", [listing(Plugin.group({ id: "a" }, [{ plugin: service("m", A, []) }])), listing(b)])
++    expect(why(yield* host.reconcile("default", [next], { onFailure: "report" }))).toContain("a RemovalHeldBack")
++    expect(states(yield* host.awaitIdle())).toEqual(kept)
++  }
++}))
++
++it.effect("BEH-BR-156: what needs a member of a group goes before the group, from a list and with its realm", () => Effect.gen(function* () {
++  const { host } = yield* closable(), acme = yield* host.realms.open("acme", { isolate: [A, B] }), group = Plugin.group({ id: "a" }, [{ plugin: service("m", A, []) }])
++  yield* host.reconcile("default", [listing(group), listing(b)])
++  expect(shown(yield* host.reconcile("default", [], { onFailure: "report" }))).toEqual({ removed: ["b", "a"] })
++  // The last one in goes first, unless something needs it.
++  yield* acme.install(b, { onFailure: "report" })
++  yield* acme.install(group)
++  const events = yield* recorder(host)
++  yield* acme.retire()
++  yield* settle
++  expect(events.flatMap((e) => e.type === "plugin-removed" && e.plugin ? [e.plugin.id] : [])).toEqual(["b", "a/m", "a"])
++}))
++
++it.effect("BEH-BR-156: an entry that another kept out comes when that one does not, and the same list then finds nothing to do", () => Effect.gen(function* () {
++  const { host } = yield* closable()
++  yield* host.reconcile("default", [listing(a), listing(b)])
++  const list = [listing({ ...service("s", D, []), provides: [A, C] }), listing(service("t", C, [])), unfit("u", B)]
++  const first = yield* host.reconcile("default", list, { onFailure: "report" }), second = yield* host.reconcile("default", list, { onFailure: "report" })
++  expect([first.installed, second.unchanged]).toEqual([[one("t")], [one("t")]])
++  expect(why(first)).toEqual(["a RemovalHeldBack", "b RemovalHeldBack", "s DuplicateProvider", "u ConfigInvalid"])
++  expect(why(second)).toEqual(why(first))
++}))
++
++it.effect("BEH-BR-159, 267: one that the refusal list keeps off is in nobody's way when the list gives it another configuration", () => Effect.gen(function* () {
++  const bad = new Set<string>(), { host } = yield* closable().pipe(Effect.provideService(RefusalList, { refused: ({ digest }) => bad.has(digest) ? Option.some("revoked") : Option.none() }))
++  const x: Plugin.Any = { ...service("x", C, [A]), config: port, meta: { version: "1.0.0", digest: "one" } }
++  yield* host.reconcile("default", [listing(a), listing(x, { config: { port: 1 } })])
++  bad.add("one")
++  yield* host.plugin("a").restart()
++  expect(states(yield* host.awaitIdle())).toEqual({ a: "active", x: "disabled" })
++  const list = [listing(a), listing(x, { config: { port: 2 } }), listing(service("y", C, []))]
++  expect(shown(yield* host.reconcile("default", list, { onFailure: "report" }))).toEqual({ reconfigured: ["x"], installed: ["y"], unchanged: ["a"] })
++  expect(shown(yield* host.reconcile("default", list, { onFailure: "report" }))).toEqual({ unchanged: ["a", "x", "y"] })
++}))
++
++it.effect("BEH-BR-153, 156: a definition that is none is refused as that, also when the list lets something else go", () => Effect.gen(function* () {
++  const { host } = yield* closable()
++  yield* host.reconcile("default", [listing(a)])
++  for (const provides of [undefined, "A", [undefined, A]]) expect(why(yield* host.reconcile("default", [listing(loaded({ provides: untyped(provides) })), ...(Array.isArray(provides) ? [] : [listing(a)])], { onFailure: "report" }))).toEqual(Array.isArray(provides) ? ["a RemovalHeldBack", "loaded InvalidDefinition"] : ["loaded InvalidDefinition"])
++  expect(shown(yield* host.reconcile("default", [listing(loaded({ provides: untyped(undefined) }))], { onFailure: "report" }))).toEqual({ removed: ["a"], rejected: ["loaded InvalidDefinition"] })
++}))
+diff --git a/packages/core/test/steps.test.ts b/packages/core/test/steps.test.ts
+index 8baad978..4124dfd7 100644
+--- a/packages/core/test/steps.test.ts
++++ b/packages/core/test/steps.test.ts
+@@ -1,19 +1,19 @@
+-// What a list of plugins comes to (behaviour 18), with registrations as plain data and operations that only say that they were asked for: no host.
++// How a plan is carried out (behaviour 18), with registrations as plain data and operations that only say that they were asked for: no host.
+ import { expect, it } from "@effect/vitest"
+ import { Deferred, Effect, Exit, Fiber, identity } from "effect"
+ import { AuditUnavailable, HostClosed, InvalidDefinition, ReplaceRolledBack, UnknownPlugin, type DesiredPlugin, type Plugin } from "../src/index.js"
+ import type { OperationError } from "../src/Errors.js"
+-import { defaultRealm, realmOf } from "../src/Realm.js"
++import { defaultRealm } from "../src/Realm.js"
+ import { makeReconcile, type Hosting, type ReconcileOptions } from "../src/Reconcile.js"
+-import { become, incoming, OFF, type Request } from "../src/Registration.js"
++import { become, OFF } from "../src/Registration.js"
+ import type { Registry } from "../src/Resolver.js"
+-import { A, B, C, D, errorOf, fork, id, service, settle } from "./support.js"
+-import { ask, elsewhere, origin, stop, unlimited, unlocked, world } from "./world.js"
++import { A, B, C, errorOf, fork, id, service, settle } from "./support.js"
++import { origin, unlimited, unlocked, world } from "./world.js"
+ 
+ const ours = { scope: "default" }
+ const listing = (plugin: Plugin.Installable, more: Omit<DesiredPlugin, "plugin"> = {}): DesiredPlugin => ({ plugin, ...more })
+ /** `becomes` is what follows from an operation, by its name; `mayGoOn` is asked before each and after the last. */
+-const making = (registry: Registry, becomes: (call: string) => Effect.Effect<unknown, OperationError> = () => Effect.void, mayGoOn: Effect.Effect<void, HostClosed | AuditUnavailable> = Effect.void, realm = defaultRealm) => {
++const making = (registry: Registry, becomes: (call: string) => Effect.Effect<unknown, OperationError> = () => Effect.void, mayGoOn: Effect.Effect<void, HostClosed | AuditUnavailable> = Effect.void) => {
+   const calls: Array<string> = [], given: Array<unknown> = []
+   const call = (name: string, what: unknown) => Effect.suspend(() => { calls.push(name); given.push(what); return becomes(name) })
+   const hosting: Hosting = {
+@@ -24,61 +24,8 @@ const making = (registry: Registry, becomes: (call: string) => Effect.Effect<unk
+     operate: (_, request, find, target, options) => Effect.suspend(() => find() ? call(`${request.operation} ${target.id}`, { request, options }) : Effect.fail(new UnknownPlugin(target)))
+   }
+   const reconcile = makeReconcile(hosting)
+-  return { calls, given, reconcile: (list: ReadonlyArray<DesiredPlugin>, options: ReconcileOptions<"report"> = {}) => reconcile("default", list, { onFailure: "report", ...options })(realm) }
++  return { calls, given, reconcile: (list: ReadonlyArray<DesiredPlugin>, options: ReconcileOptions<"report"> = {}) => reconcile("default", list, { onFailure: "report", ...options })(defaultRealm) }
+ }
+-/** What it asks for, and the ids that it leaves alone or refuses. */
+-const planned = (registry: Registry, list: ReadonlyArray<DesiredPlugin>, realm = defaultRealm) => {
+-  const { calls, reconcile } = making(registry, undefined, undefined, realm), { rejected, unchanged } = Effect.runSync(reconcile(list))
+-  return { calls, ...(unchanged.length > 0 && { unchanged: unchanged.map((x) => x.id) }), ...(rejected.length > 0 && { rejected: rejected.map((x) => `${x.id} ${x.reason._tag}`) }) }
+-}
+-
+-it("BEH-BR-154: what an operation in flight will still make of a plugin counts, also while a stop of the host's own delays it", () => {
+-  const { add, registry } = world(), a = add("a", A, [], ours), of = elsewhere(), listed = { override: { raw: 1 } }, other = { override: { raw: 2 } }
+-  a.override = listed.override
+-  const cases: ReadonlyArray<readonly [Request, ReturnType<typeof planned>]> = [
+-    [{ operation: "replace", def: a.def, config: listed }, { calls: ["replace a"] }],
+-    [{ operation: "reconfigure", config: listed }, { calls: [], unchanged: ["a"] }],
+-    [{ operation: "reconfigure", config: other }, { calls: ["reconfigure a"] }],
+-    [{ operation: "restart" }, { calls: [], unchanged: ["a"] }],
+-    [{ operation: "restart", config: other }, { calls: ["reconfigure a"] }],
+-    [{ operation: "disable" }, { calls: ["enable a"] }],
+-    [{ operation: "remove" }, { calls: [], rejected: ["a Conflict"] }]
+-  ]
+-  for (const system of [false, true]) for (const [request, expected] of cases) {
+-    stop(a, of, { system })
+-    ask(a, request, of)
+-    // What it brings is reserved only by a stop of its own (BEH-BR-074).
+-    expect(incoming(a) !== undefined).toBe(request.operation === "replace" && !system)
+-    expect(planned(registry, [listing(a.def, { config: 1 })]), `${request.operation}, system: ${system}`).toEqual(expected)
+-  }
+-})
+-
+-it("BEH-BR-154, 156: off first and on last; what stops goes before what comes, dependents first and then providers first", () => {
+-  const { add, registry } = world(), a = add("a", A, [], ours), b = add("b", B, [A], ours), c = add("c", C, [B], ours), d = add("d", D, [], ours)
+-  become(unlocked, d, OFF)
+-  expect(planned(registry, [])).toEqual({ calls: ["remove c", "remove b", "remove a", "remove d"] })
+-  expect(planned(registry, [listing(a.def, { config: 1, disabled: true }), listing(b.def, { disabled: true }), listing(c.def), listing(d.def, { config: 1 })]))
+-    .toEqual({ calls: ["disable b", "disable a", "reconfigure a", "reconfigure d", "enable d"], unchanged: ["c"] })
+-  expect(planned(world().registry, [listing(c.def), listing(b.def), listing(a.def)])).toEqual({ calls: ["install a", "install b", "install c"] })
+-})
+-
+-it("BEH-BR-153, 156: a list is about its own realm, but what stops goes before its provider also through a plugin of another", () => {
+-  const { add, registry } = world(), tenant = realmOf("t", { isolate: [D], provideNonIsolated: "allow" })
+-  add("a", A, [], ours)
+-  add("b", B, [A], { ...ours, realm: tenant })
+-  add("c", C, [B], ours)
+-  add("a", D, [], { ...ours, realm: tenant })
+-  expect(planned(registry, [])).toEqual({ calls: ["remove c", "remove a"] })
+-  expect(planned(registry, [listing(service("b", B, [A])), listing(service("d", D, [A]))], tenant)).toEqual({ calls: ["remove a", "replace b", "install d"] })
+-})
+-
+-it("BEH-BR-153, 155: an entry that cannot be is refused, and what others have installed is left alone", () => {
+-  const { add, registry } = world(), theirs = add("theirs", A, [], { scope: "other" }), nobodys = add("nobodys", B)
+-  const twice = service("twice", C, []), second = service("second", A, [])
+-  expect(planned(registry, [listing(theirs.def), listing(nobodys.def), listing(twice), listing(twice), listing(second)])).toEqual({
+-    calls: [], rejected: ["theirs NotOwned", "nobodys NotOwned", "twice InvalidDefinition", "twice InvalidDefinition", "second DuplicateProvider"]
+-  })
+-})
+ 
+ it.effect("BEH-BR-155: whose a plugin is, is asked again at each action", () => Effect.gen(function* () {
+   const { add, registry } = world()

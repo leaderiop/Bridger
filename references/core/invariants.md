@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-INV                                                  |
-> | Revision       | 0.81                                                         |
+> | Revision       | 0.83                                                         |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.81 (2027-01-01): INV-BR-052: Source (CCR-BR-197)<br>0.80 (2027-01-01): INV-BR-015: Source (CCR-BR-195)<br>0.79 (2026-12-31): INV-BR-005, 016: Source: `Reentrancy.ts` (CCR-BR-183)<br>0.78 (2026-12-31): INV-BR-044: its source is `Realms.ts` (CCR-BR-178)<br>0.77 (2026-12-31): `mount` of `Plugin.Runtime` (CCR-BR-172)<br>0.76 (2026-12-31): the operations have their places (ADR-BR-059) (CCR-BR-167)<br>0.75 (2026-12-30): INV-BR-012: `ReplaceError` is gone (CCR-BR-158)<br>0.74 (2026-12-30): `DefinitionError` in place of `InstallError` (CCR-BR-154)<br>0.73 (2026-12-30): INV-BR-016: a lease that has ended does not count (CCR-BR-152)<br>0.72 (2026-12-30): INV-BR-046: also a veto that a running plugin has not added (CCR-BR-149)<br>0.71 (2026-12-30): decisions with `Proposals.decide` in place of hook points (CCR-BR-148)<br>0.70 (2026-12-30): `requireActive` of a handle (CCR-BR-146)<br>0.69 (2026-12-29): `interceptions`, `mandatoryInterceptions`, `interceptionCatalog`, `mandatoryInterceptionIds` (CCR-BR-136)<br>0.68 (2026-12-29): INV-BR-031: the schemas fit (CCR-BR-135)<br>0.67 (2026-12-29): INV-BR-047: the lease that closes the gap before delivery (CCR-BR-125)<br>0.66 (2026-12-29): INV-BR-048 is implemented (CCR-BR-122)<br>0.65 (2026-12-29): INV-BR-005, 006, 009, 017, 030: a stop drains, then ends; INV-BR-012, 013, 022, 027, 028: what a record tells of a configuration; INV-BR-015, 031: keys of the base; INV-BR-016: `check` and `ask`; INV-BR-021: a list is that of one realm; the introduction: part of it is implemented (CCR-BR-109 to CCR-BR-116)<br>0.64 (2026-12-29): Sources of INV-BR-038 and 052 (CCR-BR-108)<br>0.63 (2026-12-29): Sources of INV-BR-035, 036, 037 and 050 (CCR-BR-107)<br>0.62 (2026-12-29): Sources of INV-BR-032 to 034, 046 and 047 (CCR-BR-106)<br>0.61 (2026-12-29): Source: `Contract.ts` exists (CCR-BR-105)<br>0.60 (2026-12-29): Source: `Generation.ts` exists (CCR-BR-104)<br>Earlier revisions: [CHANGES.md](CHANGES.md#bridger-inv) |
+> | Change History | 0.83 (2027-01-01): Source: `Plan.ts` (CCR-BR-206)<br>0.82 (2027-01-01): INV-BR-006: a call of a listener that does not end (CCR-BR-203)<br>0.81 (2027-01-01): INV-BR-052: Source (CCR-BR-197)<br>0.80 (2027-01-01): INV-BR-015: Source (CCR-BR-195)<br>0.79 (2026-12-31): INV-BR-005, 016: Source: `Reentrancy.ts` (CCR-BR-183)<br>0.78 (2026-12-31): INV-BR-044: its source is `Realms.ts` (CCR-BR-178)<br>0.77 (2026-12-31): `mount` of `Plugin.Runtime` (CCR-BR-172)<br>0.76 (2026-12-31): the operations have their places (ADR-BR-059) (CCR-BR-167)<br>0.75 (2026-12-30): INV-BR-012: `ReplaceError` is gone (CCR-BR-158)<br>0.74 (2026-12-30): `DefinitionError` in place of `InstallError` (CCR-BR-154)<br>0.73 (2026-12-30): INV-BR-016: a lease that has ended does not count (CCR-BR-152)<br>0.72 (2026-12-30): INV-BR-046: also a veto that a running plugin has not added (CCR-BR-149)<br>0.71 (2026-12-30): decisions with `Proposals.decide` in place of hook points (CCR-BR-148)<br>0.70 (2026-12-30): `requireActive` of a handle (CCR-BR-146)<br>0.69 (2026-12-29): `interceptions`, `mandatoryInterceptions`, `interceptionCatalog`, `mandatoryInterceptionIds` (CCR-BR-136)<br>0.68 (2026-12-29): INV-BR-031: the schemas fit (CCR-BR-135)<br>0.67 (2026-12-29): INV-BR-047: the lease that closes the gap before delivery (CCR-BR-125)<br>0.66 (2026-12-29): INV-BR-048 is implemented (CCR-BR-122)<br>0.65 (2026-12-29): INV-BR-005, 006, 009, 017, 030: a stop drains, then ends; INV-BR-012, 013, 022, 027, 028: what a record tells of a configuration; INV-BR-015, 031: keys of the base; INV-BR-016: `check` and `ask`; INV-BR-021: a list is that of one realm; the introduction: part of it is implemented (CCR-BR-109 to CCR-BR-116)<br>0.64 (2026-12-29): Sources of INV-BR-038 and 052 (CCR-BR-108)<br>0.63 (2026-12-29): Sources of INV-BR-035, 036, 037 and 050 (CCR-BR-107)<br>0.62 (2026-12-29): Sources of INV-BR-032 to 034, 046 and 047 (CCR-BR-106)<br>Earlier revisions: [CHANGES.md](CHANGES.md#bridger-inv) |
 
 ---
 
@@ -267,7 +267,10 @@ unchecked: sampled over small generated graphs, not proved; failing or slow fina
 
 While a lease admitted on a provider is held, that provider's activation
 scope does not begin to close; it closes only after every lease has ended or
-been revoked and the revoked callbacks' finalizers have run.
+been revoked and the revoked callbacks' finalizers have run. When a build has
+failed, or the host closes and its limit has passed, a call of a listener that
+has not ended `closeTimeout` after its interruption no longer keeps the scope
+of its plugin from closing. That is reported as a failed cleanup (CCR-BR-203).
 
 **Source**: `packages/core/src/Lease.ts` — one scoped-lease
 primitive: admission only while the provider is `active` and not hidden by a
@@ -1100,7 +1103,7 @@ Running `reconcile(D, o)` again on one realm after it has completed issues no
 action, and once the host is idle the plugins that lists of `o.scope` have
 installed in that realm depend only on `D`, not on the edit history that led there.
 
-**Source**: `packages/core/src/Reconcile.ts` — a diff by id
+**Source**: `packages/core/src/Plan.ts` — a diff by id
 between `D` and the plugins of the realm that `o.scope` owns, the scope kept on
 each registration, definition sameness decided by object identity or by equal
 `meta.version` and `meta.digest`, and overrides compared structurally; each
@@ -1817,7 +1820,7 @@ comparison of lazy definitions, `Manifest.consentDiff` and `inspect` call no
 function of its two arguments.
 
 **Source**: `packages/core/src/Manifest.ts` and `packages/core/src/internal/manifest.ts` — decode and
-`consentDiff` take data and return data; `packages/core/src/Reconcile.ts`
+`consentDiff` take data and return data; `packages/core/src/Plan.ts`
 — the "same definition" rule, which reads `manifest.version` and
 `manifest.digest` for lazy definitions.
 
@@ -2108,8 +2111,8 @@ whose definition declares no `meta.digest`, `expect` compares only
 `meta.version`, so a different definition object with the same version —
 different code — does not make the plan stale (BEH-BR-319).
 
-**Source**: `packages/core/src/Plan.ts` *(Planned)* and
-`packages/core/src/Reconcile.ts` — `plan` shares the diff computation with `reconcile` and stops
+**Source**: `packages/core/src/Plan.ts` and
+`packages/core/src/Reconcile.ts` — `plan`, which is not built yet, shares the diff with `reconcile` and stops
 before the intent; `expect` is compared at step 4 and after the diff is
 recomputed at the intent, using per-plugin `registeredAt`.
 
@@ -2299,7 +2302,7 @@ every completed action that was not undone, with its reason. No completed
 action is left applied without appearing in `PartialApply.notUndone`.
 
 **Source**: `packages/core/src/Reconcile.ts` — with `onFailure: "undo"`, the call keeps
-each completed action with what the plugin had before it, and undoes them in
+each completed action with what takes it back (`packages/core/src/Plan.ts`), and undoes them in
 reverse completion order before the parent terminal record is written.
 
 **Implication**: an approved bundle is never left half-applied silently; the

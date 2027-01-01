@@ -1,5 +1,5 @@
 // A service that other plugins extend, because its owner lets them (references/core BEH-BR-168).
-import { expect } from "@effect/vitest"
+import { describe, expect } from "@effect/vitest"
 import { Bridger, Contract, ContributionUnavailable, Extensible, Plugin } from "../src/index.js"
 import { Context, Deferred, Effect, Exit, Fiber, Schema, Scope, Stream } from "effect"
 import { closable, containing, entry, errorOf, failureOf, fork, installed, logged, pass, settle, untyped } from "./support.js"
@@ -213,3 +213,117 @@ it.effect("BEH-BR-168: an extension that has to go in the middle of a call is a 
   expect([Exit.hasDies(end), Exit.hasFails(end), failureOf(end)]).toMatchObject([true, false, { _tag: "LeaseRevoked" }])
   yield* Fiber.join(closing)
 }))
+
+describe("BEH-BR-168: an extension that is required", () => {
+  const PricesOpen = Extensible.pointOf(Prices), missed = (member: string) => ({ message: `extensible test/Prices: ${member} needs the extension tax, which is not there` })
+  const vat = (plus: number): Extensible.Extension<PricesShape> => ({ of: (next, ...args) => Effect.map(next(...args), (x) => x + plus), list: (next, from) => Stream.map(next(from), (x) => x + plus), total: (next) => Effect.map(next, (x) => x + plus) })
+  const list = (prices: PricesShape) => Effect.map(Stream.runCollect(prices.list(1)), (x) => x.join())
+  const asks: ReadonlyArray<readonly [string, (prices: PricesShape) => Effect.Effect<unknown, unknown>]> = [["of", (prices) => prices.of("x")], ["list", list], ["total", (prices) => prices.total]]
+  /** The service with one in front that waits for `go`, and what has been done so far. */
+  const waiting = Effect.gen(function* () {
+    const did: Array<string> = [], gate = yield* Deferred.make<void>(), does = (what: string) => Effect.sync(() => { did.push(what) }), wait = Effect.andThen(does("in front"), Deferred.await(gate)), { currency } = inner()
+    const own: PricesShape = { currency, of: () => Effect.as(does("owner"), 100), list: (from) => Stream.fromEffect(Effect.as(does("owner"), from)), total: Effect.as(does("owner"), 7) }
+    const front: Extensible.Extension<PricesShape> = { of: (next, ...args) => Effect.andThen(wait, next(...args)), list: (next, from) => Stream.unwrap(Effect.as(wait, next(from))), total: (next) => Effect.andThen(wait, next) }
+    return { did, front, go: Deferred.succeed(gate, undefined), own }
+  })
+  /** The same in a host, where a plugin has to add the tax. */
+  const shop = (plugin: Plugin.Installable) => Effect.gen(function* () {
+    const { did, front, go, own } = yield* waiting
+    const { host } = yield* installed([
+      Plugin.define({ id: "prices", provides: { prices: Prices, open: PricesOpen } }, () => Effect.map(Extensible.make(Prices, () => own, { required: ["tax"] }), ({ registry, service }) => ({ prices: service, open: registry }))),
+      Plugin.define({ id: "front", requires: [PricesOpen] }, () => Effect.flatMap(PricesOpen, (open) => open.add("front", front, { priority: -1 })))
+    ])
+    yield* host.install(plugin)
+    return { did, go, host }
+  })
+  const taxes = (plus: number, until: Effect.Effect<void, string> = Effect.void) => Plugin.define({ id: "taxes", requires: [PricesOpen], meta: { version: "1.0.0" } }, () => Effect.andThen(until, Effect.flatMap(PricesOpen, (open) => Effect.orDie(open.add("tax", vat(plus))))))
+
+  for (const [member, ask] of asks) it.effect(`is missed when it goes before its turn, and the owner has done nothing yet: ${member}`, () => Effect.gen(function* () {
+    const { did, front, go, own } = yield* waiting, { registry, service } = yield* Extensible.make(Prices, () => own, { required: ["tax"] }), leaves = yield* Scope.make()
+    yield* registry.add("front", front, { priority: -1 })
+    yield* Scope.provide(registry.add("tax", vat(20)), leaves)
+    const asking = yield* fork(ask(service))
+    yield* Scope.close(leaves, Exit.void)
+    yield* go
+    const end = yield* Fiber.join(asking)
+    expect([Exit.hasDies(end), failureOf(end)]).toMatchObject([true, missed(member)])
+    expect(did).toEqual(["in front"])
+  }))
+
+  it.effect("is the only one that is missed: another that goes before its turn is passed over", () => Effect.gen(function* () {
+    const { front, go, own } = yield* waiting, { registry, service } = yield* Extensible.make(Prices, () => own, { required: ["tax"] }), leaves = yield* Scope.make()
+    yield* registry.add("front", front, { priority: -1 })
+    yield* registry.add("tax", vat(20))
+    yield* Scope.provide(registry.add("fee", vat(1)), leaves)
+    const asking = yield* fork(service.of("x"))
+    yield* Scope.close(leaves, Exit.void)
+    yield* go
+    expect(yield* Fiber.join(asking)).toEqual(Exit.succeed(120))
+  }))
+
+  it.effect("also each time that one in front of it runs `next`, and of a service that the application opens", () => Effect.gen(function* () {
+    const { did, own } = yield* waiting, leaves = yield* Scope.make(), { interception, registry } = yield* Extensible.opening(Prices, { required: ["tax"] })
+    yield* registry.add("twice", { of: (next, item) => Effect.andThen(next(item), Effect.andThen(Scope.close(leaves, Exit.void), next(item))) }, { priority: -1 })
+    yield* Scope.provide(registry.add("tax", vat(20)), leaves)
+    const { host } = yield* installed([Plugin.define({ id: "prices", provides: { prices: Prices } }, () => Effect.succeed({ prices: own }))], { mandatoryInterceptions: [interception] })
+    expect(failureOf(yield* Effect.exit(priceOf(host)))).toMatchObject(missed("of"))
+    expect(did).toEqual(["owner"])
+  }))
+
+  it.effect("is missed while its plugin builds again, and counts as it is now once it is back", () => Effect.gen(function* () {
+    for (const [isBack, answer] of [[true, Exit.succeed(130)], [false, undefined]] as const) {
+      const built = yield* Deferred.make<void>()
+      if (isBack) yield* Deferred.succeed(built, undefined)
+      const { go, host } = yield* shop(taxes(20)), asking = yield* fork(priceOf(host)), replacing = yield* fork(host.plugin("taxes").replace(taxes(30, Deferred.await(built)), { configFrom: "source" }))
+      yield* go
+      const end = yield* Fiber.join(asking)
+      if (answer) expect(end).toEqual(answer)
+      else expect(failureOf(end)).toMatchObject(missed("of"))
+      yield* Deferred.succeed(built, undefined)
+      yield* Fiber.join(replacing)
+    }
+  }))
+
+  it.effect("is started again when it has fallen asleep before its turn, and missed when it does not come", () => Effect.gen(function* () {
+    for (const [again, answer] of [[Effect.void, Exit.succeed(120)], [Effect.fail("no more"), undefined]] as const) {
+      let builds = 0
+      const code = taxes(20, Effect.suspend(() => ++builds > 1 ? again : Effect.void)), manifest = { manifestVersion: 1, id: "taxes", version: "1.0.0", provides: [], requires: [{ serviceId: PricesOpen.key }], contributions: [PricesOpen.contribution({ id: "tax" })] } as const
+      const { go, host } = yield* shop(Plugin.lazy({ manifest, idle: "1 minute", load: Effect.succeed(code) })), asking = yield* fork(priceOf(host))
+      yield* pass("2 minutes")
+      expect(yield* entry(host, "taxes")).toMatchObject({ state: "dormant" })
+      yield* go
+      const end = yield* Fiber.join(asking)
+      if (answer) expect(end).toEqual(answer)
+      else expect(failureOf(end)).toMatchObject(missed("of"))
+      expect(builds).toBe(2)
+    }
+  }))
+
+  it.effect("has no turn in a call of a member that it does not change, so only the beginning asks for it", () => Effect.gen(function* () {
+    const { front, go, own } = yield* waiting, { registry, service } = yield* Extensible.make(Prices, () => own, { required: ["tax"] }), leaves = yield* Scope.make()
+    yield* registry.add("front", front, { priority: -1 })
+    yield* Scope.provide(registry.add("tax", { of: (next, ...args) => next(...args) }), leaves)
+    const asking = yield* fork(service.total)
+    yield* Scope.close(leaves, Exit.void)
+    yield* go
+    expect(yield* Fiber.join(asking)).toEqual(Exit.succeed(7))
+    expect(failureOf(yield* Effect.exit(service.total))).toMatchObject(missed("total"))
+  }))
+
+  it.effect("is nobody's mistake when it is not there, whoever makes the call", () => {
+    const { layer, lines } = logged()
+    return Effect.gen(function* () {
+      const { front, go, own } = yield* waiting, { registry, service } = yield* Extensible.make(Prices, () => own, { required: ["tax"] }), leaves = yield* Scope.make()
+      class Bills extends Context.Service<Bills, { readonly bill: () => Effect.Effect<number, string> }>()("test/Bills") {}
+      const bills = yield* Extensible.make(Bills, () => ({ bill: () => Effect.succeed(0) }))
+      yield* bills.registry.add("priced", { bill: () => service.of("x") })
+      expect([failureOf(yield* Effect.exit(bills.service.bill())), lines]).toMatchObject([missed("of"), []])
+      yield* registry.add("front", front, { priority: -1 })
+      yield* Scope.provide(registry.add("tax", vat(20)), leaves)
+      const asking = yield* fork(bills.service.bill())
+      yield* Scope.close(leaves, Exit.void)
+      yield* go
+      expect([failureOf(yield* Fiber.join(asking)), lines]).toMatchObject([missed("of"), []])
+    }).pipe(Effect.provide(layer))
+  })
+})

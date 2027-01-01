@@ -172,7 +172,7 @@ The last line comes from the end of the program, when the host closes.
 | ------------ | --------- |
 | A plugin that is not dormant or disabled lists its service in `requires` | Yes, at once |
 | An event of its `activation` is sent | Yes. With `emit` the sender goes on; with `check`, `ask`, `parallel` and `waterfall` it waits, and the plugin is asked too, also when the manifest has the event only in `listens` |
-| `host.wake` names its service, its event or one of its `contributions` | Yes |
+| `host.wake` names its service, an event of its `activation` or `listens`, or one of its `contributions` | Yes |
 | `host.use`, `host.useAll` or `host.lease` asks for its service | No: `ServiceUnavailable` |
 | A plugin lists its service in `optional` | No |
 | `restart` or `retry` of its handle | No: nothing runs yet |
@@ -264,7 +264,8 @@ what `load` gives. The host cannot, because the schema is in the code: a value t
 from a file, makes the plugin `failed` when it wakes.
 
 **Say in the manifest what the code takes part in.** `listens` has to name the same events as the definition. A listener or an entry
-that `activation` and `contributions` leave out is passed over while the plugin sleeps. The log names each such event and entry when the plugin has started.
+that the manifest leaves out is passed over while the plugin sleeps: an entry has to be in `contributions`, and an event in `activation` or `listens`. An event that is
+sent with `emit` wakes the plugin only from `activation`. The log names each entry and each event that the manifest leaves out when the plugin has started, but for those sent with `emit`.
 
 **The host does not check where code comes from.** Loaded code runs with all the
 rights of the process. If it is not your own, check it in `load` before you
@@ -297,4 +298,4 @@ be the child of another plugin or a member of a `Plugin.group`.
 - All rules: [core 27](../../references/core/behaviors/27-manifest-and-lazy-activation.md)
 - What the specification has and the packages do not yet: [planned](./planned.md)
 
-Change log: 2026-12-29 — new. 2026-12-30 — the example waits for its plugin and not for a fixed time. A section on what a lazy plugin adds.
+Change log: 2026-12-29 — new. 2026-12-30 — the example waits for its plugin and not for a fixed time. A section on what a lazy plugin adds. 2027-01-01 — `listens` is enough to be woken by a sender that waits.
