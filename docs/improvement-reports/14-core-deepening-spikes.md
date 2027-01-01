@@ -61,3 +61,5 @@ Five models in `formal/` name a function that has changed, and each still stands
 - A list that installs a plugin which the refusal list refuses still keeps a later entry with the same service out. BEH-BR-317 does not say which is meant.
 - Whoever awaits a stuck listener, as `parallel` and `check` do, still waits without a limit.
 - To install or replace a chain of 400 plugins still takes seconds, in the checks of `Resolver.ts`.
+
+All of these were taken up in [round 15](15-open-spikes.md).

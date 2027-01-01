@@ -1,0 +1,94 @@
+diff --git a/packages/core/src/Plan.ts b/packages/core/src/Plan.ts
+index e7cf63b4..44eaec02 100644
+--- a/packages/core/src/Plan.ts
++++ b/packages/core/src/Plan.ts
+@@ -113,8 +113,21 @@ export const isPartOf = ({ realm, scope }: Domain) => (r: Registration): boolean
+ const ownerOf = ({ parent, scope }: Registration): NotOwned["owner"] =>
+   parent ? { by: "plugin", id: parent.registration.def.id } : scope === undefined ? { by: "install" } : { by: "list", scope }
+ 
+-/** Goes through the steps without taking them: says what each would be refused for once those before it are done. */
+-const rehearsal = (registry: Registry, realm: Realm) => {
++/** Who can tell what is wrong with an entry, beside the registrations. */
++export interface Checks {
++  /** Whether the configuration fits a plugin that is not there yet. */
++  readonly fits: (def: Plugin.Installable, realm: Realm, config: Own) => Effect.Effect<void, ConfigInvalid>
++  /** What the refusal list has against its start. */
++  readonly refusal: (def: Plugin.Installable, realm: Realm) => string | undefined
++}
++/** What the refusal list has against one of the steps, as far as that can be told: whether a `reconfigure` restarts the plugin, only the operation knows. */
++export const refusedStart = ({ actions, leaves, target }: Step, realm: Realm, { refusal }: Pick<Checks, "refusal">): OperationRejected | undefined => {
++  const start = leaves !== "nothing" && !leaves.disabled ? actions.find((x) => x.do !== "reconfigure") : undefined, reason = start && leaves !== "nothing" ? refusal(leaves.def, realm) : undefined
++  return start && reason !== undefined ? new OperationRejected({ operation: start.do, target, refusal: { by: "refusal-list", reason } }) : undefined
++}
++
++/** Goes through the steps without taking them: says what each would be refused for once those before it are done. One that the refusal list is against is still taken, for its record, and comes to nothing. */
++const rehearsal = (registry: Registry, realm: Realm, checks: Pick<Checks, "refusal">) => {
+   const plugins = Plugins.of(registry.plugins.values()), then: Registry = { ...registry, plugins }
+   /** Children go with the run that mounted them. */
+   const withoutChildren = (parent: Registration) => {
+@@ -123,9 +136,11 @@ const rehearsal = (registry: Registry, realm: Realm) => {
+       withoutChildren(child)
+     }
+   }
+-  return ({ actions, leaves, target }: Step): DefinitionError | undefined => {
++  return (step: Step): DefinitionError | undefined => {
++    const { actions, leaves, target } = step
+     // It holds what it held: one that the refusal list keeps off stays off, and has no service.
+     if (actions.every((x) => x.do === "reconfigure")) return undefined
++    if (refusedStart(step, realm, checks)) return undefined
+     const name = keyOf(target), r = plugins.get(name)
+     if (leaves !== "nothing") {
+       const { def, disabled } = leaves, isNew = actions.some((x) => x.do === "replace" || x.do === "enable" || x.do === "retry")
+@@ -181,9 +196,9 @@ const undosOf = (actions: ReadonlyArray<Action>, r: Registration | undefined): R
+ type Change = Step & { readonly leaves: Exclude<Step["leaves"], "nothing"> }
+ /** By the id of an entry, what is known to be wrong with it beside what the registrations tell. */
+ export type Refused = ReadonlyMap<string, ConfigInvalid | OperationRejected>
+-export interface PlanOptions { readonly prune: boolean; readonly retryFailed: boolean; readonly refused?: Refused }
++export interface PlanOptions extends Pick<Checks, "refusal"> { readonly prune: boolean; readonly retryFailed: boolean; readonly refused?: Refused }
+ /** A function of what it is given alone, so that the same list and registrations always give the same plan. */
+-export const planOf = (registry: Registry, desired: ReadonlyArray<DesiredPlugin>, domain: Domain, { prune, refused = new Map(), retryFailed }: PlanOptions): Plan => {
++export const planOf = (registry: Registry, desired: ReadonlyArray<DesiredPlugin>, domain: Domain, { prune, refusal, refused = new Map(), retryFailed }: PlanOptions): Plan => {
+   const { realm } = domain, isOwn = isPartOf(domain)
+   const listed = new Map<string, number>(), rejected: Array<Plan["rejected"][number]> = [], unchanged: Array<PluginId> = [], blind = new Set<PluginId>(), entries: Array<Change> = [], refusedEntries: Array<Step> = []
+   for (const entry of desired) listed.set(idOf(entry), (listed.get(idOf(entry)) ?? 0) + 1)
+@@ -250,7 +265,7 @@ export const planOf = (registry: Registry, desired: ReadonlyArray<DesiredPlugin>
+    */
+   const heldBack = new Map<Step, RemovalHeldBack>()
+   const possible = (): ReadonlyArray<Step> => {
+-    const refuses = rehearsal(registry, realm), steps = inOrder.filter((step) => !heldBack.has(step)), going = removes.filter((step) => !heldBack.has(step))
++    const refuses = rehearsal(registry, realm, { refusal }), steps = inOrder.filter((step) => !heldBack.has(step)), going = removes.filter((step) => !heldBack.has(step))
+     const wrong = new Map(steps.flatMap((step): Array<[Step, DefinitionError]> => { const reason = refuses(step); return reason ? [[step, reason]] : [] }))
+     // First for those that are refused whatever else happens.
+     const certain = pointless(going, refusedEntries), stay = certain.size > 0 ? certain : pointless(going, [...wrong.keys()])
+@@ -267,18 +282,6 @@ export const planOf = (registry: Registry, desired: ReadonlyArray<DesiredPlugin>
+   }
+ }
+ 
+-/** Who can tell what is wrong with an entry, beside the registrations. */
+-export interface Checks {
+-  /** Whether the configuration fits a plugin that is not there yet. */
+-  readonly fits: (def: Plugin.Installable, realm: Realm, config: Own) => Effect.Effect<void, ConfigInvalid>
+-  /** What the refusal list has against its start. */
+-  readonly refusal: (def: Plugin.Installable, realm: Realm) => string | undefined
+-}
+-/** What the refusal list has against one of the steps, as far as that can be told: whether a `reconfigure` restarts the plugin, only the operation knows. */
+-export const refusedStart = ({ actions, leaves, target }: Step, realm: Realm, { refusal }: Pick<Checks, "refusal">): OperationRejected | undefined => {
+-  const start = leaves !== "nothing" && !leaves.disabled ? actions.find((x) => x.do !== "reconfigure") : undefined, reason = start && leaves !== "nothing" ? refusal(leaves.def, realm) : undefined
+-  return start && reason !== undefined ? new OperationRejected({ operation: start.do, target, refusal: { by: "refusal-list", reason } }) : undefined
+-}
+ const objectionOf = Effect.fnUntraced(function* (step: Step, realm: Realm, checks: Checks) {
+   const refused = refusedStart(step, realm, checks), { actions, leaves } = step
+   if (refused) return refused
+diff --git a/packages/core/src/Reconcile.ts b/packages/core/src/Reconcile.ts
+index ab64bce1..2a443eee 100644
+--- a/packages/core/src/Reconcile.ts
++++ b/packages/core/src/Reconcile.ts
+@@ -317,7 +317,7 @@ export const makeReconcile = ({ between, byList, fits, install, operate, refusal
+       }
+     }
+     return (realm: Realm): Effect.Effect<ReconcileReport, UnknownRealm | AnyFailure> => {
+-      const domain = { realm, scope }, now = (refused?: Refused) => planOf(registry, desired, domain, { prune, retryFailed, ...only("refused", refused) })
++      const domain = { realm, scope }, now = (refused?: Refused) => planOf(registry, desired, domain, { prune, refusal, retryFailed, ...only("refused", refused) })
+       const applied = <A extends object>(apply: (list: ListCall, found: Plan) => Effect.Effect<A, ReconcileError | UnknownRealm | WouldDeadlock | ApplyError>) => byList<A, ReconcileError | UnknownRealm | WouldDeadlock | ApplyError>(options, { realm: realm.id, scope }, () => operations(now()), (list) => inTurn(realm, list, Effect.gen(function* () {
+         if (isClosing(registry)) return yield* new HostClosed()
+         // In one step with the realm: the wait for its turn may have been long, and another realm of that name has plugins of its own.

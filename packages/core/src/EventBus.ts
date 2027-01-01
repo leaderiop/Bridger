@@ -12,8 +12,10 @@ import type { EventMode } from "./internal/eventMode.js"
 import { asWorkOf } from "./internal/blame.js"
 import { byCodeUnit } from "./internal/byCodeUnit.js"
 import { CurrentDispatchChain, CurrentWaiters } from "./internal/inside.js"
+import { isPositiveFinite } from "./internal/duration.js"
 import { isCount } from "./internal/isCount.js"
 import { checkNames, type Names } from "./internal/options.js"
+import { ownTime, type Away } from "./internal/ownTime.js"
 import { RuleMissing } from "./Errors.js"
 import { endWithin, giveUp, holdingAs, holdingNothing, leasing, reserve, takeBack, type Reserved } from "./Lease.js"
 import { messagesOf } from "./Lifecycle.js"
@@ -41,6 +43,8 @@ export interface EventKey<Args extends EventArgs, Result, E, Mode extends EventM
   readonly mode: Mode
   readonly concurrency?: number
   readonly failure?: "settle" | "fail-fast"
+  /** Of one whose dispatch waits for its listeners. */
+  readonly timeout?: WaitOptions["timeout"]
   readonly realm?: (...args: Args) => string
   /** Of a `check` event. */
   readonly requiredFrom?: RuleOptions["requiredFrom"]
@@ -55,7 +59,16 @@ export interface EventOptions<in Payload> {
    */
   readonly realm?: (payload: Payload) => string
 }
-export interface ParallelOptions {
+/** Of an event whose dispatch waits for its listeners, thus of any but `emit`. */
+export interface WaitOptions {
+  /**
+   * How long each listener may take for itself in one dispatch: the time inside `next` is not its own. After that it is interrupted, and the dispatch ends with a defect that names it, so that a
+   * `check` lets nothing pass. One that ignores its interruption is left behind a second later, also when the dispatcher is interrupted: it keeps its plugin until it ends, and its `next` runs
+   * nothing any more. An earlier `Annotation.Deadline` of the dispatcher counts instead. Default: no limit, so that one that hangs holds up the dispatch.
+   */
+  readonly timeout?: Duration.Input
+}
+export interface ParallelOptions extends WaitOptions {
   /** How many listeners run at once. Default: the host's `limits.listenerConcurrency`. */
   readonly concurrency?: number
   /**
@@ -96,9 +109,10 @@ export interface RuleOptions {
 
 type OfRealm<Args extends EventArgs> = Pick<EventKey<Args, unknown, unknown>, "realm">
 const OF_REALM: Names<OfRealm<[]>> = { realm: true }
+const AWAITED: Names<OfRealm<[]> & WaitOptions> = { ...OF_REALM, timeout: true }
 const DESCRIBED: Names<Described> = { version: true, payload: true, digest: true, success: true, error: true }
 const KEY: Readonly<Record<EventMode, Readonly<Record<string, true>>>> = {
-  emit: OF_REALM, ask: OF_REALM, waterfall: OF_REALM, check: { ...OF_REALM, requiredFrom: true }, parallel: { ...OF_REALM, concurrency: true, failure: true }
+  emit: OF_REALM, ask: AWAITED, waterfall: AWAITED, check: { ...AWAITED, requiredFrom: true }, parallel: { ...AWAITED, concurrency: true, failure: true }
 }
 /** Its schemas as they are compared, if it has any. */
 const describedBy = (id: string, { digest, error, payload, success, version }: Described): EventDescriptor | undefined => {
@@ -110,6 +124,7 @@ const describedBy = (id: string, { digest, error, payload, success, version }: D
 }
 const declare = <Args extends EventArgs, Result, E, Mode extends EventMode>(id: string, mode: Mode, given: ParallelOptions & OfRealm<Args> & Pick<EventKey<Args, Result, E>, "requiredFrom"> & Described = {}): EventKey<Args, Result, E, Mode> => {
   checkNames(`event ${id}`, { ...KEY[mode], ...DESCRIBED }, given)
+  if (given.timeout !== undefined && !isPositiveFinite(given.timeout)) throw new Error(`event ${id}: timeout must be a positive finite duration`)
   const { digest: _digest, error: _error, payload: _payload, success: _success, version: _version, ...options } = given, described = describedBy(id, given)
   return Object.freeze({ ...options, id, mode, ...(described && { described }) })
 }
@@ -128,23 +143,23 @@ function parallel<Args extends EventArgs, Result, E>(id: string, options?: Paral
   return declare(id, "parallel", options)
 }
 
-function check<Payload extends AnySchema, Failure extends AnySchema = typeof Schema.Never>(id: string, options: DescribedOptions<Payload> & DescribedError<Failure> & Partial<RuleOptions>): EventKey<[payload: Payload["Type"]], unknown, Failure["Type"], "check">
-function check<_Payload extends void = void, E = never>(id: string, options?: Partial<RuleOptions>): EventKey<[], unknown, E, "check">
-function check<Payload, E = never>(id: string, options?: Partial<RuleOptions> & EventOptions<Payload>): EventKey<[payload: Payload], unknown, E, "check">
-function check<Args extends EventArgs, E>(id: string, options: OfRealm<Args> & Partial<RuleOptions> & Described = {}): EventKey<Args, unknown, E, "check"> {
+function check<Payload extends AnySchema, Failure extends AnySchema = typeof Schema.Never>(id: string, options: WaitOptions & DescribedOptions<Payload> & DescribedError<Failure> & Partial<RuleOptions>): EventKey<[payload: Payload["Type"]], unknown, Failure["Type"], "check">
+function check<_Payload extends void = void, E = never>(id: string, options?: WaitOptions & Partial<RuleOptions>): EventKey<[], unknown, E, "check">
+function check<Payload, E = never>(id: string, options?: WaitOptions & Partial<RuleOptions> & EventOptions<Payload>): EventKey<[payload: Payload], unknown, E, "check">
+function check<Args extends EventArgs, E>(id: string, options: WaitOptions & OfRealm<Args> & Partial<RuleOptions> & Described = {}): EventKey<Args, unknown, E, "check"> {
   if (options.requiredFrom?.length === 0) throw new Error(`event ${id}: requiredFrom must name a plugin`)
   return declare(id, "check", options)
 }
 
-function ask<Payload extends AnySchema, Success extends AnySchema, Failure extends AnySchema = typeof Schema.Never>(id: string, options: DescribedOptions<Payload> & DescribedAnswer<Success, Failure>): EventKey<[payload: Payload["Type"]], Option.Option<Success["Type"]>, Failure["Type"], "ask">
-function ask<_Payload extends void, Answer, E = never>(id: string): EventKey<[], Option.Option<Answer>, E, "ask">
-function ask<Payload, Answer, E = never>(id: string, options?: EventOptions<Payload>): EventKey<[payload: Payload], Option.Option<Answer>, E, "ask">
-function ask<Args extends EventArgs, Answer, E>(id: string, options?: OfRealm<Args> & Described): EventKey<Args, Option.Option<Answer>, E, "ask"> { return declare(id, "ask", options) }
+function ask<Payload extends AnySchema, Success extends AnySchema, Failure extends AnySchema = typeof Schema.Never>(id: string, options: WaitOptions & DescribedOptions<Payload> & DescribedAnswer<Success, Failure>): EventKey<[payload: Payload["Type"]], Option.Option<Success["Type"]>, Failure["Type"], "ask">
+function ask<_Payload extends void, Answer, E = never>(id: string, options?: WaitOptions): EventKey<[], Option.Option<Answer>, E, "ask">
+function ask<Payload, Answer, E = never>(id: string, options?: WaitOptions & EventOptions<Payload>): EventKey<[payload: Payload], Option.Option<Answer>, E, "ask">
+function ask<Args extends EventArgs, Answer, E>(id: string, options?: WaitOptions & OfRealm<Args> & Described): EventKey<Args, Option.Option<Answer>, E, "ask"> { return declare(id, "ask", options) }
 
-function waterfall<Payload extends AnySchema, Success extends AnySchema = typeof Schema.Void, Failure extends AnySchema = typeof Schema.Never>(id: string, options: DescribedOptions<Payload> & DescribedResult<Success, Failure>): EventKey<[payload: Payload["Type"]], Success["Type"], Failure["Type"], "waterfall">
-function waterfall<_Payload extends void = void, Result = void, E = never>(id: string): EventKey<[], Result, E, "waterfall">
-function waterfall<Payload, Result = void, E = never>(id: string, options?: EventOptions<Payload>): EventKey<[payload: Payload], Result, E, "waterfall">
-function waterfall<Args extends EventArgs, Result, E>(id: string, options?: OfRealm<Args> & Described): EventKey<Args, Result, E, "waterfall"> { return declare(id, "waterfall", options) }
+function waterfall<Payload extends AnySchema, Success extends AnySchema = typeof Schema.Void, Failure extends AnySchema = typeof Schema.Never>(id: string, options: WaitOptions & DescribedOptions<Payload> & DescribedResult<Success, Failure>): EventKey<[payload: Payload["Type"]], Success["Type"], Failure["Type"], "waterfall">
+function waterfall<_Payload extends void = void, Result = void, E = never>(id: string, options?: WaitOptions): EventKey<[], Result, E, "waterfall">
+function waterfall<Payload, Result = void, E = never>(id: string, options?: WaitOptions & EventOptions<Payload>): EventKey<[payload: Payload], Result, E, "waterfall">
+function waterfall<Args extends EventArgs, Result, E>(id: string, options?: WaitOptions & OfRealm<Args> & Described): EventKey<Args, Result, E, "waterfall"> { return declare(id, "waterfall", options) }
 
 /**
  * Declares an event, by the one way in which it is dispatched: `Event.emit<{ readonly invoiceId: string }>("billing/invoice-posted")`,
@@ -420,6 +435,12 @@ export const makeBus = ({ closeTimeout, dispatched, drainTimeout, emitDepthCap, 
     })
   })
 
+  const whoseIs = (listener: Listener) => whose(listener).plugin?.id ?? "the application"
+  /** One call that the dispatcher waits for, as long as the event lets it. Its lease ends with the call, also once nobody waits any more. */
+  const awaited = <A, E>(dispatch: Dispatch, { id, timeout }: Pick<EventKey<EventArgs, unknown, unknown>, "id" | "timeout">, listener: Listener, call: (away: Away) => Effect.Effect<A, E>): Effect.Effect<A, E> => timeout === undefined
+    ? invoke(dispatch, listener, () => call((other) => other))
+    : ownTime(Duration.fromInputUnsafe(timeout), (allowed) => Effect.die(new Error(`event ${id}: a listener of ${whoseIs(listener)} took more than ${Duration.format(allowed)} for itself`)), (away) => invoke(dispatch, listener, () => call(away)))
+
   /** One call that nobody waits for, in a fiber of the host. */
   const start = (dispatch: Dispatch, listener: Listener, run: () => Effect.Effect<unknown, unknown>, reserved?: Reserved) => Effect.suspend(() => {
     const bound = listener.maxInFlight ?? listenerConcurrency
@@ -472,7 +493,7 @@ export const makeBus = ({ closeTimeout, dispatched, drainTimeout, emitDepthCap, 
       Effect.forEach(listeners.filter(isOn(event)), (listener) => start(dispatch, listener, () => listener.run(args)), { discard: true }))),
     parallel: (event, ...args) => Effect.gen(function* () {
       const { dispatch, listeners: heard } = yield* begin(event, "parallel", args), listeners = heard.filter(isOn(event)), { concurrency = listenerConcurrency, failure } = event
-      const call = (listener: (typeof listeners)[number]) => invoke(dispatch, listener, () => listener.run(args))
+      const call = (listener: (typeof listeners)[number]) => awaited(dispatch, event, listener, () => listener.run(args))
       if (failure === "fail-fast") return yield* Effect.forEach(listeners, (listener) => blamed(listener)(() => call(listener)), { concurrency })
       const ended = yield* Effect.forEach(listeners, (listener) => Effect.suspend(() => {
         let own: Cause.Cause<never> = Cause.empty
@@ -492,15 +513,15 @@ export const makeBus = ({ closeTimeout, dispatched, drainTimeout, emitDepthCap, 
       const plugins = [...unfit.values(), ...missingFrom(registry, event, realm, new Set(heard.flatMap(({ owner }) => owner ? [owner.registration] : [])))]
       if (plugins.length > 0) return yield* new RuleMissing({ event: event.id, plugins })
       for (const listener of listeners) {
-        const returned = yield* blamed(listener)(() => invoke(dispatch, listener, () => listener.run(args)))
+        const returned = yield* blamed(listener)(() => awaited(dispatch, event, listener, () => listener.run(args)))
         // It may mean a refusal by it, such as `false`.
-        if (returned !== undefined) return yield* Effect.die(new Error(`event ${event.id}: the rule of ${whose(listener).plugin?.id ?? "the application"} returned a value: a rule refuses by failing, and returns nothing`))
+        if (returned !== undefined) return yield* Effect.die(new Error(`event ${event.id}: the rule of ${whoseIs(listener)} returned a value: a rule refuses by failing, and returns nothing`))
       }
     }),
     ask: (event, ...args) => Effect.gen(function* () {
       const { dispatch, listeners } = yield* begin(event, "ask", args)
       for (const listener of listeners.filter(isOn(event))) {
-        const answer = yield* blamed(listener)(() => invoke(dispatch, listener, () => listener.run(args)))
+        const answer = yield* blamed(listener)(() => awaited(dispatch, event, listener, () => listener.run(args)))
         if (Option.isSome(answer)) return answer
       }
       return Option.none()
@@ -511,12 +532,12 @@ export const makeBus = ({ closeTimeout, dispatched, drainTimeout, emitDepthCap, 
         const listener = listeners[i]
         // `final` is the dispatcher's own code, but runs while the listeners around it hold their plugins.
         if (!listener) return Effect.updateContext(final, (inner: Context.Context<never>) => Context.add(holdingAs(inner)(dispatcher), CurrentWaiters, Context.get(inner, CurrentWaiters)))
-        return blamed(listener)((passedOn) => invoke(dispatch, listener, () => {
+        return blamed(listener)((passedOn) => awaited(dispatch, event, listener, (away) => {
           let next: "unused" | "used" | "used twice" | "too late" = "unused"
           const twice = Effect.die(new Error(`a listener of ${event.id} ran \`next\` twice`))
           const runNext = Effect.suspend(() => {
             switch (next) {
-              case "unused": next = "used"; return Effect.tapCause(from(i + 1), passedOn)
+              case "unused": next = "used"; return away(Effect.tapCause(from(i + 1), passedOn))
               case "used": case "used twice": next = "used twice"; return twice
               case "too late": return twice
             }

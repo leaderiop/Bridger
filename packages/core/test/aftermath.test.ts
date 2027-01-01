@@ -1,6 +1,6 @@
 // What a change has broken, and what a call is told of it (BEH-BR-049, 068, 157, 322), with registrations as plain data: no host.
 import { describe, expect } from "@effect/vitest"
-import { Effect, Fiber } from "effect"
+import { Context, Effect, Fiber } from "effect"
 import { HeldPlugins } from "../src/index.js"
 import { brokenBy, changeOf, makeAftermaths } from "../src/Aftermath.js"
 import { DONE, type Ask } from "../src/Oversight.js"
@@ -8,10 +8,10 @@ import { keyOf } from "../src/Realm.js"
 import { become, type Registration } from "../src/Registration.js"
 import { makeSettling } from "../src/Settling.js"
 import type { Mutation } from "../src/Snapshot.js"
-import { A, B, C, id, settle, untyped } from "./support.js"
+import { A, B, C, id, settle, the, untyped } from "./support.js"
 import { it } from "./watched.js"
 import { wired } from "./wired.js"
-import { PUT, unlocked, type Standing } from "./world.js"
+import { PUT, unlocked, world, type Standing } from "./world.js"
 
 /** `b` uses `a`, and `c` uses `b`. */
 const made = Effect.gen(function* () {
@@ -126,4 +126,19 @@ describe("the aftermath of a call", () => {
     yield* put(b, "broken")
     expect(yield* Fiber.join(waiting)).toMatchObject({ waited: "deadlock", stuck: id("c"), told: { own: [], others: [{ id: "b", state: "failed" }, { id: "c", state: "stopping" }] } })
   }).pipe(Effect.scoped))
+  it("BEH-BR-068: counts all that comes back of a chain, and asks about each of them once", () => {
+    /** How often it is looked up who provides a service, for each plugin. */
+    const looksOf = (length: number) => {
+      const { add, plugins, registry } = world(), keys = Array.from({ length }, (_, i) => Context.Service<never, string>(`test/${i}`))
+      const all = keys.map((key, i) => add(`p${i}`, key, keys.slice(Math.max(0, i - 1), i))), [first, second, ...others] = all
+      become(unlocked, the(second), PUT.building(the(second)))
+      for (const r of others) become(unlocked, r, PUT.waiting())
+      let looks = 0
+      const providing = plugins.providing.bind(plugins)
+      plugins.providing = (realm, serviceId) => { looks++; return providing(realm, serviceId) }
+      expect(names(changeOf(registry, the(first), "replace").ran)).toEqual(names(all.slice(1)))
+      return looks / length
+    }
+    expect(looksOf(80)).toBeLessThan(1.5 * looksOf(10))
+  })
 })

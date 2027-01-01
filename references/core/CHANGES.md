@@ -313,6 +313,9 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/roadmap.md`
 
+- 0.155 (2026-12-31): CCR-BR-172 row (CCR-BR-172)
+- 0.154 (2026-12-31): CCR-BR-171 row (CCR-BR-171)
+- 0.153 (2026-12-31): CCR-BR-170 row (CCR-BR-170)
 - 0.152 (2026-12-30): CCR-BR-169 row (CCR-BR-169)
 - 0.151 (2026-12-30): CCR-BR-168 row (CCR-BR-168)
 - 0.150 (2026-12-31): CCR-BR-167 row (CCR-BR-167)
@@ -702,6 +705,7 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/behaviors/05-activation.md`
 
+- 0.30 (2026-12-29): BEH-BR-038: also services of the base and keys of interceptions (CCR-BR-113); BEH-BR-039: a build that ends while the stop of its provider or parent can be undone joins that stop (CCR-BR-109); BEH-BR-040: `awaitSettled` as it is; Source (CCR-BR-110)
 - 0.29 (2026-12-29): Source: `Builds.ts` (CCR-BR-095)
 - 0.28 (2026-12-28): Source: BEH-BR-036 holds for work started from a call too (CCR-BR-071)
 - 0.27 (2026-12-28): Source: what of BEH-BR-036 does not hold for work started from a call (CCR-BR-070)
@@ -999,6 +1003,8 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/behaviors/16-event-bus.md`
 
+- 0.33 (2026-12-29): BEH-BR-140: among equals the application goes first, then plugins by id, whenever they started (CCR-BR-121)
+- 0.32 (2026-12-29): BEH-BR-138: another key object of the same identifier is refused while somebody listens (CCR-BR-118)
 - 0.31 (2026-12-29): BEH-BR-137 to 144: `check` and `ask` in place of `serial`; `observe` beside `around`, without roles; `realm` of an event (CCR-BR-111)
 - 0.30 (2026-12-29): The `AccessPolicy` and `CurrentPlugin` exist (CCR-BR-107)
 - 0.29 (2026-12-29): `OnEvent` triggers and held events exist (CCR-BR-106)
@@ -1113,6 +1119,8 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/behaviors/19-contribution-registry.md`
 
+- 0.26 (2026-12-30): BEH-BR-168: a defect of an extension is logged with its name (CCR-BR-154)
+- 0.25 (2026-12-30): decisions with `Proposals.decide` in place of hook points (CCR-BR-148)
 - 0.24 (2026-12-30): BEH-BR-168: an extension of a service with a contract is checked (CCR-BR-143)
 - 0.23 (2026-12-29): BEH-BR-168: `Extensible` (CCR-BR-137)
 - 0.22 (2026-12-29): BEH-BR-162, 163, 165, 168: a registry per realm; `forRealm` (CCR-BR-134)
@@ -1392,6 +1400,7 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/behaviors/32-generic-gate-and-plan.md`
 
+- 0.18 (2026-12-29): BEH-BR-322 to 326 are implemented: `atomic` waits for the listed plugins and undoes when one does not start, and `settle` is dropped; one undo action per change; the errors carry tagged reasons (CCR-BR-122)
 - 0.17 (2026-12-29): BEH-BR-317 to 319, 323 and 326: a plan is of one realm (CCR-BR-112); `drain` and `onDrainTimeout` in place of `pruneDrain` and `pruneForce`, and a forward action out of time is undone unless it was to park (CCR-BR-109, CCR-BR-110)
 - 0.16 (2026-12-29): BEH-BR-315: maps to and from `GateRefused` (CCR-BR-081)
 - 0.15 (2026-12-29): BEH-BR-317: the paths of a `replace` with `config` (CCR-BR-076)

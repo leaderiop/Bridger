@@ -686,6 +686,18 @@ it.effect("BEH-BR-159, 267: one that the refusal list keeps off is in nobody's w
   expect(shown(yield* host.reconcile("default", list, { onFailure: "report" }))).toEqual({ unchanged: ["a", "x", "y"] })
 }))
 
+// Who came in for the time of a refusal would stay after it, and what runs would depend on when the list was applied.
+it.effect("BEH-BR-156, 267, 317: one that the refusal list keeps out keeps its place in the list, so the same comes of it once the refusal is lifted", () => Effect.gen(function* () {
+  const bad = new Set(["x"]), { records, wired } = audit()
+  const { host } = yield* wired(closable()).pipe(Effect.provideService(RefusalList, { refused: ({ digest }) => bad.has(digest) ? Option.some("revoked") : Option.none() }))
+  const list = ["x", "y"].map((id) => listing({ ...service(id, A, []), meta: { version: "1.0.0", digest: id } })), applied = Effect.map(host.reconcile("default", list, { onFailure: "report" }), ({ installed, rejected }) => [installed.map(({ id }) => id), rejected.map(({ id, reason }) => `${id} ${reason._tag}`)])
+  for (const _ of [1, 2]) expect(yield* applied).toEqual([[], ["y DuplicateProvider", "x OperationRejected"]])
+  yield* settle
+  expect(records.filter((x) => x.phase === "rejected").map((x) => x.target?.id)).toEqual(["x", "x"])
+  bad.clear()
+  expect(yield* applied).toEqual([["x"], ["y DuplicateProvider"]])
+}))
+
 it.effect("BEH-BR-153, 156: a definition that is none is refused as that, also when the list lets something else go", () => Effect.gen(function* () {
   const { host } = yield* closable()
   yield* host.reconcile("default", [listing(a)])

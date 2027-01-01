@@ -12,7 +12,6 @@ import { contributorsUp } from "./internal/contributorsUp.js"
 import { ActivePlugin, nameOf } from "./Registration.js"
 import { isPositiveFinite } from "./internal/duration.js"
 import { effectFrom, memberCalls, streamFrom } from "./internal/memberCall.js"
-import { ownTime } from "./internal/ownTime.js"
 import { present } from "./internal/present.js"
 import { extensionsOf } from "./internal/pointName.js"
 import type { ByMember, Runs } from "./internal/work.js"
@@ -57,7 +56,7 @@ export interface Extensible<S, Registry = Extensions<S>> {
 export interface ExtensibleOptions extends ContributionRegistry.RegistryOptions {
   /**
    * How long an extension may take for itself, in one call of a member that is an `Effect` or returns one: the time inside `next` is not its own, and a `Stream` has no limit.
-   * After that it is interrupted, and the call ends with a defect that names it. Default: no limit, so that one that hangs holds up its callers.
+   * After that it is interrupted, and the call ends with a defect that names it. One that ignores this is left behind a second later, as with `timeout` of an event. An earlier `Annotation.Deadline` counts instead. Default: no limit, so that one that hangs holds up its callers.
    */
   readonly stepTimeout?: Duration.Input
   /**
@@ -168,13 +167,10 @@ const opened = Effect.fnUntraced(function*<I, S>(key: Context.Key<I, S>, { requi
   const effects = (member: string, [first, ...rest]: ReadonlyArray<Extending>, last: Run<Work>, shown: (run: Run<Work>) => unknown): Run<Work> => {
     if (first === undefined) return last
     const inside = effects(member, rest, last, shown), { calls, missed } = askedAs(first)
-    return (...args) => Effect.suspend(() => Effect.flatten(turnOf(missed, member, Effect.map(calls.effect(first, member, (extension, passedOn) => {
-      const step = stepOf(extension, member), behind = (...given: ReadonlyArray<unknown>) => Effect.tapCause(inside(...given), passedOn)
-      if (!step) return behind(...args)
-      if (!limit) return step(shown(behind), ...args)
-      return ownTime(limit, () => new Error(`it took more than ${Duration.format(limit)} for itself`), (away) =>
-        Effect.suspend(() => effectFrom(step(shown((...given) => away(behind(...given))), ...args), `extensible ${name}: ${member} of ${first.id}`)))
-    }), Effect.fromResult), () => inside(...args))))
+    return (...args) => Effect.suspend(() => Effect.flatten(turnOf(missed, member, Effect.map(calls.effect(first, member, (extension, passedOn, away) => {
+      const step = stepOf(extension, member), behind = (...given: ReadonlyArray<unknown>) => away(Effect.tapCause(inside(...given), passedOn))
+      return step ? step(shown(behind), ...args) : behind(...args)
+    }, limit), Effect.fromResult), () => inside(...args))))
   }
   const streams = (member: string, [first, ...rest]: ReadonlyArray<Extending>, last: Run<AnyStream>): Run<AnyStream> => {
     if (first === undefined) return last

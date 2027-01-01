@@ -1,0 +1,96 @@
+parallel settle | lets go | none | STUCK | after gate: ok ["x"] | plugin held | ran 0->0
+parallel settle | lets go | timeout | 5000ms | fails TimeoutError | plugin free | ran 0->0
+parallel settle | lets go | deadline | STUCK | after gate: ok ["x"] | plugin held | ran 0->0
+parallel settle | lets go | ownFiber | 5000ms | fails TimeoutError | plugin free | ran 0->0
+parallel settle | ignores | none | STUCK | after gate: ok ["x"] | plugin held | ran 0->0
+parallel settle | ignores | timeout | STUCK | after gate: fails TimeoutError | plugin held | ran 0->0
+parallel settle | ignores | deadline | STUCK | after gate: ok ["x"] | plugin held | ran 0->0
+parallel settle | ignores | ownFiber | 5000ms | fails TimeoutError | plugin held | ran 0->0
+parallel fail-fast | lets go | none | STUCK | after gate: ok ["x"] | plugin held | ran 0->0
+parallel fail-fast | lets go | timeout | 5000ms | fails TimeoutError | plugin free | ran 0->0
+parallel fail-fast | lets go | deadline | STUCK | after gate: ok ["x"] | plugin held | ran 0->0
+parallel fail-fast | lets go | ownFiber | 5000ms | fails TimeoutError | plugin free | ran 0->0
+parallel fail-fast | ignores | none | STUCK | after gate: ok ["x"] | plugin held | ran 0->0
+parallel fail-fast | ignores | timeout | STUCK | after gate: fails TimeoutError | plugin held | ran 0->0
+parallel fail-fast | ignores | deadline | STUCK | after gate: ok ["x"] | plugin held | ran 0->0
+parallel fail-fast | ignores | ownFiber | 5000ms | fails TimeoutError | plugin held | ran 0->0
+check | lets go | none | STUCK | after gate: ok undefined | plugin held | ran 0->1
+check | lets go | timeout | 5000ms | fails TimeoutError | plugin free | ran 0->0
+check | lets go | deadline | STUCK | after gate: ok undefined | plugin held | ran 0->1
+check | lets go | ownFiber | 5000ms | fails TimeoutError | plugin free | ran 0->0
+check | ignores | none | STUCK | after gate: ok undefined | plugin held | ran 0->1
+check | ignores | timeout | STUCK | after gate: fails TimeoutError | plugin held | ran 0->0
+check | ignores | deadline | STUCK | after gate: ok undefined | plugin held | ran 0->1
+check | ignores | ownFiber | 5000ms | fails TimeoutError | plugin held | ran 0->0
+ask | lets go | none | STUCK | after gate: ok {"_id":"Option","_tag":"Some","value":"x"} | plugin held | ran 0->0
+ask | lets go | timeout | 5000ms | fails TimeoutError | plugin free | ran 0->0
+ask | lets go | deadline | STUCK | after gate: ok {"_id":"Option","_tag":"Some","value":"x"} | plugin held | ran 0->0
+ask | lets go | ownFiber | 5000ms | fails TimeoutError | plugin free | ran 0->0
+ask | ignores | none | STUCK | after gate: ok {"_id":"Option","_tag":"Some","value":"x"} | plugin held | ran 0->0
+ask | ignores | timeout | STUCK | after gate: fails TimeoutError | plugin held | ran 0->0
+ask | ignores | deadline | STUCK | after gate: ok {"_id":"Option","_tag":"Some","value":"x"} | plugin held | ran 0->0
+ask | ignores | ownFiber | 5000ms | fails TimeoutError | plugin held | ran 0->0
+waterfall, before next | lets go | none | STUCK | after gate: ok "done" | plugin held | ran 0->1
+waterfall, before next | lets go | timeout | 5000ms | fails TimeoutError | plugin free | ran 0->0
+waterfall, before next | lets go | deadline | STUCK | after gate: ok "done" | plugin held | ran 0->1
+waterfall, before next | lets go | ownFiber | 5000ms | fails TimeoutError | plugin free | ran 0->0
+waterfall, before next | ignores | none | STUCK | after gate: ok "done" | plugin held | ran 0->1
+waterfall, before next | ignores | timeout | STUCK | after gate: fails TimeoutError | plugin held | ran 0->1
+waterfall, before next | ignores | deadline | STUCK | after gate: ok "done" | plugin held | ran 0->1
+waterfall, before next | ignores | ownFiber | 5000ms | fails TimeoutError | plugin held | ran 0->1
+waterfall, after next | lets go | none | STUCK | after gate: ok "done" | plugin held | ran 1->1
+waterfall, after next | lets go | timeout | 5000ms | fails TimeoutError | plugin free | ran 1->1
+waterfall, after next | lets go | deadline | STUCK | after gate: ok "done" | plugin held | ran 1->1
+waterfall, after next | lets go | ownFiber | 5000ms | fails TimeoutError | plugin free | ran 1->1
+waterfall, after next | ignores | none | STUCK | after gate: ok "done" | plugin held | ran 1->1
+waterfall, after next | ignores | timeout | STUCK | after gate: fails TimeoutError | plugin held | ran 1->1
+waterfall, after next | ignores | deadline | STUCK | after gate: ok "done" | plugin held | ran 1->1
+waterfall, after next | ignores | ownFiber | 5000ms | fails TimeoutError | plugin held | ran 1->1
+use | lets go | none | STUCK | after gate: ok "x" | plugin held | ran 0->0
+use | lets go | timeout | 5000ms | fails TimeoutError | plugin free | ran 0->0
+use | lets go | deadline | STUCK | after gate: ok "x" | plugin held | ran 0->0
+use | lets go | ownFiber | 5000ms | fails TimeoutError | plugin free | ran 0->0
+use | ignores | none | STUCK | after gate: ok "x" | plugin held | ran 0->0
+use | ignores | timeout | STUCK | after gate: fails TimeoutError | plugin held | ran 0->0
+use | ignores | deadline | STUCK | after gate: ok "x" | plugin held | ran 0->0
+use | ignores | ownFiber | 5000ms | fails TimeoutError | plugin held | ran 0->0
+use timeout 5s | lets go | none | 5000ms | fails LeaseTimeout | plugin free | ran 0->0
+use timeout 5s | lets go | timeout | 5000ms | fails LeaseTimeout | plugin free | ran 0->0
+use timeout 5s | lets go | deadline | 5000ms | fails LeaseTimeout | plugin free | ran 0->0
+use timeout 5s | lets go | ownFiber | 5000ms | fails LeaseTimeout | plugin free | ran 0->0
+use timeout 5s | ignores | none | STUCK | after gate: fails LeaseTimeout | plugin held | ran 0->0
+use timeout 5s | ignores | timeout | STUCK | after gate: fails TimeoutError | plugin held | ran 0->0
+use timeout 5s | ignores | deadline | STUCK | after gate: fails LeaseTimeout | plugin held | ran 0->0
+use timeout 5s | ignores | ownFiber | 5000ms | fails TimeoutError | plugin held | ran 0->0
+extensible | lets go | none | STUCK | after gate: ok "x" | plugin held | ran 0->0
+extensible | lets go | timeout | 5000ms | fails TimeoutError | plugin free | ran 0->0
+extensible | lets go | deadline | STUCK | after gate: ok "x" | plugin held | ran 0->0
+extensible | lets go | ownFiber | 5000ms | fails TimeoutError | plugin free | ran 0->0
+extensible | ignores | none | STUCK | after gate: ok "x" | plugin held | ran 0->0
+extensible | ignores | timeout | STUCK | after gate: fails TimeoutError | plugin held | ran 0->0
+extensible | ignores | deadline | STUCK | after gate: ok "x" | plugin held | ran 0->0
+extensible | ignores | ownFiber | 5000ms | fails TimeoutError | plugin held | ran 0->0
+extensible stepTimeout 5s | lets go | none | 5000ms | fails Error: it took more than 5s for itself | plugin free | ran 0->0
+extensible stepTimeout 5s | lets go | timeout | 5000ms | fails TimeoutError | plugin free | ran 0->0
+extensible stepTimeout 5s | lets go | deadline | 5000ms | fails Error: it took more than 5s for itself | plugin free | ran 0->0
+extensible stepTimeout 5s | lets go | ownFiber | 5000ms | fails TimeoutError | plugin free | ran 0->0
+extensible stepTimeout 5s | ignores | none | STUCK | after gate: fails Error: it took more than 5s for itself | plugin held | ran 0->0
+extensible stepTimeout 5s | ignores | timeout | STUCK | after gate: fails TimeoutError | plugin held | ran 0->0
+extensible stepTimeout 5s | ignores | deadline | STUCK | after gate: fails Error: it took more than 5s for itself | plugin held | ran 0->0
+extensible stepTimeout 5s | ignores | ownFiber | 5000ms | fails TimeoutError | plugin held | ran 0->0
+broker | lets go | none | STUCK | after gate: ok "x" | plugin held | ran 0->0
+broker | lets go | timeout | 5000ms | fails TimeoutError | plugin free | ran 0->0
+broker | lets go | deadline | STUCK | after gate: ok "x" | plugin held | ran 0->0
+broker | lets go | ownFiber | 5000ms | fails TimeoutError | plugin free | ran 0->0
+broker | ignores | none | STUCK | after gate: ok "x" | plugin held | ran 0->0
+broker | ignores | timeout | STUCK | after gate: fails TimeoutError | plugin held | ran 0->0
+broker | ignores | deadline | STUCK | after gate: ok "x" | plugin held | ran 0->0
+broker | ignores | ownFiber | 5000ms | fails TimeoutError | plugin held | ran 0->0
+decide timeout 5s | lets go | none | 5000ms | ok {"_tag":"Refused","refusals":[{"_tag":"NoAnswer","by":"x","reason":"timeout"}]} | plugin free | ran 0->0
+decide timeout 5s | lets go | timeout | 5000ms | fails TimeoutError | plugin free | ran 0->0
+decide timeout 5s | lets go | deadline | 5000ms | ok {"_tag":"Refused","refusals":[{"_tag":"NoAnswer","by":"x","reason":"timeout"}]} | plugin free | ran 0->0
+decide timeout 5s | lets go | ownFiber | 5000ms | fails TimeoutError | plugin free | ran 0->0
+decide timeout 5s | ignores | none | 6000ms | ok {"_tag":"Refused","refusals":[{"_tag":"NoAnswer","by":"x","reason":"timeout"}]} | plugin held | ran 0->0
+decide timeout 5s | ignores | timeout | 6000ms | fails TimeoutError | plugin held | ran 0->0
+decide timeout 5s | ignores | deadline | 6000ms | ok {"_tag":"Refused","refusals":[{"_tag":"NoAnswer","by":"x","reason":"timeout"}]} | plugin held | ran 0->0
+decide timeout 5s | ignores | ownFiber | 5000ms | fails TimeoutError | plugin held | ran 0->0

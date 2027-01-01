@@ -12,6 +12,7 @@ import { isPositiveFinite } from "./internal/duration.js"
 import { CurrentWaiters } from "./internal/inside.js"
 import { isCount } from "./internal/isCount.js"
 import { withNames, type Names } from "./internal/options.js"
+import { GRACE } from "./internal/ownTime.js"
 import { present } from "./internal/present.js"
 import { callingRealm } from "./Principal.js"
 import { hears } from "./Realm.js"
@@ -94,9 +95,6 @@ const gives = <V>(spec: MethodSpec | LocalMember | undefined): spec is MethodSpe
 const isAnswer = (answer: unknown): answer is Effect.Effect<unknown, unknown> => Effect.isEffect(answer)
 
 const isAnswerOfRule = Schema.is(Schema.Union([Schema.TaggedStruct("Allow", {}), Schema.TaggedStruct("Refuse", { code: Schema.String, details: Schema.ObjectKeyword })]))
-
-/** How long one who ignores its interruption can still keep the caller. After that it is left behind. */
-const GRACE = Duration.seconds(1)
 
 const tagOf = (thrown: unknown): { readonly tag?: string } => {
   // It is the participant's own object, whose fields may throw.

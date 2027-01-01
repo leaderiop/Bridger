@@ -220,3 +220,27 @@ it.effect("BEH-BR-135: two plugins that use each other without an end are told s
   const { host } = yield* installed([log, db])
   expect(died(yield* Effect.exit(host.use(Log, (x) => x.go())))).toContain("plugin log uses test/Db, which uses it again, without an end")
 }))
+
+it.effect("BEH-BR-168: an extension that ignores its interruption holds the caller for a second after its time, and its plugin until it ends", () => Effect.gen(function* () {
+  const { host } = yield* closable(), gate = yield* Deferred.make<void>(), { registry, service } = yield* Extensible.make(Prices, () => prices(Effect.succeed(1)), { stepTimeout: "5 seconds" })
+  yield* host.install(Plugin.define({ id: "stuck" }, () => registry.add("stuck", { of: () => Effect.uninterruptible(Effect.as(Deferred.await(gate), 2)) })))
+  const call = yield* fork(service.of("x"))
+  yield* pass("5999 millis")
+  expect(call.pollUnsafe()).toBeUndefined()
+  yield* pass("1 millis")
+  expect(String(call.pollUnsafe())).toContain("it took more than 5s for itself")
+  const removing = yield* fork(host.plugin("stuck").remove())
+  yield* pass("1 second")
+  expect(removing.pollUnsafe()).toBeUndefined()
+  yield* Deferred.succeed(gate, undefined)
+  expect(Exit.isSuccess(yield* Fiber.join(removing))).toBe(true)
+}))
+it.effect("BEH-BR-168: with a `stepTimeout` too, what the service itself dies with is not laid to an extension in front of it", () => Effect.gen(function* () {
+  const { layer, lines } = logged()
+  yield* Effect.gen(function* () {
+    const { registry, service } = yield* Extensible.make(Prices, () => prices(Effect.die("the owner's")), { stepTimeout: "5 seconds" })
+    yield* registry.add("front", { of: (next, item) => next(item) })
+    expect(died(yield* Effect.exit(service.of("x")))).toContain("the owner's")
+  }).pipe(Effect.provide(layer))
+  expect(lines).toEqual([])
+}))
