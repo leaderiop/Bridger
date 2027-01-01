@@ -4,7 +4,7 @@ import type { AttributionPolicy } from "./Attribution.js"
 import { versionOf } from "./AuditWriter.js"
 import type { Configurations, Found } from "./Configuration.js"
 import { asGiven, type DesiredPlugin } from "./Desired.js"
-import { HostClosed, OperationRejected, type RealmRetiring, type UnknownRealm } from "./Errors.js"
+import { HostClosed, OperationRejected, type PlanStale, type RealmRetiring, type UnknownRealm } from "./Errors.js"
 import { STOP } from "./Handle.js"
 import type { HostLink } from "./HostLink.js"
 import { limitOf } from "./internal/duration.js"
@@ -16,9 +16,9 @@ import { ConsentDiff, consentDiff } from "./Manifest.js"
 import { Reversibility } from "./OperationGate.js"
 import type { Operations } from "./Operations.js"
 import { isStop, LIST, OnListFailure, operationsOf, planAhead, planOf, refusedStart, type Action, type Checks, type ListOptions, type Objection, type Plan, type Refused, type Step } from "./Plan.js"
-import { admitting, type Realm } from "./Realm.js"
+import { admitting, keyOf, type Realm } from "./Realm.js"
 import { namedIn } from "./Reference.js"
-import { holdsIrreversible, nameOf, type Registration } from "./Registration.js"
+import { nameOf, type Registration } from "./Registration.js"
 import { refusedDigest } from "./RefusalList.js"
 import { dependentsIn, goingWith, isClosing, type Registry } from "./Resolver.js"
 import type { Revisions } from "./Revisions.js"
@@ -102,9 +102,38 @@ const requestOf = (action: Action): Extract<Given, { readonly operation: "replac
     case "install": case "disable": case "enable": case "remove": case "retry": return undefined
   }
 }
+type Mismatch = PlanStale["mismatches"][number]
+/** All that two plans say otherwise, of what was agreed to. Who else stops, what an undo would do and which operations need a reason all follow from the rest, and `revision` may be another one. */
+export const mismatchesOf = (agreed: ReconcilePlan, now: ReconcilePlan): ReadonlyArray<Mismatch> => {
+  const ofCall = (["hostId", "realm", "scope", "prune", "retryFailed", "onFailure", "drain", "onDrainTimeout"] as const).flatMap((field): ReadonlyArray<Mismatch> =>
+    agreed[field] === now[field] ? [] : [{ reason: `${field} was ${JSON.stringify(agreed[field])} and is ${JSON.stringify(now[field])}` }])
+  const standings = (plan: ReconcilePlan) => new Map<string, { readonly of: PluginId; readonly as: "to be changed" | "as the list wants it" | "rejected"; readonly entry?: PlannedEntry; readonly why?: unknown }>([
+    ...plan.entries.map((entry) => [keyOf(entry.target), { of: entry.target, as: "to be changed", entry }] as const),
+    ...plan.unchanged.map((of) => [keyOf(of), { of, as: "as the list wants it" }] as const),
+    ...plan.rejected.map(({ reason, ...of }) => [keyOf(of), { of, as: "rejected", why: reason }] as const)
+  ])
+  const before = standings(agreed), after = standings(now), names = [...new Set([...before.keys(), ...after.keys()])]
+  /** Among those that both change. */
+  const placesIn = ({ entries }: ReconcilePlan) => new Map(entries.map(({ target }) => keyOf(target)).filter((name) => before.get(name)?.entry && after.get(name)?.entry).map((name, i) => [name, i]))
+  const was = placesIn(agreed), is = placesIn(now)
+  const ofPlugins = names.flatMap((name): ReadonlyArray<Mismatch> => {
+    const a = before.get(name), b = after.get(name), { id, realm } = present(a ?? b, "a plugin of a plan").of, say = (reason: string): Mismatch => ({ id, realm, reason })
+    if (!a || !b || a.as !== b.as) return [say(`was ${a?.as ?? "not in the plan"} and is ${b?.as ?? "not in it"}`)]
+    if (!Equal.equals(a.why, b.why)) return [say("is rejected for another reason")]
+    const { entry: old } = a, { entry } = b
+    if (!old || !entry) return []
+    const fields = (["actions", "expected", "incoming", "configChange", "consentDiff", "policy", "reversibility"] as const).filter((field) => !Equal.equals(old[field], entry[field]))
+    return [...fields.map((field) => say(`\`${field}\` is another one`)), ...was.get(name) !== is.get(name) ? [say("has another place in the order")] : []]
+  })
+  return [...ofCall, ...ofPlugins]
+}
+
 /** What was found out about a step without the lock: what is wrong with it, or what it makes of the configuration. */
 type Checked = { readonly is: "refused"; readonly reason: Objection } | { readonly is: "possible"; readonly found: Found }
 
+/** A plan, and the steps that it tells of. */
+export interface Planned { readonly plan: ReconcilePlan; readonly found: Plan }
+export type Planning = ReturnType<typeof makePlanning>
 export const makePlanning = ({ attribution: { requireReason = [] }, between, configurations, drainTimeout, fits, hostId, link, refusal, registry, startedBy }: Checks & {
   readonly hostId: string
   readonly link: HostLink
@@ -117,9 +146,9 @@ export const makePlanning = ({ attribution: { requireReason = [] }, between, con
   readonly startedBy: Operations["startedBy"]
 }) => (scope: string, given: ReadonlyArray<DesiredPlugin>, { drain = drainTimeout, onDrainTimeout = "abort", onFailure = LIST.onFailure, prune = LIST.prune, retryFailed = LIST.retryFailed }: ListOptions = {}) => {
   const desired = asGiven(given)
-  return (realm: Realm): Effect.Effect<ReconcilePlan, HostClosed | UnknownRealm | RealmRetiring> => {
+  return (realm: Realm): Effect.Effect<Planned, HostClosed | UnknownRealm | RealmRetiring> => {
     const thereFor = ({ target }: Step) => namedIn(registry, realm, target.id).find()
-    const now = (refused: Refused) => planOf(registry, desired, { realm, scope }, { prune, retryFailed, refused })
+    const now = (refused: Refused) => planOf(registry, desired, { realm, scope }, { onFailure, prune, retryFailed, refused })
     /** In one step with what it reads of the host. */
     const reading = <A>(read: (revision: number) => A) => between((revision) => Effect.suspend((): Effect.Effect<A, HostClosed | UnknownRealm | RealmRetiring> =>
       isClosing(registry) ? Effect.fail(new HostClosed()) : Effect.map(admitting(registry, realm), () => read(revision))))
@@ -158,7 +187,7 @@ export const makePlanning = ({ attribution: { requireReason = [] }, between, con
           ...only("consentDiff", comes && (there || !r) ? consentDiff(there, comes) : undefined),
           ...only("policy", brought?.do === "install" ? { mandatoryInterceptionIds: brought.policy.mandatoryInterceptions.flatMap(({ id }) => id ?? []), allowChildren: brought.policy.allowChildren } : undefined),
           ...only("undo", onFailure === "undo" ? undo.map((x) => x.do) : undefined),
-          reversibility: r && actions.some(isStop) && holdsIrreversible(r) ? "irreversible" : "reversible"
+          reversibility: step.isIrreversible ? "irreversible" : "reversible"
         })
       }
       const operations = new Set<Mutation>(["reconcile", ...operationsOf(plan, onFailure)]), limit = limitOf(drain)
@@ -171,10 +200,10 @@ export const makePlanning = ({ attribution: { requireReason = [] }, between, con
       const found = yield* planAhead((refused) => reading(() => { const plan = now(refused); return { ...plan, refused, basis: basisOf(plan) } }), realm, { fits, refusal })
       const checked = new Map(yield* Effect.forEach(found.steps, (step) => Effect.map(check(step), (known) => [step.target.id, known] as const), { concurrency: "unbounded" }))
       // All of it is told of one revision, so what was found out must still be about that.
-      return yield* reading((revision) => { const plan = now(found.refused); return Equal.equals(basisOf(plan), found.basis) ? described(plan, checked, revision) : undefined })
+      return yield* reading((revision) => { const plan = now(found.refused); return Equal.equals(basisOf(plan), found.basis) ? { plan: described(plan, checked, revision), found: plan } : undefined })
     })
     // Again only when somebody has changed one of these plugins meanwhile, so it ends once nobody does.
-    const plan: Effect.Effect<ReconcilePlan, HostClosed | UnknownRealm | RealmRetiring> = Effect.flatMap(attempt, (made) => made ? Effect.succeed(made) : plan)
-    return plan
+    const planned: Effect.Effect<Planned, HostClosed | UnknownRealm | RealmRetiring> = Effect.flatMap(attempt, (made) => made ? Effect.succeed(made) : planned)
+    return planned
   }
 }

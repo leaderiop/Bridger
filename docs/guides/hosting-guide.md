@@ -282,11 +282,19 @@ await Effect.runPromise(Effect.scoped(Effect.gen(function* () {
   const host = yield* Bridger.make()
   yield* host.reconcile("app", [{ plugin: database }, { plugin: logger }, { plugin: mailer, config: { host: "smtp.example", retries: 2 } }])
 
-  const plan = yield* host.plan("app", [{ plugin: database }, { plugin: store }, { plugin: mailer, config: { host: "smtp.example", retries: 5 } }])
+  const list = [{ plugin: database }, { plugin: store }, { plugin: mailer, config: { host: "smtp.example", retries: 5 } }]
+  const plan = yield* host.plan("app", list)
   for (const { actions, configChange, target } of plan.entries) yield* Console.log(`${actions.join(", ")} ${target.id} ${configChange?.paths.join() ?? ""}`.trim())
 
   const stored = yield* Schema.encodeEffect(Schema.toCodecJson(ReconcilePlan))(plan)
   yield* Console.log(JSON.stringify(stored).includes("smtp.example") ? "it has a value" : "it has no value of a configuration")
+
+  // Later, once somebody has agreed to it. Meanwhile somebody else has removed a plugin.
+  yield* host.plugin(logger).remove()
+  const agreed = yield* Schema.decodeUnknownEffect(Schema.toCodecJson(ReconcilePlan))(stored)
+  yield* host.reconcile("app", list, { expect: agreed }).pipe(Effect.catchTag("PlanStale", (stale) => Console.log(stale.message)))
+  yield* host.reconcile("app", list, { expect: yield* host.plan("app", list) })
+  yield* Console.log("applied as planned")
 })).pipe(Effect.provideService(References.MinimumLogLevel, "Warn")))
 ```
 
@@ -297,6 +305,8 @@ remove example/logger
 install example/store
 reconfigure example/mailer retries
 it has no value of a configuration
+the plan is stale: plugin example/logger: was to be changed and is not in it
+applied as planned
 database closed
 ```
 
@@ -304,8 +314,15 @@ Each entry also says which version goes and which comes (`expected`, `incoming`)
 (`consentDiff`), and whether the change can be taken back (`reversibility`). `rejected` has what is already known to be wrong, and `reasonRequiredFor` the operations
 for which the call will need a `reason`.
 
-**A plan is no approval and no promise.** The gate is still asked about each change, a build can still fail, and the host may have changed by the time you call `reconcile`.
-It tells versions apart by `meta.version` and `meta.digest`: without a digest it does not say which code will run.
+**Apply it with `expect`.** `reconcile` then does what the plan says or nothing: when it would do anything else by now, it fails with [`PlanStale`](./error-catalog.md#planstale),
+which names every difference. Give it the same list and options as `plan`, and make a new plan to have that agreed to. What others do to plugins that the list does not touch makes no plan stale.
+
+**A plan is no approval.** The gate is still asked about each change, and a build can still fail. Two things a plan cannot see:
+
+- **Other code under the same version.** It tells definitions apart by `meta.version` and `meta.digest`. Give each definition a digest, or have your gate refuse an `install` and a `replace` without one.
+- **Another value in the same field.** A plan names the field of a configuration that changes, and never its value.
+
+With `onFailure: "undo"`, what cannot be taken back (`irreversible`) goes last where the order is free, and only once all before it is seen to run.
 
 ## Replacing a plugin, with a way back
 

@@ -8,7 +8,7 @@ import { HostLink } from "./HostLink.js"
 import { Plugins } from "./Installed.js"
 import { byCodeUnit } from "./internal/byCodeUnit.js"
 import { checkDefinition } from "./internal/definition.js"
-import { ordered, reachable } from "./internal/ordered.js"
+import { orderedWithLast, reachable } from "./internal/ordered.js"
 import { notOneOf, unknownName } from "./internal/options.js"
 import { present } from "./internal/present.js"
 import { isLeaving, verdictOn } from "./Legality.js"
@@ -16,7 +16,7 @@ import * as Plugin from "./Plugin.js"
 import { policyWithin, UNBOUND, type Policy } from "./Policy.js"
 import { keyOf, scopeOf, type Realm } from "./Realm.js"
 import { namedIn } from "./Reference.js"
-import { configOf, isSameConfig, nameOf, OFF, pendingOf, turnedOffBy, type Own, type Registration } from "./Registration.js"
+import { configOf, holdsIrreversible, isSameConfig, nameOf, OFF, pendingOf, turnedOffBy, type Own, type Registration } from "./Registration.js"
 import { checkAgain, checkInstall, childrenOf, familyOf, isRequiredBy, needsIn, type Registry } from "./Resolver.js"
 import type { PluginId } from "./Snapshot.js"
 
@@ -66,6 +66,8 @@ export interface Step {
   readonly actions: ReadonlyArray<Action>
   /** What takes all of that back, in this order. */
   readonly undo: ReadonlyArray<Action>
+  /** It stops a plugin that holds something which no later start brings back. */
+  readonly isIrreversible: boolean
   /** What is there afterwards. */
   readonly leaves: "nothing" | { readonly def: Plugin.Installable; readonly disabled: boolean; readonly policy: Policy }
 }
@@ -213,13 +215,16 @@ export const undoOf = (action: Action, r: Registration | undefined): Undo | unde
 /** What takes all of them back, the last one first. No step gives a plugin two definitions or configurations, so each goes back to what there is now. */
 const undosOf = (actions: ReadonlyArray<Action>, r: Registration | undefined): ReadonlyArray<Action> => actions.flatMap((action) => undoOf(action, r)?.back ?? []).reverse()
 
+/** Whether these actions stop a plugin that holds something which no later start brings back. */
+const isForGood = (actions: ReadonlyArray<Action>, r: Registration | undefined) => r !== undefined && actions.some(isStop) && holdsIrreversible(r)
+
 /** A step for an entry of the list. */
 type Change = Step & { readonly leaves: Exclude<Step["leaves"], "nothing"> }
 /** By the id of an entry, what is known to be wrong with it beside what the registrations tell. */
 export type Refused = ReadonlyMap<string, ConfigInvalid | OperationRejected>
-export interface PlanOptions { readonly prune: boolean; readonly retryFailed: boolean; readonly refused?: Refused }
+export interface PlanOptions extends Required<Pick<ListOptions, "onFailure" | "prune" | "retryFailed">> { readonly refused?: Refused }
 /** A function of what it is given alone, so that the same list and registrations always give the same plan. */
-export const planOf = (registry: Registry, desired: ReadonlyArray<DesiredPlugin>, domain: Domain, { prune, refused = new Map(), retryFailed }: PlanOptions): Plan => {
+export const planOf = (registry: Registry, desired: ReadonlyArray<DesiredPlugin>, domain: Domain, { onFailure, prune, refused = new Map(), retryFailed }: PlanOptions): Plan => {
   const { realm } = domain, isOwn = isPartOf(domain)
   const listed = new Map<string, number>(), rejected: Array<Plan["rejected"][number]> = [], unchanged: Array<PluginId> = [], blind = new Set<PluginId>(), entries: Array<Change> = [], refusedEntries: Array<Step> = []
   for (const entry of desired) listed.set(idOf(entry), (listed.get(idOf(entry)) ?? 0) + 1)
@@ -240,19 +245,19 @@ export const planOf = (registry: Registry, desired: ReadonlyArray<DesiredPlugin>
     const target = { id: idOf(entry), realm: realm.id }, r = namedIn(registry, realm, target.id).find(), reason = objectionTo(entry, target, r) ?? refused.get(target.id), { config, disabled = false, plugin: def } = entry
     if (reason) {
       rejected.push({ ...target, reason })
-      refusedEntries.push({ target, actions: [], undo: [], leaves: { def, disabled, policy: UNBOUND } })
+      refusedEntries.push({ target, actions: [], undo: [], isIrreversible: false, leaves: { def, disabled, policy: UNBOUND } })
       continue
     }
     const policy = policyWithin(UNBOUND, { ...entry, mandatoryInterceptions: (entry.mandatoryInterceptionIds ?? []).map((id) => present(registry.catalog.get(id), `the interception ${id}`)) })
     const actions: ReadonlyArray<Action> = r ? withRetry(r, actionsFor(r, entry)) : [{ do: "install", def, config: ownOf(config), disabled, policy }]
     if (r && actions.some((x) => x.do === "replace" && isUnidentified(r.def, x.def))) blind.add(target)
     if (actions.length === 0) unchanged.push(target)
-    else entries.push({ target, actions, undo: undosOf(actions, r), leaves: { def, disabled, policy } })
+    else entries.push({ target, actions, undo: undosOf(actions, r), isIrreversible: isForGood(actions, r), leaves: { def, disabled, policy } })
   }
 
   // First what stops, dependents before their providers: that makes room for what comes.
   const all = [...registry.plugins.values()], needs = needsIn(registry)
-  const removes = prune ? all.filter((r) => isOwn(r) && !listed.has(r.def.id)).map((r): Step => ({ target: nameOf(r), actions: [REMOVE], undo: undosOf([REMOVE], r), leaves: "nothing" })) : []
+  const removes = prune ? all.filter((r) => isOwn(r) && !listed.has(r.def.id)).map((r): Step => ({ target: nameOf(r), actions: [REMOVE], undo: undosOf([REMOVE], r), isIrreversible: isForGood([REMOVE], r), leaves: "nothing" })) : []
   removes.sort(({ target: a }, { target: b }) => byCodeUnit(a.id, b.id))
   const stopsFirst = ({ actions }: Step) => actions[0]?.do === "disable", stops = [...removes, ...entries.filter(stopsFirst)]
   const installed = ({ target }: Step) => present(registry.plugins.get(keyOf(target)), `the plugin ${target.id}`)
@@ -260,7 +265,8 @@ export const planOf = (registry: Registry, desired: ReadonlyArray<DesiredPlugin>
   const inUseBy = new Map(stops.map((step) => [step, stops.filter((x) => x !== step && present(uses.get(x), "a step that stops").has(installed(step)))]))
   // Then what changes, providers before their dependents, as the list describes them.
   const changes = entries.filter((step) => !stopsFirst(step)).map((step) => ({ step, realm, def: step.leaves.def }))
-  const inOrder = [...ordered(stops, (step) => present(inUseBy.get(step), "a step that stops")), ...ordered(changes, (x) => changes.filter((provider) => isRequiredBy(provider, x))).map(({ step }) => step)]
+  const stopping = orderedWithLast(stops, (step) => present(inUseBy.get(step), "a step that stops"), (x) => x.isIrreversible)
+  const changing = orderedWithLast(changes, (x) => changes.filter((provider) => isRequiredBy(provider, x)), ({ step }) => step.isIrreversible).map(({ step }) => step)
 
   const parents = new Set(all.flatMap(({ parent }) => parent?.registration ?? []))
   /** What a removal leaves empty: the places of the plugin, and of the children that go with it. */
@@ -284,18 +290,39 @@ export const planOf = (registry: Registry, desired: ReadonlyArray<DesiredPlugin>
    * What stays may be in the way of an entry, whose own removals are then pointless too; and an entry that was refused for another may come once that one does not.
    * So all entries are looked at again without the removals that are not to be, until no other has to stay.
    */
-  const heldBack = new Map<Step, RemovalHeldBack>()
-  const possible = (): ReadonlyArray<Step> => {
+  const possible = (inOrder: ReadonlyArray<Step>, heldBack: ReadonlyMap<Step, RemovalHeldBack> = new Map()): { readonly steps: ReadonlyArray<Step>; readonly refused: Plan["rejected"] } => {
     const refuses = rehearsal(registry, realm), steps = inOrder.filter((step) => !heldBack.has(step)), going = removes.filter((step) => !heldBack.has(step))
     const wrong = new Map(steps.flatMap((step): Array<[Step, DefinitionError]> => { const reason = refuses(step); return reason ? [[step, reason]] : [] }))
     // First for those that are refused whatever else happens.
     const certain = pointless(going, refusedEntries), stay = certain.size > 0 ? certain : pointless(going, [...wrong.keys()])
-    for (const [step, reason] of stay) heldBack.set(step, reason)
-    if (stay.size > 0) return possible()
-    for (const [{ target }, reason] of [...wrong, ...heldBack]) rejected.push({ ...target, reason })
-    return steps.filter((step) => !wrong.has(step))
+    if (stay.size > 0) return possible(inOrder, new Map([...heldBack, ...stay]))
+    return { steps: steps.filter((step) => !wrong.has(step)), refused: [...wrong, ...heldBack].map(([{ target }, reason]) => ({ ...target, reason })) }
   }
-  const steps = possible(), emptied = new Set(steps.flatMap((step) => [...left.get(step) ?? []]))
+  /** Those that stop something for good and can wait until all else has shown that it works: none that makes room for a change, or that has to close before another step touches what it uses. */
+  const deferrable = (): ReadonlySet<Step> => {
+    const filled = new Set(changing.flatMap(fills)), touched = new Set(changing.filter(({ actions }) => actions.some((x) => x.do === "replace" || x.do === "reconfigure")).map(installed))
+    const canWait = stopping.filter((step) => {
+      const r = installed(step), makesRoom = (parents.has(r) ? familyOf(registry, r) : [r]).flatMap((x) => placesOf(x.def, x.realm)).some((place) => filled.has(place))
+      return step.isIrreversible && !makesRoom && [...present(uses.get(step), "a step that stops")].every((x) => !touched.has(x))
+    })
+    const first = new Set(stopping.filter((step) => !canWait.includes(step)).map(installed))
+    return new Set(canWait.filter((step) => [...present(uses.get(step), "a step that stops")].every((x) => !first.has(x))))
+  }
+  const chosen = () => {
+    const plain = () => possible([...stopping, ...changing])
+    switch (onFailure) {
+      case "fail": case "report": return plain()
+      case "undo": {
+        const last = deferrable()
+        if (last.size === 0) return plain()
+        // What is still there may be in the way after all, as with a cycle that it is a part of: then it goes first.
+        const deferred = possible([...stopping.filter((step) => !last.has(step)), ...changing, ...last])
+        return deferred.refused.length === 0 ? deferred : plain()
+      }
+    }
+  }
+  const { refused: refusedSteps, steps } = chosen(), emptied = new Set(steps.flatMap((step) => [...left.get(step) ?? []]))
+  rejected.push(...refusedSteps)
   const wanted = new Set(desired.filter(({ disabled = false, plugin }) => !disabled && !Plugin.isLazy(plugin)).map(idOf))
   return {
     steps, usersOf: (step) => present(inUseBy.get(step), "a step that stops"), successors: emptied.size === 0 ? [] : steps.filter((step) => fills(step).some((place) => emptied.has(place))),

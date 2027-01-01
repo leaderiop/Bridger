@@ -1,7 +1,7 @@
 // What the compiler must allow and refuse of a host's own types.
 import { Context, Effect, Layer, Schema, type Scope } from "effect"
 import { expect, test } from "tstyche"
-import { type DefinitionError, type IncompatibleEvent, type ListNotApplied, type OnListFailure, AuditSink, IdGenerator, type NotActive, type ApplyRolledBack, type PartialApply, type ReconcileFailure, type ReconcileOptions, type ResolutionRefused, type IncompatibleEngine, Bridger, Desired, type DesiredPlugin, Interception, MandatoryInterception, type NamedInterception, type Refusal, type ActivationFailed, type AuditUnavailable, type ConfigFingerprintUnavailable, OperationRejected, OperationGate, GateRefused, type HostEvent, type HostSnapshot, type CleanupError, type IncompatibleContract, type KeyMismatch, type ConfigInvalid, type Conflict, type DependencyCycle, type DrainTimeout, type DuplicatePlugin, type DuplicateProvider, type Host, type HostClosed, type InstallError, type InvalidDefinition, type LeaseRevoked, type LeaseTimeout, Plugin, type PluginHandle, type PluginInspection, type Failure, type RealmHandle, type ReplaceOptions, type ReplaceRolledBack, type ServiceUnavailable, type SettleTimeout, type Superseded, type UnknownPlugin, type UnknownRealm, type InvalidRealm, type RealmMismatch, type RealmRetiring, type RealmInUse, type WouldDeadlock } from "../../src/index.js"
+import { type DefinitionError, type IncompatibleEvent, type ListNotApplied, type OnListFailure, AuditSink, IdGenerator, type NotActive, type ApplyRolledBack, type PartialApply, type PlanStale, type ReconcileFailure, type ReconcilePlan, type ReconcileOptions, type ResolutionRefused, type IncompatibleEngine, Bridger, Desired, type DesiredPlugin, Interception, MandatoryInterception, type NamedInterception, type Refusal, type ActivationFailed, type AuditUnavailable, type ConfigFingerprintUnavailable, OperationRejected, OperationGate, GateRefused, type HostEvent, type HostSnapshot, type CleanupError, type IncompatibleContract, type KeyMismatch, type ConfigInvalid, type Conflict, type DependencyCycle, type DrainTimeout, type DuplicatePlugin, type DuplicateProvider, type Host, type HostClosed, type InstallError, type InvalidDefinition, type LeaseRevoked, type LeaseTimeout, Plugin, type PluginHandle, type PluginInspection, type Failure, type RealmHandle, type ReplaceOptions, type ReplaceRolledBack, type ServiceUnavailable, type SettleTimeout, type Superseded, type UnknownPlugin, type UnknownRealm, type InvalidRealm, type RealmMismatch, type RealmRetiring, type RealmInUse, type WouldDeadlock } from "../../src/index.js"
 import { TestHost } from "../../src/testing/TestHost.js"
 
 declare const host: Bridger.Host
@@ -9,6 +9,7 @@ declare const handle: PluginHandle
 declare const realm: RealmHandle
 declare const placed: { readonly plugin: Plugin.Any; readonly realm: string }
 declare const options: ReconcileOptions
+declare const plan: ReconcilePlan
 declare const row: { readonly id: string; readonly plugin: Plugin.Any }
 
 test("the host's key names its type, and what `make` and the key yield", () => {
@@ -156,10 +157,14 @@ test("an operation fails only with what its row of the legality tables allows", 
   expect(host.plan).type.not.toBeCallableWith("shop", [], { timeout: "1 second" })
   expect(effectOf(host.reconcile("shop", [], { drain: "1 second", timeout: "1 second" })).e).type.toBe<ReconcileFailure<"fail">>()
   expect(effectOf(realm.reconcile("shop", [], { onFailure: "undo", timeout: "1 second" })).e).type.toBe<ReconcileFailure<"undo"> | UnknownRealm>()
-  expect(effectOf(host.reconcile("shop", [], options)).e).type.toBe<ReconcileFailure<OnListFailure>>()
+  expect(effectOf(host.reconcile("shop", [], options)).e).type.toBe<ReconcileFailure<OnListFailure> | PlanStale>()
   expect<ReconcileFailure<"report">>().type.toBe<Exclude<Refusal, OperationRejected> | HostClosed | RealmRetiring | WouldDeadlock>()
   expect<ReconcileFailure<"fail">>().type.toBe<ReconcileFailure<"report"> | ListNotApplied>()
   expect<ReconcileFailure<"undo">>().type.toBe<ReconcileFailure<"report"> | ApplyRolledBack | PartialApply>()
+  // Only a call that is to keep to a plan can find it stale.
+  expect(effectOf(host.reconcile("shop", [], { expect: plan })).e).type.toBe<ReconcileFailure<"fail"> | PlanStale>()
+  expect(effectOf(realm.reconcile("shop", [], { expect: plan, onFailure: "undo" })).e).type.toBe<ReconcileFailure<"undo"> | PlanStale | UnknownRealm>()
+  expect<ReconcileFailure<"report", ReconcilePlan | undefined>>().type.toBe<ReconcileFailure<"report"> | PlanStale>()
   // It does not wait, so there is nothing to limit.
   expect(host.reconcile).type.not.toBeCallableWith("shop", [], { onFailure: "report", timeout: "1 second" })
   // A list has a name.

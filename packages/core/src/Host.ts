@@ -126,7 +126,7 @@ export interface RealmOperations<E> {
    * waits for its turn while the list before it waits for the caller, which holds a plugin or is a build or a finalizer of one, fails with `WouldDeadlock`.
    * `Raws` are the encoded forms of the configurations, entry by entry; in a list typed as `DesiredPlugin`s each can be anything.
    */
-  readonly reconcile: <const Raws extends ReadonlyArray<unknown>, Mode extends OnListFailure = "fail">(list: string, desired: { readonly [I in keyof Raws]: DesiredPlugin<Raws[I]> }, options?: ReconcileOptions<Mode>) => Effect.Effect<ReconcileReport, ReconcileFailure<Mode> | E>
+  readonly reconcile: <const Raws extends ReadonlyArray<unknown>, Mode extends OnListFailure = "fail", Expect extends ReconcilePlan | undefined = undefined>(list: string, desired: { readonly [I in keyof Raws]: DesiredPlugin<Raws[I]> }, options?: ReconcileOptions<Mode, Expect>) => Effect.Effect<ReconcileReport, ReconcileFailure<Mode, Expect> | E>
   /**
    * What `reconcile` would do now with the same list and options, for a person or a program that has to agree to it first. It changes nothing, asks no gate, records nothing and waits for no list that has its turn.
    * It reads the configuration of each plugin that changes, and asks the refusal list. What a gate will say, or whether a plugin will start, it cannot tell.
@@ -447,15 +447,15 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
       useAll: (keys, run, options) => withNames("useAll", USE, options)(waitingFor({ realm: into.realm, keys: Object.values(keys), waitFor: options?.waitFor }, (granted) => Effect.flatMap(leases, (from) =>
         from.useAll("useAll", Object.values(keys), (taking) => { granted(); return Effect.flatMap(taking, (get) => run(servicesOf(keys, get))) }, options)))),
       lease: (keys, options) => withNames("lease", LEASE, options)(waitingFor({ realm: into.realm, keys: Object.values(keys), waitFor: options?.waitFor }, () => Effect.flatMap(leases, (from) => leasedOrLost(Effect.map(from.lease(Object.values(keys)), (get) => servicesOf(keys, get)))))),
-      reconcile: <const Raws extends ReadonlyArray<unknown>, Mode extends OnListFailure = "fail">(name: string, desired: { readonly [I in keyof Raws]: DesiredPlugin<Raws[I]> }, options?: ReconcileOptions<Mode>) => {
+      reconcile: <const Raws extends ReadonlyArray<unknown>, Mode extends OnListFailure = "fail", Expect extends ReconcilePlan | undefined = undefined>(name: string, desired: { readonly [I in keyof Raws]: DesiredPlugin<Raws[I]> }, options?: ReconcileOptions<Mode, Expect>) => {
         // Read now, not when the effect runs.
         const list = reconcile(name, desired, options), known = options?.onFailure === "report" ? RECONCILE.report : RECONCILE.waiting
-        return withNames("reconcile", known, options)(Effect.flatMap(into.realm, (realm) => lendingHere(Effect.catch(list(realm), (error): Effect.Effect<never, E | ReconcileFailure<Mode>> => error._tag === "UnknownRealm" ? into.gone(error) : failingFor(options?.onFailure)(error)))))
+        return withNames("reconcile", known, options)(Effect.flatMap(into.realm, (realm) => lendingHere(Effect.catch(list(realm), (error): Effect.Effect<never, E | ReconcileFailure<Mode, Expect>> => error._tag === "UnknownRealm" ? into.gone(error) : failingFor(options)(error)))))
       },
       plan: (name, desired, options) => {
         // Read now, not when the effect runs.
         const plan = planning(name, desired, options)
-        return withNames("plan", PLAN, options)(Effect.flatMap(into.realm, (realm) => Effect.catchTag(plan(realm), "UnknownRealm", into.gone)))
+        return withNames("plan", PLAN, options)(Effect.flatMap(into.realm, (realm) => Effect.catchTag(Effect.map(plan(realm), (made) => made.plan), "UnknownRealm", into.gone)))
       },
       requireActive: (refs, options = {}) => withNames("requireActive", ACTIVE, options)(Effect.andThen(into.realm, Effect.suspend(() => activeOnceSettled(refs.map(into.meant), options)))),
       wake: (trigger, options) => withNames("wake", WAKE, options)(Effect.andThen(into.realm, lazies.wake(trigger, into.realm, options)))
@@ -591,7 +591,7 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
     configurations: configuring(undefined)
   })
   const reconcile = makeReconcile({
-    ...checks,
+    ...checks, planning,
     registry, settling, between: revisions.between, byList: oversight.byList, operate: operations.operate, revive: operations.revive,
     install: (ask, { realm, scope }, def, config, options) => installs(references.fromRealm(realm), def, config, options, scope)(ask),
     tell: (event) => revisions.report((w) => { w.event(event) })

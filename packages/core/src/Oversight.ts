@@ -87,7 +87,7 @@ export interface Oversight {
   /** Somebody asks for it. */
   readonly byCaller: (options: OperationOptions | undefined) => Ask
   /** Somebody asks for a `reconcile` of this list; `alsoFor` is what it would do now, for which a reason may be required. */
-  readonly byList: <A, E>(options: OperationOptions | undefined, list: ListScope, alsoFor: () => ReadonlyArray<Mutation>, change: (list: ListCall) => Effect.Effect<Outcome<A, E>, E>) => Overseen<A, E>
+  readonly byList: <A, E>(options: OperationOptions | undefined, list: ListScope, alsoFor: () => ReadonlyArray<Mutation>, change: (list: ListCall) => Effect.Effect<Outcome<A, E>, E>, check?: Effect.Effect<void, E>) => Overseen<A, E>
   /** The host takes back what this call has brought, in the name of whoever made it. */
   readonly undoing: (call: Call) => Ask
   /** The host's scope ends, and nobody asked for that. */
@@ -275,9 +275,9 @@ export const makeOversight = ({ attribution, audit, controls, fingerprinter, gat
 
   return {
     byCaller: (options) => (operation, subject, change) => attributed(operation, options, undefined, (who) => isWired ? overseen(operation, who, subject, change, { as: "alone" }) : plainly(operation, subject.target, change)),
-    byList: (options, list, alsoFor, change) => attributed("reconcile", options, alsoFor, (who) => {
+    byList: (options, list, alsoFor, change, check) => attributed("reconcile", options, alsoFor, (who) => {
       const tally: Tally = { children: 0 }, ended = Deferred.makeUnsafe<void>()
-      return overseen("reconcile", who, {}, (call) => change({
+      return overseen("reconcile", who, only("check", check && Effect.as(check, {})), (call) => change({
         ...call, ended: Deferred.await(ended),
         ask: (operation, subject, change) => isWired ? overseen(operation, who, subject, change, { as: "entry", of: call.origin, tally }) : plainly(operation, subject.target, change),
         undoing: (made) => (operation, subject, change) => isWired ? overseen(operation, who, subject, change, { as: "undo", of: call.origin, made, tally }) : plainly(operation, subject.target, change),

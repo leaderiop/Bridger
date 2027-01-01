@@ -317,6 +317,8 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/roadmap.md`
 
+- 0.159 (2026-12-31): CCR-BR-176 row (CCR-BR-176)
+- 0.158 (2026-12-31): CCR-BR-175 row (CCR-BR-175)
 - 0.157 (2026-12-31): CCR-BR-174 row (CCR-BR-174)
 - 0.156 (2026-12-31): CCR-BR-173 row (CCR-BR-173)
 - 0.155 (2026-12-31): CCR-BR-172 row (CCR-BR-172)
@@ -1416,6 +1418,8 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/behaviors/32-generic-gate-and-plan.md`
 
+- 0.21 (2026-12-30): BEH-BR-322: what had failed before counts (CCR-BR-139)
+- 0.20 (2026-12-29): `interceptions`, `mandatoryInterceptions`, `interceptionCatalog`, `mandatoryInterceptionIds` (CCR-BR-136)
 - 0.19 (2026-12-29): BEH-BR-322: a listed plugin that comes to wait for good did not start (CCR-BR-128)
 - 0.18 (2026-12-29): BEH-BR-322 to 326 are implemented: `atomic` waits for the listed plugins and undoes when one does not start, and `settle` is dropped; one undo action per change; the errors carry tagged reasons (CCR-BR-122)
 - 0.17 (2026-12-29): BEH-BR-317 to 319, 323 and 326: a plan is of one realm (CCR-BR-112); `drain` and `onDrainTimeout` in place of `pruneDrain` and `pruneForce`, and a forward action out of time is undone unless it was to park (CCR-BR-109, CCR-BR-110)

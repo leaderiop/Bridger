@@ -4,14 +4,14 @@ import { Context, Effect } from "effect"
 import { ConfigInvalid, OperationRejected, Plugin, type DesiredPlugin } from "../src/index.js"
 import { planAhead, planOf, refusedStart, undoOf, type Checks, type Domain, type Plan, type PlanOptions, type Refused } from "../src/Plan.js"
 import { defaultRealm, realmOf } from "../src/Realm.js"
-import { become, define, incoming, OFF, type Request } from "../src/Registration.js"
+import { become, define, incoming, OFF, type Registration, type Request } from "../src/Registration.js"
 import type { Registry } from "../src/Resolver.js"
 import { A, B, C, D, id, service, the } from "./support.js"
 import { ask, elsewhere, PUT, stop, unlocked, world } from "./world.js"
 
 const ours = { scope: "default" }
 const listing = (plugin: Plugin.Installable, more: Omit<DesiredPlugin, "plugin"> = {}): DesiredPlugin => ({ plugin, ...more })
-const plan = (registry: Registry, list: ReadonlyArray<DesiredPlugin>, realm: Domain["realm"] = defaultRealm, options: Partial<PlanOptions> = {}) => planOf(registry, list, { realm, scope: "default" }, { prune: true, retryFailed: false, ...options })
+const plan = (registry: Registry, list: ReadonlyArray<DesiredPlugin>, realm: Domain["realm"] = defaultRealm, options: Partial<PlanOptions> = {}) => planOf(registry, list, { realm, scope: "default" }, { onFailure: "fail", prune: true, retryFailed: false, ...options })
 const said = ({ rejected, steps, unchanged }: Plan) => ({
   calls: steps.flatMap(({ actions, target }) => actions.map((x) => `${x.do} ${target.id}`)), ...(unchanged.length > 0 && { unchanged: unchanged.map((x) => x.id) }), ...(rejected.length > 0 && { rejected: rejected.map((x) => `${x.id} ${x.reason._tag}`) })
 })
@@ -197,4 +197,26 @@ it("BEH-BR-156: a list of plugins that each need the one before is in order, and
   }
   // With the third power it would be four times as much.
   expect(readsOf(80)).toBeLessThan(1.5 * readsOf(20))
+})
+
+/** It holds something that no later start brings back. */
+const forGood = (r: Registration) => { if (r.status.state === "active") r.status.running.resources.add({ label: "mail", irreversible: true, state: "held" }); return r }
+
+it("BEH-BR-328: what cannot be taken back stops after all else that does, and with \"undo\" after what comes", () => {
+  const { add, registry } = world()
+  forGood(add("first", C, [], ours))
+  add("m", A, [], ours)
+  add("z", B, [A], ours)
+  const list = [listing(service("new", D, []))]
+  expect(said(plan(registry, list)).calls).toEqual(["remove z", "remove m", "remove first", "install new"])
+  expect(said(plan(registry, list, defaultRealm, { onFailure: "undo" })).calls).toEqual(["remove z", "remove m", "install new", "remove first"])
+})
+
+it("BEH-BR-328: one that could not stay beside what comes goes first after all, as without \"undo\"", () => {
+  const { add, registry } = world(), parent = forGood(add("parent", B, [], ours))
+  add("a", A, [], ours)
+  add("child", C, [A, B], { parent })
+  // While the child is there, it needs the new one and the new one needs it.
+  const calls = said(plan(registry, [listing(service("new", A, [C]))], defaultRealm, { onFailure: "undo" }))
+  expect(calls).toEqual({ calls: ["remove a", "remove parent", "install new"] })
 })
