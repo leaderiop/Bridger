@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-BEH-23                                               |
-> | Revision       | 0.50                                                        |
+> | Revision       | 0.51                                                        |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.50 (2027-01-01): BEH-BR-196: `before` and `after` of a call whose realm is replaced (CCR-BR-196)<br>0.49 (2026-12-31): `mount` of `Plugin.Runtime` (CCR-BR-172)<br>0.48 (2026-12-31): BEH-BR-195, 198: `configFrom` in place of `NextConfig` (CCR-BR-171)<br>0.47 (2026-12-30): `install` checks `config`, and is recorded by its raw keys still (CCR-BR-144)<br>0.46 (2026-12-29): `requires` can name `AuditSink` (CCR-BR-130)<br>0.45 (2026-12-29): BEH-BR-197: `configFrom` "unknown" for a lazy plugin (CCR-BR-114)<br>0.44 (2026-12-29): BEH-BR-195 to 197: `configFrom` (CCR-BR-114), and a dropped configuration names every field given since the source last counted (CCR-BR-110); BEH-BR-201, 202: `list` (CCR-BR-112); BEH-BR-199: `intent-ended` of a call that is undone (CCR-BR-109)<br>0.43 (2026-12-29): `onBehalfOf` and "start-refused" exist (CCR-BR-107)<br>0.42 (2026-12-29): `trigger`, "dormant", "lazy-triggered" and "lazy-idle" exist (CCR-BR-106)<br>0.41 (2026-12-29): Source: `Transitions.ts` (CCR-BR-092)<br>0.40 (2026-12-29): BEH-BR-206: the latch stays set for what was lost after the request (CCR-BR-090)<br>0.39 (2026-12-29): BEH-BR-197: which configuration is the one in effect (CCR-BR-089)<br>0.38 (2026-12-29): BEH-BR-206: the type of `acknowledgeAuditDegraded` asks for a `reason` (CCR-BR-084)<br>0.37 (2026-12-29): BEH-BR-195, 196: `error.refusedBy` tells who refused (CCR-BR-083)<br>0.36 (2026-12-29): BEH-BR-194, 202, 205, 206, 208: `audit` is one state (CCR-BR-081)<br>0.35 (2026-12-29): `unmount` belongs to the handle of a child (CCR-BR-078)<br>0.34 (2026-12-29): BEH-BR-197: `configChange` on a `replace` with `config` (CCR-BR-076)<br>0.33 (2026-12-28): Source: `Oversight.ts` and `Revisions.ts` (CCR-BR-070)<br>0.32 (2026-12-28): Source: BEH-BR-201 and `children` exist, without the undo actions of `atomic` (CCR-BR-069)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-23) |
+> | Change History | 0.51 (2027-01-01): BEH-BR-202, 205: a clock or a logger that throws (CCR-BR-198)<br>0.50 (2027-01-01): BEH-BR-196: `before` and `after` of a call whose realm is replaced (CCR-BR-196)<br>0.49 (2026-12-31): `mount` of `Plugin.Runtime` (CCR-BR-172)<br>0.48 (2026-12-31): BEH-BR-195, 198: `configFrom` in place of `NextConfig` (CCR-BR-171)<br>0.47 (2026-12-30): `install` checks `config`, and is recorded by its raw keys still (CCR-BR-144)<br>0.46 (2026-12-29): `requires` can name `AuditSink` (CCR-BR-130)<br>0.45 (2026-12-29): BEH-BR-197: `configFrom` "unknown" for a lazy plugin (CCR-BR-114)<br>0.44 (2026-12-29): BEH-BR-195 to 197: `configFrom` (CCR-BR-114), and a dropped configuration names every field given since the source last counted (CCR-BR-110); BEH-BR-201, 202: `list` (CCR-BR-112); BEH-BR-199: `intent-ended` of a call that is undone (CCR-BR-109)<br>0.43 (2026-12-29): `onBehalfOf` and "start-refused" exist (CCR-BR-107)<br>0.42 (2026-12-29): `trigger`, "dormant", "lazy-triggered" and "lazy-idle" exist (CCR-BR-106)<br>0.41 (2026-12-29): Source: `Transitions.ts` (CCR-BR-092)<br>0.40 (2026-12-29): BEH-BR-206: the latch stays set for what was lost after the request (CCR-BR-090)<br>0.39 (2026-12-29): BEH-BR-197: which configuration is the one in effect (CCR-BR-089)<br>0.38 (2026-12-29): BEH-BR-206: the type of `acknowledgeAuditDegraded` asks for a `reason` (CCR-BR-084)<br>0.37 (2026-12-29): BEH-BR-195, 196: `error.refusedBy` tells who refused (CCR-BR-083)<br>0.36 (2026-12-29): BEH-BR-194, 202, 205, 206, 208: `audit` is one state (CCR-BR-081)<br>0.35 (2026-12-29): `unmount` belongs to the handle of a child (CCR-BR-078)<br>0.34 (2026-12-29): BEH-BR-197: `configChange` on a `replace` with `config` (CCR-BR-076)<br>0.33 (2026-12-28): Source: `Oversight.ts` and `Revisions.ts` (CCR-BR-070)<br>0.32 (2026-12-28): Source: BEH-BR-201 and `children` exist, without the undo actions of `atomic` (CCR-BR-069)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-23) |
 
 ---
 
@@ -1115,6 +1115,18 @@ REQUIREMENT: When a write attempt fails — `AuditWriteFailed`, a defect, or
 ```
 
 ```
+REQUIREMENT: A `Clock` or a logger that throws MUST NOT end the writer: the record
+             MUST be tried again, and those behind it written. When the `Clock`
+             cannot wait for the next attempt, the writer MUST wait by the clock
+             of the machine. Nor may either end a call whose record is dropped, or
+             a close (BEH-BR-208), which MUST then still say what is lost
+             (CCR-BR-198; 12, BEH-BR-107).
+```
+
+One failure was enough to end the writer: a sink that refused one record, and a logger that threw as that was told. No
+record was written from then on, and a clock that could not wait for the next attempt did the same.
+
+```
 REQUIREMENT: When the failure is an `AuditWriteFailed` with `permanent: true`,
              the writer MUST NOT retry that record. It MUST at once try,
              once, a stub: the record with
@@ -1312,6 +1324,11 @@ REQUIREMENT: The host MUST set the audit-degraded latch when a terminal,
              record is lost because shutdown's wait for it ended without it
              (12 — Shutdown and Hosting, BEH-BR-108; CCR-BR-036,
              CCR-BR-038).
+```
+
+```
+REQUIREMENT: When the `Clock` fails as it measures that time, nobody can tell whether
+             such a record was late, and the host MUST set the latch (CCR-BR-198).
 ```
 
 ```
