@@ -11,8 +11,8 @@ import { HostClosed, KeyMismatch, LeaseRevoked, LeaseTimeout, ServiceUnavailable
 import { HostLink } from "./HostLink.js"
 import { CalledIn } from "./internal/calledIn.js"
 import type * as Plugin from "./Plugin.js"
-import { ActivePlugin, isUnderOtherKey, nameOf, type Activation, type Held, type Lease, type Provider } from "./Registration.js"
-import { absenteeOf, accepts, isClosing, resolve, resolveKey, versionsOf, type Registry } from "./Resolver.js"
+import { ActivePlugin, nameOf, type Activation, type Held, type Lease, type Provider } from "./Registration.js"
+import { absenteeOf, isClosing, resolve, versionsOf, type Registry } from "./Resolver.js"
 import type { Realm } from "./Realm.js"
 import { DEFAULT, type PluginId } from "./Snapshot.js"
 
@@ -237,27 +237,51 @@ interface Admitted extends Pick<Lease, "on"> {
   readonly taking: (route: Route, scope: Scope.Scope) => Effect.Effect<Get, ResolutionRefused>
   readonly span: { readonly attributes: Record<string, unknown> }
 }
+/** What there is of a service for whoever asks for it. */
+type Found =
+  | { readonly state: "usable" | "other key"; readonly provider: Provider }
+  | { readonly state: "other version"; readonly error: ServiceUnavailable }
+  | { readonly state: "absent" }
+/** Who provides it, as far as one is told that it is there. Under another key object it is: only a use says what is wrong with it (BEH-BR-130, 134). */
+const providerIn = (found: Found): Provider | undefined => {
+  switch (found.state) {
+    case "usable": case "other key": return found.provider
+    case "other version": case "absent": return undefined
+  }
+}
+const idsOf = (keys: Plugin.Keys): ReadonlyArray<string> => [...new Set(keys.map(({ key }) => key))].sort()
 /** `delivery` puts a service in the form that whoever gets it is to have. */
 export const makeLeases = (
   registry: Registry, link: HostLink, begin: () => () => void, timedOut: (serviceId: string, plugin: PluginId | undefined) => Effect.Effect<void>
 ): ((realm: Realm, delivery: Delivery) => Leases) => (realm, delivery) => {
   const ofRealm = realm.id === DEFAULT ? {} : { realm: realm.id }
+  /** A service may be asked for with several of `keys`, each with a range of its own. */
+  const find = (serviceId: string, keys: Plugin.Keys): Found => {
+    const provider = resolve(registry, realm, serviceId)
+    if (provider === undefined) return { state: "absent" }
+    const fit = delivery.fitOf(keys.filter(({ key }) => key === serviceId), provider)
+    switch (fit.state) {
+      case "fits": return { state: "usable", provider }
+      case "other key": return { state: "other key", provider }
+      case "other version": return { state: "other version", error: new ServiceUnavailable({ serviceId, ...ofRealm, provider: versionsOf(fit.required, provider) }) }
+    }
+  }
   /** All or none, so two calls cannot each hold what the other waits for: the lease is taken in the same step. Ascending ids fix which missing one is named. */
   const admit = (keys: Plugin.Keys): Admitted | Effect.Effect<never, LeaseError> => {
-    const ids = [...new Set(keys.map((key) => key.key))].sort()
-    const found = new Map<string, Provider>()
+    const ids = idsOf(keys), providers = new Map<string, Provider>()
     const on = new Map<Activation, { readonly plugin: PluginId; readonly of: Leased }>()
     // No provider is to blame: a closing host grants no lease.
     if (isClosing(registry)) return Effect.fail(new HostClosed())
     for (const serviceId of ids) {
-      const provider = resolve(registry, realm, serviceId)
-      if (provider === undefined) return Effect.fail(new ServiceUnavailable({ serviceId, ...ofRealm, ...only("provider", absenteeOf(registry, realm, serviceId)) }))
-      // A service may be asked for with several keys, each with a range of its own.
-      const asked = keys.filter(({ key }) => key === serviceId).flatMap(delivery.keysFor)
-      if (asked.some((key) => isUnderOtherKey(provider, key))) return Effect.fail(new KeyMismatch({ serviceId }))
-      const unfit = asked.find((key) => !accepts(key, provider))
-      if (unfit) return Effect.fail(new ServiceUnavailable({ serviceId, ...ofRealm, provider: versionsOf(unfit, provider) }))
-      found.set(serviceId, provider)
+      const found = find(serviceId, keys)
+      switch (found.state) {
+        case "absent": return Effect.fail(new ServiceUnavailable({ serviceId, ...ofRealm, ...only("provider", absenteeOf(registry, realm, serviceId)) }))
+        case "other key": return Effect.fail(new KeyMismatch({ serviceId }))
+        case "other version": return Effect.fail(found.error)
+        case "usable": break
+      }
+      const { provider } = found
+      providers.set(serviceId, provider)
       if (provider.owner === "base") continue
       const { registration, running } = provider.owner
       if (!on.has(running)) on.set(running, { of: { kind: "service", id: serviceId }, plugin: nameOf(registration) })
@@ -265,26 +289,31 @@ export const makeLeases = (
     const taking: Admitted["taking"] = (route, scope) => Effect.map(
       Effect.forEach(ids, (id) => {
         const key = present(keys.find(({ key }) => key === id), "a key that was asked for")
-        return Effect.map(delivery.deliver(key, present(found.get(id), `the provider of ${id}`), route, scope), (service) => Context.make(key, service))
+        return Effect.map(delivery.deliver(key, present(providers.get(id), `the provider of ${id}`), route, scope), (service) => Context.make(key, service))
       }), (given) => { const services = Context.mergeAll(...given); return (key) => Context.getUnsafe(services, key) })
     return { on, first: ids[0], span: { attributes: { services: ids, plugins: Array.from(on.values(), ({ plugin }) => plugin.id) } }, taking }
   }
 
-  const available = (keys: Plugin.Keys) => !isClosing(registry) && keys.flatMap(delivery.keysFor).every((key) => resolveKey(registry, realm, key) !== undefined)
+  /** Who provides each of `keys`, when all of them are there. A closing host gives nothing. */
+  const providersOf = (keys: Plugin.Keys): ReadonlyArray<Provider> | undefined => {
+    if (isClosing(registry)) return undefined
+    const all = idsOf(keys).map((id) => providerIn(find(id, keys)))
+    return all.every((provider) => provider !== undefined) ? all : undefined
+  }
   return {
-    available,
+    available: (keys) => providersOf(keys) !== undefined,
     misfit: (key) => {
-      const provider = resolve(registry, realm, key.key), unfit = provider && delivery.keysFor(key).find((asked) => !accepts(asked, provider))
-      return provider && unfit ? Option.some(new ServiceUnavailable({ serviceId: key.key, provider: versionsOf(unfit, provider) })) : Option.none()
+      const found = find(key.key, [key])
+      return found.state === "other version" ? Option.some(found.error) : Option.none()
     },
     isThere: (key) => Effect.suspend(() => {
-      const provider = resolve(registry, realm, key.key)
-      return provider && available([key]) ? delivery.wouldDeliver(key, provider) : Effect.succeed(false)
+      const [provider] = providersOf([key]) ?? []
+      return provider ? delivery.wouldDeliver(key, provider) : Effect.succeed(false)
     }),
-    leaving: (keys) => !available(keys) ? Effect.void : Effect.raceAllFirst([Effect.never, ...keys.flatMap((key) => {
-      const owner = resolveKey(registry, realm, key)?.owner
-      return owner === undefined || owner === "base" ? [] : [Deferred.await(owner.leaving)]
-    })]),
+    leaving: (keys) => {
+      const providers = providersOf(keys)
+      return providers ? Effect.raceAllFirst([Effect.never, ...providers.flatMap(({ owner }) => owner === "base" ? [] : [Deferred.await(owner.leaving)])]) : Effect.void
+    },
     // The callback runs in a child, so that the host can end it without interrupting its caller.
     useAll: <A, E, R>(route: Route, keys: Plugin.Keys, run: (taking: Effect.Effect<Get, ResolutionRefused>) => Effect.Effect<A, E, R>, { timeout }: UseOptions = {}) =>
       leasing((): Leasing<A, E | UseError, R> | Effect.Effect<never, LeaseError> => {

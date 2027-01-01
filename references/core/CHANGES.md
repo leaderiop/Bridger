@@ -23,6 +23,8 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/README.md`
 
+- 0.151 (2026-12-31): CCR-BR-163 registered (CCR-BR-163)
+- 0.150 (2026-12-30): CCR-BR-162 registered (CCR-BR-162)
 - 0.149 (2026-12-30): CCR-BR-161 registered (CCR-BR-161)
 - 0.148 (2026-12-30): CCR-BR-160 registered (CCR-BR-160)
 - 0.147 (2026-12-30): CCR-BR-159 registered (CCR-BR-159)
@@ -200,6 +202,8 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/invariants.md`
 
+- 0.59 (2026-12-29): Source: `ContributionRegistry.ts` exists (CCR-BR-103)
+- 0.58 (2026-12-29): INV-BR-024: `TestHost.ts` exists (CCR-BR-102)
 - 0.57 (2026-12-29): INV-BR-016: `awaitActive` (CCR-BR-101)
 - 0.56 (2026-12-29): INV-BR-016: the read of a configuration source (CCR-BR-099)
 - 0.55 (2026-12-29): INV-BR-005, 017, 018: Source names `Close.ts` (CCR-BR-097)
@@ -1460,6 +1464,7 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/behaviors/15-optional-and-reactive.md`
 
+- 0.9 (2026-11-22): BEH-BR-130 a service reference kept past its lease throws `InactiveAccess` once the activation it came from has ended (improvement report 06, R1)
 - 0.8 (2026-11-21): BEH-BR-130 `optional` returns an existence witness, the service only through `useOptional` (improvement report 01, R8)
 - 0.7 (2026-11-11): BEH-BR-134 a revocation of a run's lease on one of its keys is the provider leaving, not a failure, and why; a revocation of a scoped lease on another provider follows the background rule (CL6); BEH-BR-136 a `whenAvailable` run inherits a scoped lease the forking fiber held (C8) (SPEC-AUDIT-09) (CCR-BR-041)
 - 0.6 (2026-11-10): BEH-BR-131 `useOptional` takes `options.timeout`, without which `LeaseTimeout` cannot occur (CL6); BEH-BR-134 a `whenAvailable` re-run under "restart" consults the `RefusalList` as a background restart does (C11); BEH-BR-136 `HeldPlugins` and `CurrentTransition` carry canonical keys `JSON.stringify([realm, id])` (C1) (CCR-BR-036)

@@ -14,7 +14,6 @@ import { only } from "./internal/only.js"
 import type { LazyTrigger } from "./internal/manifest.js"
 import type { PluginPrincipal } from "./internal/principal.js"
 import type { Placed } from "./Places.js"
-import { isSameKey } from "./Contract.js"
 import * as Plugin from "./Plugin.js"
 import type { Policy } from "./Policy.js"
 import type { Realm } from "./Realm.js"
@@ -579,5 +578,3 @@ export interface Provider {
   /** What it provides, this service among it. */
   readonly services: Context.Context<never>
 }
-/** Whether the service was declared under another key object than this one of the same id, so that its type may be another (ADR-BR-011). */
-export const isUnderOtherKey = ({ key: declared }: Provider, key: Context.Key<unknown, unknown>): boolean => !isSameKey(key, declared)
