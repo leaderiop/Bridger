@@ -1,5 +1,5 @@
 // One service that other plugins extend, because its owner lets them (references/core BEH-BR-168; ADR-BR-056).
-import { Context, Duration, Effect, Option, type Scope, Stream } from "effect"
+import { Context, Duration, Effect, Option, Predicate, type Scope, Stream } from "effect"
 import { extended, extensionMismatch, providedBy, referenceProblem, type Contract, type ContractClaim, type Members } from "./Contract.js"
 import * as ContributionRegistry from "./ContributionRegistry.js"
 import { IncompatibleContract, type ContributionUnavailable, type DuplicateContribution, type LeaseRevoked } from "./Errors.js"
@@ -7,11 +7,13 @@ import { extendableOf, isService, runningAs, viewOf, type AnyStream, type Method
 import { MandatoryInterception } from "./Interception.js"
 import { nobodys } from "./internal/blame.js"
 import { addressed, type Addressed, type Declaring } from "./internal/addressed.js"
+import { readers, type Holder } from "./internal/contributors.js"
 import { contributorsUp } from "./internal/contributorsUp.js"
 import { ActivePlugin, nameOf } from "./Registration.js"
 import { isPositiveFinite } from "./internal/duration.js"
 import { effectFrom, memberCalls, streamFrom } from "./internal/memberCall.js"
 import { ownTime } from "./internal/ownTime.js"
+import { present } from "./internal/present.js"
 import { extensionsOf } from "./internal/pointName.js"
 import type { ByMember, Runs } from "./internal/work.js"
 
@@ -46,7 +48,7 @@ export interface Extensible<S, Registry = Extensions<S>> {
   readonly registry: Registry
   /**
    * The service to provide. Each call goes through the extensions that there are for its realm when it begins, and keeps the plugin of
-   * each while that one works. A lazy plugin whose manifest declares an extension is started first; one that is gone by its turn is passed over, unless it is `required`. A call fails with what the service declares and nothing else: when an
+   * each while that one works. A lazy plugin whose manifest declares an extension is started first; one that is gone by its turn is passed over, unless it is `required`, or of a plugin in `requiredFrom`. A call fails with what the service declares and nothing else: when an
    * extension had to go in the middle of it, `LeaseRevoked` is a defect. The owner's own methods call each other without extensions, unless they do so through `extended`.
    */
   readonly service: S
@@ -60,9 +62,14 @@ export interface ExtensibleOptions extends ContributionRegistry.RegistryOptions 
   readonly stepTimeout?: Duration.Input
   /**
    * The ids of the extensions that the service must not go without, such as a tax or a limit. A call is a defect that names the one which is not there: when the call begins, whatever that one extends,
-   * and again at its turn. That is before the work of the owner, but after what those in front of it have done by then. An id says nothing of who has added it.
+   * and again at its turn. That is before the work of the owner, but after what those in front of it have done by then. An id says nothing of who has added it: for that there is `requiredFrom`.
    */
   readonly required?: ReadonlyArray<string>
+  /**
+   * The ids of the plugins that must have an extension, whatever its id, as in `Event.check`: anybody can add one with an id of `required`. A call is a defect that names the plugin which has none
+   * as the call begins. Each that such a plugin has then is required at its turn, and one that another plugin has added in its place does not stand in for it.
+   */
+  readonly requiredFrom?: ReadonlyArray<string>
 }
 
 type Extending = Pick<ContributionRegistry.RegistryEntry<unknown>, "id" | "owner">
@@ -104,7 +111,7 @@ interface Opened<S> {
   /** The service with all that extends it. */
   readonly extend: (inner: S) => S
 }
-const opened = Effect.fnUntraced(function*<I, S>(key: Context.Key<I, S>, { required = [], stepTimeout, ...options }: ExtensibleOptions): Effect.fn.Return<Opened<S>, never, Scope.Scope> {
+const opened = Effect.fnUntraced(function*<I, S>(key: Context.Key<I, S>, { required = [], requiredFrom = [], stepTimeout, ...options }: ExtensibleOptions): Effect.fn.Return<Opened<S>, never, Scope.Scope> {
   const { name = key.key } = options, contract = providedBy(key), wrong = referenceProblem(key, "provides")
   /** What can be extended, once that is known: a service without a contract has to be there for that. */
   let members: ReadonlySet<string> | undefined = contract && new Set(contract.methods)
@@ -113,15 +120,15 @@ const opened = Effect.fnUntraced(function*<I, S>(key: Context.Key<I, S>, { requi
   if (limit && !isPositiveFinite(limit)) throw new Error(`extensible ${name}: \`stepTimeout\` must be more than 0, and end`)
   const registry = yield* ContributionRegistry.make<Extension<S>>({ name: nameOfPoint(key), ...options })
 
-  const stepOf = (extension: object, member: string): Method | undefined => {
-    const step: unknown = Object.hasOwn(extension, member) ? Reflect.get(extension, member) : undefined
+  const stepOf = (extension: unknown, member: string): Method | undefined => {
+    const step: unknown = Predicate.isObjectKeyword(extension) && Object.hasOwn(extension, member) ? Reflect.get(extension, member) : undefined
     return isStep(step) ? step : undefined
   }
   const notAMember = (id: string, member: string) => `extensible ${name}: ${id} extends ${member}, which is none of ${[...members ?? []].sort().join(", ")}, or not by a function`
   /** The entries of which it has been said that they extend what the service does not have. */
   const told = new WeakSet<object>()
   /** Nobody's mistake, so that it is not laid to an extension of another service that makes the call. */
-  const lacking = (member: string, ids: ReadonlyArray<string>) => Effect.suspend(() => nobodys(new Error(`extensible ${name}: ${member} needs the extension ${ids.join(", ")}, which is not there`)))
+  const lacking = (member: string, missing: ReadonlyArray<string>) => Effect.suspend(() => nobodys(new Error(`extensible ${name}: ${member} needs ${missing.join(" and ")}, which is not there`)))
   /** Those that extend it for the realm of the call, with those whose plugin sleeps until then. */
   const extending = Effect.fnUntraced(function* (member: string) {
     yield* contributorsUp(registry.name)
@@ -132,26 +139,36 @@ const opened = Effect.fnUntraced(function*<I, S>(key: Context.Key<I, S>, { requi
       told.add(entry)
       yield* Effect.logWarning(`Bridger: ${notAMember(entry.id, unknown)}`)
     }
-    const missing = required.filter((id) => !entries.some((entry) => entry.id === id))
+    const missing = [
+      ...required.filter((id) => !entries.some((entry) => entry.id === id)).map((id) => `the extension ${id}`),
+      ...requiredFrom.filter((plugin) => !entries.some(({ owner }) => owner?.id === plugin)).map((plugin) => `an extension of plugin ${plugin}`)
+    ]
     if (missing.length > 0) return yield* lacking(member, missing)
     return entries.filter(({ value }) => stepOf(value, member) !== undefined)
   })
-  const calls = memberCalls(registry, {
+  const callsIn = (reader: Holder) => memberCalls(reader, {
     service: `extensible ${name}`, contribution: (id) => `extension ${id} of ${name}`,
     endless: (id, member) => `in ${id}, ${member} calls itself through the service, without an end: call \`next\` for the member as it was`
   })
+  const anybodys = callsIn(registry), { ofPlugin } = present(readers.get(registry), "the registry of a reader")
+  const callsOf = new Map(requiredFrom.map((plugin) => [plugin, callsIn(ofPlugin(plugin))]))
+  /** How it is called, and what the call misses when it has gone by its turn; nothing of one that the service can go without. One that is required of its plugin is only found if it is still of that. */
+  const askedAs = ({ id, owner }: Extending) => {
+    const calls = owner && callsOf.get(owner.id)
+    return calls ? { calls, missed: `the extension ${id} of plugin ${owner.id}` } : { calls: anybodys, missed: required.includes(id) ? `the extension ${id}` : undefined }
+  }
 
-  /** The turn of one that was there when the call began. If it has gone since, the call goes on `behind` it, unless it is required: that one is started again when it only sleeps, and else it is missed. */
-  const turnOf = <A, R>({ id }: Extending, member: string, use: Effect.Effect<A, ContributionUnavailable | LeaseRevoked, R>, behind: () => A): Effect.Effect<A, never, R> => {
+  /** The turn of one that was there when the call began. If it has gone since, the call goes on `behind` it, unless it would be `missed`: that one is started again when it only sleeps. */
+  const turnOf = <A, R>(missed: string | undefined, member: string, use: Effect.Effect<A, ContributionUnavailable | LeaseRevoked, R>, behind: () => A): Effect.Effect<A, never, R> => {
     const unlessGone = <B, R2>(gone: Effect.Effect<B, never, R2>) => Effect.catchTags(use, { ContributionUnavailable: () => gone, LeaseRevoked: nobodys })
-    return required.includes(id) ? unlessGone(Effect.andThen(contributorsUp(registry.name), unlessGone(lacking(member, [id])))) : unlessGone(Effect.sync(behind))
+    return missed === undefined ? unlessGone(Effect.sync(behind)) : unlessGone(Effect.andThen(contributorsUp(registry.name), unlessGone(lacking(member, [missed]))))
   }
 
   /** `last` behind these extensions, the first of them outermost. `shown` makes of it what an extension gets as its `next`. */
   const effects = (member: string, [first, ...rest]: ReadonlyArray<Extending>, last: Run<Work>, shown: (run: Run<Work>) => unknown): Run<Work> => {
     if (first === undefined) return last
-    const inside = effects(member, rest, last, shown)
-    return (...args) => Effect.suspend(() => Effect.flatten(turnOf(first, member, Effect.map(calls.effect(first, member, (extension, passedOn) => {
+    const inside = effects(member, rest, last, shown), { calls, missed } = askedAs(first)
+    return (...args) => Effect.suspend(() => Effect.flatten(turnOf(missed, member, Effect.map(calls.effect(first, member, (extension, passedOn) => {
       const step = stepOf(extension, member), behind = (...given: ReadonlyArray<unknown>) => Effect.tapCause(inside(...given), passedOn)
       if (!step) return behind(...args)
       if (!limit) return step(shown(behind), ...args)
@@ -161,8 +178,8 @@ const opened = Effect.fnUntraced(function*<I, S>(key: Context.Key<I, S>, { requi
   }
   const streams = (member: string, [first, ...rest]: ReadonlyArray<Extending>, last: Run<AnyStream>): Run<AnyStream> => {
     if (first === undefined) return last
-    const inside = streams(member, rest, last)
-    return (...args) => Stream.unwrap(turnOf(first, member, calls.stream(first, member, (extension, passedOn) => {
+    const inside = streams(member, rest, last), { calls, missed } = askedAs(first)
+    return (...args) => Stream.unwrap(turnOf(missed, member, calls.stream(first, member, (extension, passedOn) => {
       const step = stepOf(extension, member), behind = (...given: ReadonlyArray<unknown>) => Stream.tapCause(inside(...given), passedOn)
       return step ? step(behind, ...args) : behind(...args)
     }), () => inside(...args)))

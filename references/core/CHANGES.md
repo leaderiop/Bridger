@@ -23,6 +23,8 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/README.md`
 
+- 0.163 (2026-12-31): CCR-BR-175 registered (CCR-BR-175)
+- 0.162 (2026-12-31): CCR-BR-174 registered (CCR-BR-174)
 - 0.161 (2026-12-31): CCR-BR-173 registered (CCR-BR-173)
 - 0.160 (2026-12-31): CCR-BR-172 registered (CCR-BR-172)
 - 0.159 (2026-12-31): CCR-BR-171 registered (CCR-BR-171)
@@ -1111,6 +1113,8 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/behaviors/19-contribution-registry.md`
 
+- 0.24 (2026-12-30): BEH-BR-168: an extension of a service with a contract is checked (CCR-BR-143)
+- 0.23 (2026-12-29): BEH-BR-168: `Extensible` (CCR-BR-137)
 - 0.22 (2026-12-29): BEH-BR-162, 163, 165, 168: a registry per realm; `forRealm` (CCR-BR-134)
 - 0.21 (2026-12-29): BEH-BR-168: when to take a broker and when a `Selector` (CCR-BR-116)
 - 0.20 (2026-12-29): BEH-BR-162 to 168: a contribution goes out of sight when its plugin begins to stop and comes back when that is undone; its users hold the plugin; one revision for each change of the view; `ImplementationEntry`, `implements` is a `ContractClaim`, `LeaseRevoked.of` (CCR-BR-116); `Bridger.base` (CCR-BR-113)

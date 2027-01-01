@@ -328,7 +328,7 @@ const opened = Effect.fnUntraced(function*<A, Entry extends RegistryEntry<A>>({ 
         return there ? { on: holding([there.contribution]), value: there.entry.value } : Effect.fail(new ContributionUnavailable({ id }))
       }))
     }
-    readers.set(reader, { registry: contributions, realm: from, participants: Effect.map(asked, (asking) => only(upToDate(), asking).entries.flatMap(participantOf(asking))) })
+    readers.set(reader, { registry: contributions, realm: from, ofPlugin: (plugin) => reading(from, {}, (entry) => entry.owner?.id === plugin && isIn(entry)), participants: Effect.map(asked, (asking) => only(upToDate(), asking).entries.flatMap(participantOf(asking))) })
     return reader
   }
 

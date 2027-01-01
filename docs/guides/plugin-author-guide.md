@@ -749,7 +749,7 @@ refused with `IncompatibleContract` if a method that it changes has other
 schemas now. Name these methods in the key too, `Extensible.pointOf(PricesContract, { members: ["priceOf"] })`: the host then
 compares them before anything stops, when the owner is replaced by a newer version.
 
-An extension that must not be missing, such as a tax, is named by the owner: `Extensible.make(Prices, own, { required: ["tax"] })`.
+An extension that must not be missing, such as a tax, is named by the owner: `Extensible.make(Prices, own, { required: ["tax"] })`. Any plugin can add one with that id; to rely on one plugin, name that: `{ requiredFrom: ["example/taxes"] }`.
 While it is not there, every call is a defect that says so.
 
 ## For which tenant

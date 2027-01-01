@@ -1,4 +1,4 @@
-import type { Effect } from "effect"
+import type { Effect, Scope } from "effect"
 import type { RegistryEntry } from "../Arrangement.js"
 import type { ContributionUnavailable, LeaseRevoked, LeaseTimeout } from "../Errors.js"
 import type { UseOptions } from "../Lease.js"
@@ -14,6 +14,12 @@ export interface Participant<Entry extends RegistryEntry<unknown> = RegistryEntr
   /** As `use` of the registry, with this one or none. */
   readonly use: <B, E, R>(run: (value: unknown) => Effect.Effect<B, E, R>, options?: UseOptions) => Effect.Effect<B, E | ContributionUnavailable | LeaseRevoked | LeaseTimeout, R>
 }
+/** What a call of an entry needs of a reader: to hold that one while it runs. */
+export interface Holder {
+  readonly name: string
+  readonly use: <B, E, R>(id: string, run: (value: unknown) => Effect.Effect<B, E, R>, options?: UseOptions) => Effect.Effect<B, E | ContributionUnavailable | LeaseRevoked | LeaseTimeout, R>
+  readonly acquire: (id: string) => Effect.Effect<unknown, ContributionUnavailable, Scope.Scope>
+}
 /** What a registry tells the rest of the package of a reader that it has made, and nobody outside. */
 export interface Inside {
   /** The registry itself, whichever reader of it that is. */
@@ -22,6 +28,8 @@ export interface Inside {
   readonly realm: Effect.Effect<string>
   /** Those that are there now, in the order of its view. */
   readonly participants: Effect.Effect<ReadonlyArray<Participant>>
+  /** The same reader, as if there were only what that plugin has added: another that takes the id of an entry is not found in its place. */
+  readonly ofPlugin: (id: string) => Holder
 }
 /** By reader. One that is missing here was made by hand. */
 export const readers = new WeakMap<object, Inside>()
