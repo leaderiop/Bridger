@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-BEH-19                                               |
-> | Revision       | 0.38                                                        |
+> | Revision       | 0.39                                                        |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.38 (2027-01-01): BEH-BR-168: a required extension that goes before its turn is missed (CCR-BR-205)<br>0.37 (2027-01-01): BEH-BR-168: the trigger of `open` (CCR-BR-194)<br>0.36 (2027-01-01): BEH-BR-163: what `declared` of an arrangement may give (CCR-BR-192)<br>0.35 (2026-12-31): BEH-BR-163: an arrangement of a host that closes, or of a realm that is being retired, is not told of (CCR-BR-181)<br>0.34 (2026-12-31): BEH-BR-168: the same, also for an implementation; a stream that comes back to itself (CCR-BR-180)<br>0.33 (2026-12-30): BEH-BR-168: what a `Broker` can send; BEH-BR-238: the points of a service have a type that a package can name (CCR-BR-162)<br>0.32 (2026-12-30): BEH-BR-161: one name in one realm; BEH-BR-168: a required extension (CCR-BR-160)<br>0.31 (2026-12-30): BEH-BR-163: a realm arranges, and an entry keeps the place that its manifest gives; BEH-BR-168: a broker chooses by the realm; the owner calls its service as it is extended (CCR-BR-159)<br>0.30 (2026-12-30): BEH-BR-168: a broker takes a point, and what it does not cover is said; limits of an extension (CCR-BR-158)<br>0.29 (2026-12-30): BEH-BR-163: what is said of an arrangement; BEH-BR-165: an entry moves itself; BEH-BR-168: `open` (CCR-BR-157)<br>0.28 (2026-12-30): BEH-BR-163: `schema`, and an arrangement by the application; BEH-BR-165: `before` and `after`; BEH-BR-168: `Extensible.opening`, and sleeping contributors come first (CCR-BR-156)<br>0.27 (2026-12-30): BEH-BR-163: `arrange`; BEH-BR-168: a call fails only with what its service declares (CCR-BR-155)<br>0.26 (2026-12-30): BEH-BR-168: a defect of an extension is logged with its name (CCR-BR-154)<br>0.25 (2026-12-30): decisions with `Proposals.decide` in place of hook points (CCR-BR-148)<br>0.24 (2026-12-30): BEH-BR-168: an extension of a service with a contract is checked (CCR-BR-143)<br>0.23 (2026-12-29): BEH-BR-168: `Extensible` (CCR-BR-137)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-19) |
+> | Change History | 0.39 (2027-01-01): BEH-BR-168: `requiredFrom` names the plugins that must have an extension (CCR-BR-207)<br>0.38 (2027-01-01): BEH-BR-168: a required extension that goes before its turn is missed (CCR-BR-205)<br>0.37 (2027-01-01): BEH-BR-168: the trigger of `open` (CCR-BR-194)<br>0.36 (2027-01-01): BEH-BR-163: what `declared` of an arrangement may give (CCR-BR-192)<br>0.35 (2026-12-31): BEH-BR-163: an arrangement of a host that closes, or of a realm that is being retired, is not told of (CCR-BR-181)<br>0.34 (2026-12-31): BEH-BR-168: the same, also for an implementation; a stream that comes back to itself (CCR-BR-180)<br>0.33 (2026-12-30): BEH-BR-168: what a `Broker` can send; BEH-BR-238: the points of a service have a type that a package can name (CCR-BR-162)<br>0.32 (2026-12-30): BEH-BR-161: one name in one realm; BEH-BR-168: a required extension (CCR-BR-160)<br>0.31 (2026-12-30): BEH-BR-163: a realm arranges, and an entry keeps the place that its manifest gives; BEH-BR-168: a broker chooses by the realm; the owner calls its service as it is extended (CCR-BR-159)<br>0.30 (2026-12-30): BEH-BR-168: a broker takes a point, and what it does not cover is said; limits of an extension (CCR-BR-158)<br>0.29 (2026-12-30): BEH-BR-163: what is said of an arrangement; BEH-BR-165: an entry moves itself; BEH-BR-168: `open` (CCR-BR-157)<br>0.28 (2026-12-30): BEH-BR-163: `schema`, and an arrangement by the application; BEH-BR-165: `before` and `after`; BEH-BR-168: `Extensible.opening`, and sleeping contributors come first (CCR-BR-156)<br>0.27 (2026-12-30): BEH-BR-163: `arrange`; BEH-BR-168: a call fails only with what its service declares (CCR-BR-155)<br>0.26 (2026-12-30): BEH-BR-168: a defect of an extension is logged with its name (CCR-BR-154)<br>0.25 (2026-12-30): decisions with `Proposals.decide` in place of hook points (CCR-BR-148)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-19) |
 
 ---
 
@@ -750,7 +750,8 @@ REQUIREMENT: An extension MUST get `next`, the member behind it, before the
              plugin, while it runs that extension, a stream until it has
              ended (BEH-BR-166, 167). An extension that is withdrawn after
              the call began and before the call reached it MUST be passed
-             over, unless `required` names it (below). A coming or going extension MUST NOT restart a dependent
+             over, unless `required` names it or `requiredFrom` its plugin
+             (below). A coming or going extension MUST NOT restart a dependent
              of the service.
 ```
 
@@ -877,6 +878,19 @@ REQUIREMENT: When an extension that `required` of `Extensible.make` or `opening`
              `ContributionUnavailable` of a `Broker` MUST name the implementation that
              `select` chose, when it chose one (CCR-BR-160).
 ```
+
+```
+REQUIREMENT: `Extensible.make` and `opening` MUST accept the option `requiredFrom`, the ids of plugins. When
+             one of them has no extension for the realm of a call as the call begins, whatever the ids of
+             those that are there, the call MUST end with a defect that names the plugin. Each extension
+             that such a plugin has then MUST be treated at its turn as one that `required` names, and
+             MUST be missed when that plugin no longer has one of that id: one that another plugin or the
+             application has added under it MUST NOT be run in its place. The defect MUST NOT be laid to
+             anybody (CCR-BR-207).
+```
+
+`required` names ids, which anybody can take; to rely on one plugin, name it in `requiredFrom`, as `Event.check` (16,
+BEH-BR-142) and `Proposals` (26, BEH-BR-236) do. `required` stays for what the application adds, as that has no plugin to name.
 
 What the extensions in front of it have done by then is not undone. A member that
 does no work of its own, such as a plain value, asks for nobody.

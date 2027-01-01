@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-ADR-056                                              |
-> | Revision       | 0.8                                                          |
+> | Revision       | 0.9                                                          |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Proposed                                                     |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Architecture Decision Record                                 |
-> | Change History | 0.8 (2027-01-01): A call that has begun can miss a required extension (CCR-BR-205)<br>0.7 (2026-12-30): an extension can be required, and is compared before anything stops (CCR-BR-160)<br>0.6 (2026-12-30): the owner can call its service as it is extended (CCR-BR-159)<br>0.5 (2026-12-30): the extension point has a key of its own; a limit for an extension (CCR-BR-158)<br>0.4 (2026-12-30): the application may open a service (CCR-BR-156)<br>0.3 (2026-12-30): a revoked extension is a defect (CCR-BR-155)<br>0.2 (2026-12-30): an owner with a contract has the version of an extension checked (CCR-BR-143)<br>0.1 (2026-12-29): Initial draft (CCR-BR-137) |
+> | Change History | 0.9 (2027-01-01): `requiredFrom` names a plugin and not an id (CCR-BR-207)<br>0.8 (2027-01-01): A call that has begun can miss a required extension (CCR-BR-205)<br>0.7 (2026-12-30): an extension can be required, and is compared before anything stops (CCR-BR-160)<br>0.6 (2026-12-30): the owner can call its service as it is extended (CCR-BR-159)<br>0.5 (2026-12-30): the extension point has a key of its own; a limit for an extension (CCR-BR-158)<br>0.4 (2026-12-30): the application may open a service (CCR-BR-156)<br>0.3 (2026-12-30): a revoked extension is a defect (CCR-BR-155)<br>0.2 (2026-12-30): an owner with a contract has the version of an extension checked (CCR-BR-143)<br>0.1 (2026-12-29): Initial draft (CCR-BR-137) |
 
 ---
 
@@ -48,7 +48,7 @@ A module often has to change what the service of another module does: a discount
 
 - Each call of such a service looks for extensions, and holds the plugin of each one that it goes through.
 - An extension is trusted code: it can answer anything of the right type, or never call `next`. The owner opens all members that do work, not some.
-- A call that has begun dies when a required extension goes before its turn. What the extensions in front of it have done by then is not undone. An id says nothing of who has added it, so another plugin can take the place of one that has gone (CCR-BR-205).
+- A call that has begun dies when a required extension goes before its turn. What the extensions in front of it have done by then is not undone. An id of `required` says nothing of who has added it, so another plugin can take the place of one that has gone (CCR-BR-205); `requiredFrom` names the plugin, and is asked again as its extension is held (CCR-BR-207).
 - A call dies with `LeaseRevoked` when an extension has to go in the middle of it. It failed with it before, which the type of the service did not say (CCR-BR-155).
 
 **Trade-off accepted**: a service that nobody opened stays closed to other plugins, so an author has to think of it, or the application has to step in with an interception.

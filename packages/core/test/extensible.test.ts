@@ -227,10 +227,10 @@ describe("BEH-BR-168: an extension that is required", () => {
     return { did, front, go: Deferred.succeed(gate, undefined), own }
   })
   /** The same in a host, where a plugin has to add the tax. */
-  const shop = (plugin: Plugin.Installable) => Effect.gen(function* () {
+  const shop = (plugin: Plugin.Installable, options: Extensible.ExtensibleOptions = { required: ["tax"] }) => Effect.gen(function* () {
     const { did, front, go, own } = yield* waiting
     const { host } = yield* installed([
-      Plugin.define({ id: "prices", provides: { prices: Prices, open: PricesOpen } }, () => Effect.map(Extensible.make(Prices, () => own, { required: ["tax"] }), ({ registry, service }) => ({ prices: service, open: registry }))),
+      Plugin.define({ id: "prices", provides: { prices: Prices, open: PricesOpen } }, () => Effect.map(Extensible.make(Prices, () => own, options), ({ registry, service }) => ({ prices: service, open: registry }))),
       Plugin.define({ id: "front", requires: [PricesOpen] }, () => Effect.flatMap(PricesOpen, (open) => open.add("front", front, { priority: -1 })))
     ])
     yield* host.install(plugin)
@@ -297,6 +297,82 @@ describe("BEH-BR-168: an extension that is required", () => {
       else expect(failureOf(end)).toMatchObject(missed("of"))
       expect(builds).toBe(2)
     }
+  }))
+
+  /** Adds an extension, which says that it ran. */
+  const adding = (id: string, extension: string, plus: number, ran: Array<string> = []) => Plugin.define({ id, requires: [PricesOpen] }, () => Effect.flatMap(PricesOpen, (open) => {
+    const says = Effect.sync(() => { ran.push(id) }), { list = (next, from) => next(from), of = (next, ...args) => next(...args), total = (next) => next } = vat(plus)
+    return Effect.orDie(open.add(extension, { of: (next, ...args) => Effect.andThen(says, of(next, ...args)), list: (next, from) => Stream.unwrap(Effect.as(says, list(next, from))), total: (next) => Effect.andThen(says, total(next)) }))
+  }))
+  const from = { requiredFrom: ["taxes"] }, none = (member: string) => ({ message: `extensible test/Prices: ${member} needs an extension of plugin taxes, which is not there` })
+  const gone = (member: string, id = "tax") => ({ message: `extensible test/Prices: ${member} needs the extension ${id} of plugin taxes, which is not there` })
+
+  it.effect("of a plugin: any id will do, but none of another plugin or of the application", () => Effect.gen(function* () {
+    const { go, host } = yield* shop(adding("other", "tax", 1), from)
+    yield* go
+    expect(failureOf(yield* Effect.exit(priceOf(host)))).toMatchObject(none("of"))
+    yield* host.install(adding("taxes", "vat", 20))
+    expect(yield* priceOf(host)).toBe(121)
+    yield* host.plugin("taxes").disable()
+    expect(failureOf(yield* Effect.exit(priceOf(host)))).toMatchObject(none("of"))
+    const { registry, service } = yield* Extensible.make(Prices, () => inner(), from)
+    yield* registry.add("taxes", vat(1))
+    expect(failureOf(yield* Effect.exit(service.of("x")))).toMatchObject(none("of"))
+  }))
+
+  for (const [member, ask] of asks) it.effect(`of a plugin: another that takes its id before its turn does not stand in for it: ${member}`, () => Effect.gen(function* () {
+    // By its id alone it does, as anybody can add one with that.
+    for (const [options, stands] of [[{ required: ["tax"] }, true], [from, false], [{ ...from, required: ["tax"] }, false]] as const) {
+      const ran: Array<string> = [], { did, go, host } = yield* shop(adding("taxes", "tax", 20, ran), options), asking = yield* fork(host.use(Prices, ask))
+      yield* host.plugin("taxes").remove()
+      yield* host.install(adding("other", "tax", 0, ran))
+      yield* go
+      const end = yield* Fiber.join(asking)
+      expect([Exit.isSuccess(end), ran, did]).toEqual(stands ? [true, ["other"], ["in front", "owner"]] : [false, [], ["in front"]])
+      if (!stands) expect(failureOf(end)).toMatchObject(gone(member))
+    }
+  }))
+
+  it.effect("of a plugin: each that it has is required at its turn, and one of another plugin is passed over", () => Effect.gen(function* () {
+    for (const [leaves, answer] of [["vat", undefined], ["fee", Exit.succeed(123)]] as const) {
+      const scope = yield* Scope.make(), two = Plugin.define({ id: "taxes", requires: [PricesOpen] }, () => Effect.gen(function* () {
+        const open = yield* PricesOpen
+        yield* open.add("tax", vat(20))
+        yield* leaves === "vat" ? Scope.provide(open.add("vat", vat(3)), scope) : open.add("vat", vat(3))
+      }))
+      const { go, host } = yield* shop(two, from)
+      yield* host.install(Plugin.define({ id: "fees", requires: [PricesOpen] }, () => Effect.flatMap(PricesOpen, (open) => leaves === "fee" ? Scope.provide(open.add("fee", vat(500)), scope) : open.add("fee", vat(500)))))
+      const asking = yield* fork(priceOf(host))
+      yield* Scope.close(scope, Exit.void)
+      yield* go
+      const end = yield* Fiber.join(asking)
+      if (answer) expect(end).toEqual(answer)
+      else expect(failureOf(end)).toMatchObject(gone("of", "vat"))
+    }
+  }))
+
+  it.effect("of a plugin: it is started when it sleeps, also again before its turn, and counts as it is now when it was replaced", () => Effect.gen(function* () {
+    let builds = 0
+    const code = taxes(20, Effect.sync(() => { builds++ })), manifest = { manifestVersion: 1, id: "taxes", version: "1.0.0", provides: [], requires: [{ serviceId: PricesOpen.key }], contributions: [PricesOpen.contribution({ id: "tax" })] } as const
+    const { go, host } = yield* shop(Plugin.lazy({ manifest, idle: "1 minute", load: Effect.succeed(code) }), from), asking = yield* fork(priceOf(host))
+    yield* pass("2 minutes")
+    expect(yield* entry(host, "taxes")).toMatchObject({ state: "dormant" })
+    yield* go
+    expect([yield* Fiber.join(asking), builds]).toEqual([Exit.succeed(120), 2])
+    const replaced = yield* shop(taxes(20), from), other = yield* fork(priceOf(replaced.host))
+    yield* replaced.host.plugin("taxes").replace(taxes(30), { configFrom: "source" })
+    yield* replaced.go
+    expect(yield* Fiber.join(other)).toEqual(Exit.succeed(130))
+  }))
+
+  it.effect("of a plugin: also for a service that the application opens, and a call names all that it misses", () => Effect.gen(function* () {
+    const { interception, registry } = yield* Extensible.opening(Prices, { required: ["limit"], requiredFrom: ["taxes", "fees"] })
+    const { host } = yield* installed([Plugin.define({ id: "prices", provides: { prices: Prices } }, () => Effect.succeed({ prices: inner() }))], { base: Bridger.baseOf([PricesOpen, registry]), mandatoryInterceptions: [interception] })
+    expect(failureOf(yield* Effect.exit(priceOf(host)))).toMatchObject({ message: "extensible test/Prices: of needs the extension limit and an extension of plugin taxes and an extension of plugin fees, which is not there" })
+    yield* registry.add("limit", vat(0))
+    yield* host.install(adding("fees", "fee", 1))
+    yield* host.install(adding("taxes", "tax", 20))
+    expect(yield* priceOf(host)).toBe(121)
   }))
 
   it.effect("has no turn in a call of a member that it does not change, so only the beginning asks for it", () => Effect.gen(function* () {

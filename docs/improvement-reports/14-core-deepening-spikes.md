@@ -57,7 +57,7 @@ Five models in `formal/` name a function that has changed, and each still stands
 ## Left open
 
 - Loops that begin a new run each time, such as a listener of an `emit` that restarts a plugin, have no end. To count them would refuse long-lived work what it may do.
-- An id says nothing of who has added it: when `tax` goes, another plugin can add a `tax` of its own. `Extensible` could have a `requiredFrom` for that.
+- ~~An id says nothing of who has added it: when `tax` goes, another plugin can add a `tax` of its own.~~ `Extensible` has `requiredFrom` for that since CCR-BR-207.
 - A list that installs a plugin which the refusal list refuses still keeps a later entry with the same service out. BEH-BR-317 does not say which is meant.
 - Whoever awaits a stuck listener, as `parallel` and `check` do, still waits without a limit.
 - To install or replace a chain of 400 plugins still takes seconds, in the checks of `Resolver.ts`.
