@@ -114,7 +114,7 @@ it.effect("the close of the host ends every wait, also when no change tells of i
   const over = yield* Effect.forEach([settling.rest(() => [b], Effect.void), settling.restOfFree(() => [b])], (wait) => Effect.forkScoped(wait))
   yield* settle
   const { life } = registry
-  registry.life = { state: "closing", origin, limits: unlimited }
+  registry.life = { state: "closing", origin, limits: unlimited, wanted: new Set() }
   if (life.state === "open") yield* Deferred.succeed(life.over, undefined)
   yield* settle
   expect(over.map((x) => x.pollUnsafe())).toEqual([Exit.fail(new HostClosed()), Exit.fail(new HostClosed())])

@@ -6,6 +6,7 @@ import { wholeMillis } from "./internal/duration.js"
 import { onItsOwn } from "./internal/rescued.js"
 import type { Oversight } from "./Oversight.js"
 import type { Wired } from "./Port.js"
+import { wantedIn } from "./Observation.js"
 import { isBusy, nameOf, untilAtRest, type Drive, type Outcome } from "./Registration.js"
 import type { CloseLimits, Life, Registry } from "./Resolver.js"
 import type { Revisions, Writer } from "./Revisions.js"
@@ -54,7 +55,7 @@ export const makeClose = ({ audit, endLists, onClose, registry, revisions, stops
     const drive: Drive = { expiry: limits.half, over: Deferred.makeUnsafe(), origin, settled: false }
     const live = yield* revisions.commit((w) => Effect.sync(() => {
       const { life } = registry
-      registry.life = { state: "closing", origin, limits }
+      registry.life = { state: "closing", origin, limits, wanted: wantedIn(registry) }
       if (life.state === "open") Deferred.doneUnsafe(life.over, Exit.void)
       return Array.from(plugins.values()).map((r) => {
         const rest = untilAtRest(r)
@@ -92,7 +93,7 @@ export const makeClose = ({ audit, endLists, onClose, registry, revisions, stops
     complete: (w) => {
       const { life } = registry
       if (life.state !== "closing" || Array.from(plugins.values()).some(({ status }) => isBusy(status))) return
-      registry.life = { state: "closed", origin: life.origin }
+      registry.life = { state: "closed", origin: life.origin, wanted: life.wanted }
       w.event({ type: "closed" })
     },
     over: Effect.suspend(() => asked ? Deferred.await(asked.over) : Effect.die(new Error("Bridger: nobody has asked the host to close")))

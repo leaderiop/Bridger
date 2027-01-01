@@ -93,7 +93,7 @@ it.effect("BEH-BR-121: a run that stops mounts nothing any more, and nor does a 
   if (status.state !== "active") throw new Error("the parent does not run")
   yield* revisions.commit((w) => Effect.sync(() => { stops.beginStop(w, parent, status, flight(parent, { operation: "disable" }, drive()), false, { trigger: "operator" }) }))
   expect(yield* Effect.flip(install)).toMatchObject({ _tag: "Conflict", id: "app", pending: "disable" })
-  registry.life = { state: "closing", origin, limits: unlimited }
+  registry.life = { state: "closing", origin, limits: unlimited, wanted: new Set() }
   expect(yield* Effect.flip(install)).toMatchObject({ _tag: "HostClosed" })
   expect([...registry.plugins.values()]).toEqual([parent])
 }).pipe(Effect.scoped))
@@ -104,7 +104,7 @@ it.effect("BEH-BR-121: a mount with several things wrong is refused for the host
   expect(yield* Effect.flip(wrong)).toMatchObject({ _tag: "UnknownRealm", id: "nowhere" })
   yield* revisions.commit((w) => Effect.sync(() => { stops.beginStop(w, parent, status, flight(parent, { operation: "disable" }, drive()), false, { trigger: "operator" }) }))
   expect(yield* Effect.flip(wrong)).toMatchObject({ _tag: "Conflict", pending: "disable" })
-  registry.life = { state: "closing", origin, limits: unlimited }
+  registry.life = { state: "closing", origin, limits: unlimited, wanted: new Set() }
   expect(yield* Effect.flip(wrong)).toMatchObject({ _tag: "HostClosed" })
 }).pipe(Effect.scoped))
 

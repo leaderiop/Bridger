@@ -15,11 +15,14 @@ import { present } from "./internal/present.js"
 import { canReturn, codeOf, driveOf, incoming, isAtRest, isOver, isParked, nameOf, pendingOf, runOf, type Activation, type Drive, type Lease, type Owner, type Provider, type Registration, type Returnable, type Status, type Stopping } from "./Registration.js"
 import { type Blocker, DEFAULT, type InactivePlugin, type PluginId } from "./Snapshot.js"
 
-/** Closing from the change that stops everything, and closed with the one after which nothing runs any more. `over` is done when it is no longer open, `origin` the shutdown's. */
+/**
+ * Closing from the change that stops everything, and closed with the one after which nothing runs any more. `over` is done when it is no longer open, `origin` the shutdown's.
+ * `wanted`: what `wantedIn` said as the close began. Most of them are not installed any more.
+ */
 export type Life =
   | { readonly state: "open"; readonly over: Deferred.Deferred<void> }
-  | { readonly state: "closing"; readonly origin: Origin; readonly limits: CloseLimits }
-  | { readonly state: "closed"; readonly origin: Origin }
+  | { readonly state: "closing"; readonly origin: Origin; readonly limits: CloseLimits; readonly wanted: ReadonlySet<Registration> }
+  | { readonly state: "closed"; readonly origin: Origin; readonly wanted: ReadonlySet<Registration> }
 
 /** How a shutdown shares out its time: no step takes more than half of what is left, so there is time for whatever comes after it. */
 export interface CloseLimits {

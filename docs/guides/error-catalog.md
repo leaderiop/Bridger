@@ -89,7 +89,7 @@ definition that was not taken.
 
 - **Cause.** A plugin that lists the event in its `listens`, or that the event names in `requiredFrom`, has no listener that hears this dispatch, or one for a version that does not fit. Nobody was asked. `plugins` says of each why.
 - **Example.** `events.check(Posting, invoice)`: "event billing/posting lacks a rule that has to be heard: plugin limits waits for app/Rates, which nobody provides".
-- **Fix.** Do what the message asks for. A plugin that "is starting" is on its way: try again. To go on without its rule, `disable` or remove the plugin; one in `requiredFrom` has to be there.
+- **Fix.** Do what the message asks for. A plugin that "is starting" is on its way: try again. To go on without its rule, `disable` or remove the plugin; one in `requiredFrom` has to be there. One that "is not installed" although it was may have been stopped by the close of the host: nothing is allowed from then on.
 
 ### NotActive
 

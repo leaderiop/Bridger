@@ -76,5 +76,5 @@ No model in `formal/` has changed. Six name a function that has; the commits say
 
 ## Left open
 
-- While the host closes, a `check` passes without its rule (spike 3).
+- ~~While the host closes, a `check` passes without its rule (spike 3).~~ Fixed with CCR-BR-199.
 - No model covers the wait of a dispatch for its listeners, or a second realm of the same id during a list.

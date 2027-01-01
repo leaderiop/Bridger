@@ -332,7 +332,7 @@ export class NotActive extends Schema.TaggedError<NotActive>()("NotActive", {
 /**
  * Nobody was asked, and nothing is allowed: these plugins have no rule that hears the dispatch. Each lists the event in its `listens`, or the event names it in `requiredFrom`.
  * "active": the plugin runs, but does not listen. "other-version": it listens for a version of the event that does not fit the one that is dispatched.
- * One that was `dormant` has been woken by the dispatch, and is on its way: a later one may find it.
+ * One that was `dormant` has been woken by the dispatch, and is on its way: a later one may find it. "uninstalled": there is none of that name, or the close of the host has stopped it.
  */
 export class RuleMissing extends Schema.TaggedError<RuleMissing>()("RuleMissing", {
   event: Schema.String, plugins: Schema.Array(Schema.Union([

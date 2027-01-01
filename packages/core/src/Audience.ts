@@ -5,12 +5,12 @@ import type { HostClosed, RuleMissing, UnknownRealm } from "./Errors.js"
 import type { WakeOptions, WakeReport } from "./HostLink.js"
 import { only } from "./internal/only.js"
 import { isSameTrigger, type LazyTrigger } from "./internal/manifest.js"
-import { isComingBack, isToStay } from "./Observation.js"
+import { isComingBack, wantedIn } from "./Observation.js"
 import { isLazy } from "./Plugin.js"
 import { hears, standing, type Realm } from "./Realm.js"
 import { callerIn } from "./Reentrancy.js"
-import { isIdling, nameOf, turnedOffBy, type Registration } from "./Registration.js"
-import { inactiveOf, type Registry } from "./Resolver.js"
+import { isIdling, nameOf, type Registration } from "./Registration.js"
+import { inactiveOf, isInstalled, type Registry } from "./Resolver.js"
 import type { Settling } from "./Settling.js"
 import { DEFAULT, type PluginId } from "./Snapshot.js"
 import { identified } from "./Telemetry.js"
@@ -52,17 +52,21 @@ export const contributorsToCome = (registry: Registry, name: string, realm: stri
   all(registry).filter((r) => hears(r.realm.id, realm) && declaredTo(r, name, id).length > 0 && isComingUp(r))
 
 // ---- whose rule is missing
-/** Whether nothing may pass a `check` of the event without the rule of this plugin: it has said that it has one, and nobody has asked for the plugin to go, or to be off. */
-const owesRule = (registry: Registry, r: Registration, eventId: string): boolean => listensTo(r, eventId) && turnedOffBy(r.status) !== "operator" && isToStay(registry, r)
-/** The plugins without which a `check` must not pass and which are not among those that hear it, each once, and why. `requiredFrom`: also these, by their ids. */
+/** Why nobody hears the rule of a plugin. A closing host forgets each plugin that has stopped. */
+const whyMissing = (registry: Registry, r: Registration): RuleMissing["plugins"][number] =>
+  isInstalled(registry, r) ? inactiveOf(registry, r) ?? { ...nameOf(r), state: "active" } : { ...nameOf(r), state: "uninstalled" }
+/**
+ * The plugins without which a `check` must not pass and which are not among those that hear it, each once, and why: those that say they have a rule
+ * and that are wanted, also once the close has stopped them. `requiredFrom`: also these, by their ids.
+ */
 export const missingFrom = (registry: Registry, { id: eventId, requiredFrom = [] }: { readonly id: string; readonly requiredFrom?: ReadonlyArray<string> | undefined }, realm: string | undefined, hearing: ReadonlySet<Registration>): RuleMissing["plugins"] => {
-  const concerned = all(registry).filter((r) => hears(r.realm.id, realm)), heard = new Set(Array.from(hearing, ({ def }) => def.id))
-  const owing = concerned.filter((r) => !hearing.has(r) && owesRule(registry, r, eventId))
+  const wanted = wantedIn(registry), concerned = [...new Set([...all(registry), ...wanted])].filter((r) => hears(r.realm.id, realm)), heard = new Set(Array.from(hearing, ({ def }) => def.id))
+  const owing = concerned.filter((r) => !hearing.has(r) && listensTo(r, eventId) && wanted.has(r))
   const required = [...new Set(requiredFrom)].filter((id) => !heard.has(id)).flatMap((id): ReadonlyArray<Registration | PluginId> => {
     const there = concerned.filter(({ def }) => def.id === id)
     return there.length > 0 ? there : [{ id, realm: realm ?? DEFAULT }]
   })
-  return Array.from(new Set([...owing, ...required]), (x): RuleMissing["plugins"][number] => "status" in x ? inactiveOf(registry, x) ?? { ...nameOf(x), state: "active" } : { ...x, state: "uninstalled" })
+  return Array.from(new Set([...owing, ...required]), (x): RuleMissing["plugins"][number] => "status" in x ? whyMissing(registry, x) : { ...x, state: "uninstalled" })
 }
 
 /** Starts who sleeps, and waits until all who take part are there or cannot be. A closing host starts nobody. */

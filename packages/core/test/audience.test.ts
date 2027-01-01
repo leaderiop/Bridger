@@ -193,7 +193,7 @@ describe("the wait before somebody asks", () => {
     const { adds, registry, up } = yield* made, audience = up()
     adds("x", A, "lazy", "parked")
     adds("y", B, "contributor", "building")
-    registry.life = { state: "closing", origin, limits: unlimited }
+    registry.life = { state: "closing", origin, limits: unlimited, wanted: new Set() }
     yield* audience.listenersUp(EVENT, undefined)
     expect(yield* errorOf(audience.contributorsUp("menu", "default"))).toMatchObject({ _tag: "HostClosed" })
   }))
