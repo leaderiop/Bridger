@@ -3,7 +3,7 @@ import { Deferred, Effect, Exit, Fiber, Scope } from "effect"
 import { DatabaseSync } from "node:sqlite"
 import { expect, it } from "vitest"
 import { Carriers, CarrierV1, Database } from "../src/contracts.ts"
-import { directory, opened, run, until } from "./helpers.ts"
+import { asDesk, directory, opened, run, until } from "./helpers.ts"
 
 const chair = { quantity: 1 }
 
@@ -31,9 +31,9 @@ it("one shop refuses small orders, and the basket stays as it was", run(Effect.g
   expect((yield* lamp("south")).status).toBe(200)
   // A rule that is installed and does not run is never passed over.
   const north = yield* host.realms.get("north")
-  yield* north.plugin("desk/minimum").disable()
+  yield* north.plugin("desk/minimum").disable(asDesk)
   expect(yield* lamp("north")).toEqual({ status: 422, body: { reasons: ["the rule minimum gave no answer"] } })
-  yield* north.plugin("desk/minimum").remove()
+  yield* north.plugin("desk/minimum").remove(asDesk)
   expect((yield* lamp("north")).status).toBe(200)
 })))
 
@@ -59,11 +59,11 @@ it("receipts wait for a mailer, and a new signature needs no restart", run(Effec
   yield* until(receipts("north"), (all) => all.includes("\"isSent\":false"))
 
   const north = yield* host.realms.get("north"), south = yield* host.realms.get("south"), { mailer } = yield* Effect.promise(() => import("../src/plugins/mailer.ts"))
-  yield* north.install(mailer, { config: { from: "north@desk.example", signature: "" } })
+  yield* north.install(mailer, { config: { from: "north@desk.example", signature: "" }, ...asDesk })
   yield* until(receipts("north"), (all) => all.includes("\"isSent\":true"))
 
   const activation = Effect.map(south.plugin(mailer).inspect, (found) => found.state === "active" ? found.activation : undefined), before = yield* activation
-  yield* south.plugin(mailer).reconfigure({ config: { from: "south@desk.example", signature: "Bye" } })
+  yield* south.plugin(mailer).reconfigure({ config: { from: "south@desk.example", signature: "Bye" }, ...asDesk })
   expect(before).toBeDefined()
   expect(yield* activation).toBe(before)
 })))
@@ -71,9 +71,9 @@ it("receipts wait for a mailer, and a new signature needs no restart", run(Effec
 it("another carrier takes over while the one that a shop wants is off, and an order fails when there is none", run(Effect.gen(function* () {
   const { ask, host } = yield* opened(yield* directory)
   const place = Effect.andThen(ask("PUT", "/shops/south/baskets/ada/chair", chair), ask("POST", "/shops/south/orders", { customer: "ada", destination: "home" }))
-  yield* host.plugin("desk/post").disable()
+  yield* host.plugin("desk/post").disable(asDesk)
   expect((yield* place).body).toMatchObject({ carrier: "courier" })
-  yield* host.plugin("desk/courier").disable()
+  yield* host.plugin("desk/courier").disable(asDesk)
   expect((yield* place).status).toBe(503)
   expect((yield* ask("GET", "/shops/south/baskets/ada")).body).toEqual({ chair: 1 })
 })))
@@ -94,8 +94,8 @@ it("who has asked before the stop gets an answer, and then every database is clo
   const slow = Plugin.define({ id: "test/slow", requires: [Carriers] }, () => Effect.flatMap(Carriers, (carriers) => carriers.add("slow", {
     quote: () => Effect.as(Effect.andThen(Deferred.succeed(asked, undefined), Deferred.await(goOn)), { carrier: "slow", cents: 1 })
   }, { implements: CarrierV1 })))
-  yield* host.install(slow)
-  for (const id of ["desk/post", "desk/courier"]) yield* host.plugin(id).disable()
+  yield* host.install(slow, asDesk)
+  for (const id of ["desk/post", "desk/courier"]) yield* host.plugin(id).disable(asDesk)
   const queries = yield* Effect.forEach(["north", "south"], (shop) => Effect.flatMap(host.realms.get(shop), (realm) => realm.use(Database, ({ query }) => Effect.succeed(query))))
 
   yield* ask("PUT", "/shops/south/baskets/ada/chair", chair)

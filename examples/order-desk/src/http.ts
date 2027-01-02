@@ -14,7 +14,7 @@ const Line = Schema.Struct({ quantity: Schema.Int.check(Schema.isBetween({ minim
 const Placing = Schema.Struct({ customer: Customer, destination: Destination })
 
 type Expected = Schema.SchemaError | HttpServerError.HttpServerError | OrderRefused | CarrierDown | UseError | UnknownRealm
-const said = (status: number, reasons: ReadonlyArray<string>) => HttpServerResponse.jsonUnsafe({ reasons }, { status })
+export const said = (status: number, reasons: ReadonlyArray<string>) => HttpServerResponse.jsonUnsafe({ reasons }, { status })
 /** Says to a customer what is theirs to know. The operator has the rest in the log. */
 const answerTo = (error: Expected) => {
   switch (error._tag) {
