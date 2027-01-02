@@ -118,6 +118,25 @@ export interface RuntimeShape {
    * to look at. A plugin has one check, of as many things as you like. As with `background`, it sees none of the services of the build.
    */
   readonly checkHealth: <A, E, R>(check: Effect.Effect<A, E, R> & Alone<R> & ([A] extends [void] ? unknown : "a health check gives nothing: it fails when the plugin is not well"), options?: HealthOptions) => Effect.Effect<void>
+  /**
+   * Runs `effect` once the plugin is active and others can use it, and not at all if its build fails or is discarded. For what must not be said too early, such
+   * as an event that tells of the plugin: a build may still come to nothing after it has told that. Several run in the order in which they were given, each for as long as a build may take at most.
+   * One that fails is logged, and changes nothing else. Nobody waits for them, and the stop of the plugin interrupts them. Called later, as in a method, it runs `effect` at once. As with `background`, it sees none of the services of the build.
+   *
+   * @example
+   * ```ts
+   * const { afterPublish } = yield* Plugin.Runtime
+   * yield* afterPublish(events.emit("search.ready", { entries }))
+   * ```
+   */
+  readonly afterPublish: <A, E, R>(effect: Effect.Effect<A, E, R> & Alone<R> & Whole<A>) => Effect.Effect<void>
+  /**
+   * Whether what the build makes will be thrown away: somebody wants the plugin stopped, removed or replaced meanwhile, or what it uses goes. The host lets a
+   * build go on all the same. One that takes long can ask now and then and fail, which does not count as a failure of the plugin. Always false once the plugin has been active.
+   */
+  readonly superseded: Effect.Effect<boolean>
+  /** Until `superseded` is true. It never ends for a build that is published: race it with the work of the build, as in `Effect.raceFirst(index, Effect.andThen(whenSuperseded, Effect.fail("superseded")))`. */
+  readonly whenSuperseded: Effect.Effect<void>
   /** The plugin can no longer do its work: it stops, after all that depend on it, and is `failed` until an operator acts. It does not wait for that. */
   readonly reportFailure: (cause: Cause.Cause<unknown>) => Effect.Effect<void>
   /** That of this run of the plugin, as `CurrentPlugin` gives it. */

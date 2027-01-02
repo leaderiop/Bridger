@@ -201,11 +201,15 @@ export interface Activation extends Held {
   failedChecks: number
   /** What it does while other services are there. `running`: from the start of a run until what that acquired is released. */
   reactive: ReadonlyArray<{ readonly name: string; readonly keys: ReadonlyArray<string>; running: boolean }>
+  publication: Publication
   /** The first time the plugin reported itself broken, with the event that told it. Kept while another stop runs, which may be aborted. */
   signal?: { readonly message: string; readonly seq?: number }
   /** What the refusal list has said when work of the plugin was to run again: it stops for that as soon as it is active. */
   refused?: string
 }
+
+/** Whether what the build has made was ever there for others. "to come": it is not, and may never be. `begin` is what the build wants done once it is. */
+export type Publication = { readonly state: "to come"; begin?: Effect.Effect<void> } | { readonly state: "done" }
 
 /** The latest decoded configuration of a run. */
 export type RunConfig = SubscriptionRef.SubscriptionRef<unknown>

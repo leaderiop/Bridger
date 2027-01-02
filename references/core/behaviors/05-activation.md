@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-BEH-05                                               |
-> | Revision       | 0.49                                                         |
+> | Revision       | 0.50                                                         |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.49 (2027-01-01): BEH-BR-036: work that may outlive its cause gets the current span by its ids (CCR-BR-210)<br>0.48 (2027-01-01): BEH-BR-034: builds that wait for a listener which installs a plugin (CCR-BR-209)<br>0.47 (2027-01-01): BEH-BR-040: a handle stands for its installation (CCR-BR-196)<br>0.46 (2027-01-01): Source: `Fit.ts` (CCR-BR-195)<br>0.45 (2027-01-01): BEH-BR-040: a wait ends when the host begins to close (CCR-BR-193)<br>0.44 (2026-12-31): Source: `Wanted.ts` (CCR-BR-187)<br>0.43 (2026-12-31): BEH-BR-040: `requireActive` is not refused for a plugin that nobody asked for (CCR-BR-176)<br>0.42 (2026-12-31): Source: `Settling.ts` (CCR-BR-174)<br>0.41 (2026-12-31): BEH-BR-040: `NotActive` says why the call waited no longer (CCR-BR-170)<br>0.40 (2026-12-30): BEH-BR-040: `dependents` counts those that a replacement left without a service (CCR-BR-169)<br>0.39 (2026-12-30): BEH-BR-040: `requireActive` waits for what comes back after the plugin; BEH-BR-039: "revoke" ends a build (CCR-BR-162)<br>0.38 (2026-12-30): BEH-BR-040: `awaitIdle` is of one realm, and waits for named plugins in place of `awaitSettled` (CCR-BR-161)<br>0.37 (2026-12-30): BEH-BR-039: a shutdown interrupts a build; BEH-BR-040: `timedOut` (CCR-BR-159)<br>0.36 (2026-12-30): BEH-BR-040: `requireActive` with `dependents` (CCR-BR-158)<br>0.35 (2026-12-30): BEH-BR-040: `SettleTimeout` in place of `IdleTimeout`, and `awaitIdle` of a realm (CCR-BR-157)<br>0.34 (2026-12-30): BEH-BR-034: one realm does not take every build slot (CCR-BR-156)<br>0.33 (2026-12-29): BEH-BR-040: `requireActive` (CCR-BR-128)<br>0.32 (2026-12-29): BEH-BR-036: a lookup that can do without the service does not hide a slip in the declaration (CCR-BR-120)<br>0.31 (2026-12-29): BEH-BR-040: a `dormant` plugin has settled (CCR-BR-112)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-05) |
+> | Change History | 0.50 (2027-01-02): `afterPublish`, `superseded` and `whenSuperseded` are implemented. BEH-BR-037: what is queued is work of the plugin, as that of `start` is. BEH-BR-039: `superseded` is true once the build is certain to be discarded, and stays so (CCR-BR-221)<br>0.49 (2027-01-01): BEH-BR-036: work that may outlive its cause gets the current span by its ids (CCR-BR-210)<br>0.48 (2027-01-01): BEH-BR-034: builds that wait for a listener which installs a plugin (CCR-BR-209)<br>0.47 (2027-01-01): BEH-BR-040: a handle stands for its installation (CCR-BR-196)<br>0.46 (2027-01-01): Source: `Fit.ts` (CCR-BR-195)<br>0.45 (2027-01-01): BEH-BR-040: a wait ends when the host begins to close (CCR-BR-193)<br>0.44 (2026-12-31): Source: `Wanted.ts` (CCR-BR-187)<br>0.43 (2026-12-31): BEH-BR-040: `requireActive` is not refused for a plugin that nobody asked for (CCR-BR-176)<br>0.42 (2026-12-31): Source: `Settling.ts` (CCR-BR-174)<br>0.41 (2026-12-31): BEH-BR-040: `NotActive` says why the call waited no longer (CCR-BR-170)<br>0.40 (2026-12-30): BEH-BR-040: `dependents` counts those that a replacement left without a service (CCR-BR-169)<br>0.39 (2026-12-30): BEH-BR-040: `requireActive` waits for what comes back after the plugin; BEH-BR-039: "revoke" ends a build (CCR-BR-162)<br>0.38 (2026-12-30): BEH-BR-040: `awaitIdle` is of one realm, and waits for named plugins in place of `awaitSettled` (CCR-BR-161)<br>0.37 (2026-12-30): BEH-BR-039: a shutdown interrupts a build; BEH-BR-040: `timedOut` (CCR-BR-159)<br>0.36 (2026-12-30): BEH-BR-040: `requireActive` with `dependents` (CCR-BR-158)<br>0.35 (2026-12-30): BEH-BR-040: `SettleTimeout` in place of `IdleTimeout`, and `awaitIdle` of a realm (CCR-BR-157)<br>0.34 (2026-12-30): BEH-BR-034: one realm does not take every build slot (CCR-BR-156)<br>0.33 (2026-12-29): BEH-BR-040: `requireActive` (CCR-BR-128)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-05) |
 
 ---
 
@@ -32,8 +32,8 @@ begins, and what becomes of it),
 builds) and `packages/core/src/CodeContext.ts` (what a plugin's code sees of whoever
 started it, BEH-BR-036). A build becomes stale by an operation, the
 stop of a provider or the close of the host (BEH-BR-039). `awaitIdle` with `plugins` and `requireActive` are in
-`packages/core/src/Host.ts`, `packages/core/src/Wanted.ts` says whom they wait for and who falls short, and `packages/core/src/Settling.ts` waits for them until nothing changes by itself any more. `afterPublish`, `superseded` and `whenSuperseded`
-are not implemented.
+`packages/core/src/Host.ts`, `packages/core/src/Wanted.ts` says whom they wait for and who falls short, and `packages/core/src/Settling.ts` waits for them until nothing changes by itself any more. `afterPublish` is in `packages/core/src/PluginRuntime.ts`, and whether a build is
+superseded is for `isSuperseded` of `packages/core/src/Ending.ts` to say.
 
 An activation that starts because a provider appeared is a system transition,
 not an operator call; it is audited as `system-start` with `Actor.system`, as
@@ -405,9 +405,14 @@ REQUIREMENT: Publication is atomic; emission is not. An event emitted or an
              in order, once, after the revision that published the activation
              and outside the host's lock, bounded each by `buildTimeout`. A
              queued effect MUST NOT run for an activation that fails, goes
-             stale (BEH-BR-039) or has ended; one that fails is logged at
-             warning level and neither undoes the publication nor stops the
-             rest. Called once the activation is published, it runs at once.
+             stale (BEH-BR-039) or has ended; one that fails, or whose lease is
+             taken back, is logged at warning level and neither undoes the
+             publication nor stops the rest. Called once the activation is
+             published, it runs at once, beside what is still queued.
+             Nobody waits for any of them: they are work of the plugin as that
+             of `start` is (10, BEH-BR-090), so `inspect` lists it, a lazy
+             plugin does not go dormant meanwhile, and the stop of the plugin
+             interrupts it before anything closes (CCR-BR-221).
              The cross-process analogue is the transactional outbox of the
              event-store companion.
 ```
@@ -549,11 +554,19 @@ REQUIREMENT: When both happened while the build ran — an operator operation
 ```
 REQUIREMENT: `Plugin.Runtime` MUST give a build a cooperative signal of its
              own staleness: `superseded`, an effect that is `true` once the
-             build can no longer publish (the epoch changed or the plugin left
-             `starting`), and `whenSuperseded`, an effect that completes then.
+             build will be discarded whatever it makes, and `whenSuperseded`,
+             an effect that completes then. Once true it MUST stay true. It
+             MUST be false while only a stop is under way that can still be
+             undone, as the build may go up with that; for a build that has
+             reported itself broken and nothing else, which fails for its own
+             reason; while the build takes over the state of the run before
+             (34, BEH-BR-349), unless the host closes; and for good once the
+             activation has been published (CCR-BR-221).
              The host MUST NOT interrupt the build because of it; a build
              MAY poll or await the signal and fail fast, and any failure of a
              stale build is discarded under the rule above.
+             The log MUST tell of such a failure at information level, as of
+             a build that the close of the host interrupts.
 ```
 
 A build captured its providers at its start (BEH-BR-035); if one of them is
@@ -566,6 +579,17 @@ than interrupting it keeps the scope's finalizers in a known state; the build
 is bounded by `buildTimeout` regardless (BEH-BR-040). A provider that stops
 waits for this dependent's build, and for its scope to close, before
 its own closes ([06 — Removal](./06-removal.md)).
+
+**Settled here (CCR-BR-221).** `superseded` answers one question, whether the
+build is certain to be discarded, and not the wider one whether it can still
+publish. A build that fails fast because of it must not be blamed: a failure
+counts unless the build is stale, so a signal that came for a stop which is
+then undone would turn a healthy plugin into a `failed` one. For the same
+reason it is no signal of the build's own `reportFailure`. A build that learns
+of that here and fails would hide the reason it gave. An operation that waits
+for a build makes no revision, so whoever waits for the signal is asked again
+after every step that the host takes under its lock, and not only after a
+revision.
 
 **Settled here.** SPEC.md says "let that step settle, close its stale scope,
 and reevaluate against the latest target" without saying what happens to a

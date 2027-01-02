@@ -285,3 +285,15 @@ it("BEH-BR-296: labels cross to another host as entries, for the keys that both 
   const odd = Annotations.decode([{ key: "acme/ticket", value: 7 }, { key: "bridger:taint", value: ["x"] }, { key: "acme/picky", value: "1" }, { key: "acme/picky", value: "2" }], [Ticket, text("bridger:taint"), picky])
   expect([odd.bag.keys, odd.bag.get(picky), odd.rejected]).toEqual([["acme/picky"], Option.some("1"), ["acme/ticket", "bridger:taint", "acme/picky"]])
 })
+
+it.effect("BEH-BR-293: each record of a list, and of every change that it makes, carries the labels of the call for the list", () => Effect.gen(function* () {
+  const sink = audit(), { host } = yield* sink.wired(installed([]))
+  yield* host.reconcile("plant", [{ plugin: service("a", A, []) }], labelled(one(Ticket, "T-1")))
+  yield* host.reconcile("plant", [{ plugin: service("b", B, []) }], labelled(one(Ticket, "T-2")))
+  const told = (yield* next(sink.records)).filter(({ phase }) => phase !== "system"), labels = told.map(({ annotations, operation, phase, target }) => [operation, target?.id, phase, annotations?.[0]?.value])
+  expect(labels).toEqual([...["T-1", "T-2"].flatMap((ticket) => [
+    ["reconcile", undefined, "requested", ticket],
+    ...(ticket === "T-1" ? [["install", "a"]] : [["remove", "a"], ["install", "b"]]).flatMap(([operation, id]) => ["requested", "completed"].map((phase) => [operation, id, phase, ticket])),
+    ["reconcile", undefined, "completed", ticket]
+  ])])
+}))

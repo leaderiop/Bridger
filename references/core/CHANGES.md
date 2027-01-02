@@ -23,6 +23,8 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/README.md`
 
+- 0.175 (2026-12-31): CCR-BR-187 registered (CCR-BR-187)
+- 0.174 (2026-12-31): CCR-BR-186 registered (CCR-BR-186)
 - 0.173 (2026-12-31): CCR-BR-185 registered (CCR-BR-185)
 - 0.172 (2026-12-31): CCR-BR-184 registered (CCR-BR-184)
 - 0.171 (2026-12-31): CCR-BR-183 registered (CCR-BR-183)
@@ -327,6 +329,8 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/roadmap.md`
 
+- 0.165 (2026-12-31): CCR-BR-182 row (CCR-BR-182)
+- 0.164 (2026-12-31): CCR-BR-181 row (CCR-BR-181)
 - 0.163 (2026-12-31): CCR-BR-180 row (CCR-BR-180)
 - 0.162 (2026-12-31): CCR-BR-179 row (CCR-BR-179)
 - 0.161 (2026-12-31): CCR-BR-178 row (CCR-BR-178)
@@ -652,6 +656,8 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/behaviors/02-host-construction.md`
 
+- 0.47 (2026-12-30): BEH-BR-010: `HeldPlugins` holds `Hold`s (CCR-BR-152)
+- 0.46 (2026-12-30): BEH-BR-013: what `rollback` waits for (CCR-BR-150)
 - 0.45 (2026-12-30): BEH-BR-013: `requireApplied`; `wake` acts in one realm (CCR-BR-149)
 - 0.44 (2026-12-29): `interceptions`, `mandatoryInterceptions`, `interceptionCatalog`, `mandatoryInterceptionIds` (CCR-BR-136)
 - 0.43 (2026-12-29): BEH-BR-013: a `RealmHandle` takes a `PluginRef` (CCR-BR-133)
@@ -735,6 +741,8 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/behaviors/05-activation.md`
 
+- 0.32 (2026-12-29): BEH-BR-036: a lookup that can do without the service does not hide a slip in the declaration (CCR-BR-120)
+- 0.31 (2026-12-29): BEH-BR-040: a `dormant` plugin has settled (CCR-BR-112)
 - 0.30 (2026-12-29): BEH-BR-038: also services of the base and keys of interceptions (CCR-BR-113); BEH-BR-039: a build that ends while the stop of its provider or parent can be undone joins that stop (CCR-BR-109); BEH-BR-040: `awaitSettled` as it is; Source (CCR-BR-110)
 - 0.29 (2026-12-29): Source: `Builds.ts` (CCR-BR-095)
 - 0.28 (2026-12-28): Source: BEH-BR-036 holds for work started from a call too (CCR-BR-071)
@@ -1586,6 +1594,8 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/behaviors/15-optional-and-reactive.md`
 
+- 0.11 (2026-12-28): Source exists; BEH-BR-132 what a run acquired stays after it returns, a registration ends with the scope it was made in; BEH-BR-134 what a failure and a failed finalizer lead to (CCR-BR-062)
+- 0.10 (2026-12-28): `HeldPlugins` holds `PluginId` records (CCR-BR-047)
 - 0.9 (2026-11-22): BEH-BR-130 a service reference kept past its lease throws `InactiveAccess` once the activation it came from has ended (improvement report 06, R1)
 - 0.8 (2026-11-21): BEH-BR-130 `optional` returns an existence witness, the service only through `useOptional` (improvement report 01, R8)
 - 0.7 (2026-11-11): BEH-BR-134 a revocation of a run's lease on one of its keys is the provider leaving, not a failure, and why; a revocation of a scoped lease on another provider follows the background rule (CL6); BEH-BR-136 a `whenAvailable` run inherits a scoped lease the forking fiber held (C8) (SPEC-AUDIT-09) (CCR-BR-041)
@@ -1633,6 +1643,8 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/behaviors/30-operation-context-annotations.md`
 
+- 0.4 (2026-11-09): BEH-BR-292 a handoff's `export`, `upgrade` and `import` run with `Annotations.empty`, whatever the call that caused the stop carries (U-04) (CCR-BR-033)
+- 0.3 (2026-11-08): BEH-BR-292 `CallerContext` carries `correlationId` and `serve` sets `CurrentCorrelation` (G58); check 106 (CCR-BR-026)
 - 0.2 (2026-11-08): a deadline shortens the per-call timeout of `use`/`useAll` only (not `lease`, not an absent timeout); flow "wire" and `Annotations.decode` for host boundaries (BEH-BR-296, `Deadline` never crosses); `CallerContext` for code served on behalf of a caller; `reconcile` entry records carry the parent call's annotations (CCR-BR-022)
 - 0.1 (2026-11-08): Initial draft (CCR-BR-018); hook dispatch among the waits a deadline shortens (CCR-BR-019)
 
