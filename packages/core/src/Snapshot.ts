@@ -289,8 +289,8 @@ export const PluginInspection = PluginSnapshot.mapMembers(Tuple.map(Schema.field
   }),
   /** The object that its definition has, whatever the state. */
   manifest: Schema.optionalKey(PluginManifest),
-  /** The operation in flight on it, also while parked. */
-  pending: Schema.optionalKey(Schema.Struct({ operation: Operation, correlationId: Schema.String })),
+  /** The operation in flight on it, also while parked. `requestedRecordId` is the record of its request, when a sink is wired: what ends or resumes it later names that one. */
+  pending: Schema.optionalKey(Schema.Struct({ operation: Operation, correlationId: Schema.String, requestedRecordId: Schema.optionalKey(Schema.String) })),
   /** How long its latest finished build took, successful or not. */
   lastBuildMs: Schema.optionalKey(Schema.Natural)
 })))

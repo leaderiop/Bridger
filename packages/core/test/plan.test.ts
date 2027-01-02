@@ -36,7 +36,7 @@ it("BEH-BR-154: what an operation in flight will still make of a plugin counts, 
     [{ operation: "restart" }, { calls: [], unchanged: ["a"] }],
     [{ operation: "restart", config: other }, { calls: ["reconfigure a"] }],
     [{ operation: "disable" }, { calls: ["enable a"] }],
-    [{ operation: "remove" }, { calls: [], rejected: ["a Conflict"] }]
+    [{ operation: "remove", onLeak: "keep" }, { calls: [], rejected: ["a Conflict"] }]
   ]
   for (const system of [false, true]) for (const [request, expected] of cases) {
     stop(a, of, { system })

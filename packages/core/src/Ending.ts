@@ -5,7 +5,7 @@ import { HostClosed, type CleanupError } from "./Errors.js"
 import { present } from "./internal/present.js"
 import { verdictAfter, type AtRest } from "./Legality.js"
 import type { Remains } from "./Lifecycle.js"
-import { driveOf, isHostStop, leakOf, pendingOf, stopOf, type Activation, type Drive, type Flight, type Leaked, type Registration, type TurnedOff } from "./Registration.js"
+import { driveOf, isHostStop, leakOf, pendingOf, stopOf, type Activation, type Drive, type Flight, type Leaked, type Registration, type Request, type TurnedOff } from "./Registration.js"
 import { fateOf, isClosing, isGoing, lossOf, type Fate, type Loss, type Registry } from "./Resolver.js"
 import type { Why } from "./Revisions.js"
 import type { Failure } from "./Snapshot.js"
@@ -113,11 +113,18 @@ const recordOf = (r: Registration, remains: Remains, fate: Fate): EndOfRun["reco
   if (stopOf(r)) return remains.state === "dormant" && fate.kind === "stays" ? { operation: "lazy-idle", failure } : { operation: "system-stop", failure: fate.kind === "host-closes" ? leak : failure }
   return leak || (failure && !pendingOf(r) && !isGoing(fate) && fate.kind !== "host-closes") ? { operation: "system-start", failure } : undefined
 }
-/** For one that stays installed: as what the activation has left, or as the operation wants it that waited for this. */
+const acknowledgesLeak = (request: Request): boolean => {
+  switch (request.operation) {
+    case "remove": return request.onLeak === "acknowledge"
+    case "disable": case "restart": case "reconfigure": case "replace": return false
+  }
+}
+/** Unless it goes with its parent or the host: as what the activation has left, or as the operation wants it that waited for this. */
 const staysAs = (r: Registration, remains: Remains): AfterRun => {
   const { status } = r, flight = pendingOf(r), isOwn = !isHostStop(r)
   if (hasLeaked(remains)) {
     if (!flight) return { kind: "leaks", left: remains }
+    if (isOwn && acknowledgesLeak(flight.request)) return { kind: "leaks, then goes", left: remains, flight }
     return isOwn ? { kind: "fails the operation", left: remains, flight } : { kind: "meets", left: remains, flight, verdict: verdictAfter(flight.request, remains) }
   }
   if (!flight) return { kind: "rests", as: remains }

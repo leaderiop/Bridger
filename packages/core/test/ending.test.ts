@@ -110,7 +110,7 @@ describe("BEH-BR-047, 073, 074, 105, 125: a run that ended", () => {
     const g = given(standing, fate)
     return { ...g, pending: ask(g.kid, request) }
   }
-  const [disable, remove, restart] = [{ operation: "disable" }, { operation: "remove" }, { operation: "restart" }] as const
+  const [disable, remove, restart] = [{ operation: "disable" }, { operation: "remove", onLeak: "keep" }, { operation: "restart" }] as const
 
   it("goes with a closing host, but for a leak; the report lists it only if it had been built", () => {
     for (const [standing, stopped] of [["closing", true], ["clearing", false]] as const) {
@@ -132,6 +132,8 @@ describe("BEH-BR-047, 073, 074, 105, 125: a run that ended", () => {
       if (kid.status.state === "stopping") become(unlocked, kid, { ...kid.status, system: false })
       for (const remains of [clean, broke]) expect(verdictOnEnd(registry, kid, remains).next).toEqual({ kind: "carries out", flight: pending, verdict: { kind: "starts" } })
       expect(verdictOnEnd(registry, kid, left).next).toEqual({ kind: "fails the operation", left, flight: pending })
+      const forgetting = ask(kid, { operation: "remove", onLeak: "acknowledge" })
+      expect(verdictOnEnd(registry, kid, left).next).toEqual({ kind: "leaks, then goes", left, flight: forgetting })
     }
   })
   it("after a stop of the host's own the operation meets what that left, a failure not included", () => {
@@ -141,6 +143,9 @@ describe("BEH-BR-047, 073, 074, 105, 125: a run that ended", () => {
       for (const remains of [clean, broke]) expect(verdictOnEnd(registry, kid, remains).next).toEqual({ kind: "meets", left: waiting, flight: pending, verdict: whenClean })
       expect(verdictOnEnd(registry, kid, left).next).toEqual({ kind: "meets", left, flight: pending, verdict: whenLeaked })
     }
+    // Then the call meets a plugin that has leaked, and forgets it as any `remove` does.
+    const { kid, pending, registry } = asked("closing", "stays", { operation: "remove", onLeak: "acknowledge" })
+    expect(verdictOnEnd(registry, kid, left).next).toEqual({ kind: "meets", left, flight: pending, verdict: { kind: "forgets" } })
   })
   it("a plugin that the refusal list has stopped is met as one that is off", () => {
     const { kid, pending, registry } = asked("closing", "stays", restart), off = { state: "disabled", by: "refusal-list", reason: "bad" } as const

@@ -46,9 +46,9 @@ it("a child stays, goes with its parent's drive, with its own removal, or with t
 it("BEH-BR-027: a stop says what it is for and what follows, whoever drives it now", () => {
   const { a, b, registry } = diamond(), own = elsewhere()
   stop(a, own)
-  for (const [operation, next] of [["remove", "gone"], ["disable", "disabled"], ["restart", "starting"]] as const) {
-    ask(a, { operation }, own)
-    expect(snapshotOf(registry, a, 3)).toMatchObject({ reason: operation, next })
+  for (const [request, next] of [[{ operation: "remove", onLeak: "keep" }, "gone"], [{ operation: "disable" }, "disabled"], [{ operation: "restart" }, "starting"]] as const) {
+    ask(a, request, own)
+    expect(snapshotOf(registry, a, 3)).toMatchObject({ reason: request.operation, next })
   }
   stop(b, own, { system: true })
   expect(snapshotOf(registry, b, 3)).toMatchObject({ reason: "dependency-loss", next: "waiting" })
@@ -105,7 +105,7 @@ it("BEH-BR-074, 079: what goes with a plugin has drained once nobody uses it but
 })
 
 it("BEH-BR-088: until all that stops for a call has drained, each of them waits for all", () => {
-  const { a, b, registry } = diamond(), own = flight(a, { operation: "remove" }, drive())
+  const { a, b, registry } = diamond(), own = flight(a, { operation: "remove", onLeak: "keep" }, drive())
   stop(a, own)
   stop(b, own)
   expect(stopEndsAfter(registry, HashSet.make(id("a")))(b)).toBe(true)

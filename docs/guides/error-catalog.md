@@ -505,7 +505,7 @@ definition that was not taken.
 
 *error* · origin: core/32 · raised by: `reconcile(list, desired, { expect: plan })`
 
-- **Cause.** The host or the desired list changed since `Host.plan` produced the plan (`mismatches`) — an entry's action, its `incoming` version or digest, its `consentDiff`, or a compared option, `cold` included (BEH-BR-319) — at the call or at its intent; nothing was applied.
+- **Cause.** The host or the desired list changed since `Host.plan` produced the plan (`mismatches`) — an entry's action, its `incoming` version or digest, its `consentDiff`, or a compared option, `pruneAcknowledgeLeaks` and `cold` included (BEH-BR-319) — at the call or at its intent; nothing was applied.
 - **Example.** Another operator replaced a plugin between plan and approval; or the resolver now returns another digest for an entry.
 - **Fix.** Run `Host.plan` again, have it approved, and apply the new plan.
 
@@ -513,7 +513,7 @@ definition that was not taken.
 
 *error* · origin: core/33 · raised by: `retire` of a `RealmHandle` (BEH-BR-335)
 
-- **Cause.** Some plugins could not be removed, or came meanwhile. The realm stays, `retiring`: nothing new comes in. `plugins` has each with its `reason`, and all others are gone. A call from code that holds one of the plugins fails before anything has changed, with `WouldDeadlock` as `reason`. "default" can never be retired.
+- **Cause.** Some plugins could not be removed, or came meanwhile. The realm stays, `retiring`: nothing new comes in. `plugins` has each with its `reason`, and all others are gone. A call from code that holds one of the plugins fails before anything has changed, with `WouldDeadlock` as `reason`. "default" can never be retired. With `plugins: "refuse"` it names what is in the realm, without a `reason`, and the realm stays open.
 - **Example.** A call that holds `example/db` for longer than the `drain` of the call.
 - **Fix.** Do what each `reason` asks for, and call `retire` again: it goes on with those that are left.
 

@@ -42,9 +42,14 @@ export interface ListOptions extends Pick<StopOptions, "drain" | "onDrainTimeout
   readonly prune?: boolean
   /** Also starts the listed plugins that have failed and are as the list wants them, as `retry` does. Default: false, so that a list applied again and again does not repeat a build that fails. */
   readonly retryFailed?: boolean
+  /**
+   * When the cleanup of a plugin fails that the list removes, by `prune` or to take back an `install`: forgets it all the same, with the leak in the log and on record as "leak-acknowledged", so that its name is free. The plugin is still
+   * `rejected` with the `CleanupError`. For a list that empties a realm with nobody there to look at what is left. Default: false, and the plugin stays as failed until somebody removes it.
+   */
+  readonly pruneAcknowledgeLeaks?: boolean
 }
 /** What holds of a list for which nothing else is said. */
-export const LIST = { onFailure: "fail", prune: true, retryFailed: false } as const
+export const LIST = { onFailure: "fail", prune: true, retryFailed: false, pruneAcknowledgeLeaks: false } as const
 
 /** One thing to do with one plugin. */
 export type Action =

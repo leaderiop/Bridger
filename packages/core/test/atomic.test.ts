@@ -1,8 +1,8 @@
 // A list that is applied as a whole or taken back (references/core behaviour 32, BEH-BR-322 to 326; INV-BR-048).
 import { expect } from "@effect/vitest"
-import { Deferred, Effect, Fiber, Layer, Option, Schema } from "effect"
+import { Deferred, Effect, Exit, Fiber, Layer, Option, Schema, type Scope } from "effect"
 import { ApplyRolledBack, AuditWriteFailed, GateRefused, PartialApply, Plugin, RefusalList, type Bridger, type DesiredPlugin, type HostEvent } from "../src/index.js"
-import { A, audit, B, broken, by, C, closable, digested, entry, failureOf, fork, gate, holding, id, logged, pass, recorder, service, settle, states, the } from "./support.js"
+import { A, audit, B, brief, broken, by, C, closable, digested, entry, failureOf, fork, gate, holding, id, logged, pass, recorder, service, settle, states, the } from "./support.js"
 import { it } from "./watched.js"
 
 const listing = (plugin: Plugin.Any, more: Omit<DesiredPlugin, "plugin"> = {}): DesiredPlugin => ({ plugin, ...more })
@@ -20,6 +20,7 @@ const outcome = <E extends { readonly _tag: string }>(call: Effect.Effect<unknow
   return [error._tag, failed.map((x) => `${x.id} ${x.reason._tag}`), undone.map((x) => `${x.action} ${x.id}`), notUndone.map((x) => `${x.action} ${x.id} ${x.reason._tag}`)]
 })
 const whole = { onFailure: "undo" } as const
+const failureOrValue = (exit: Exit.Exit<unknown, unknown>) => Exit.isSuccess(exit) ? exit.value : failureOf(exit)
 /** What the host has of each plugin that a list can change. */
 const held = (host: Bridger.Host) => Effect.map(host.snapshot, ({ plugins }) => plugins.map(({ id, meta, scope, state }) => ({ id, meta, scope, state })))
 
@@ -261,4 +262,70 @@ it.effect("BEH-BR-158, 323: a reason that only taking it back needs is required 
   // Only such a list takes back.
   yield* host.reconcile("default", [listing(a)], { onFailure: "report", ...by("c") })
   expect(yield* outcome(host.reconcile("default", list, { ...whole, ...by("c", "why") }))).toEqual(["ApplyRolledBack", ["x ActivationFailed"], ["install x"], []])
+}))
+
+// ---- what leaks when a list removes it
+const leaky = (name = "a") => service(name, A, [], [], Effect.die("disk full"))
+
+it.effect("BEH-BR-155, 047: with `pruneAcknowledgeLeaks` a plugin that leaks when it is pruned is forgotten, rejected all the same, and its leak is on record", () => {
+  const { layer, lines } = logged()
+  return Effect.gen(function* () {
+    const { records, wired } = audit(), { host } = yield* wired(closable()), report = { onFailure: "report" } as const
+    yield* host.reconcile("default", [listing(leaky())])
+    const seen: Array<HostEvent> = yield* recorder(host)
+    const { rejected, removed } = yield* host.reconcile("default", [], { ...report, pruneAcknowledgeLeaks: true, ...by("r-1") })
+    expect([rejected, removed]).toMatchObject([[{ ...id("a"), reason: { _tag: "CleanupError", causes: [{ message: "disk full" }] } }], []])
+    yield* settle
+    expect((yield* host.snapshot).plugins).toEqual([])
+    expect(seen.map(brief)).toEqual(["active>stopping a operator", "stopping>failed a system", "plugin-removed a"])
+    const stop = the(records.findLast((r) => r.operation === "system-stop")), leak = the(records.find((r) => r.operation === "leak-acknowledged")), asked = the(records.findLast((r) => r.operation === "remove" && r.phase === "requested"))
+    expect([stop.causationId, leak.causationId]).toEqual([asked.recordId, stop.recordId])
+    expect(leak).toMatchObject({ actor: { id: "bridger:system" }, correlationId: "r-1", before: { state: "failed" }, error: { _tag: "CleanupError", causes: [{ message: "disk full" }] } })
+    expect(lines.some((l) => /^Warn.*disk full/.test(l))).toBe(true)
+    // Its name is free; and without the option it stays, as after any other `remove`.
+    yield* host.reconcile("default", [listing(leaky())])
+    expect((yield* host.reconcile("default", [], report)).rejected).toMatchObject([{ id: "a", reason: { _tag: "CleanupError" } }])
+    expect(states(yield* host.snapshot)).toEqual({ a: "failed" })
+    yield* settle
+    expect(records.filter((r) => r.operation === "leak-acknowledged")).toHaveLength(1)
+  }).pipe(Effect.provide(layer))
+})
+
+it.effect("BEH-BR-155, 326: it is so for what an undo removes too, and only what the list itself removes", () => Effect.gen(function* () {
+  const { host } = yield* closable(), list = [listing(leaky()), listing(tuned("1", Effect.fail("no")))]
+  for (const prune of [true, false]) {
+    expect(yield* outcome(host.reconcile("default", list, { ...whole, prune, pruneAcknowledgeLeaks: true }))).toEqual(["PartialApply", ["tuned ActivationFailed"], ["install tuned"], ["install a CleanupError"]])
+    expect((yield* host.snapshot).plugins).toEqual([])
+  }
+  // One that stops only because another goes is not the list's to forget.
+  yield* host.reconcile("other", [listing(Plugin.fromLayer({ id: "user", requires: [A], provides: [] }, () => Layer.effectDiscard(Effect.addFinalizer(() => Effect.die("stuck")))))], { onFailure: "report" })
+  yield* host.reconcile("default", [listing(a)])
+  yield* host.reconcile("default", [], { onFailure: "report", pruneAcknowledgeLeaks: true })
+  expect(states(yield* host.snapshot)).toEqual({ user: "failed" })
+}))
+
+it.effect("BEH-BR-047, 072: of two removals at once one that acknowledges the leak is enough", () => Effect.gen(function* () {
+  for (const first of ["the list", "somebody"]) {
+    const { host } = yield* closable(), until = yield* Deferred.make<void>()
+    yield* host.reconcile("default", [listing(leaky())])
+    yield* holding(host, A, until)
+    yield* settle
+    const list = host.reconcile("default", [], { onFailure: "report", pruneAcknowledgeLeaks: true }), remove = Effect.flip(host.plugin("a").remove())
+    const one = yield* fork<unknown, unknown, Scope.Scope>(first === "the list" ? list : remove)
+    yield* settle
+    const two = yield* fork<unknown, unknown, Scope.Scope>(first === "the list" ? remove : list)
+    yield* settle
+    yield* Deferred.succeed(until, undefined)
+    const ends = [failureOrValue(yield* Fiber.join(one)), failureOrValue(yield* Fiber.join(two))], [ofList, ofRemove] = first === "the list" ? ends : ends.toReversed()
+    expect(ofList).toMatchObject({ rejected: [{ id: "a", reason: { _tag: "CleanupError" } }] })
+    expect(ofRemove).toMatchObject({ _tag: "CleanupError", id: "a" })
+    expect((yield* host.snapshot).plugins).toEqual([])
+  }
+}))
+
+it.effect("BEH-BR-155, 319: whether leaks are acknowledged is part of what a plan says", () => Effect.gen(function* () {
+  const { host } = yield* closable(), plan = yield* host.plan("default", [listing(a)], { pruneAcknowledgeLeaks: true })
+  expect(plan.pruneAcknowledgeLeaks).toBe(true)
+  expect(yield* Effect.flip(host.reconcile("default", [listing(a)], { expect: plan }))).toMatchObject({ _tag: "PlanStale", mismatches: [{ reason: "pruneAcknowledgeLeaks was true and is false" }] })
+  yield* host.reconcile("default", [listing(a)], { expect: plan, pruneAcknowledgeLeaks: true })
 }))

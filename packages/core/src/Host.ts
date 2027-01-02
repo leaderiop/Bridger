@@ -48,7 +48,7 @@ import { inspectionOf, snapshotOf, standingOf } from "./Observation.js"
 import * as Plugin from "./Plugin.js"
 import { makeRuntime } from "./PluginRuntime.js"
 import { defaultRealm, isDefined, REALM, realmNamed, type Realm, type RealmOptions } from "./Realm.js"
-import { makeRealms, type Realms } from "./Realms.js"
+import { makeRealms, RETIRE, type Realms, type RetireOptions } from "./Realms.js"
 import type { Checks, ListOptions, OnListFailure } from "./Plan.js"
 import { makePlanning, PLAN, type ReconcilePlan } from "./ReconcilePlan.js"
 import { failingFor, makeReconcile, RECONCILE, type ReconcileFailure, type ReconcileOptions, type ReconcileReport } from "./Reconcile.js"
@@ -171,9 +171,10 @@ export interface RealmHandle extends RealmOperations<UnknownRealm> {
    * `remove` lets them, each with a request and a record of its own, at the same time but for a provider: that goes after those that need it. A child goes with its parent.
    * From when it begins the realm is `retiring`: what is in it may finish, and whatever would bring something new, such as `install`, `reconcile` or `realms.open`, fails with `RealmRetiring`.
    * There is no way back. When a plugin is still there in the end the realm stays like that, and `RealmInUse` says why: call it again. A caller that holds a plugin of it is told so before anything has begun. "default" stays open, with all that is in it.
+   * With `{ plugins: "refuse" }` it removes none: the realm goes if it is empty, and else the call fails with `RealmInUse` and the realm stays open.
    * Afterwards the handle fails with `UnknownRealm`, and an event that names the realm is a defect. The name is free to be opened again: this handle does not speak for that realm.
    */
-  readonly retire: (options?: StopOptions) => Effect.Effect<void, UnknownRealm | RealmInUse | HostClosed | Refusal>
+  readonly retire: (options?: RetireOptions) => Effect.Effect<void, UnknownRealm | RealmInUse | HostClosed | Refusal>
 }
 
 /**
@@ -360,7 +361,7 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
       ...plugin, ...references.mark(named),
       state: Effect.sync(() => mine()?.status.state ?? "uninstalled"),
       requireActive: (options = {}) => withNames("requireActive", ACTIVE, options)(activeOnceSettled([named], options)),
-      remove: (options) => on({ operation: "remove" }, mine, plugin, options),
+      remove: (options) => on({ operation: "remove", onLeak: "keep" }, mine, plugin, options),
       replace: <Rollback extends Fallback = undefined>(def: Plugin.Installable, { onFailure, rollback, ...given }: ToldConfig & StopOptions & StartOptions & { readonly rollback?: Rollback } = {}) => {
         const { config: _, configFrom: __, ...options } = given, config = toldOf(given) ?? { override: undefined }
         const lost = Effect.suspend(() => mine()?.override && !Plugin.isLazy(def) && !def.config && rollback === undefined
@@ -482,7 +483,7 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
       snapshot: Effect.flatMap(Effect.suspend(() => revisions.snapshot), partOf),
       changes: changes.pipe(Stream.map((all) => isDefined(registry, realm) ? snapshotOfRealm(all, realm.id) : undefined), Stream.takeWhile((x) => x !== undefined), Stream.changesWith((a, b) => Equal.equals({ ...a, revision: 0 }, { ...b, revision: 0 }))),
       awaitIdle: (options) => Effect.andThen(into.realm, Effect.flatMap(idleIn(into)(options), partOf)),
-      retire: (options) => withNames("retire", STOP, options)(lives.retire(realm, options)),
+      retire: (options) => withNames("retire", RETIRE[options?.plugins ?? "remove"], options)(lives.retire(realm, options)),
       ...operationsIn(into)
     }
   }

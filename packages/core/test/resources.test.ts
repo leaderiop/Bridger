@@ -2,7 +2,7 @@
 import { expect } from "@effect/vitest"
 import { Deferred, Effect, Exit, Fiber, Layer, Scope } from "effect"
 import { Plugin } from "../src/index.js"
-import { A, audit, by, entry, failureOf, fork, id, installed, pass, service, settle, states, the, untyped } from "./support.js"
+import { A, audit, by, entry, failureOf, fork, holding, id, installed, pass, service, settle, states, the, untyped } from "./support.js"
 import { it, plants } from "./watched.js"
 
 type Build = (runtime: Plugin.RuntimeShape) => Effect.Effect<unknown, string, Scope.Scope>
@@ -115,4 +115,20 @@ it.effect("BEH-BR-046, 119, 199: the record of an acknowledged leak has every ca
   })
   expect(yield* leaks(service("b", A, [], [], Effect.die("busy")))).toEqual({ _tag: "CleanupError", message: "***", causes: [{ message: "***" }] })
   expect(states(yield* host.snapshot)).toEqual({ app: "active" })
+}))
+
+it.effect("BEH-BR-119: `inspect` names the record of the request in flight, which is there only when somebody records", () => Effect.gen(function* () {
+  for (const recorded of [true, false]) {
+    const { records, wired } = audit(), { host } = yield* recorded ? wired(installed([service("a", A, [])])) : installed([service("a", A, [])]), until = yield* Deferred.make<void>()
+    expect(yield* host.plugin("a").inspect).not.toHaveProperty("pending")
+    yield* holding(host, A, until)
+    yield* settle
+    const removing = yield* fork(host.plugin("a").remove(by("r-1")))
+    yield* settle
+    const asked = records.find((r) => r.operation === "remove" && r.phase === "requested")
+    expect(asked !== undefined).toBe(recorded)
+    expect((yield* host.plugin("a").inspect).pending).toEqual({ operation: "remove", correlationId: "r-1", ...(asked && { requestedRecordId: asked.recordId }) })
+    yield* Deferred.succeed(until, undefined)
+    yield* Fiber.join(removing)
+  }
 }))

@@ -12,7 +12,7 @@ import { wired } from "./wired.js"
 import { ask, origin, PUT, unlimited, unlocked, world } from "./world.js"
 
 const May = Event.check<number, string>("test/may"), EVENT = May.id
-const STATES = { ...PUT, idling: (r) => ({ ...PUT.ending(r), course: { kind: "idle" } }), removing: (r) => { PUT.draining(r); ask(r, { operation: "remove" }); return r.status }, off: PUT.disabled } satisfies Record<string, (r: Registration) => Status>
+const STATES = { ...PUT, idling: (r) => ({ ...PUT.ending(r), course: { kind: "idle" } }), removing: (r) => { PUT.draining(r); ask(r, { operation: "remove", onLeak: "keep" }); return r.status }, off: PUT.disabled } satisfies Record<string, (r: Registration) => Status>
 type State = keyof typeof STATES
 /** What a plugin has to do with the event, or with the registry. */
 const KINDS = {

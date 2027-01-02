@@ -76,11 +76,17 @@ export const isSameConfig = (a: Override | undefined, b: Override | undefined) =
 export interface Own { readonly override: Override | undefined; /** What it changes; absent when nobody records or approves it, and when it clears nothing. */ readonly change?: ConfigChange | undefined }
 /** An operation that stops the plugin, with what it brings. That takes effect only when the operation does, so one that is ended leaves nothing to undo. */
 export type Request =
-  | { readonly operation: "remove" | "disable" }
+  | Removing
+  | { readonly operation: "disable" }
   /** `config`: that of a `reconfigure` which has joined it. */
   | { readonly operation: "restart"; readonly config?: Own }
   | { readonly operation: "reconfigure"; readonly config: Own }
   | Replacing
+export interface Removing {
+  readonly operation: "remove"
+  /** What becomes of the plugin when its own cleanup fails: kept as failed, until somebody acknowledges the leak by another `remove`, or forgotten at once with the leak on record (BEH-BR-047). */
+  readonly onLeak: "keep" | "acknowledge"
+}
 export interface Replacing {
   readonly operation: "replace"
   /** What it puts in place. */
@@ -96,11 +102,12 @@ export const configOf = (request: Request): Own | undefined => {
     case "restart": case "reconfigure": case "replace": return request.config
   }
 }
-/** What `first`, in flight, has to do once `later` has joined it: the same, but for a value that `later` brings. */
+/** What `first`, in flight, has to do once `later` has joined it: the same, but for a value that `later` brings, and for a leak that `later` acknowledges. */
 export const joinedBy = (first: Request, later: Request): Request => {
   switch (first.operation) {
     case "restart": case "reconfigure": return later.operation === "reconfigure" ? { ...first, config: later.config } : first
-    case "remove": case "disable": case "replace": return first
+    case "remove": return later.operation === "remove" && later.onLeak === "acknowledge" ? later : first
+    case "disable": case "replace": return first
   }
 }
 /** How a change ended: what the caller gets, and what only the record of it tells. */

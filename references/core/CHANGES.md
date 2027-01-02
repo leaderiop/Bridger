@@ -319,6 +319,8 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/roadmap.md`
 
+- 0.161 (2026-12-31): CCR-BR-178 row (CCR-BR-178)
+- 0.160 (2026-12-31): CCR-BR-177 row (CCR-BR-177)
 - 0.159 (2026-12-31): CCR-BR-176 row (CCR-BR-176)
 - 0.158 (2026-12-31): CCR-BR-175 row (CCR-BR-175)
 - 0.157 (2026-12-31): CCR-BR-174 row (CCR-BR-174)
@@ -636,6 +638,7 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/behaviors/02-host-construction.md`
 
+- 0.45 (2026-12-30): BEH-BR-013: `requireApplied`; `wake` acts in one realm (CCR-BR-149)
 - 0.44 (2026-12-29): `interceptions`, `mandatoryInterceptions`, `interceptionCatalog`, `mandatoryInterceptionIds` (CCR-BR-136)
 - 0.43 (2026-12-29): BEH-BR-013: a `RealmHandle` takes a `PluginRef` (CCR-BR-133)
 - 0.42 (2026-12-29): BEH-BR-011, BEH-BR-014: an unknown option is refused (CCR-BR-131)
@@ -753,6 +756,7 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/behaviors/06-removal.md`
 
+- 0.10 (2026-11-22): BEH-BR-046 closing an activation scope is bounded by `closeTimeout`; the close continues detached and claims no release (improvement report 03, R1, T1)
 - 0.9 (2026-11-21): BEH-BR-045 a parked stop is republished only by `abort` (improvement report 01, R5)
 - 0.8 (2026-11-11): BEH-BR-043 a child whose cleanup fails in a removal not under shutdown is unregistered at once, the leak acknowledged by the system, and a child whose removal or take-over its sub-scope close or `unmount` began is waited for by the cascade, not removed again (R1, C1, C4); BEH-BR-047 a system removal unregisters a `failed(cleanup)` child, logging the leak as acknowledged by the system; under shutdown it stays (R1, C4, C5); second pass (cleanest design): BEH-BR-047 defines once the system acknowledgement — its triggers (a child's removal by the system, a prune `remove` with `pruneAcknowledgeLeaks` as families and ephemeral realms issue it), its effect (unregister in the removal's turn, no cleanup re-run), its warning log and its `leak-acknowledged` record by `Actor.system`; BEH-BR-043 cites it (SPEC-AUDIT-09) (CCR-BR-041)
 - 0.7 (2026-11-11): BEH-BR-043 a child of the leaving provider whose cleanup fails stays registered `failed` (cleanup) (C3) (SPEC-AUDIT-08) (CCR-BR-040)
@@ -951,6 +955,7 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/behaviors/13-observability-and-diagnostics.md`
 
+- 0.29 (2026-12-28): Source: `Revisions.ts` and `Observation.ts` (CCR-BR-070)
 - 0.28 (2026-12-28): BEH-BR-116 a step of the host that dies is rescued (CCR-BR-066)
 - 0.27 (2026-12-28): BEH-BR-116 what kills a step of the host is logged (CCR-BR-065)
 - 0.26 (2026-12-28): Source: `children` of an inspection and the `stop-resumed` origins "sub-scope" and "unmount" exist; the trigger of a child's removal (CCR-BR-063)
@@ -1096,6 +1101,7 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/behaviors/18-reconciliation-and-confluence.md`
 
+- 0.35 (2026-12-30): BEH-BR-154, 157: words for a replacement without a version, and for a refused entry (CCR-BR-157)
 - 0.34 (2026-12-30): BEH-BR-153, 154: `retryFailed`; BEH-BR-156: removals that need not wait for each other do not (CCR-BR-156)
 - 0.33 (2026-12-30): `DefinitionError` in place of `InstallError` (CCR-BR-154)
 - 0.32 (2026-12-30): BEH-BR-157: `requireApplied` (CCR-BR-149)
@@ -1421,6 +1427,8 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/behaviors/32-generic-gate-and-plan.md`
 
+- 0.26 (2026-12-30): BEH-BR-322: `awaitSettled` is gone (CCR-BR-161)
+- 0.25 (2026-12-30): BEH-BR-322: the failure is told once what ran before runs again (CCR-BR-159)
 - 0.24 (2026-12-30): `ReplaceError` is gone (CCR-BR-158)
 - 0.23 (2026-12-30): `DefinitionError` in place of `InstallError` (CCR-BR-154)
 - 0.22 (2026-12-30): decisions with `Proposals.decide` in place of hook points (CCR-BR-148)

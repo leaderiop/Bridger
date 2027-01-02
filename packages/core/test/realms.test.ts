@@ -554,3 +554,42 @@ it.effect("BEH-BR-034: builds that hang in one realm do not keep those of anothe
   yield* two.install(fine("y"))
   yield* two.requireActive(["x", "y"])
 }))
+
+it.effect("BEH-BR-335, INV-BR-044: with `plugins: \"refuse\"` a realm goes only when it is empty, and stays open otherwise", () => Effect.gen(function* () {
+  const store = audit(), port = gate(), { host } = yield* port.guarded(store.wired(closable())), refuse = { plugins: "refuse", ...by("one") } as const
+  const inTenant = yield* host.realms.open("tenant", { isolate: [A] }, by("zero"))
+  yield* inTenant.install(named("db", "x"), { disabled: true, ...by("zero") })
+  yield* settle
+  store.records.length = port.asked.length = 0
+  const seen = yield* recorder(host), before = yield* host.snapshot
+  // One that does not even run counts. Nobody is asked, and nothing has changed.
+  const error = yield* Effect.flip(inTenant.retire(refuse))
+  expect(error).toEqual(new RealmInUse({ id: "tenant", plugins: [{ id: "db" }] }))
+  yield* settle
+  expect([port.asked, yield* host.snapshot, seen]).toEqual([[], before, []])
+  expect(yield* Effect.flip(Effect.flatMap(host.realms.get("default"), (it) => it.retire(refuse)))).toEqual(new RealmInUse({ id: "default", plugins: [] }))
+  store.records.length = 0
+  yield* inTenant.plugin("db").remove(by("two"))
+  yield* inTenant.retire(refuse)
+  yield* settle
+  expect((yield* host.snapshot).realms.map(({ id }) => id)).toEqual(["default"])
+  expect(store.records.map(told)).toEqual(["remove db requested", "remove db completed", "retireRealm tenant requested", "retireRealm tenant completed"])
+  expect(yield* Effect.flip(inTenant.retire(refuse))).toEqual(new UnknownRealm({ id: "tenant" }))
+}))
+
+it.effect("BEH-BR-335: a plugin that comes in while the end of an empty realm is being approved keeps it, and nobody is turned away", () => Effect.gen(function* () {
+  const until = yield* Deferred.make<void>(), port = gate((r) => r.operation === "retireRealm" ? Deferred.await(until) : Effect.void), { host } = yield* port.guarded(closable())
+  const inTenant = yield* host.realms.open("tenant", { isolate: [A, B] }), retiring = yield* fork(inTenant.retire({ plugins: "refuse" }))
+  yield* settle
+  yield* inTenant.install(named("db", "x"))
+  yield* Deferred.succeed(until, undefined)
+  expect(failureOf(yield* Fiber.join(retiring))).toEqual(new RealmInUse({ id: "tenant", plugins: [{ id: "db" }] }))
+  expect(yield* host.snapshot).toMatchObject({ realms: [{ id: "default" }, { id: "tenant", state: "open" }], plugins: [{ id: "db", state: "active" }] })
+  yield* inTenant.install(service("more", B, []))
+}))
+
+it.effect("BEH-BR-335: one that removes no plugin takes no `drain`", () => Effect.gen(function* () {
+  const { host } = yield* closable(), inTenant = yield* host.realms.open("tenant", { isolate: [] }), options = { plugins: "refuse", drain: 0 } as const
+  expect(String(failureOf(yield* Effect.exit(inTenant.retire(options))))).toBe('Error: retire: the option "drain" is none of context, plugins')
+  yield* inTenant.retire({ plugins: "remove", drain: 0 })
+}))
