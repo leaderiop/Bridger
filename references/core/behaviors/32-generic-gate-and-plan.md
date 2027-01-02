@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-BEH-32                                               |
-> | Revision       | 0.38                                                         |
+> | Revision       | 0.39                                                         |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.38 (2027-01-01): BEH-BR-317, 318, 327: `Host.plan` exists; `ListOptions`, `onFailure`, a resolved `drain`, `RealmRetiring`; a plan is of one revision (CCR-BR-214)<br>0.37 (2027-01-01): BEH-BR-317: a refused entry keeps its place for the others (CCR-BR-209)<br>0.36 (2027-01-01): Source: `Plan.ts` has the diff; BEH-BR-318, 319: `retryFailed`, `retry` and three more errors (CCR-BR-206)<br>0.35 (2027-01-01): BEH-BR-322: a list that is taken back waits for its own realm only (CCR-BR-201)<br>0.34 (2027-01-01): BEH-BR-322: one that is removed during the wait, and one that waits after the undo (CCR-BR-189)<br>0.33 (2026-12-31): BEH-BR-322: when it is decided what an undo starts again (CCR-BR-182)<br>0.32 (2026-12-31): BEH-BR-322: the same of an undo, which also names what has failed (CCR-BR-175)<br>0.31 (2026-12-31): BEH-BR-322: the same of an undo (CCR-BR-174)<br>0.30 (2026-12-31): BEH-BR-322, 323: an undo also for a plugin that the list has broken, which then runs again (CCR-BR-172)<br>0.29 (2026-12-31): BEH-BR-322: `waited` in place of `timedOut` (CCR-BR-170)<br>0.28 (2026-12-30): BEH-BR-326: "undo" for a caller that holds a plugin (CCR-BR-169)<br>0.27 (2026-12-31): BEH-BR-322: `atomic` is `onFailure: "undo"`, with a `timeout` (CCR-BR-167)<br>0.26 (2026-12-30): BEH-BR-322: `awaitSettled` is gone (CCR-BR-161)<br>0.25 (2026-12-30): BEH-BR-322: the failure is told once what ran before runs again (CCR-BR-159)<br>0.24 (2026-12-30): `ReplaceError` is gone (CCR-BR-158)<br>0.23 (2026-12-30): `DefinitionError` in place of `InstallError` (CCR-BR-154)<br>0.22 (2026-12-30): decisions with `Proposals.decide` in place of hook points (CCR-BR-148)<br>0.21 (2026-12-30): BEH-BR-322: what had failed before counts (CCR-BR-139)<br>0.20 (2026-12-29): `interceptions`, `mandatoryInterceptions`, `interceptionCatalog`, `mandatoryInterceptionIds` (CCR-BR-136)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-32) |
+> | Change History | 0.39 (2027-01-01): BEH-BR-319, 320, 328: `expect` exists; "skip" compares too; the place of an entry among those of both plans; what makes an irreversible removal go first, and the wait before it (CCR-BR-215)<br>0.38 (2027-01-01): BEH-BR-317, 318, 327: `Host.plan` exists; `ListOptions`, `onFailure`, a resolved `drain`, `RealmRetiring`; a plan is of one revision (CCR-BR-214)<br>0.37 (2027-01-01): BEH-BR-317: a refused entry keeps its place for the others (CCR-BR-209)<br>0.36 (2027-01-01): Source: `Plan.ts` has the diff; BEH-BR-318, 319: `retryFailed`, `retry` and three more errors (CCR-BR-206)<br>0.35 (2027-01-01): BEH-BR-322: a list that is taken back waits for its own realm only (CCR-BR-201)<br>0.34 (2027-01-01): BEH-BR-322: one that is removed during the wait, and one that waits after the undo (CCR-BR-189)<br>0.33 (2026-12-31): BEH-BR-322: when it is decided what an undo starts again (CCR-BR-182)<br>0.32 (2026-12-31): BEH-BR-322: the same of an undo, which also names what has failed (CCR-BR-175)<br>0.31 (2026-12-31): BEH-BR-322: the same of an undo (CCR-BR-174)<br>0.30 (2026-12-31): BEH-BR-322, 323: an undo also for a plugin that the list has broken, which then runs again (CCR-BR-172)<br>0.29 (2026-12-31): BEH-BR-322: `waited` in place of `timedOut` (CCR-BR-170)<br>0.28 (2026-12-30): BEH-BR-326: "undo" for a caller that holds a plugin (CCR-BR-169)<br>0.27 (2026-12-31): BEH-BR-322: `atomic` is `onFailure: "undo"`, with a `timeout` (CCR-BR-167)<br>0.26 (2026-12-30): BEH-BR-322: `awaitSettled` is gone (CCR-BR-161)<br>0.25 (2026-12-30): BEH-BR-322: the failure is told once what ran before runs again (CCR-BR-159)<br>0.24 (2026-12-30): `ReplaceError` is gone (CCR-BR-158)<br>0.23 (2026-12-30): `DefinitionError` in place of `InstallError` (CCR-BR-154)<br>0.22 (2026-12-30): decisions with `Proposals.decide` in place of hook points (CCR-BR-148)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-32) |
 
 ---
 
@@ -30,8 +30,8 @@ returns the diff with no effect, so that an agent can propose a plugin set,
 show what would change and ask for approval before anything happens. It has
 no SPEC.md source section. Of it, `packages/core/src/Plan.ts` has the
 diff, `packages/core/src/ReconcilePlan.ts` has `Host.plan` and the reversibility of its entries (BEH-BR-317, 318, 327),
-and `packages/core/src/Reconcile.ts` the option `onFailure: "undo"` (BEH-BR-322 to 326), without the handoff;
-`expect` and `Gate<Req>` are planned ([ADR-BR-047](../decisions/047-generic-gate-and-plan.md),
+and `packages/core/src/Reconcile.ts` the options `expect` (BEH-BR-319, 320) and `onFailure: "undo"` (BEH-BR-322 to 326, 328), without the handoff;
+`Gate<Req>` is planned ([ADR-BR-047](../decisions/047-generic-gate-and-plan.md),
 building on [ADR-BR-032](../decisions/032-operation-gate.md) and
 [ADR-BR-023](../decisions/023-desired-state-reconcile.md)). This file owns
 BEH-BR-313–328 and uses all of them.
@@ -45,9 +45,8 @@ BEH-BR-313–328 and uses all of them.
 > plan and its application — which is what expected versions detect, not
 > prevent.
 
-Planned source: `packages/core/src/Gate.ts` *(Planned)*; the `expect` option in
-`packages/core/src/Reconcile.ts`, and with it the tie-break of BEH-BR-328. There already: `packages/core/src/Plan.ts`, which holds the diff
-that `plan` and `reconcile` share, `packages/core/src/ReconcilePlan.ts`, which tells it as data, `packages/core/src/Oversight.ts` for the
+Planned source: `packages/core/src/Gate.ts` *(Planned)*. There already: `packages/core/src/Plan.ts`, which holds the diff
+that `plan` and `reconcile` share and its order (BEH-BR-328), `packages/core/src/ReconcilePlan.ts`, which tells it as data and compares two plans, `packages/core/src/Reconcile.ts` for `expect`, `packages/core/src/Oversight.ts` for the
 `reversibility` of a gate request, and `packages/core/src/Aftermath.ts`, which says what a call has broken.
 
 ## BEH-BR-313: Gate<Req> and its three decisions
@@ -542,20 +541,18 @@ plugin restarted would never be applicable on a busy host.
 interface ReconcileOptions extends StopOptions {
   /* drain, onDrainTimeout, scope, prune, pruneAcknowledgeLeaks: 18, BEH-BR-155 */
   readonly expect?: ReconcilePlan          // apply only if the diff still equals this plan
-  readonly atomic?: boolean                // all entries or none, by undo (BEH-BR-322)
-  readonly cold?: boolean                  // skip a handoff in every replace and reconfigure issued (34, BEH-BR-353)
+  readonly onFailure?: OnListFailure       // "undo": all entries or none (BEH-BR-322)
+  readonly cold?: boolean                  // skip a handoff in every replace and reconfigure issued (34, BEH-BR-353); planned
 }
 
 class PlanStale extends Schema.TaggedError<PlanStale>()("PlanStale", {
-  mismatches: Schema.Array(Schema.Struct({
-    id: Schema.optional(Schema.String),      // absent for a mismatch not about one entry
-    realm: Schema.optional(Schema.String),
-    reason: Schema.String
-  }))
+  mismatches: Schema.Array(Schema.Union([
+    Schema.Struct({ id: Schema.String, realm: Schema.String, reason: Schema.String }),   // about one entry
+    Schema.Struct({ reason: Schema.String })                                             // about the call
+  ]))
 }) {}
 
-// reconcile's call-level error union gains PlanStale:
-//   Unattributed | ReasonRequired | AuditUnavailable | HostClosed | PlanStale
+// reconcile's call-level error union gains PlanStale, in the type only for a call that gives `expect`
 ```
 
 ```
@@ -568,7 +565,7 @@ REQUIREMENT: With `expect`, `reconcile` MUST compare, at step 4 of BEH-BR-188
              the same actions in the same order, each entry's
              `configChange.paths`, `policy`, `incoming` (version and digest,
              each compared present or absent) and `consentDiff` equal, the
-             same `onFailure: "undo"`, the same `cold` (an absent option being
+             same `onFailure`, the same `cold` (an absent option being
              `false`; 34 — State Handoff, BEH-BR-353, CCR-BR-039), the
              same `unchanged` and
              validation `rejected` sets, and each entry's `expected` equal
@@ -581,8 +578,19 @@ REQUIREMENT: With `expect`, `reconcile` MUST compare, at step 4 of BEH-BR-188
              `expected` — MUST carry that
              entry's `id` and `realm`. A mismatch not about one entry
              (`hostId`, `realm`, `scope`, `prune`, `retryFailed`, `drain`,
-             `onDrainTimeout`, `onFailure: "undo"`, `cold`) MUST carry no `id`
+             `onDrainTimeout`, `onFailure`, `cold`) MUST carry no `id`
              and no `realm`, and a `reason` naming the field (CCR-BR-028).
+             The place of an entry is its place among the entries that both
+             plans have, so that one that is gone is no mismatch of the
+             others (CCR-BR-215).
+```
+
+```
+REQUIREMENT: With `onUnchanged: "skip"` too, `reconcile` MUST compare the diff
+             with `expect`, also when nothing is to be done, and MUST fail with
+             `PlanStale` and write no record when they differ. The type of
+             `reconcile` MUST name `PlanStale` only for a call that can have
+             `expect` (CCR-BR-215).
 ```
 
 ```
@@ -1353,15 +1361,35 @@ REQUIREMENT: The order of BEH-BR-156 (removals dependents first, then
 
 ```
 REQUIREMENT: In an atomic apply, a removal whose entry is irreversible MUST
-             run after every change of the apply, unless a change replaces a
-             provider of the removed plugin or a removal that stays in the
-             removal phase is a provider of it, in which case BEH-BR-156
-             decides. Before an irreversible entry runs, the apply
+             run after every change of the apply, unless a change replaces or
+             reconfigures a provider of the removed plugin, or is to take the
+             place that it or a child of it has as a provider, or a removal
+             that stays in the removal phase is a provider of it, in which
+             case BEH-BR-156 decides. When an entry could not come while such
+             a plugin is still there for any other reason, as with a cycle
+             through it, BEH-BR-156 decides about all of them (CCR-BR-215).
+             Before an irreversible entry runs, the apply
              MUST have observed the first outcome of every
              forward action completed so far (BEH-BR-322), so an activation
              that fails stops the apply before the irreversible step.
              An irreversible step that never ran is not in the apply's
              `notUndone`.
+```
+
+```
+REQUIREMENT: That wait is the one of BEH-BR-322, with its `timeout`, and a
+             plugin that does not stand then MUST have everything taken back
+             as it does at the end. It MUST NOT look at a plugin that a
+             later step still changes. While a later step still brings
+             something, a plugin that waits for another MUST NOT count: what
+             it lacks may be what comes (CCR-BR-215).
+```
+
+```
+REQUIREMENT: A plugin that holds such a resource also lets it go when a
+             change of its provider restarts it. `stops` of that entry names
+             it (BEH-BR-318); the order of this behaviour MUST NOT be taken
+             as a protection from that (CCR-BR-215).
 ```
 
 The rule is the output-commit ordering: an effect that crosses the system

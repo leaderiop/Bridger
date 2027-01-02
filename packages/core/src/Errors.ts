@@ -100,6 +100,13 @@ export type Refusal = Unattributed | ReasonRequired | AuditUnavailable | Operati
 /** The configuration fingerprinter gave no usable answer; `message` says why, without its own words. Nothing changed. */
 export class ConfigFingerprintUnavailable extends Schema.TaggedError<ConfigFingerprintUnavailable>()("ConfigFingerprintUnavailable", { operation: Mutation, message: Schema.String }) {}
 
+/** The plan that the call was to keep to (`expect`) is not what it would do now. `mismatches` has all that differs; What is about one plugin has its `id` and `realm`; what is about the call has neither. Nothing was changed: make a new plan, and have that agreed to. */
+export class PlanStale extends Schema.TaggedError<PlanStale>()("PlanStale", {
+  mismatches: Schema.Array(Schema.Union([Schema.Struct({ id: Schema.String, realm: Schema.String, reason: Schema.String }), Schema.Struct({ reason: Schema.String })]))
+}) {
+  override get message() { return `the plan is stale: ${this.mismatches.map((x) => "id" in x ? `${named(x)}: ${x.reason}` : x.reason).join("; ")}` }
+}
+
 /** The definition breaks a rule of BEH-BR-003, or its manifest is none or says something else ("manifest: …"), or provides a service that its realm refuses ("non-isolated-provide-in-realm: <service>: …"), or means one of the "default" realm that `BridgerOptions.shared` does not list ("not-shared: <service>: …"); `reason` names the rule. Nothing was registered. */
 export class InvalidDefinition extends Schema.TaggedError<InvalidDefinition>()("InvalidDefinition", { id: Schema.String, reason: Schema.String }) {
   override get message() { return `the definition of plugin ${this.id} is refused: ${this.reason}` }

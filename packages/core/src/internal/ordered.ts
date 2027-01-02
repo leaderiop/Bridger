@@ -39,6 +39,20 @@ export const ordered = <X>(items: ReadonlyArray<X>, before: (x: X) => ReadonlyAr
   for (const x of items) place(x)
   return [...result]
 }
+/** The same, and where that leaves it open those that `isLast` names come after all others. */
+export const orderedWithLast = <X>(items: ReadonlyArray<X>, before: (x: X) => ReadonlyArray<X>, isLast: (x: X) => boolean): ReadonlyArray<X> => {
+  const inOrder = ordered(items, before)
+  if (!inOrder.some(isLast)) return inOrder
+  const waitsFor = waitsAmong(items, before), of = (x: X) => present(waitsFor.get(x), "an item to order")
+  const held = new Map(items.map((x) => [x, [...reachable(x, of)].filter(isLast)])), result = new Set<X>()
+  // None waits for itself, so each round places one at least.
+  while (result.size < items.length) {
+    const isFree = (x: X) => !result.has(x) && present(held.get(x), "an item to order").every((y) => result.has(y))
+    const free = inOrder.filter(isFree), first = free.filter((x) => !isLast(x))
+    for (const x of first.length > 0 ? first : free.slice(0, 1)) result.add(x)
+  }
+  return [...result]
+}
 /**
  * In their order, but for those that ask for another place: one that does moves next to what it names, and never moves one that asks for nothing,
  * unless what is asked cannot be had otherwise.

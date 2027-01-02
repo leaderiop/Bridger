@@ -66,6 +66,8 @@ if has smaller; then
     module=ListTurns; tlc turns-two turns-two.cfg 1 -coverage 1
     # Two callers and one plugin are enough for these.
     for m in blind-queue blind-to-stop no-refusal no-look-ahead waits-for-own; do mutant "$m" turns.cfg; sed -i.bak 's/c1, c2, c3/c1, c2/' "$out/$m.cfg"; tlc "$m" "$out/$m.cfg" 1; done
+    mutant no-proof turns-two.cfg; sed -i.bak 's/^PROPERTIES.*/PROPERTIES ForGoodLast/' "$out/no-proof.cfg"; tlc no-proof "$out/no-proof.cfg" 1
+    mutant blind-proof turns-two.cfg; tlc blind-proof "$out/blind-proof.cfg" 1
     mutant first-stuck turns-two.cfg; sed -i.bak 's/^PROPERTIES.*/PROPERTIES ToldAtRest/' "$out/first-stuck.cfg"; tlc first-stuck "$out/first-stuck.cfg" 1
     # No mutant: the code does this.
     sed -e 's/^INVARIANTS.*/INVARIANTS NoListInCircle/' -e '/^PROPERTIES/d' turns-two.cfg >"$out/circle.cfg"; tlc circle "$out/circle.cfg" 1
@@ -169,6 +171,8 @@ if has smaller; then
   breaks no-look-ahead "Invariant WholeSeesItself is violated"
   breaks waits-for-own "Temporal properties were violated"
   breaks first-stuck "Action property ToldAtRest is violated"
+  breaks no-proof "Action property ForGoodLast is violated"
+  breaks blind-proof "Temporal properties were violated"
   if grep -q "Invariant NoListInCircle is violated" "$out/circle.log"; then echo "ok   circle: callers can wait for each other when a drain has no limit"; else bad circle "TLC should have found one: README.md says so"; fi
   breaks unknown-jobs "Invariant JobsHaveWhatTheyUse is violated"
   breaks forgets-inner "Invariant JobsHaveWhatTheyUse is violated"

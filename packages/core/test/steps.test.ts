@@ -20,7 +20,7 @@ const making = (registry: Registry, becomes: (call: string) => Effect.Effect<unk
     registry, between: (read) => read(0),
     byList: (_, __, ___, change) => Effect.flatMap(Deferred.make<void>(), (over) => Effect.flatMap(Effect.ensuring(change({ origin, ended: Deferred.await(over), waits: identity, ask: () => Effect.die("asked by the list itself"), undoing: () => () => Effect.die("nothing to take back"), mayGoOn, reasonFor: () => Effect.void }), Deferred.succeed(over, undefined)), ({ exit }) => exit)),
     install: (_, { scope }, def, config, options) => call(`install ${def.id}`, { config, ...options, scope }),
-    revive: () => Effect.die("nothing has failed"), settling: { rest: (_, tell) => Effect.map(tell, (told) => ({ waited: "settled", told })), restOfFree: () => Effect.void, stuckOn: () => Effect.never }, refusal: () => undefined, fits: () => Effect.void, tell: () => Effect.void,
+    revive: () => Effect.die("nothing has failed"), settling: { rest: (_, tell) => Effect.map(tell, (told) => ({ waited: "settled", told })), restOfFree: () => Effect.void, stuckOn: () => Effect.never }, refusal: () => undefined, fits: () => Effect.void, planning: () => () => Effect.die("no plan was agreed to"), tell: () => Effect.void,
     operate: (_, request, find, target, options) => Effect.suspend(() => find() ? call(`${request.operation} ${target.id}`, { request, options }) : Effect.fail(new UnknownPlugin(target)))
   }
   const reconcile = makeReconcile(hosting)
