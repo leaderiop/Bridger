@@ -15,7 +15,10 @@ Status: **every page runs but one: the partner SDK guide describes the prototype
 - [Planned](./planned.md) lists what the specification has and the packages do
   not yet.
 
-The `docs/ERP-*` files are one example application built on Bridger, not
+[`examples/order-desk`](../../examples/order-desk/README.md) is a whole application on
+`packages/core` that runs: two shops in one process, which operators change while they are open.
+
+The `docs/ERP-*` files are the design of one example application built on Bridger, not
 library documentation.
 
 ## Start here

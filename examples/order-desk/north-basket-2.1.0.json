@@ -1,0 +1,10 @@
+{
+  "reason": "baskets that nobody uses are forgotten",
+  "entries": [
+    { "id": "desk/database", "version": "1.0.0" },
+    { "id": "desk/basket", "version": "2.1.0" },
+    { "id": "desk/orders", "version": "1.0.0", "config": { "prices": { "chair": 4900, "lamp": 1900 } } },
+    { "id": "desk/receipts", "version": "1.0.0" },
+    { "id": "desk/minimum", "version": "1.0.0", "config": { "leastCents": 3000 } }
+  ]
+}
