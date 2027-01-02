@@ -23,6 +23,8 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/README.md`
 
+- 0.167 (2026-12-31): CCR-BR-179 registered (CCR-BR-179)
+- 0.166 (2026-12-31): CCR-BR-178 registered (CCR-BR-178)
 - 0.165 (2026-12-31): CCR-BR-177 registered (CCR-BR-177)
 - 0.164 (2026-12-31): CCR-BR-176 registered (CCR-BR-176)
 - 0.163 (2026-12-31): CCR-BR-175 registered (CCR-BR-175)
@@ -682,6 +684,8 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/behaviors/04-states-and-snapshots.md`
 
+- 0.25 (2026-12-28): `requires`, `optional`, `provides` on every entry; `failure.code`; snapshots are defined by Schemas; `snapshot` is a value (CCR-BR-047)
+- 0.24 (2026-12-27): Source exists in part (CCR-BR-046)
 - 0.23 (2026-12-01): UI adapter references follow the Effect UI adapter (ADR-KT-006, CCR-KT-013)
 - 0.22 (2026-11-22): the `failed` snapshot failure carries `causes` (improvement report 03, R2)
 - 0.21 (2026-11-22): the activation pair invariant allows a `stopping` provider, whose dependents stop next (improvement report 01, R3)
@@ -1362,6 +1366,8 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/behaviors/28-plugin-principal-and-mandatory-policy.md`
 
+- 0.21 (2026-12-29): the realm of a call is that of the `RealmHandle` it is made on (CCR-BR-086)
+- 0.20 (2026-12-29): BEH-BR-267: the refusal says that the list refused (CCR-BR-081)
 - 0.19 (2026-12-29): an optional service is reached through `Plugin.Optional` (CCR-BR-080)
 - 0.18 (2026-12-27): `Resolver.ts` exists, without principals (CCR-BR-046)
 - 0.17 (2026-11-22): S70: child mounts follow the parent's manifest; digests can be required (improvement report 06)
@@ -1410,6 +1416,7 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/behaviors/32-generic-gate-and-plan.md`
 
+- 0.19 (2026-12-29): BEH-BR-322: a listed plugin that comes to wait for good did not start (CCR-BR-128)
 - 0.18 (2026-12-29): BEH-BR-322 to 326 are implemented: `atomic` waits for the listed plugins and undoes when one does not start, and `settle` is dropped; one undo action per change; the errors carry tagged reasons (CCR-BR-122)
 - 0.17 (2026-12-29): BEH-BR-317 to 319, 323 and 326: a plan is of one realm (CCR-BR-112); `drain` and `onDrainTimeout` in place of `pruneDrain` and `pruneForce`, and a forward action out of time is undone unless it was to park (CCR-BR-109, CCR-BR-110)
 - 0.16 (2026-12-29): BEH-BR-315: maps to and from `GateRefused` (CCR-BR-081)

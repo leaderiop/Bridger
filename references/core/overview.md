@@ -194,7 +194,7 @@ All signatures are illustrative until code exists.
 | ------ | ---- | ------- |
 | `Selector.make`, `Selector` | function, type | Per-call choice among implementations contributed to one registry, optionally within a contract range |
 | `Gate`, `Gate.run`, `Gate.all`, `GateContext`, `GateDecision`, `Draft`, `Draft.check`, `OperationGate.fromGate`, `OperationGate.asGate` | types, functions | Generic Allow/Refuse/Defer gate; drafts with expected versions; adapters to the host port |
-| `Host.plan`, `ReconcilePlan`, `ReconcileOptions.expect`, `ReconcileOptions.atomic` | method, types | Read-only dry run of `reconcile`; apply a plan or nothing; apply all entries or undo them |
+| `Host.plan`, `ReconcilePlan`, `PlannedEntry`, `ListOptions`, `Reversibility`, `ReconcileOptions.expect`, `ReconcileOptions.onFailure` | method, types | Read-only dry run of `reconcile`; apply a plan or nothing; apply all entries or undo them |
 | `DesiredPlugin.mandatoryInterceptionIds`, `DesiredPlugin.allowChildren`, `NamedInterception` | fields, type | Mandatory policy in a desired list, by catalog id |
 | `Realm.family`, `Realm.ephemeral`, `RealmHandle.retire`, `Actor.narrow`, `Actor.isWithin` | functions, method | Per-key and per-task realms created and retired through public operations; a narrowed actor label |
 | `Handoff` (definition field, incl. `alsoOn`), `HandoffCallOptions.cold`, `ReplaceOptions.cold`, `ReconcileOptions.cold`, `BridgerOptions.handoffTimeout` | type, option | In-memory state handoff on replace, and on restart or a restarting reconfigure when declared, with an audited cold start |

@@ -1,7 +1,7 @@
 // What records say of a change to the configuration (BEH-BR-197), as plain data: without a host, a port or a value that leaves.
 import { expect, it } from "@effect/vitest"
 import { Duration, Effect, Exit, Option, Schema, SubscriptionRef } from "effect"
-import { asFound, changesBetween, fieldsOf, isConfiguredAs, makeConfigurations, nextOf, ownOf, takenBack } from "../src/Configuration.js"
+import { asFound, changesBetween, fieldsOf, isConfiguredAs, keep, makeConfigurations, nextOf, ownOf, takenBack } from "../src/Configuration.js"
 import { ConfigFingerprintUnavailable, ConfigInvalid, type Plugin } from "../src/index.js"
 import { become, define, type Registration, type Status } from "../src/Registration.js"
 import { A, stamp } from "./support.js"
@@ -44,9 +44,9 @@ it.effect("BEH-BR-102, 188, 218: what a reconfigure brings is read, told and app
   expect(found.configChange).toEqual(change)
   expect({ override: a.override, value: valueOf(a) }).toEqual(before)
   const settled = of.settle(a, request, found, false)
-  expect(settled).toMatchObject({ kind: "in place", isNoop: false, paths: ["n"] })
+  expect(settled).toMatchObject({ kind: "in place", updates: { paths: ["n"] } })
   expect(found.against && isConfiguredAs(a, found.against)).toBe(true)
-  if (settled.kind === "in place") yield* settled.apply
+  if (settled.kind === "in place") { keep(a, settled.config); yield* settled.updates?.apply ?? Effect.void }
   expect([a.override, valueOf(a)]).toEqual([{ raw: { n: 2 }, change, fields: ["n"] }, { n: 2 }])
   expect(found.against && isConfiguredAs(a, found.against)).toBe(false)
   // A field that no run takes over goes with the restart, and one that does not fit goes nowhere.
@@ -72,11 +72,11 @@ it.effect("BEH-BR-101, 102: when it is decided a configuration is kept, taken ov
   })
   // The run has this value from the source: only where it comes from changes.
   const stored = yield* settled(ownOf({ n: 1 }))
-  expect([stored, a.override]).toEqual([expect.objectContaining({ kind: "in place", isNoop: false }), undefined])
-  if (stored.kind === "in place") yield* stored.apply
-  expect(yield* settled(ownOf({ n: 1 }))).toMatchObject({ kind: "in place", isNoop: true })
+  expect([stored, a.override]).toEqual([{ kind: "in place", config: ownOf({ n: 1 }) }, undefined])
+  keep(a, ownOf({ n: 1 }))
+  expect(yield* settled(ownOf({ n: 1 }))).toEqual({ kind: "changes nothing", config: ownOf({ n: 1 }) })
   expect(yield* settled(ownOf({ n: 1, m: 2 }))).toEqual({ kind: "goes with the operation" })
-  expect(yield* settled(ownOf({ n: 1, m: 2 }), true)).toMatchObject({ kind: "in place", isNoop: false })
+  expect(yield* settled(ownOf({ n: 1, m: 2 }), true)).toEqual({ kind: "in place", config: ownOf({ n: 1, m: 2 }) })
   // One that brings none has nothing to read; a `replace` has what the source holds read, of which the records say only where it comes from.
   expect([yield* of.prepare(a, { operation: "restart" }), of.settle(a, { operation: "restart" }, {}, false)]).toEqual([{}, { kind: "goes with the operation" }])
   const request = { operation: "replace", def: a.def, config: ownOf(undefined) } as const, found = yield* of.prepare(a, request)

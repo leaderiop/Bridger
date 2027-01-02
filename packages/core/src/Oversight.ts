@@ -55,7 +55,7 @@ export const DONE = done(undefined), NOOP: Outcome<void, never> = { ...DONE, how
 export interface Subject<E> {
   readonly target?: PluginId
   /** What is there now under that name, and what a record shows of it. */
-  readonly installed?: () => { readonly def: Plugin.Installable; readonly policy: Policy; readonly shown: RecordDraft["before"] } | undefined
+  readonly installed?: () => { readonly def: Plugin.Installable; readonly policy: Policy; readonly shown: RecordDraft["before"]; readonly holdsIrreversible: boolean } | undefined
   /** The definition it brings; else that of the plugin counts. */
   readonly def?: Plugin.Installable
   /** Of an `install`: what comes with it. */
@@ -173,6 +173,9 @@ export const makeOversight = ({ attribution, audit, controls, fingerprinter, gat
     allowChildren: policy.allowChildren,
     mandatoryInterceptions: policy.mandatoryInterceptions.map((x) => ({ serviceId: x.key.key, ...only("id", x.id !== undefined && registry.catalog.get(x.id) === x ? x.id : undefined) }))
   } : {}
+  /** Of a `remove` or a `replace`, which are for good: what the plugin holds and no later start brings back. */
+  const reversibilityOf = ({ installed, operation }: Overseeing): OperationRequest["reversibility"] =>
+    (operation === "remove" || operation === "replace") && installed()?.holdsIrreversible ? "irreversible" : undefined
   const asRequested = ({ common, installed }: Overseeing, presented: Presented) =>
     ({ ...common, ...presented, ...only("before", installed()?.shown) })
   /** It has a record of its own, which the `reconcile` that it is part of counts. */
@@ -188,7 +191,7 @@ export const makeOversight = ({ attribution, audit, controls, fingerprinter, gat
     const { operation } = o
     // A list is no change in itself: each of its changes is asked about. The application may always close its host, and a plugin may not.
     if (!gate || operation === "reconcile" || (o.closes && !o.forPlugin)) return Effect.undefined
-    return ask(gate, Object.freeze({ ...frozen<Omit<OperationRequest, "annotations">>({ ...o.request, operation, ...presented, ...imposedOn(o), ...only("undo", o.role.as === "undo" ? true : undefined) }), ...manifestsOf(o, presented), annotations: Annotations.filter(o.labels, "gate") }), { closing: untilClosing(registry), timeout: controls.timeouts.gate, waits })
+    return ask(gate, Object.freeze({ ...frozen<Omit<OperationRequest, "annotations">>({ ...o.request, operation, ...presented, ...imposedOn(o), ...only("reversibility", reversibilityOf(o)), ...only("undo", o.role.as === "undo" ? true : undefined) }), ...manifestsOf(o, presented), annotations: Annotations.filter(o.labels, "gate") }), { closing: untilClosing(registry), timeout: controls.timeouts.gate, waits })
   }
   /** Asks whoever can refuse the call. A refusal is on record before the caller hears of it. */
   const approval = Effect.fnUntraced(function* (o: Overseeing, found: Found, presented: Presented, waits: Call["waits"]) {

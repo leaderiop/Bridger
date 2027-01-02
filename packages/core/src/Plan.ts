@@ -1,8 +1,9 @@
 // What a list needs (references/core behaviour 18; 32, BEH-BR-322, 323): which changes, in which order, what stands in the way of the others, and what takes each back. Reads the registrations and asks who can refuse an entry; changes nothing.
-import { Context, Effect, Equal, Option } from "effect"
+import { Context, Effect, Equal, Option, Schema } from "effect"
 import { ownOf } from "./Configuration.js"
 import { ENTRY, idOf, type DesiredPlugin } from "./Desired.js"
 import { Conflict, InvalidDefinition, NotOwned, OperationRejected, PolicyMismatch, RemovalHeldBack, type ConfigInvalid, type DefinitionError } from "./Errors.js"
+import type { StopOptions } from "./Handle.js"
 import { HostLink } from "./HostLink.js"
 import { Plugins } from "./Installed.js"
 import { byCodeUnit } from "./internal/byCodeUnit.js"
@@ -18,6 +19,32 @@ import { namedIn } from "./Reference.js"
 import { configOf, isSameConfig, nameOf, OFF, pendingOf, turnedOffBy, type Own, type Registration } from "./Registration.js"
 import { checkAgain, checkInstall, childrenOf, familyOf, isRequiredBy, needsIn, type Registry } from "./Resolver.js"
 import type { PluginId } from "./Snapshot.js"
+
+/**
+ * What a call does about a plugin that is not as the list wants it.
+ * "fail": it makes all the other changes, waits until the listed plugins run, and fails with `ListNotApplied` when a change was not possible, or a plugin has failed or
+ * waits for a service that nobody is about to bring; also one that the list does not name, but that ran just before a change of the list and that this has broken. The error says all of that, and what was changed. A plugin that the list no longer names stays (`RemovalHeldBack`)
+ * when the one that was to provide its service instead is known to be refused: else the call would only take something away. "report" does the same.
+ * "report": the same changes, but it does not wait and does not fail: `rejected` of the report says what was not possible, and nothing tells of a build that then fails.
+ * "undo": all of the list or nothing. It waits as "fail" does, and when a change is not possible, or a listed plugin does not run,
+ * every change is taken back, the last one first, what has failed meanwhile because of it is started again, and the call fails:
+ * `ApplyRolledBack`, or `PartialApply` when that did not work for all. Each step back is an ordinary change, with its own approval and records,
+ * and leaves alone what another call has changed meanwhile. It is no transaction: others see the steps, plugins start afresh, and
+ * what they did outside the program stays done.
+ */
+export const OnListFailure = Schema.Literals(["fail", "report", "undo"])
+export type OnListFailure = typeof OnListFailure.Type
+/** What of the options of a list decides about its changes, for `reconcile` and for the plan of it. */
+export interface ListOptions extends Pick<StopOptions, "drain" | "onDrainTimeout"> {
+  /** Default: "fail". */
+  readonly onFailure?: OnListFailure
+  /** Removes the plugins that the last list of this name has installed and this one does not name. Default: true. */
+  readonly prune?: boolean
+  /** Also starts the listed plugins that have failed and are as the list wants them, as `retry` does. Default: false, so that a list applied again and again does not repeat a build that fails. */
+  readonly retryFailed?: boolean
+}
+/** What holds of a list for which nothing else is said. */
+export const LIST = { onFailure: "fail", prune: true, retryFailed: false } as const
 
 /** One thing to do with one plugin. */
 export type Action =
@@ -57,6 +84,15 @@ export interface Plan {
   readonly unchanged: ReadonlyArray<PluginId>
   readonly rejected: ReadonlyArray<PluginId & { readonly reason: Objection }>
   readonly expectedActive: ReadonlyArray<PluginId>
+}
+
+/** What the list may do, and so needs a reason for. */
+export const operationsOf = ({ steps }: Pick<Plan, "steps">, onFailure: OnListFailure): ReadonlyArray<Action["do"]> => {
+  const forward = steps.flatMap(({ actions }) => actions)
+  switch (onFailure) {
+    case "fail": case "report": return forward.map((x) => x.do)
+    case "undo": return [...forward, ...steps.flatMap(({ undo }) => undo)].map((x) => x.do)
+  }
 }
 
 /** Without a digest, equal versions prove nothing: that may be another build of it. */
@@ -134,7 +170,7 @@ const rehearsal = (registry: Registry, realm: Realm) => {
     }
     if (r && actions.some((x) => x.do !== "reconfigure" && x.do !== "enable")) withoutChildren(r)
     if (leaves === "nothing") plugins.delete(name)
-    else plugins.set(name, { def: leaves.def, realm, interceptions: { source: "install", list: [] }, policy: leaves.policy, link: HostLink.none, discardedFailures: 0, status: leaves.disabled ? OFF : { state: "waiting" } })
+    else plugins.set(name, { def: leaves.def, realm, interceptions: { source: "install", list: [] }, policy: leaves.policy, link: HostLink.none, discardedFailures: 0, registeredAt: 0, status: leaves.disabled ? OFF : { state: "waiting" } })
     return undefined
   }
 }
@@ -292,7 +328,7 @@ const objectionOf = Effect.fnUntraced(function* (step: Step, realm: Realm, check
  * The plan that `look` gives once it is known what is wrong with each entry that is to take the place of a plugin which goes: asked before that one does.
  * What a gate says, or the build comes to, nobody knows until then. An entry that is refused may let another come, which is asked about then.
  */
-export const planAhead = Effect.fnUntraced(function* <E>(look: (refused: Refused) => Effect.Effect<Plan, E>, realm: Realm, checks: Checks) {
+export const planAhead = Effect.fnUntraced(function* <P extends Plan, E>(look: (refused: Refused) => Effect.Effect<P, E>, realm: Realm, checks: Checks) {
   const asked = new Set<string>(), refused = new Map<string, ConfigInvalid | OperationRejected>()
   // Each round but the last refuses an entry more, so the last one comes.
   while (true) {

@@ -1,5 +1,5 @@
 // What a plugin says of itself as data, for whoever decides about it before any code of it runs (references/core behaviour 27; ADR-BR-041). Pure: it asks no host.
-import { Equal } from "effect"
+import { Equal, Schema } from "effect"
 import { byCodeUnit } from "./internal/byCodeUnit.js"
 import { manifestProblem, type PluginManifest } from "./internal/manifest.js"
 import { manifestOf, type ManifestDetails } from "./internal/manifestOf.js"
@@ -20,25 +20,27 @@ export const of = (plugin: Declared & Pick<Any, "config" | "volatile">, details:
 }
 
 /** Something in a manifest, by its path, such as "requested.egress", that is not as it was. */
-export interface ConsentChange {
-  readonly path: string
-  readonly added?: ReadonlyArray<string>
-  readonly removed?: ReadonlyArray<string>
-  readonly from?: string
-  readonly to?: string
-}
+export const ConsentChange = Schema.Struct({
+  path: Schema.String,
+  added: Schema.optionalKey(Schema.Array(Schema.String)),
+  removed: Schema.optionalKey(Schema.Array(Schema.String)),
+  from: Schema.optionalKey(Schema.String),
+  to: Schema.optionalKey(Schema.String)
+})
+export type ConsentChange = typeof ConsentChange.Type
 /** Each list is sorted by path. */
-export interface ConsentDiff {
+export const ConsentDiff = Schema.Struct({
   /** It asks for more. */
-  readonly widened: ReadonlyArray<ConsentChange>
-  readonly narrowed: ReadonlyArray<ConsentChange>
+  widened: Schema.Array(ConsentChange),
+  narrowed: Schema.Array(ConsentChange),
   /** `publisher`, `tier` or `residency` is another one. */
-  readonly relabelled: ReadonlyArray<ConsentChange>
+  relabelled: Schema.Array(ConsentChange),
   /** Something else differs. What that means nobody here knows, so somebody has to look. */
-  readonly unclassified: ReadonlyArray<ConsentChange>
+  unclassified: Schema.Array(ConsentChange),
   /** Anything but narrowed. */
-  readonly requiresConsent: boolean
-}
+  requiresConsent: Schema.Boolean
+})
+export type ConsentDiff = typeof ConsentDiff.Type
 const LABELS = ["publisher", "tier", "residency"] as const
 /** Compared field by field, or not at all: they are about the version itself. */
 const HANDLED = new Set<string>(["manifestVersion", "version", "digest", "description", "requested", "requires", "optional", "emits", "mounts", "hostOps", ...LABELS])

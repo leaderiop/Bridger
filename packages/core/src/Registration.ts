@@ -353,6 +353,8 @@ export interface Registration {
   /** Of one that a `reconcile` installed: the scope of that. */
   readonly scope?: string
   override?: Override
+  /** The revision in which its definition, its override, or whether an operator has turned it off last changed. Written by `Transitions` alone. */
+  registeredAt: number
   /** The events for whose answer somebody waits, and that a run of it has listened to: they wait for the next one. */
   asked?: Set<string>
   /** Held for a `replace` that still waits to see whether `def` starts. */
@@ -591,6 +593,8 @@ export const resourcesOf = (r: Registration): ReadonlyArray<Resource> => {
     case "dormant": case "waiting": case "disabled": return []
   }
 }
+/** To stop it releases something that no later start brings back, as its author says. */
+export const holdsIrreversible = (r: Registration): boolean => resourcesOf(r).some(({ irreversible }) => irreversible === true)
 /** Why it could not be cleaned up, if that is so. */
 export const leakOf = (r: Registration): CleanupError | undefined => {
   if (r.status.state !== "failed") return undefined

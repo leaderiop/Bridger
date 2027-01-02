@@ -267,6 +267,46 @@ outside the program, such as a migration, stays done.
 `"report"` is for a page or a loop that shows what is wrong and goes on. A plugin whose build fails is installed all the same, so it is in `installed`:
 the report tells what was changed, not what runs.
 
+## Showing a change before it is made
+
+`host.plan` takes the same list and answers what `reconcile` would do with it now. It changes nothing, records nothing and asks no gate,
+so a program can show the answer to a person, or store it until somebody agrees:
+
+```ts product
+// planning.ts
+import { Bridger, ReconcilePlan } from "@bridger/core"
+import { Console, Effect, References, Schema } from "effect"
+import { database, logger, mailer, store } from "./plugins.js"
+
+await Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+  const host = yield* Bridger.make()
+  yield* host.reconcile("app", [{ plugin: database }, { plugin: logger }, { plugin: mailer, config: { host: "smtp.example", retries: 2 } }])
+
+  const plan = yield* host.plan("app", [{ plugin: database }, { plugin: store }, { plugin: mailer, config: { host: "smtp.example", retries: 5 } }])
+  for (const { actions, configChange, target } of plan.entries) yield* Console.log(`${actions.join(", ")} ${target.id} ${configChange?.paths.join() ?? ""}`.trim())
+
+  const stored = yield* Schema.encodeEffect(Schema.toCodecJson(ReconcilePlan))(plan)
+  yield* Console.log(JSON.stringify(stored).includes("smtp.example") ? "it has a value" : "it has no value of a configuration")
+})).pipe(Effect.provideService(References.MinimumLogLevel, "Warn")))
+```
+
+It prints:
+
+```text output of planning.ts
+remove example/logger
+install example/store
+reconfigure example/mailer retries
+it has no value of a configuration
+database closed
+```
+
+Each entry also says which version goes and which comes (`expected`, `incoming`), who stops with the plugin (`stops`), what a new manifest asks for besides
+(`consentDiff`), and whether the change can be taken back (`reversibility`). `rejected` has what is already known to be wrong, and `reasonRequiredFor` the operations
+for which the call will need a `reason`.
+
+**A plan is no approval and no promise.** The gate is still asked about each change, a build can still fail, and the host may have changed by the time you call `reconcile`.
+It tells versions apart by `meta.version` and `meta.digest`: without a digest it does not say which code will run.
+
 ## Replacing a plugin, with a way back
 
 **A replacement starts empty, and so does the old version when it comes back.** What a plugin keeps in memory goes with each stop:

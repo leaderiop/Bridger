@@ -149,6 +149,11 @@ test("an operation fails only with what its row of the legality tables allows", 
   expect(effectOf(host.reconcile("default", [], { onFailure: "report" })).e).type.toBe<Exclude<Refusal, OperationRejected> | HostClosed | RealmRetiring | WouldDeadlock>()
   // What a call fails with depends on what it does about a failure; without a word it fails.
   expect(effectOf(host.reconcile("shop", [])).e).type.toBe<ReconcileFailure<"fail">>()
+  expect(effectOf(host.plan("shop", [])).e).type.toBe<HostClosed | RealmRetiring>()
+  expect(effectOf(realm.plan("shop", [], { onFailure: "undo", prune: false, retryFailed: true, drain: "forever", onDrainTimeout: "park" })).e).type.toBe<HostClosed | RealmRetiring | UnknownRealm>()
+  // It changes nothing, so nobody has to answer for it, and it waits for no plugin.
+  expect(host.plan).type.not.toBeCallableWith("shop", [], { context: {} })
+  expect(host.plan).type.not.toBeCallableWith("shop", [], { timeout: "1 second" })
   expect(effectOf(host.reconcile("shop", [], { drain: "1 second", timeout: "1 second" })).e).type.toBe<ReconcileFailure<"fail">>()
   expect(effectOf(realm.reconcile("shop", [], { onFailure: "undo", timeout: "1 second" })).e).type.toBe<ReconcileFailure<"undo"> | UnknownRealm>()
   expect(effectOf(host.reconcile("shop", [], options)).e).type.toBe<ReconcileFailure<OnListFailure>>()

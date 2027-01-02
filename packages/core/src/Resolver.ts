@@ -388,8 +388,8 @@ export const successorOf = (registry: Registry, r: Registration): Registration |
   return parent && now?.parent?.registration === parent ? now : undefined
 }
 /** `r` and all that has to close before it does, in the order in which they can. */
-export const goingWith = (registry: Registry, r: Registration): ReadonlyMap<Registration, Activation> => {
-  const all = new Map<Registration, Activation>(), seen = new Set<Registration>(), dependents = dependentsIn(registry)
+export const goingWith = (registry: Registry, r: Registration, dependents = dependentsIn(registry)): ReadonlyMap<Registration, Activation> => {
+  const all = new Map<Registration, Activation>(), seen = new Set<Registration>()
   const visit = (d: Registration, running: Activation) => {
     if (seen.has(d)) return
     seen.add(d)

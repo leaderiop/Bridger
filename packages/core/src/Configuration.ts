@@ -220,10 +220,19 @@ export type Settled =
   /** Something has not been read for its definition: ask again with what `read` yields as well. */
   | { readonly kind: "unread"; readonly read: Effect.Effect<Reads> }
   | { readonly kind: "refused"; readonly error: ConfigInvalid | ConfigFingerprintUnavailable }
-  /** Nothing has to stop: `apply` is all there is to do, without a new revision. `paths`: what a run takes over. */
-  | { readonly kind: "in place"; readonly apply: Effect.Effect<void>; readonly isNoop: boolean; readonly paths?: ReadonlyArray<string> }
+  /** It has this one, and only what the records say of it may differ. */
+  | { readonly kind: "changes nothing"; readonly config: Own }
+  /** Nothing has to stop: all there is to do is to keep it for the plugin's own, and to have its run take over what `updates` says. */
+  | { readonly kind: "in place"; readonly config: Own; readonly updates?: { readonly paths: ReadonlyArray<string>; readonly apply: Effect.Effect<void> } }
   /** It fits, or there is none to check. What the operation does with the plugin gives it to it. */
   | { readonly kind: "goes with the operation" }
+/** Whether nothing has to stop or start for it. */
+export const leavesRunning = (settled: Settled): boolean => {
+  switch (settled.kind) {
+    case "in place": case "changes nothing": return true
+    case "unread": case "refused": case "goes with the operation": return false
+  }
+}
 
 /** A plugin that is not installed yet. */
 type Coming = Pick<Registration, "def" | "realm" | "link">
@@ -290,19 +299,18 @@ export const makeConfigurations = ({ buildTimeout, fingerprinter, fingerprintTim
       }
       if (!isToCheck(r, request)) return { kind: "goes with the operation" }
       const { config } = request, def = schemaOf(r, request)
-      if (!def) return onlyStores ? { kind: "in place", apply: Effect.sync(() => { keep(r, config) }), isNoop: false } : { kind: "goes with the operation" }
+      if (!def) return onlyStores ? { kind: "in place", config } : { kind: "goes with the operation" }
       if (found?.def !== def || !isSameConfig(found.override, config.override)) return config.change?.fingerprints
         ? { kind: "refused", error: new ConfigFingerprintUnavailable({ operation: "reconfigure", message: "configuration fingerprints unavailable: definition changed" }) }
         : { kind: "unread", read: Effect.map(read(r, def, config.override), (read) => ({ read })) }
       if (Exit.isFailure(found.result)) return { kind: "refused", error: misfit(r, found.result) }
       if (request.operation === "replace") return { kind: "goes with the operation" }
-      const { value } = found.result, next: AfterReconfigure = onlyStores ? { kind: "stores" } : verdictOnConfig(r, config, value), apply = Effect.sync(() => { keep(r, config) })
+      const { value } = found.result, next: AfterReconfigure = onlyStores ? { kind: "stores" } : verdictOnConfig(r, config, value)
       switch (next.kind) {
         case "restarts": return { kind: "goes with the operation" }
-        case "stores": return { kind: "in place", apply, isNoop: false }
-        // What the records say of the value may still differ.
-        case "changes nothing": return { kind: "in place", apply, isNoop: true }
-        case "updates": return { kind: "in place", apply: Effect.andThen(apply, SubscriptionRef.set(next.config, value)), isNoop: false, paths: next.paths }
+        case "stores": return { kind: "in place", config }
+        case "changes nothing": return { kind: "changes nothing", config }
+        case "updates": return { kind: "in place", config, updates: { paths: next.paths, apply: SubscriptionRef.set(next.config, value) } }
       }
     }
   }
