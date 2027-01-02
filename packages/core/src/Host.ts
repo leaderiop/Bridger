@@ -63,6 +63,7 @@ import { makeRevisions, type Revisions, type Writer } from "./Revisions.js"
 import { CurrentScheduler } from "./Scheduler.js"
 import { makeServiceWait } from "./ServiceWait.js"
 import { makeSettling } from "./Settling.js"
+import { makeHandoffs } from "./Handoff.js"
 import { makeStops, type Stops } from "./Stops.js"
 import { identified, makeTelemetry } from "./Telemetry.js"
 import { makeTransitions, type Transitions } from "./Transitions.js"
@@ -250,6 +251,7 @@ export interface HostConfig {
   readonly concurrency: number
   readonly buildTimeout: Duration.Duration
   readonly closeTimeout: Duration.Duration
+  readonly handoffTimeout: Duration.Duration
   readonly drainTimeout: Duration.Duration
   readonly shutdownTimeout: Duration.Duration
   readonly nextId: Effect.Effect<string>
@@ -314,6 +316,7 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
   }
   /** What every change brings about at once: builds that can begin, and the end of a host in which nothing runs any more. */
   const complete = (w: Writer) => Effect.andThen(Effect.andThen(lazies.startNeeded(w), builds.startReady(w)), Effect.sync(() => {
+    handoffs.sweep(w)
     showAudit(w)
     close.complete(w)
     // A closed host counts none, or what leaked in it would be counted for as long as the process lives.
@@ -561,8 +564,9 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
     registry, revisions, byCaller: oversight.byCaller, remove: (r, options) => handleOf(r).remove(options),
     onDefined: (realm) => warnings.opened(realm)
   })
+  const handoffs = makeHandoffs({ registry, note: transitions.note, injection, handoffTimeout: options.handoffTimeout })
   const stops: Stops = makeStops({
-    registry, revisions, scheduler, transitions, telemetry, drainTimeout: options.drainTimeout, cleanup, nextRecordId,
+    registry, revisions, scheduler, transitions, telemetry, handoffs, drainTimeout: options.drainTimeout, cleanup, nextRecordId,
     // Each needs the other: an operation begins a stop, and the end of that carries the operation out. No stop ends before both are there.
     fulfil: (...end) => operations.fulfil(...end)
   })
@@ -574,7 +578,7 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
   const warnings = makeLateWarnings({ after: options.stallWarning, arrange: options.arrange, registry, revisions, scope: activationScopes })
   yield* warnings.opened()
   const builds: Builds = makeBuilds({
-    ...options, registry, revisions, scheduler, transitions, stops, activationScopes, cleanup, nextRecordId, deliveryTo, injection,
+    ...options, registry, revisions, scheduler, transitions, stops, handoffs, activationScopes, cleanup, nextRecordId, deliveryTo, injection,
     // Without an end: whoever waits for a service there would else ask again and again once the host has closed.
     runtimeOf: (owner, cause, watch) => makeRuntime(owner.registration, owner.running, watch, leasesIn(owner.registration.realm, deliveryTo(owner)), Stream.concat(changes, Stream.never), children.mount(owner, cause))
   })
@@ -582,7 +586,7 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
   const audience: Audience = makeAudience({ registry, settling, wake: lazies.wake })
   const installing = makeInstalling({ access: options.access, refusalList: options.refusalList, link, registry, revisions, transitions, builds, configurations })
   const children: Children = makeChildren({ installing, registry, revisions, scheduler, transitions, stops, builds, nextId: options.nextId, nextRecordId, handleOf })
-  const operations: Operations = makeOperations({ registry, settling, revisions, scheduler, transitions, stops, configurations, undoing: oversight.undoing, drainTimeout: options.drainTimeout, land: builds.land, enter: builds.enter, lending: lendingHere })
+  const operations: Operations = makeOperations({ registry, settling, revisions, scheduler, transitions, stops, handoffs, configurations, undoing: oversight.undoing, drainTimeout: options.drainTimeout, land: builds.land, enter: builds.enter, lending: lendingHere })
   const checks: Checks = {
     fits: (def, realm, config) => configurations.fits({ def, realm, link }, config),
     refusal: (def, { id }) => refusalOf(options.refusalList, { def, realm: id })

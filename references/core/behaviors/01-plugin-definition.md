@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-BEH-01                                               |
-> | Revision       | 0.34                                                         |
+> | Revision       | 0.35                                                         |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.34 (2026-12-31): BEH-BR-004: a method that changes a member in an interception, without the limit that `wrap` had (CCR-BR-177)<br>0.33 (2026-12-31): BEH-BR-004: `make` and every other function may be made by `Effect.fnUntraced` or `Effect.fn` (CCR-BR-173)<br>0.32 (2026-12-31): BEH-BR-003: `listens` and `emits` of a definition (CCR-BR-172)<br>0.31 (2026-12-31): BEH-BR-001: `fromLayer` takes a function that gets the configuration; BEH-BR-004: a layer that closes under its plugin (CCR-BR-170)<br>0.30 (2026-12-30): BEH-BR-004: work of a method that returns nothing (CCR-BR-169)<br>0.29 (2026-12-30): BEH-BR-004: work that is only sometimes there, a list of it, a `Stream` and a `Promise` (CCR-BR-168)<br>0.28 (2026-12-30): `meta.tags` is gone; BEH-BR-004: a misspelt optional member (CCR-BR-159)<br>0.27 (2026-12-30): BEH-BR-001: `declares` in place of `manifest`; BEH-BR-002: what the compiler says (CCR-BR-157)<br>0.26 (2026-12-30): BEH-BR-001: `fromLayer` leaves out empty lists; BEH-BR-002: work that gives work (CCR-BR-156)<br>0.25 (2026-12-30): BEH-BR-001, 003: `health` left the definition (CCR-BR-155)<br>0.24 (2026-12-30): BEH-BR-003 (l): a field that nobody reads (CCR-BR-149)<br>0.23 (2026-12-30): BEH-BR-004: the messages give the reason (CCR-BR-147)<br>0.22 (2026-12-30): BEH-BR-002: services are for the build to get (CCR-BR-138)<br>0.21 (2026-12-29): BEH-BR-004: a `make` that always fails (CCR-BR-132)<br>0.20 (2026-12-29): BEH-BR-001, 002: two functions make a definition, `Plugin.define` and `Plugin.fromLayer`, which is the earlier `define`; BEH-BR-004: `define` takes a function `make`, as `definePlugin` of the kit did; `fromEffect` is withdrawn (CCR-BR-124)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-01) |
+> | Change History | 0.35 (2027-01-02): rule (i) and the field `handoff` exist (CCR-BR-219)<br>0.34 (2026-12-31): BEH-BR-004: a method that changes a member in an interception, without the limit that `wrap` had (CCR-BR-177)<br>0.33 (2026-12-31): BEH-BR-004: `make` and every other function may be made by `Effect.fnUntraced` or `Effect.fn` (CCR-BR-173)<br>0.32 (2026-12-31): BEH-BR-003: `listens` and `emits` of a definition (CCR-BR-172)<br>0.31 (2026-12-31): BEH-BR-001: `fromLayer` takes a function that gets the configuration; BEH-BR-004: a layer that closes under its plugin (CCR-BR-170)<br>0.30 (2026-12-30): BEH-BR-004: work of a method that returns nothing (CCR-BR-169)<br>0.29 (2026-12-30): BEH-BR-004: work that is only sometimes there, a list of it, a `Stream` and a `Promise` (CCR-BR-168)<br>0.28 (2026-12-30): `meta.tags` is gone; BEH-BR-004: a misspelt optional member (CCR-BR-159)<br>0.27 (2026-12-30): BEH-BR-001: `declares` in place of `manifest`; BEH-BR-002: what the compiler says (CCR-BR-157)<br>0.26 (2026-12-30): BEH-BR-001: `fromLayer` leaves out empty lists; BEH-BR-002: work that gives work (CCR-BR-156)<br>0.25 (2026-12-30): BEH-BR-001, 003: `health` left the definition (CCR-BR-155)<br>0.24 (2026-12-30): BEH-BR-003 (l): a field that nobody reads (CCR-BR-149)<br>0.23 (2026-12-30): BEH-BR-004: the messages give the reason (CCR-BR-147)<br>0.22 (2026-12-30): BEH-BR-002: services are for the build to get (CCR-BR-138)<br>0.21 (2026-12-29): BEH-BR-004: a `make` that always fails (CCR-BR-132)<br>0.20 (2026-12-29): BEH-BR-001, 002: two functions make a definition, `Plugin.define` and `Plugin.fromLayer`, which is the earlier `define`; BEH-BR-004: `define` takes a function `make`, as `definePlugin` of the kit did; `fromEffect` is withdrawn (CCR-BR-124)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-01) |
 
 ---
 
@@ -26,8 +26,7 @@ versioning" paragraph, and "Dynamic code loading". This file owns
 BEH-BR-001–008 and uses all eight.
 
 Source: `packages/core/src/Plugin.ts`, with `Plugin.group` (14), and `src/internal/definition.ts` for
-the run-time rules of BEH-BR-003. Rule (i) and the fields `manifest` and
-`handoff` are not implemented. Tests of `Plugin.define`: `packages/core/test/define.test.ts`,
+the run-time rules of BEH-BR-003. Tests of `Plugin.define`: `packages/core/test/define.test.ts`,
 `packages/core/test/define-errors.test.ts` and `packages/core/test/types/define.tst.ts`.
 
 ## BEH-BR-001: A plugin definition is an inert, declarative record
@@ -53,7 +52,7 @@ type PluginDefinition<Requires extends Keys, Provides extends Keys, E, C = void,
     readonly description?: string
   }                                                    // 11 — Configuration (meta)
   readonly manifest?: PluginManifest                   // 27 — Manifest and Lazy Activation, BEH-BR-242
-  readonly handoff?: Handoff<any, any, any>            // 34 — State Handoff, BEH-BR-345
+  readonly handoff?: Handoff<IdentifiersOf<NoInfer<Provides>>>   // 34 — State Handoff, BEH-BR-345
   readonly closeTimeout?: Duration.Input | "forever"   // this plugin's own bound on closing its scope; overrides BridgerOptions.closeTimeout (06, BEH-BR-046)
   readonly build: Layer.Layer<
     IdentifiersOf<Provides>,
@@ -86,7 +85,7 @@ interface PluginAny {                       // exported as Plugin.Any
   readonly volatile?: readonly string[]
   readonly meta?: PluginDefinition<any, any, any, any>["meta"]
   readonly manifest?: PluginManifest
-  readonly handoff?: Handoff<any, any, any>
+  readonly handoff?: Handoff<unknown>
   readonly closeTimeout?: Duration.Input | "forever"
   readonly group?: true                     // made by Plugin.group (14)
   readonly build: Layer.Layer<never, unknown, any>   // Layer is contravariant in ROut: never is the top

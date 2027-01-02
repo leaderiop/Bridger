@@ -1,14 +1,15 @@
 // How a stop waits, parks and is taken over (BEH-BR-074, 079, 080; ADR-BR-038), without a host: the plugins are plain data, and what an operation wants is only noted.
 import { expect } from "@effect/vitest"
-import { Deferred, Duration, Effect, Exit, Fiber, Option, type Scope } from "effect"
+import { Deferred, Duration, Effect, Exit, Fiber, Option, Schema, type Scope } from "effect"
 import { TestClock } from "effect/testing"
-import { DrainTimeout, Superseded } from "../src/index.js"
+import { DrainTimeout, Plugin, Superseded } from "../src/index.js"
 import { leasing } from "../src/Lease.js"
-import { isParked, OFF, pendingOf, runOf, type Flight, type Registration, type Request } from "../src/Registration.js"
+import { define, isParked, OFF, pendingOf, runOf, type Flight, type Registration, type Request } from "../src/Registration.js"
+import { atOnce } from "../src/Scheduler.js"
 import { A, B, id, pass, settle, the } from "./support.js"
 import { it, plants } from "./watched.js"
 import { wired } from "./wired.js"
-import { drive, flight, origin } from "./world.js"
+import { drive, flight, origin, unlocked } from "./world.js"
 
 const made = Effect.gen(function* () {
   const { add, log, registry, revisions, stops } = yield* wired({ fulfil: ({ move }, log, w, r, { kind }) => {
@@ -143,6 +144,16 @@ it.effect("INV-BR-006, BEH-BR-107: a stop whose step dies twice still waits for 
   yield* settle
   expect([revoked, open, phaseOf(a), phaseOf(b)]).toEqual([true, ["a", "b"], "waiting", "waiting"])
 }).pipe(Effect.scoped))
+
+it.effect("BEH-BR-347, 350: a stop whose step dies twice has no state to hand on, and says so", () => Effect.gen(function* () {
+  const { add, log, revisions, stops } = yield* wired({ scheduler: { ...atOnce, begins: () => Effect.die("no turn") } }), a = add("a", A), ran: Array<string> = []
+  const handoff = Plugin.handoff({ version: "1", schema: Schema.String, export: Effect.sync(() => { ran.push("export"); return "x" }), import: () => Effect.void })
+  define(unlocked, a, { ...a.def, handoff })
+  yield* plants("defects")
+  const flying = flight(a, { operation: "replace", def: a.def, config: { override: undefined } }, drive())
+  yield* Effect.andThen(revisions.commit((w) => Effect.sync(() => { if (a.status.state === "active") stops.beginStop(w, a, a.status, flying, false, { trigger: "operator" }) })), settle)
+  expect([ran, log.filter((x) => x.includes("handoff"))]).toEqual([[], ["handoff-lost a"]])
+}))
 
 it.effect("INV-BR-005, BEH-BR-107: a stop whose step dies twice still closes after what uses the plugin, and takes the leases on that back", () => Effect.gen(function* () {
   const { add, asked, begin, log, stops, revisions } = yield* made, a = add("a", A), b = add("b", B, [A])

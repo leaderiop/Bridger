@@ -82,6 +82,8 @@ export interface Timeouts {
    * what is left, or `close` if that is less, so that one that hangs leaves time for the others. Default 60 seconds.
    */
   readonly shutdown?: Duration.Input
+  /** How long each step of a plugin's handoff may take: to take the state out, to upgrade and decode it, and to put it in. Past that the next run starts without the state, or, if it was being put in, does not start. Default 5 seconds. */
+  readonly handoff?: Duration.Input
   /** How long the operation gate may take to decide; after that it has refused. Default 60 seconds. */
   readonly gate?: Duration.Input | "forever"
   /** How long a change waits for the audit sink to take the record of its request before it is refused. Default 10 seconds. */
@@ -166,12 +168,12 @@ const ATTRIBUTION: Names<AttributionPolicy> = { require: true, requireReason: tr
 type Domains<T> = { readonly [K in keyof Required<T>]: readonly [accepts: (value: NonNullable<T[K]>) => boolean, domain: string] }
 const FINITE = [isPositiveFinite, "a positive finite duration"] as const, orForever = [(v: Duration.Input | "forever") => v === "forever" || isPositiveFinite(v), `a positive finite duration or "forever"`] as const
 const COUNT = [isCount, "a positive integer"] as const
-const TIMEOUTS: Domains<Timeouts> = { build: FINITE, close: orForever, drain: orForever, shutdown: FINITE, gate: orForever, audit: FINITE, fingerprint: FINITE, capability: FINITE, callLog: FINITE }
+const TIMEOUTS: Domains<Timeouts> = { build: FINITE, close: orForever, drain: orForever, shutdown: FINITE, gate: orForever, audit: FINITE, handoff: FINITE, fingerprint: FINITE, capability: FINITE, callLog: FINITE }
 const LIMITS: Domains<Limits> = {
   concurrency: [(v) => v === "unbounded" || isCount(v), `a positive integer or "unbounded"`], listenerConcurrency: COUNT, emitDepthCap: COUNT, eventBuffer: COUNT, staleFailureLimit: COUNT,
   stallWarning: [(v) => v === "never" || isPositiveFinite(v), `a positive finite duration or "never"`]
 }
-const TIMEOUT_NAMES: Names<Timeouts> = { build: true, close: true, drain: true, shutdown: true, gate: true, audit: true, fingerprint: true, capability: true, callLog: true }
+const TIMEOUT_NAMES: Names<Timeouts> = { build: true, close: true, drain: true, shutdown: true, gate: true, audit: true, handoff: true, fingerprint: true, capability: true, callLog: true }
 const LIMIT_NAMES: Names<Limits> = { concurrency: true, listenerConcurrency: true, emitDepthCap: true, eventBuffer: true, staleFailureLimit: true, stallWarning: true }
 /** The first value of `given` that its domain does not take, or a name that there is not. */
 const outOf = <T extends object>(what: string, names: Names<T>, domains: Domains<T>, given: T | undefined) => {
@@ -251,13 +253,13 @@ export const make = <EBase = never, const Requires extends ReadonlyArray<Port> =
   const own = yield* buildBase(options.base ?? base({ provides: [], build: Layer.empty }))
   const limits = {
     concurrency: concurrency === "unbounded" ? Infinity : concurrency, buildTimeout: Duration.fromInputUnsafe(timeouts.build ?? "60 seconds"),
-    closeTimeout: limitOf(timeouts.close ?? "30 seconds"), drainTimeout: limitOf(timeouts.drain ?? "30 seconds"), shutdownTimeout: Duration.fromInputUnsafe(timeouts.shutdown ?? "60 seconds")
+    closeTimeout: limitOf(timeouts.close ?? "30 seconds"), drainTimeout: limitOf(timeouts.drain ?? "30 seconds"), handoffTimeout: Duration.fromInputUnsafe(timeouts.handoff ?? "5 seconds"), shutdownTimeout: Duration.fromInputUnsafe(timeouts.shutdown ?? "60 seconds")
   }
   return yield* makeHost({
     hostId,
     withoutPorts: PORTS.map(({ key }) => key).filter((id) => !ambient.mapUnsafe.has(id)),
     controls: { hostId, wired: { audit: audit !== undefined, gate: Option.isSome(gate), fingerprinter: Option.isSome(fingerprinter), accessPolicy: Option.isSome(access), refusalList: Option.isSome(refusalList), capabilityPolicy: Option.isSome(capabilities), callLog: Option.isSome(callLog) }, attribution: { require: options.attribution?.require ?? false, requireReason: options.attribution?.requireReason ?? [] }, 
-      timeouts: { build: limits.buildTimeout, close: shownLimit(limits.closeTimeout), drain: shownLimit(limits.drainTimeout), shutdown: limits.shutdownTimeout, gate: gateTimeout, audit: auditTimeout, fingerprint: fingerprintTimeout, capability: resolutionTimeout, callLog: callLogTimeout },
+      timeouts: { build: limits.buildTimeout, close: shownLimit(limits.closeTimeout), drain: shownLimit(limits.drainTimeout), shutdown: limits.shutdownTimeout, gate: gateTimeout, audit: auditTimeout, handoff: limits.handoffTimeout, fingerprint: fingerprintTimeout, capability: resolutionTimeout, callLog: callLogTimeout },
       limits: { concurrency, listenerConcurrency, emitDepthCap, eventBuffer, staleFailureLimit, stallWarning: stallWarning === "never" ? stallWarning : Duration.fromInputUnsafe(stallWarning) }, requireDigest: options.requireDigest ?? false, shared: options.shared ? options.shared.map(({ key }) => key).sort() : "anything", idGenerator: Option.isSome(generator) ? "provided" : "default", closed: Deferred.await(closed) },
     base: (host) => withService(own, Host, host),
     interceptions: [...options.interceptions ?? []],

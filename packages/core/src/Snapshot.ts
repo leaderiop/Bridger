@@ -66,7 +66,7 @@ const PluginFailure = Schema.Struct({
   /** "load": the code of a lazy plugin did not come, or is not what its manifest says. "build": the plugin's own code. "activation": the host could not set it up. "runtime": it broke while it ran. */
   phase: Schema.Literals(["load", "build", "activation", "runtime"]),
   /** What went wrong, for programs; `message` is for people and its text may change. */
-  code: Schema.Literals(["LoadFailed", "InvalidDefinition", "ManifestMismatch", "BuildFailed", "BuildTimeout", "UndeclaredAccess", "ConfigInvalid", "KeyMismatch", "IncompatibleContract", "InterceptionFailed", "ResolutionRefused", "NotProvided", "RuntimeFailed"]),
+  code: Schema.Literals(["LoadFailed", "InvalidDefinition", "ManifestMismatch", "BuildFailed", "BuildTimeout", "UndeclaredAccess", "ConfigInvalid", "KeyMismatch", "IncompatibleContract", "InterceptionFailed", "ResolutionRefused", "NotProvided", "HandoffFailed", "RuntimeFailed"]),
   message: Schema.String
 })
 export type PluginFailure = typeof PluginFailure.Type

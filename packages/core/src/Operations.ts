@@ -6,6 +6,7 @@ import { CurrentTransition, stepsHere } from "./CodeContext.js"
 import { asFound, askedOf, broughtBack, keep, leavesRunning, moveOf, type Configurations, type Found, type Reads } from "./Configuration.js"
 import { ConfigInvalid, HostClosed, InvalidDefinition, OperationRejected, ReplaceRolledBack, UnknownPlugin, WouldDeadlock, whyBroken, whyDown, type ConfigFingerprintUnavailable, type Conflict, type DefinitionError, type OperationError, type Refusal } from "./Errors.js"
 import type { StopOptions } from "./Handle.js"
+import type { Handoffs } from "./Handoff.js"
 import { limitOf } from "./internal/duration.js"
 import { only } from "./internal/only.js"
 import { failingAs, type ErrorOf } from "./internal/operationErrors.js"
@@ -21,7 +22,7 @@ import type { Revisions, UnderLock, Why, Writer } from "./Revisions.js"
 import type { Scheduler } from "./Scheduler.js"
 import type { PluginId } from "./Snapshot.js"
 import type { Settling } from "./Settling.js"
-import { stepOf, type Stops } from "./Stops.js"
+import { stepOf, untilBuilt, type Stops } from "./Stops.js"
 import { about, type Transitions } from "./Transitions.js"
 import { isUnsettled } from "./Observation.js"
 
@@ -37,7 +38,7 @@ export interface Operations {
   /** For the end of a stop: does what the operation in flight comes to. The plugin is as the stop has left it. */
   readonly fulfil: (w: Writer, r: Registration, verdict: AtRest, unchecked?: Request) => Exit.Exit<void, OperationError>
 }
-export const makeOperations = ({ configurations, drainTimeout, enter, land, lending, registry, revisions, scheduler, settling, stops: { beginStop, cleanAgain, resume, takeOver, undo }, transitions: { configure, forget, installedAs, letGo, move, redefine }, undoing }: {
+export const makeOperations = ({ configurations, drainTimeout, enter, handoffs, land, lending, registry, revisions, scheduler, settling, stops: { beginStop, cleanAgain, resume, takeOver, undo }, transitions: { configure, forget, installedAs, letGo, move, redefine }, undoing }: {
   readonly registry: Registry
   readonly revisions: Revisions
   readonly transitions: Transitions
@@ -46,6 +47,7 @@ export const makeOperations = ({ configurations, drainTimeout, enter, land, lend
   readonly configurations: Configurations
   readonly undoing: Oversight["undoing"]
   readonly drainTimeout: Duration.Duration
+  readonly handoffs: Pick<Handoffs, "redefines">
   readonly land: Builds["land"]
   readonly enter: Builds["enter"]
   readonly settling: Pick<Settling, "rest">
@@ -79,6 +81,7 @@ export const makeOperations = ({ configurations, drainTimeout, enter, land, lend
         else delete r.fallback
         // What it was woken for was meant for the other one.
         letGo(w, r, "ended")
+        handoffs.redefines(w, r)
         redefine(w, r, def)
         r.discardedFailures = 0
         configure(w, r, config)
@@ -220,6 +223,14 @@ export const makeOperations = ({ configurations, drainTimeout, enter, land, lend
       }
     }
   }
+  /** What a call waits for that cannot be decided yet. */
+  const untilDecided = (r: Registration, status: Extract<Verdict, { readonly kind: "waits" }>["status"]): Effect.Effect<void> => {
+    switch (status.state) {
+      case "stopping": return stepOf(r, status.running)
+      case "starting": return untilBuilt(revisions, { registration: r, running: status.running })
+      case "failed": return Deferred.await(status.over)
+    }
+  }
   const decide = Effect.fnUntraced(function* (call: Call, given: Given, find: () => Registration | undefined, asked: PluginId, { drain = drainTimeout, onDrainTimeout = "abort" }: StopOptions = {}, by: Asking["by"] = "operator") {
     const { operation } = given
     const asking: Asking = {
@@ -250,8 +261,7 @@ export const makeOperations = ({ configurations, drainTimeout, enter, land, lend
       if ((isStop(request) || verdict.kind === "waits") && asking.caller.holdsUp("stop")(r)) return Effect.fail(new WouldDeadlock(nameOf(r)))
       if (verdict.kind !== "waits") return byVerdict(under, now, r, verdict)
       asking.awaited = r
-      const { status } = verdict, over = status.state === "stopping" ? stepOf(r, status.running) : Deferred.await(status.over)
-      return Effect.succeed(Effect.andThen(waits(over), attempt))
+      return Effect.succeed(Effect.andThen(waits(untilDecided(r, verdict.status)), attempt))
     }))
     const end = yield* Effect.ensuring(attempt, Effect.sync(() => endTurn(asking)))
     return { ...end, exit: Exit.map(end.exit, () => present(asking.found, `the plugin of ${operation}`)) }

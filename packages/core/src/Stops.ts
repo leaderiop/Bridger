@@ -1,17 +1,20 @@
 // Carries out how plugins stop and how their runs end: under the limits of whoever asked for it, and as `Ending` decides (references/core behaviours 06 to 08; ADR-BR-038).
 import { Deferred, Duration, Effect, Exit, Option, Stream } from "effect"
 import { following, type Origin } from "./Attribution.js"
-import { hasLeaked, answerAfterCleanup, lostTo, verdictOnCleanup, verdictOnEnd, type AfterRun, type Unwanted } from "./Ending.js"
+import { hasLeaked, answerAfterCleanup, lostTo, passesOn, verdictOnCleanup, verdictOnEnd, type AfterRun, type Unwanted } from "./Ending.js"
 import { DrainTimeout, heldBy, HostClosed, Superseded, UnknownPlugin, type CleanupError, type OperationError } from "./Errors.js"
 import { takenBack } from "./Configuration.js"
+import type { HandoffLoss } from "./Events.js"
+import type { Exported, Handoffs } from "./Handoff.js"
 import { only } from "./internal/only.js"
 import { present } from "./internal/present.js"
 import { onItsOwn, rescued } from "./internal/rescued.js"
 import { noLeases, revoke, untilReleased } from "./Lease.js"
 import { reasonOf } from "./Observation.js"
 import { verdictOnReturn, type AtRest } from "./Legality.js"
+import type * as Plugin from "./Plugin.js"
 import { close, closeAgain, closeFailed, HOST_DIED, leakedWith, remainsOf, type BuildFailure, type CleanupLimits, type Remains } from "./Lifecycle.js"
-import { awaitBuild, become, buildOf, canReturn, cleanupError, configOf, define, driveOf, holdersOf, isAtRest, isCleaning, isFlight, isParked, isQueued, nameOf, OFF, pendingOf, runOf, stopOf, untilAtRest, verdictOnClose, verdictOnRemoval, type Activation, type Active, type Course, type Drive, type Flight, type Lease, type Leak, type Leaked, type Outcome, type Registration, type Request, type Returnable, type Stopping } from "./Registration.js"
+import { awaitBuild, become, buildOf, canReturn, cleanupError, configOf, define, driveOf, endsByItself, holdersOf, isAtRest, isCleaning, isFlight, isParked, isQueued, nameOf, OFF, pendingOf, runOf, stopOf, untilAtRest, verdictOnClose, verdictOnRemoval, type Activation, type Active, type Built, type Course, type Drive, type Flight, type Lease, type Leak, type Leaked, type Outcome, type Owner, type Registration, type Request, type Returnable, type Stopping } from "./Registration.js"
 import { childrenOf, dependentsOf, fateOf, goingWith, heldUpBy, isClosing, isGoing, isInstalled, isRequiredBy, untilClosing, untilLimit, type HeldUp, type Loss, type Registry } from "./Resolver.js"
 import type { Revisions, UnderLock, Why, Writer } from "./Revisions.js"
 import type { Scheduler, StepOwner } from "./Scheduler.js"
@@ -23,8 +26,11 @@ const ASKED: Course = { kind: "asked" }
 /** Waits until a stop is over: it has ended, or the drive it ran under gave up. */
 export const stepOf = (r: Registration, running: Activation): Effect.Effect<void> => {
   const { status } = r, end = Deferred.await(running.ended)
-  return status.state === "stopping" && status.phase !== "closing" ? Effect.raceFirst(end, Deferred.await(status.drive.over)) : end
+  return status.state === "stopping" && !endsByItself(status) ? Effect.raceFirst(end, Deferred.await(status.drive.over)) : end
 }
+/** Waits until a build is over, however it ends. That is a change, unless the news of it is lost: then `ended` tells. */
+export const untilBuilt = ({ changes }: Pick<Revisions, "changes">, owner: Owner): Effect.Effect<void> =>
+  Effect.raceFirst(Deferred.await(owner.running.ended), Stream.runDrain(Stream.takeUntil(changes, () => buildOf(owner) === undefined)))
 
 /** How a run came to its end before it was ever active. The change that says so is made already: it is cleared or closes. */
 export type Unborn =
@@ -63,12 +69,13 @@ export interface Stops {
   /** What the report of the close needs and the last snapshot does not show. `overran`: with the leases that were still in use. */
   readonly told: { readonly stopped: ReadonlyArray<PluginId>; readonly overran: ReadonlyMap<Registration, string>; readonly forced: ReadonlySet<Registration> }
 }
-export const makeStops = ({ cleanup, drainTimeout, fulfil, nextRecordId, registry, revisions, scheduler, telemetry, transitions: { drop, failed, move, note, unregister } }: {
+export const makeStops = ({ cleanup, drainTimeout, fulfil, handoffs, nextRecordId, registry, revisions, scheduler, telemetry, transitions: { drop, failed, move, note, unregister } }: {
   readonly registry: Registry
   readonly revisions: Revisions
   readonly scheduler: Scheduler
   readonly transitions: Transitions
   readonly telemetry: Pick<Telemetry, "time">
+  readonly handoffs: Pick<Handoffs, "exported" | "keep" | "tell">
   readonly drainTimeout: Duration.Duration
   readonly cleanup: CleanupLimits
   /** Nothing when nobody records. */
@@ -255,8 +262,8 @@ export const makeStops = ({ cleanup, drainTimeout, fulfil, nextRecordId, registr
       switch (phase) {
         case "draining": if (r === to.target) w.after(drain(to)); break
         case "ending": w.after(stop(r, running, to)); break
-        // A parked stop has no operation to overtake, and one that closes is left to that.
-        case "parked": case "closing": break
+        // A parked stop has no operation to overtake, and one that ends by itself is left to that.
+        case "parked": case "exporting": case "closing": break
       }
     }
     settle(w, from, Exit.fail(new Superseded(nameOf(from.target))), { as: "overtaken", by: to.origin })
@@ -272,8 +279,7 @@ export const makeStops = ({ cleanup, drainTimeout, fulfil, nextRecordId, registr
     const { r, running } = held, ended = Deferred.await(running.ended)
     switch (held.by) {
       case "leases": return untilReleased(held.leases[0])
-      // The end of a build is a change, unless the news of it is lost: then `ended` tells.
-      case "build": return Effect.raceFirst(ended, Stream.runDrain(Stream.takeUntil(revisions.changes, () => buildOf({ registration: r, running }) === undefined)))
+      case "build": return untilBuilt(revisions, { registration: r, running })
       case "end": return ended
     }
   }
@@ -454,15 +460,29 @@ export const makeStops = ({ cleanup, drainTimeout, fulfil, nextRecordId, registr
       Effect.andThen(alongside(r, drive)),
       Effect.andThen(Effect.suspend(() => drive.settled ? Effect.void : Effect.ensuring(Effect.raceFirst(within(unused, r, running, drive), stuck(r, running)), isFlight(drive) ? Effect.void : Effect.sync(telemetry.time("wait"))))))
     yield* Effect.raceFirst(ready, Deferred.await(drive.over))
-    const isOwn = yield* revisions.locked((lock) => Effect.sync(() => {
+    const own = yield* revisions.locked((lock) => Effect.sync(() => {
       const { status } = r
-      if (drive.settled || status.state !== "stopping" || status.drive !== drive) return false
+      if (drive.settled || status.state !== "stopping" || status.drive !== drive) return undefined
       closes()
-      become(lock, r, { ...status, phase: "closing" })
-      return true
+      const handoff = passesOn(registry, r)
+      become(lock, r, { ...status, phase: handoff ? "exporting" : "closing" })
+      return { built: status.built, handoff }
     }))
-    return isOwn ? yield* closeStopped(r, running) : undefined
+    if (!own) return undefined
+    if (own.handoff) yield* handOn({ registration: r, running }, own.built, own.handoff, drive.origin)
+    return yield* closeStopped(r, running)
   }).pipe(traced("stop", nameOf(r), running.number), Effect.flatMap((leaks) => leaks ? stopEnded(r, running)(leaks) : Effect.void))
+  /** The last that the run does before its scope closes, which has to follow however this goes: without the state the next run starts all the same. */
+  const handOn = (owner: Owner, built: Built, handoff: Plugin.Handoff<unknown>, origin: Origin): Effect.Effect<void> => {
+    const { registration: r } = owner
+    const exported = (state: Exported | HandoffLoss) => revisions.report((w) => {
+      const { status } = r
+      if (status.state !== "stopping" || status.phase !== "exporting") return
+      become(w, r, { ...status, phase: "closing" })
+      handoffs.keep(w, owner, origin, state)
+    })
+    return rescued(Effect.flatMap(handoffs.exported(owner, built, handoff), exported), Effect.ignoreCause(onItsOwn(exported("HandoffExportFailed"))))
+  }
   const stop = (r: Registration, running: Activation, drive: Drive): Effect.Effect<void> => {
     /** Set by the stop that closes the scope: from there on the run is its own to end. */
     let closing = false
@@ -470,8 +490,11 @@ export const makeStops = ({ cleanup, drainTimeout, fulfil, nextRecordId, registr
     /** Its provider closes next, so it has to be closed itself, whatever cannot be told any more. It still waits for what uses it, and for its leases, also for those that somebody else has revoked. */
     const atOnce = revisions.locked((lock) => Effect.sync(() => {
       closes()
+      const handsOn = passesOn(registry, r) !== undefined
       if (r.status.state === "stopping") become(lock, r, { ...r.status, phase: "closing" })
+      return handsOn
     })).pipe(
+      Effect.flatMap((handsOn) => handsOn ? Effect.ignoreCause(onItsOwn(revisions.report((w) => { handoffs.tell(w, r, drive.origin, "HandoffExportFailed") }))) : Effect.void),
       Effect.andThen(hurryAlong(r, drive)),
       Effect.andThen(Effect.suspend(() => Effect.forkDetach(revoke(running).interrupt, { startImmediately: true }))),
       // A clock that fails must not end the wait early.

@@ -5,8 +5,10 @@ import { quiescent, type Desired } from "../../../references/core/formal/model.j
 import { HostEvent, HostSnapshot, Plugin } from "../src/index.js"
 import { A, B, C, D, closable, settle, the } from "./support.js"
 
-/** One that takes a while to build, so that the next call finds it under way. */
-const slow = <I>(id: string, key: Context.Key<I, string>, requires: Plugin.Keys): Plugin.Any => Plugin.fromLayer({ id, requires, provides: [key] }, () => Layer.effect(key, Effect.as(settle, id)))
+/** One that takes a while to build and to hand its state on, so that the next call finds it under way. */
+const slow = <I>(id: string, key: Context.Key<I, string>, requires: Plugin.Keys): Plugin.Any => Plugin.fromLayer({
+  id, requires, provides: [key], handoff: Plugin.handoff({ version: "1", schema: Schema.String, export: Effect.as(settle, id), import: () => settle })
+}, () => Layer.effect(key, Effect.as(settle, id)))
 /** The same by its manifest, with code that comes and goes. */
 const lazily = (def: Plugin.Any): Plugin.Installable => {
   const ids = (keys: Plugin.Keys) => keys.map(({ key }) => ({ serviceId: key }))
@@ -14,7 +16,7 @@ const lazily = (def: Plugin.Any): Plugin.Installable => {
 }
 const defs = { a: slow("a", A, []), b: slow("b", B, [A]), c: slow("c", C, [A]), d: slow("d", D, [B, C]) }
 const Realm = Schema.Literals(["default", "tenant"])
-const Step = Schema.Struct({ op: Schema.Literals(["install", "remove", "disable", "enable", "restart", "wake"]), at: Schema.Literals(["a", "b", "c", "d"]), realm: Realm, wait: Schema.Boolean })
+const Step = Schema.Struct({ op: Schema.Literals(["install", "remove", "disable", "enable", "restart", "replace", "wake"]), at: Schema.Literals(["a", "b", "c", "d"]), realm: Realm, wait: Schema.Boolean })
 /** The tenant has an A and a C of its own; the B and D of whoever comes first serve both realms. */
 const isolate = [A, C]
 /** Each plugin is there from the start, in one of the realms: of histories without that, few would have a service that crosses them. */
@@ -37,12 +39,12 @@ it.effect.prop("BEH-BR-160: whatever was done to it, a host rests in the states 
   for (const { at, op, realm, wait } of [...(["a", "b", "c", "d"] as const).map((at) => ({ at, op: "install", realm: start[at], wait: false } as const)), ...steps]) {
     const name = `${at}@${realm}`
     const exit = yield* Effect.exit<unknown, unknown, never>(op === "install" ? (yield* host.realms.get(realm)).install(lazies[at] ? lazily(defs[at]) : defs[at])
-      : op === "wake" ? (yield* host.realms.get(realm)).wake({ _tag: "OnService", serviceId: the(defs[at].provides[0]).key }) : op === "restart" || op === "enable" ? host.plugin({ id: at, realm })[op]({ onFailure: "report" }) : host.plugin({ id: at, realm })[op]())
+      : op === "wake" ? (yield* host.realms.get(realm)).wake({ _tag: "OnService", serviceId: the(defs[at].provides[0]).key }) : op === "replace" ? host.plugin({ id: at, realm }).replace(defs[at], { configFrom: "source", onFailure: "report" }) : op === "restart" || op === "enable" ? host.plugin({ id: at, realm })[op]({ onFailure: "report" }) : host.plugin({ id: at, realm })[op]())
     if (Exit.isSuccess(exit)) switch (op) {
       case "install": case "enable": enabled.set(name, { at, realm, on: true }); break
       case "disable": enabled.set(name, { at, realm, on: false }); break
       case "remove": enabled.delete(name); break
-      case "restart": case "wake": break
+      case "restart": case "replace": case "wake": break
     }
     if (wait) yield* rests(host.awaitIdle({ everyRealm: true }))
   }

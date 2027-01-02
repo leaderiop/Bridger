@@ -2,6 +2,62 @@
 
 Use this when: you replace a running plugin with a new version, and what it holds in memory must stay.
 
+## Hand it on
+
+The plugin says how its state is taken out of the old version and put into the
+new one:
+
+```ts product
+// handoff.ts
+import { Bridger, Plugin } from "@bridger/core"
+import { Console, Context, Effect, Ref, References, Schema } from "effect"
+
+interface Count { readonly next: Effect.Effect<string>; readonly get: Effect.Effect<number>; readonly set: (n: number) => Effect.Effect<void> }
+class Counter extends Context.Service<Counter, Count>()("example/Counter") {}
+
+const counter = (version: string) => Plugin.define({
+  id: "example/counter",
+  provides: { counter: Counter },
+  meta: { version },
+  handoff: Plugin.handoff({
+    // Of the form of the state. When that changes, so does this, and `upgrades` says how to read the old one
+    version: "1",
+    schema: Schema.Finite,
+    export: Effect.flatMap(Counter, (counter) => counter.get),
+    import: (n) => Effect.flatMap(Counter, (counter) => counter.set(n))
+  })
+}, () => Effect.map(Ref.make(0), (count) => ({
+  counter: { next: Effect.map(Ref.updateAndGet(count, (n) => n + 1), (n) => `${version} counts ${n}`), get: Ref.get(count), set: (n) => Ref.set(count, n) }
+})))
+
+await Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+  const host = yield* Bridger.make()
+  const next = Effect.flatMap(host.use(Counter, (counter) => counter.next), Console.log)
+  yield* host.install(counter("1.0.0"))
+  yield* next
+  yield* next
+  yield* host.plugin("example/counter").replace(counter("2.0.0"))
+  yield* next
+})).pipe(Effect.provideService(References.MinimumLogLevel, "Warn")))
+```
+
+```text output of handoff.ts
+1.0.0 counts 1
+1.0.0 counts 2
+2.0.0 counts 3
+```
+
+The old version stops before the new one starts, and nobody uses either while
+the state is on its way. If it cannot be carried over, the new version starts
+empty, and the log, the event `handoff-lost` and a record of the audit trail say
+so. If `import` fails the new version does not start, as it may have a part of
+the state. Only a `replace` hands on, and only if both versions have a `handoff`:
+after a restart the plugin is empty.
+
+## Or keep it in a plugin of its own
+
+This also keeps the state when the plugin restarts, or is taken out and put back:
+
 ```ts product
 // counter.ts
 import { Bridger, Plugin } from "@bridger/core"
@@ -41,11 +97,9 @@ await Effect.runPromise(Effect.scoped(Effect.gen(function* () {
 2.0.0 counts 3
 ```
 
-A replacement starts empty, so the state is in another plugin, which goes on
-running. It is lost when that plugin restarts, and when the process ends: what
-must outlive those belongs in a database.
+The state is in another plugin, which goes on running. It is lost when that
+plugin restarts, and when the process ends: what must outlive those belongs in a
+database.
 
-A replacement that takes over the state of the plugin before it, `handoff`, is
-[planned](../planned.md).
-
-More: [core 07](../../../references/core/behaviors/07-replacement-and-reactivation.md).
+More: [core 34](../../../references/core/behaviors/34-state-handoff.md),
+[core 07](../../../references/core/behaviors/07-replacement-and-reactivation.md).

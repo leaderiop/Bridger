@@ -222,6 +222,8 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/invariants.md`
 
+- 0.63 (2026-12-29): Sources of INV-BR-035, 036, 037 and 050 (CCR-BR-107)
+- 0.62 (2026-12-29): Sources of INV-BR-032 to 034, 046 and 047 (CCR-BR-106)
 - 0.61 (2026-12-29): Source: `Contract.ts` exists (CCR-BR-105)
 - 0.60 (2026-12-29): Source: `Generation.ts` exists (CCR-BR-104)
 - 0.59 (2026-12-29): Source: `ContributionRegistry.ts` exists (CCR-BR-103)
@@ -321,6 +323,8 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/roadmap.md`
 
+- 0.163 (2026-12-31): CCR-BR-180 row (CCR-BR-180)
+- 0.162 (2026-12-31): CCR-BR-179 row (CCR-BR-179)
 - 0.161 (2026-12-31): CCR-BR-178 row (CCR-BR-178)
 - 0.160 (2026-12-31): CCR-BR-177 row (CCR-BR-177)
 - 0.159 (2026-12-31): CCR-BR-176 row (CCR-BR-176)
@@ -567,6 +571,9 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/decisions/008-error-taxonomy.md`
 
+- 0.35 (2026-12-29): `DuplicateContribution.owner` (CCR-BR-134)
+- 0.34 (2026-12-29): `RuleMissing` (CCR-BR-129)
+- 0.33 (2026-12-29): `NotActive` (CCR-BR-128)
 - 0.32 (2026-12-29): `ServiceUnavailable.provider` and `WaitTimeout.inactive` say why a plugin is not active (CCR-BR-127)
 - 0.31 (2026-12-29): `ChangedSinceApply` is a class; `reconcile` with `atomic` can fail with `WouldDeadlock` (CCR-BR-122)
 - 0.30 (2026-12-29): Every error has a message; `KeyMismatch` of a call (CCR-BR-113); `DrainTimeout.stop` (CCR-BR-109); `replace` with `rollback` (CCR-BR-110); `of` in `LeaseRevoked` and `LeaseTimeout`, `GenerationDrainTimeout` (CCR-BR-116); `ServiceUnavailable.provider`, `CleanupError.causes`
@@ -904,6 +911,9 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/behaviors/11-configuration.md`
 
+- 0.21 (2026-12-29): Source: `Operations.ts` (CCR-BR-094)
+- 0.20 (2026-12-29): Source: `Configuration.ts` (CCR-BR-093)
+- 0.19 (2026-12-29): Source: `ConfigFingerprinter.ts` (CCR-BR-091)
 - 0.18 (2026-12-29): `unmount` belongs to the handle of a child (CCR-BR-078)
 - 0.17 (2026-12-29): BEH-BR-099 and BEH-BR-101: `reconfigure(ref, { config } | "source")`; `replace` can bring an override (CCR-BR-076)
 - 0.16 (2026-12-28): Source: the gate, the fingerprints and the audit trail apply to `reconfigure`; an override is a copy of what the call gave (CCR-BR-059)
@@ -1176,6 +1186,8 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/behaviors/21-testing-host.md`
 
+- 0.43 (2026-12-29): BEH-BR-180: a fault reaches the plugin whoever installed it, and one that met no plugin is a defect (CCR-BR-115); BEH-BR-183, 184: the checks follow the stop in two phases, the options of a stop, the event modes, the list of one realm, `Bridger.base` and the leases of contributions (CCR-BR-109 to 110, CCR-BR-116)
+- 0.42 (2026-12-29): `scriptedCapabilityPolicy` and `memoryCallLog` exist; its `behave` has no "fail" (CCR-BR-108)
 - 0.41 (2026-12-29): `scriptedAccessPolicy` and `scriptedRefusalList` exist (CCR-BR-107)
 - 0.40 (2026-12-29): `Fault.loadFails` exists; where its message is seen (CCR-BR-106)
 - 0.39 (2026-12-29): Check 102: `dependent` of a registry (CCR-BR-105)
@@ -1254,6 +1266,8 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/behaviors/23-audit-sink-and-record.md`
 
+- 0.35 (2026-12-29): `unmount` belongs to the handle of a child (CCR-BR-078)
+- 0.34 (2026-12-29): BEH-BR-197: `configChange` on a `replace` with `config` (CCR-BR-076)
 - 0.33 (2026-12-28): Source: `Oversight.ts` and `Revisions.ts` (CCR-BR-070)
 - 0.32 (2026-12-28): Source: BEH-BR-201 and `children` exist, without the undo actions of `atomic` (CCR-BR-069)
 - 0.31 (2026-12-28): BEH-BR-197 the path of a value without fields (CCR-BR-064)

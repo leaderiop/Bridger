@@ -23,6 +23,8 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `kit/README.md`
 
+- 0.74 (2027-01-01): CCR-KT-071 registered (coupling answer to core CCR-BR-197) (CCR-KT-071)
+- 0.73 (2027-01-01): CCR-KT-070 registered (coupling answer to core CCR-BR-196) (CCR-KT-070)
 - 0.72 (2027-01-01): CCR-KT-069 registered (coupling answer to core CCR-BR-195) (CCR-KT-069)
 - 0.71 (2027-01-01): CCR-KT-068 registered (coupling answer to core CCR-BR-194) (CCR-KT-068)
 - 0.70 (2027-01-01): CCR-KT-067 registered (coupling answer to core CCR-BR-193) (CCR-KT-067)
@@ -122,6 +124,8 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `kit/behaviors/07-error-catalog.md`
 
+- 0.50 (2026-12-29): `NotActive`, `RuleMissing`; `InvalidDefinition`: an unknown field of an entry (CCR-KT-029)
+- 0.49 (2026-12-29): `InvalidDefinition`: core's `Plugin.define` (CCR-KT-028)
 - 0.48 (2026-12-29): `GenerationDrainTimeout`; `DrainTimeout.stop`; `Conflict`, `ReplaceRolledBack`, `ServiceUnavailable`, `LeaseRevoked`, `LeaseTimeout`, `KeyMismatch`, `CleanupError`, `UndeclaredCallTimeUse` (CCR-KT-027) (CCR-BR-109, CCR-BR-110, CCR-BR-113, CCR-BR-116)
 - 0.47 (2026-12-29): `ResolutionRefused`: the reasons of core; `InvalidCallEntry`: what to give (CCR-KT-026)
 - 0.46 (2026-12-29): `ChildNotAllowed`: "undeclared child"; `AccessDenied` is not for a child; what mends a `PolicyMismatch` (CCR-KT-025)

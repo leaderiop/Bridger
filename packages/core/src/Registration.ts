@@ -251,10 +251,10 @@ export interface Returnable extends StopBegun {
 /** Its stop can not be undone any more. One that nobody could undo begins here. */
 export interface Final extends StopBegun {
   /**
-   * "ending": it closes once its dependents have and its leases have ended. "closing": the scope has begun to close, so nobody can take
-   * the stop over either.
+   * "ending": it closes once its dependents have and its leases have ended. "exporting": both are over, and its state is taken out for the
+   * run that follows. "closing": the scope has begun to close. From "exporting" on nobody can take the stop over either (`endsByItself`).
    */
-  readonly phase: "ending" | "closing"
+  readonly phase: "ending" | "exporting" | "closing"
   /** Of a build that was discarded, one that nobody waits for: nobody ever held the plugin, so it closes at once. */
   readonly drive: Drive
 }
@@ -275,6 +275,16 @@ export interface Building extends Placed {
   readonly awaitedBy?: Flight | undefined
   /** Done when a call with "revoke" does not wait for the build any longer. */
   readonly unwanted: Deferred.Deferred<void>
+}
+/** It is built, and gets the state of the run before it. Only the close of the host keeps it from going up now: a call waits for the end of this (BEH-BR-349). */
+export interface Importing extends Placed {
+  readonly state: "starting"
+  readonly phase: "importing"
+  readonly activation: number
+  readonly running: Activation
+  readonly config: RunConfig | undefined
+  /** What the record of the handoff follows from. */
+  readonly origin: Origin
 }
 /** The build has failed. Its children stop under `drive`, then its scope closes. */
 export interface Clearing {
@@ -314,6 +324,7 @@ export type Status =
   | { readonly state: "waiting"; readonly since?: Origin }
   | Queued
   | Building
+  | Importing
   | Clearing
   | Active
   | Stopping
@@ -424,7 +435,7 @@ export const ActivePlugin = Context.Reference<Option.Option<Owner>>("@bridger/co
 /** The run has ended or begun to: it mounts nothing any more, and what it mounted goes (BEH-BR-121). */
 export const isOver = ({ registration: { status }, running }: Owner): boolean => {
   switch (status.state) {
-    case "starting": return status.phase !== "building" || status.running !== running
+    case "starting": return !isBuilding(status) || status.running !== running
     case "active": return status.running !== running
     case "dormant": case "waiting": case "stopping": case "failed": case "disabled": return true
   }
@@ -432,10 +443,10 @@ export const isOver = ({ registration: { status }, running }: Owner): boolean =>
 /** Whether the scope of this very run stays open for its leases: a stop waits for them before it closes that, where the end of a build does not. */
 export const isHeldOpen = ({ registration: { status }, running }: Owner): boolean => {
   switch (status.state) {
-    case "starting": return status.phase === "building" && status.running === running
+    case "starting": return isBuilding(status) && status.running === running
     case "active": return status.running === running
     case "stopping": switch (status.phase) {
-      case "draining": case "parked": case "ending": return status.running === running
+      case "draining": case "parked": case "ending": case "exporting": return status.running === running
       case "closing": return false
     }
     case "dormant": case "waiting": case "failed": case "disabled": return false
@@ -446,23 +457,39 @@ export const isUp = ({ registration: { status }, running }: Owner) => status.sta
 /** Code may still run for it: it is not over before its scope has closed, and what failed of that may run again. */
 export const mayAct = ({ registration: { status }, running }: Owner) => !Deferred.isDoneUnsafe(running.ended) || (status.state === "failed" && status.phase === "cleaning" && status.of === running)
 /** The build of this very run, while it lasts. */
-export const buildOf = ({ registration: { status }, running }: Owner): Building | undefined => {
+export const buildOf = ({ registration: { status }, running }: Owner): Building | Importing | undefined => {
   switch (status.state) {
-    case "starting": return status.phase === "building" && status.running === running ? status : undefined
+    case "starting": return isBuilding(status) && status.running === running ? status : undefined
     case "dormant": case "waiting": case "active": case "stopping": case "failed": case "disabled": return undefined
   }
 }
 export const isQueued = (status: Status): status is Queued => status.state === "starting" && status.phase === "queued"
 /** A build of it has begun and not ended, one that has failed and is being cleared included. */
-export const isUnderway = (status: Status): status is Building | Clearing => status.state === "starting" && status.phase !== "queued"
-export const isBuilding = (status: Status): status is Building => status.state === "starting" && status.phase === "building"
+export const isUnderway = (status: Status): status is Building | Importing | Clearing => status.state === "starting" && status.phase !== "queued"
+/** It has its place among the builds, and is not over: what it is built with the state of the run before it goes in is a part of that. */
+export const isBuilding = (status: Status): status is Building | Importing => {
+  switch (status.state) {
+    case "starting": switch (status.phase) {
+      case "building": case "importing": return true
+      case "queued": case "clearing": return false
+    }
+    case "dormant": case "waiting": case "active": case "stopping": case "failed": case "disabled": return false
+  }
+}
+/** The step that ends this run has it for itself: nobody can take the stop over, whoever asks. */
+export const endsByItself = ({ phase }: Stopping): boolean => {
+  switch (phase) {
+    case "draining": case "parked": case "ending": return false
+    case "exporting": case "closing": return true
+  }
+}
 /** Its stop waits for somebody to take it up again. */
 export const isParked = (status: Status): status is Stopping & { readonly phase: "parked" } => status.state === "stopping" && status.phase === "parked"
 export const canReturn = (status: Status): status is Returnable => {
   switch (status.state) {
     case "stopping": switch (status.phase) {
       case "draining": case "parked": return true
-      case "ending": case "closing": return false
+      case "ending": case "exporting": case "closing": return false
     }
     case "dormant": case "waiting": case "starting": case "active": case "failed": case "disabled": return false
   }
@@ -489,7 +516,11 @@ export const isFlight = (drive: Drive): drive is Flight => "outcome" in drive
 /** The operation in flight on `r`, also while it is parked, if this is what `r` does. */
 export const pendingIn = (r: Registration, status: Status | Unnumbered): Flight | undefined => {
   switch (status.state) {
-    case "starting": return status.phase === "queued" ? undefined : status.awaitedBy
+    case "starting": switch (status.phase) {
+      case "building": case "clearing": return status.awaitedBy
+      // A call that comes while it imports is not in flight before that is over, and one that came before has kept it from that.
+      case "queued": case "importing": return undefined
+    }
     // Else it stops for another plugin, or for the host.
     case "stopping": return status.awaitedBy ?? (isFlight(status.drive) && status.drive.target === r ? status.drive : undefined)
     case "dormant": case "waiting": case "active": case "failed": case "disabled": return undefined
@@ -511,7 +542,7 @@ export type AtClose =
   /** Its stop goes on under the limit of the close. */
   | { readonly kind: "takes over"; readonly status: Stopping }
   | { readonly kind: "resumes"; readonly status: Returnable }
-  /** Its scope closes already, which nobody can begin again. */
+  /** Its scope closes already, or is about to, which nobody can begin again. */
   | { readonly kind: "lets close"; readonly status: Final }
   | { readonly kind: "forgets" }
   /** A build, or a cleanup that runs again, ends by itself. */
@@ -523,13 +554,13 @@ export const verdictOnClose = (status: Status): AtClose => {
     case "dormant": case "waiting": case "disabled": return { kind: "forgets" }
     case "starting": switch (status.phase) {
       case "queued": return { kind: "forgets" }
-      case "building": case "clearing": return { kind: "lets end" }
+      case "building": case "importing": case "clearing": return { kind: "lets end" }
     }
     case "active": return { kind: "stops", status }
     case "stopping": switch (status.phase) {
       case "draining": case "ending": return { kind: "takes over", status }
       case "parked": return { kind: "resumes", status }
-      case "closing": return { kind: "lets close", status }
+      case "exporting": case "closing": return { kind: "lets close", status }
     }
     case "failed": switch (status.phase) {
       case "broken": return { kind: "forgets" }

@@ -11,7 +11,7 @@ const Version = { version: Text, digest: Text }
 const Described = Schema.Struct({ state: PluginState, ...Version, revision: Schema.Natural })
 
 /** What the host does as a consequence, not because a call asked for that very thing. */
-export const SystemTransition = Schema.Literals(["system-start", "system-stop", "runtime-failure", "lease-revoked", "health-degraded", "intent-ended", "unmount-requested", "leak-acknowledged", "lazy-triggered", "lazy-idle", "start-refused"])
+export const SystemTransition = Schema.Literals(["system-start", "system-stop", "runtime-failure", "lease-revoked", "health-degraded", "intent-ended", "unmount-requested", "leak-acknowledged", "lazy-triggered", "lazy-idle", "start-refused", "handoff"])
 export type SystemTransition = typeof SystemTransition.Type
 
 /** Which fields of the configuration a change concerns, as "db.pool.max", and what a `ConfigFingerprinter` gave for some of them. Never a value. */

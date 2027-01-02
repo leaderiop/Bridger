@@ -105,7 +105,7 @@ const leaksOf = (failures: ReadonlyArray<Leak>, { failed }: Activation): Readonl
  * Every step below runs in this. It tells the plugin's code meanwhile what it is part of; what the plugin leaves running afterwards is part of nothing.
  * Kept on the registration, as a finalizer brings along the context of its build and still has to see the change that stops it.
  */
-const partOfChange = (r: Registration) => <A>(step: Effect.Effect<A>): Effect.Effect<A> => Effect.flatMap(CurrentCorrelation.get, (id) => {
+export const partOfChange = (r: Registration) => <A>(step: Effect.Effect<A>): Effect.Effect<A> => Effect.flatMap(CurrentCorrelation.get, (id) => {
   r.correlation = Option.getOrUndefined(id)
   return Effect.ensuring(step, Effect.sync(() => { r.correlation = undefined }))
 })

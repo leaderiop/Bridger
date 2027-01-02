@@ -54,7 +54,7 @@ export const makeTelemetry = (context: Context.Context<never>): Telemetry => {
         // Neither measured nor logged here: whoever wants them reads `Host.events`.
         case "config-rejected": case "config-updated": case "build-started": case "build-flapping": case "runtime-failure":
         case "stop-parked": case "stop-resumed": case "stop-aborted": case "lease-timeout": case "listener-failed": case "listener-overflow":
-        case "plugin-triggered": case "plugin-idled": case "held-event-dropped": case "child-refused": case "resolution-refused":
+        case "handoff-imported": case "handoff-lost": case "plugin-triggered": case "plugin-idled": case "held-event-dropped": case "child-refused": case "resolution-refused":
         case "reconcile-partial": case "audit-degraded": case "audit-acknowledged": case "closed": return Effect.void
       }
     },

@@ -1,5 +1,5 @@
 // `@bridger/core/testing`: the host of production, with faults to inject and stand-ins for the ports, and one whose steps go on when a test says so (references/core behaviour 21). For tests only.
-import { Cause, Clock, Context, Deferred, Effect, Equal, Exit, Fiber, Layer, Option, Stream, type Scope } from "effect"
+import { Cause, Clock, Context, Deferred, Effect, Equal, Exit, Fiber, Layer, Option, Stream, type Duration, type Scope } from "effect"
 import { AccessPolicy, type AccessDecision, type AccessRequest } from "../AccessPolicy.js"
 import { callFor } from "../Attribution.js"
 import { AuditSink, AuditWriteFailed, type AuditRecord } from "../Audit.js"
@@ -9,7 +9,7 @@ import { CapabilityPolicy, type Grant, type ResolutionRequest } from "../Capabil
 import type { Host } from "../Host.js"
 import { ResolutionRefused } from "../Errors.js"
 import { IdGenerator } from "../IdGenerator.js"
-import { CurrentInjection, type Injection } from "../Injection.js"
+import { CurrentInjection, type HandoffStep, type Injection } from "../Injection.js"
 import type { Gate, GateDecision } from "../Gate.js"
 import { OperationGate, type OperationRequest } from "../OperationGate.js"
 import * as Plugin from "../Plugin.js"
@@ -35,8 +35,14 @@ export interface PendingStep {
   readonly parked: boolean
 }
 
-export type Fault = { readonly kind: "loadFails" | "buildFails" | "stopFails" | "holdLease" | "runtimeFailure"; readonly plugin: PluginId }
-const faultOf = (kind: Fault["kind"]) => (ref: PluginRef): Fault => ({ kind, plugin: nameIn(DEFAULT, ref) })
+type Anywhere = "loadFails" | "buildFails" | "stopFails" | "holdLease" | "runtimeFailure"
+/** A step of a plugin's handoff. */
+export type HandoffPart = "export" | "upgrade" | "import"
+export type Fault =
+  | { readonly kind: Anywhere; readonly plugin: PluginId }
+  | { readonly kind: "handoffFails" | "handoffHangs"; readonly plugin: PluginId; readonly part: HandoffPart }
+  | { readonly kind: "handoffWaits"; readonly plugin: PluginId; readonly part: HandoffPart; readonly time: Duration.Input }
+const faultOf = (kind: Anywhere) => (ref: PluginRef): Fault => ({ kind, plugin: nameIn(DEFAULT, ref) })
 /**
  * What `TestHost.inject` can do to a plugin. It takes the way of the real failure, and its message begins with "injected fault".
  * It reaches the plugin of that name in this host whoever installed it: the test, a list, or a plugin that mounts it, whose
@@ -52,7 +58,13 @@ export const Fault = {
   /** While it is active, somebody holds a lease on all it provides, until that is revoked. */
   holdLease: faultOf("holdLease"),
   /** It reports itself broken once: now, or when it is next active. */
-  runtimeFailure: faultOf("runtimeFailure")
+  runtimeFailure: faultOf("runtimeFailure"),
+  /** That part of every handoff of it fails, and the plugin's own code for it does not run. */
+  handoffFails: (ref: PluginRef, part: HandoffPart): Fault => ({ kind: "handoffFails", plugin: nameIn(DEFAULT, ref), part }),
+  /** That part does not end, so that it meets `timeouts.handoff`. */
+  handoffHangs: (ref: PluginRef, part: HandoffPart): Fault => ({ kind: "handoffHangs", plugin: nameIn(DEFAULT, ref), part }),
+  /** That part begins only after this time. */
+  handoffWaits: (ref: PluginRef, part: HandoffPart, time: Duration.Input): Fault => ({ kind: "handoffWaits", plugin: nameIn(DEFAULT, ref), part, time })
 }
 const injected = (kind: Fault["kind"]) => new Error(`injected fault: ${kind}`)
 
@@ -160,7 +172,15 @@ const makeFaults = () => {
       // Added first, so it runs after those of the plugin.
       yield* Effect.addFinalizer(() => Effect.suspend(() => failing("stopFails", plugin) ? Effect.die(injected("stopFails")) : Effect.void))
       return build
-    }))
+    })),
+    handoffOf: <A, E>(plugin: PluginId, step: HandoffStep, code: Effect.Effect<A, E>) => Effect.suspend((): Effect.Effect<A, unknown> => {
+      for (const { fault } of active) if ("part" in fault && fault.part === step && Equal.equals(fault.plugin, plugin)) switch (fault.kind) {
+        case "handoffFails": return Effect.fail(injected(fault.kind))
+        case "handoffHangs": return Effect.never
+        case "handoffWaits": return Effect.delay(code, fault.time)
+      }
+      return code
+    })
   }
   const within = (host: Host): TestHost["inject"] => {
     /** Its latest build, at each snapshot in which it is active. */
@@ -174,7 +194,7 @@ const makeFaults = () => {
     /** What it does by itself for as long as it lasts, beside what `injection` does. `begun`: it has done that once, or could not. */
     const acting = ({ kind, plugin }: Fault, begun: Effect.Effect<unknown>): Effect.Effect<void> => {
       switch (kind) {
-        case "loadFails": case "buildFails": case "stopFails": return Effect.asVoid(begun)
+        case "loadFails": case "buildFails": case "stopFails": case "handoffFails": case "handoffHangs": case "handoffWaits": return Effect.asVoid(begun)
         // The next snapshot is looked at once the lease is gone.
         case "holdLease": return Stream.runForEach(ups(plugin), ({ provides }) => Effect.andThen(hold(plugin, provides, begun), begun))
         case "runtimeFailure": return Stream.runForEach(Stream.take(ups(plugin), 1), ({ runtime }) => Effect.andThen(runtime.reportFailure(Cause.fail(injected(kind))), begun))

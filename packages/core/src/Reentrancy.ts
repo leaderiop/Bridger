@@ -48,7 +48,7 @@ export const callerHolding = (registry: Registry, holds: ReadonlyArray<Hold>): C
       switch (x.status.state) {
         case "waiting": return (x.parent !== undefined && isOver(x.parent) && comesUp(x.parent.registration)) || Array.from(registry.plugins.values()).some((provider) => isRequiredBy(provider, x) && comesUp(provider))
         case "starting": switch (x.status.phase) {
-          case "queued": case "building": return isHeld(x)
+          case "queued": case "building": case "importing": return isHeld(x)
           // Its children stop first.
           case "clearing": return closes(x)
         }
