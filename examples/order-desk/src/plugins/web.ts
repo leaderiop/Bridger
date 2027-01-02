@@ -14,7 +14,7 @@ export const web = Plugin.define({
   requires: [Bridger.Host, Changes],
   provides: { web: Web },
   config: Schema.Struct({ port: Schema.Int }),
-  meta: { version: "1.0.0", digest: digestOf(import.meta.url) }
+  meta: { version: "1.0.0", digest: await digestOf(import.meta.url) }
 }, Effect.fnUntraced(function* ({ config: { port } }) {
   const host = yield* Bridger.Host, changes = yield* Changes, { afterPublish } = yield* Plugin.Runtime
   // For this computer alone: nobody checks who a request is from.

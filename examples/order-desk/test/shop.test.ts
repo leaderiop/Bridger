@@ -1,10 +1,10 @@
 import { Plugin } from "@bridger/core"
 import { Deferred, Effect, Exit, Fiber, Scope, Stream } from "effect"
-import { request } from "node:http"
-import { DatabaseSync } from "node:sqlite"
+import { HttpClient, HttpClientRequest } from "effect/http"
 import { expect, it } from "vitest"
 import { Carriers, CarrierV1, Database } from "../src/contracts.ts"
 import { desk } from "../src/desk.ts"
+import { openSqlite } from "../src/sqlite.ts"
 import { asDesk, directory, opened, run, until } from "./helpers.ts"
 
 const chair = { quantity: 1 }
@@ -110,29 +110,24 @@ it("who has asked before the stop gets an answer, and then every database is clo
   yield* Fiber.join(closing)
 
   for (const query of queries) expect(Exit.isFailure(yield* Effect.exit(Effect.suspend(() => query("select 1"))))).toBe(true)
-  const db = new DatabaseSync(`${path}/south.sqlite`)
-  expect(db.prepare("select count(*) as n from orders").get()).toEqual({ n: 1 })
-  db.close()
+  const sql = yield* openSqlite(`${path}/south.sqlite`)
+  expect(yield* sql`select count(*) as n from orders`).toEqual([{ n: 1 }])
 })))
 
-/** A request whose body comes once `arrive` is called: until then the web server has taken it, and nothing of the shop is in use. */
-const arriving = (url: string, path: string, body: string) => {
-  const sent = request(url + path, { method: "PUT", agent: false, headers: { "content-type": "application/json", "content-length": body.length } })
-  const status = new Promise<number | undefined>((resolve, reject) => { sent.on("response", (answer) => { answer.resume(); resolve(answer.statusCode) }).on("error", reject) })
-  sent.flushHeaders()
-  return { status, arrive: () => { sent.end(body) } }
-}
 it("the web server stops before the shops, so who has asked but not yet said for what gets an answer too", run(Effect.gen(function* () {
   const scope = yield* Scope.make(), { host, url } = yield* Scope.provide(desk({ directory: yield* directory, port: 0 }), scope), gone: Array<string> = []
   yield* Effect.forkScoped(Stream.runForEach(host.events, (event) => Effect.sync(() => { if (event.type === "plugin-removed") gone.push(event.plugin.id) })), { startImmediately: true })
-  const { arrive, status } = arriving(url, "/shops/north/baskets/ada/chair", JSON.stringify(chair))
+  // The web server takes it with the first part. Until the other one comes, it uses nothing of the shop.
+  const goOn = yield* Deferred.make<void>(), body = Stream.concat(Stream.make("{"), Stream.fromEffect(Effect.as(Deferred.await(goOn), `"quantity":1}`)))
+  const put = HttpClientRequest.bodyStream(HttpClientRequest.put(`${url}/shops/north/baskets/ada/chair`), Stream.encodeText(body), { contentType: "application/json" })
+  const asking = yield* Effect.forkChild(HttpClient.execute(put), { startImmediately: true })
   yield* Effect.sleep("50 millis")
   const closing = yield* Effect.forkChild(Scope.close(scope, Exit.void), { startImmediately: true })
   yield* Effect.sleep("100 millis")
-  arrive()
-  const answered = yield* Effect.promise(() => status)
+  yield* Deferred.succeed(goOn, undefined)
+  const { status } = yield* Fiber.join(asking)
   yield* Fiber.join(closing)
-  expect(answered).toBe(200)
+  expect(status).toBe(200)
   expect(gone[0]).toBe("desk/web")
 })))
 

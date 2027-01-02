@@ -15,7 +15,7 @@ export const withLine = (lines: Lines, item: string, quantity: number): Lines =>
 export const basket = Plugin.define({
   id: "desk/basket",
   provides: { basket: Basket },
-  meta: { version: "1.0.0", digest: digestOf(import.meta.url) },
+  meta: { version: "1.0.0", digest: await digestOf(import.meta.url) },
   handoff: { version: "1", schema: Baskets1 }
 }, Effect.fnUntraced(function* () {
   const state = yield* Ref.make<Baskets>(new Map())

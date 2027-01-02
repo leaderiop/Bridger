@@ -12,7 +12,7 @@ export const receipts = Plugin.define({
   requires: [Database, Bridger.Events],
   optional: [Mailer],
   provides: { receipts: Receipts },
-  meta: { version: "1.0.0", digest: digestOf(import.meta.url) }
+  meta: { version: "1.0.0", digest: await digestOf(import.meta.url) }
 }, Effect.fnUntraced(function* () {
   const { query } = yield* Database, events = yield* Bridger.Events, { whenAvailable } = yield* Plugin.Runtime
   const read = (sql: string) => Effect.flatMap(query(sql), (rows) => Effect.orDie(Schema.decodeUnknownEffect(Schema.Array(Stored))(rows)))
