@@ -18,7 +18,7 @@ const make = ({ authorize = () => Effect.void, take = () => Effect.void }: { rea
   const audit = yield* makeAuditWriter({ hostId: "h", nextId, timeout: 10_000, sink: alone({ record: (r: AuditRecord) => Effect.andThen(take(r), Effect.sync(() => { records.push(r); steps.push(r.phase) })) }) })
   const oversight = makeOversight({
     attribution: {}, audit, gate: alone<OperationGate["Service"]>({ authorize: (request) => Effect.andThen(Effect.sync(() => { steps.push("gate") }), authorize(request)) }), fingerprinter: undefined, refusalList: undefined, withoutPorts: [], nextId, redacted: (_tag) => ({ _tag, message: "redacted" }),
-    controls: { timeouts: { build: Duration.seconds(60), close: "forever", drain: "forever", shutdown: Duration.seconds(60), gate: Duration.seconds(60), audit: Duration.seconds(10), fingerprint: Duration.seconds(5), capability: Duration.seconds(5), callLog: Duration.seconds(1) } }, registry
+    controls: { timeouts: { build: Duration.seconds(60), close: "forever", drain: "forever", shutdown: Duration.seconds(60), gate: Duration.seconds(60), audit: Duration.seconds(10), handoff: Duration.seconds(5), fingerprint: Duration.seconds(5), capability: Duration.seconds(5), callLog: Duration.seconds(1) } }, registry
   })
   const change = <E = never>(outcome: Outcome<string, E> = done("changed")) => () => Effect.sync(() => { steps.push("change"); return outcome })
   const close = Effect.suspend(() => { registry.life = { state: "closing", origin: { correlationId: "close", recordId: undefined }, limits: unlimited, wanted: new Set() }; return Deferred.succeed(begun, undefined) })

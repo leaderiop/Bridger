@@ -533,21 +533,13 @@ definition that was not taken.
 - **Example.** A long lease on a member's provider outlasts the drain limit; or a plugin the family does not own is installed in the member's realm.
 - **Fix.** Act on the carried error: wait for the lease to end, get the operation approved, or remove the foreign plugin, then evict again; eviction never forces and never bypasses the gate or the latch.
 
-### HandoffError
-
-*error (plugin)* · origin: core/34 · raised by: a definition's handoff `export`, `upgrade`, `import`
-
-- **Cause.** The plugin's own handoff step failed (`message`); export or decode failures give a cold start, an import failure fails the activation.
-- **Example.** `import` rejects a state its new version cannot read.
-- **Fix.** Fix the handoff schema or `upgrade`; the `handoff` record names the lost step.
-
 ### HandoffExportFailed, HandoffVersionUnaccepted, HandoffUpgradeFailed, HandoffDecodeFailed, HandoffImportFailed, HandoffAbandoned
 
 *record-only* · origin: core/34 · raised by: the `error` of a `handoff` system record only (BEH-BR-350)
 
 - **Cause.** A state handoff on `replace`, `restart` or `reconfigure` was lost at the step the tag names: the old activation's export, a state version the new definition does not accept, `upgrade`, decoding, import; or abandoned because the new build failed or timed out, went `waiting`, was removed, disabled or replaced again, or shutdown began. A `handoff-lost` event names the plugin and the tag; none is ever a call's error.
-- **Example.** `replace` of an active plugin whose old definition's `handoff.version` is "2" while the new definition's `accepts` does not list "2": the host abandons the handoff, publishes the new activation cold and writes the `handoff` system record, its `causationId` naming the `replace`'s `requested` record and its `error._tag` "HandoffVersionUnaccepted", before the `system-start` record; a `handoff-lost` event names the plugin and the tag (BEH-BR-349, BEH-BR-350).
-- **Fix.** No action on the record. After an export, version, upgrade or decode loss the new activation started cold (BEH-BR-347, BEH-BR-349); after `HandoffImportFailed` the activation failed and the host neither retries the import nor starts it cold, so an operator's `retry` starts it cold (BEH-BR-349); for `HandoffAbandoned`, fix what stopped the new activation (BEH-BR-351). Fix the step named: the handoff `schema`, `accepts`, `upgrade` or `import`.
+- **Example.** `replace` of an active plugin whose old definition's `handoff.version` is "2" while the new definition, of version "3", has no entry "2" in `upgrades`: the host abandons the handoff, publishes the new activation cold and writes the `handoff` system record, its `causationId` naming the `replace`'s `requested` record and its `error._tag` "HandoffVersionUnaccepted", before the `system-start` record; a `handoff-lost` event names the plugin and the tag (BEH-BR-349, BEH-BR-350).
+- **Fix.** No action on the record. After an export, version, upgrade or decode loss the new activation started cold (BEH-BR-347, BEH-BR-349); after `HandoffImportFailed` the activation failed and the host neither retries the import nor starts it cold, so an operator's `retry` starts it cold (BEH-BR-349); for `HandoffAbandoned`, fix what stopped the new activation (BEH-BR-351). Fix the step named: the handoff `schema`, `upgrades` or `import`; the log names the error that the step failed with, without its message.
 
 ### PolicyMismatch
 

@@ -4,9 +4,10 @@ import type { Origin } from "./Attribution.js"
 import { HostClosed, type CleanupError } from "./Errors.js"
 import { present } from "./internal/present.js"
 import { verdictAfter, type AtRest } from "./Legality.js"
+import * as Plugin from "./Plugin.js"
 import type { Remains } from "./Lifecycle.js"
-import { driveOf, isHostStop, leakOf, pendingOf, stopOf, type Activation, type Drive, type Flight, type Leaked, type Registration, type Request, type TurnedOff } from "./Registration.js"
-import { fateOf, isClosing, isGoing, lossOf, type Fate, type Loss, type Registry } from "./Resolver.js"
+import { codeOf, driveOf, incoming, isHostStop, leakOf, pendingOf, stopOf, type Activation, type Drive, type Flight, type Leaked, type Registration, type Request, type TurnedOff } from "./Registration.js"
+import { fateOf, isClosing, isGoing, isInstalled, lossOf, type Fate, type Loss, type Registry } from "./Resolver.js"
 import type { Why } from "./Revisions.js"
 import type { Failure } from "./Snapshot.js"
 
@@ -59,6 +60,50 @@ export const verdictOnBuild = (registry: Registry, r: Registration, running: Act
     case "none": return { kind: "goes up" }
     case "may return": return { kind: "joins the stop", loss }
     case "gone": return { kind: "discarded", unwanted: unwantedFor(loss.of, mine) }
+  }
+}
+
+export type AfterImport = AfterBuild
+  /** What it uses is about to close, or somebody removes it. It goes up all the same, as else the state would be lost that it has by now, and stops for that in the same change. */
+  | { readonly kind: "goes up, then stops"; readonly unwanted: Unwanted }
+/** The same of a build whose import had begun: only the close of the host discards it (BEH-BR-349). Its provider is still open, as the stop of that waits for this build. */
+export const verdictOnImport = (registry: Registry, r: Registration, running: Activation, mine: Origin): AfterImport => {
+  const verdict = verdictOnBuild(registry, r, running, mine)
+  return verdict.kind === "discarded" && !isClosing(registry) ? { kind: "goes up, then stops", unwanted: verdict.unwanted } : verdict
+}
+
+/** What the run that stops hands to the next one: nothing, unless a `replace` of its own ends it, and both definitions say how (BEH-BR-346). */
+export const passesOn = (registry: Registry, r: Registration): Plugin.Handoff<unknown> | undefined => {
+  const next = incoming(r)
+  // Nothing of a lazy one has run that could take it, and nobody knows when that will be.
+  if (!next || Plugin.isLazy(next.def) || !next.def.handoff) return undefined
+  switch (fateOf(registry, r).kind) {
+    case "stays": case "parent-stops": return codeOf(r)?.handoff
+    case "host-closes": case "removed": case "parent-ends": return undefined
+  }
+}
+/** It ends with another build of the same definition, which can have what was meant for the one that it discards. */
+const buildsAgain = ({ operation }: Request): boolean => {
+  switch (operation) {
+    case "restart": case "reconfigure": return true
+    case "remove": case "disable": case "replace": return false
+  }
+}
+/** Whether what the run `from` has exported can still reach a build that will be published (BEH-BR-351). It waits for nothing else: not for a service to come back, nor for somebody to turn the plugin on. */
+export const mayStillTake = (registry: Registry, r: Registration, from: Activation): boolean => {
+  if (isClosing(registry) || !isInstalled(registry, r)) return false
+  const { status } = r, pending = pendingOf(r)
+  switch (status.state) {
+    case "starting": switch (status.phase) {
+      case "queued": return true
+      case "building": return pending === undefined || buildsAgain(pending.request)
+      case "clearing": return pending !== undefined && buildsAgain(pending.request)
+      // It has it already.
+      case "importing": return false
+    }
+    // The stop that it was exported in, or that of a build which was discarded.
+    case "stopping": return status.running === from ? passesOn(registry, r) !== undefined : pending !== undefined && buildsAgain(pending.request)
+    case "dormant": case "waiting": case "active": case "failed": case "disabled": return false
   }
 }
 

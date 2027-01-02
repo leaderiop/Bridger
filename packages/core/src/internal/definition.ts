@@ -1,6 +1,6 @@
-// The run-time rules of a definition (BEH-BR-003 a to h, j and k). They repeat what the compiler checks because an untyped loader
-// can hand over anything. Rule (i) comes with handoffs (34). A lazy definition is checked by what its manifest says (27).
-import { Context, Predicate, SchemaAST, Struct, type Schema } from "effect"
+// The run-time rules of a definition (BEH-BR-003 a to k). They repeat what the compiler checks because an untyped loader
+// can hand over anything. That of a handoff is (i) (34). A lazy definition is checked by what its manifest says (27).
+import { Context, Effect, Predicate, Schema, SchemaAST, Struct } from "effect"
 import { isRange, providedBy, referenceProblem, requiredBy, satisfies, type Position } from "../Contract.js"
 import { IncompatibleEngine, InvalidDefinition } from "../Errors.js"
 import * as Plugin from "../Plugin.js"
@@ -60,13 +60,29 @@ const eventsProblem = (list: "listens" | "emits", events: unknown): string | und
 const META: Names<Plugin.Meta> = { version: true, digest: true, description: true }
 const DECLARED: Names<Plugin.Declared> = { id: true, requires: true, provides: true, optional: true, listens: true, emits: true, meta: true, manifest: true }
 // The brand is there in the types only.
-const CODE: { readonly [K in Exclude<keyof Plugin.Any, `~${string}`>]-?: true } = { ...DECLARED, config: true, volatile: true, closeTimeout: true, group: true, build: true }
+const CODE: { readonly [K in Exclude<keyof Plugin.Any, `~${string}`>]-?: true } = { ...DECLARED, config: true, volatile: true, closeTimeout: true, handoff: true, group: true, build: true }
 const LAZY: Names<Plugin.Lazy> = { ...DECLARED, _tag: true, load: true, idle: true, holdTimeout: true }
 /** A field that nobody reads, usually one that is misspelt: the types let it pass in a value that was made elsewhere. */
 const fieldsProblem = (def: Plugin.Installable): string | undefined => {
   const known = Plugin.isLazy(def) ? LAZY : CODE, field = unknownName(known, def), ofMeta = unknownName(META, def.meta)
   if (field !== undefined) return `the field ${notOneOf(known, field)}`
   return ofMeta === undefined ? undefined : `in its meta the field ${notOneOf(META, ofMeta)}`
+}
+const HANDOFF: { readonly [K in Exclude<keyof Plugin.Handoff<unknown>, `~${string}`>]-?: true } = { version: true, schema: true, export: true, import: true, upgrades: true }
+const handoffProblem = (handoff: unknown): string | undefined => {
+  if (!Predicate.isObject(handoff)) return "handoff is not one: make it with Plugin.handoff"
+  const field = unknownName(HANDOFF, handoff), has = (name: string, is: (x: unknown) => boolean) => Predicate.hasProperty(handoff, name) && is(handoff[name])
+  if (field !== undefined) return `in its handoff the field ${notOneOf(HANDOFF, field)}`
+  if (!has("version", (x) => typeof x === "string" && x !== "")) return "the version of its handoff is not a text, or an empty one"
+  if (!has("schema", Schema.isSchema)) return "the schema of its handoff is not one"
+  if (!has("export", Effect.isEffect)) return "the export of its handoff is not an Effect"
+  if (!has("import", Predicate.isFunction)) return "the import of its handoff is not a function"
+  const upgrades = Predicate.hasProperty(handoff, "upgrades") ? handoff.upgrades : undefined
+  if (upgrades === undefined) return undefined
+  if (!Predicate.isObject(upgrades)) return "the upgrades of its handoff are not functions by version"
+  const bad = Object.entries(upgrades).find(([, upgrade]) => !Predicate.isFunction(upgrade))
+  if (bad) return `the upgrade of its handoff from ${JSON.stringify(bad[0])} is not a function`
+  return has("version", (own) => Object.keys(upgrades).some((from) => from === own)) ? "its handoff has an upgrade from its own version" : undefined
 }
 /** Of what only the code says. */
 const codeProblem = (def: Plugin.Any): string | undefined => {
@@ -77,7 +93,7 @@ const codeProblem = (def: Plugin.Any): string | undefined => {
     if (unknown !== undefined) return `volatile names ${unknown}, which is not a top-level field of config`
   }
   if (def.closeTimeout !== undefined && def.closeTimeout !== "forever" && !isPositiveFinite(def.closeTimeout)) return `closeTimeout is neither a positive finite duration nor "forever"`
-  return undefined
+  return def.handoff === undefined ? undefined : handoffProblem(def.handoff)
 }
 
 /** What a manifest says of the key where it stands, in one text. The digests of its schemas tell of these, but for a manifest that has none. */

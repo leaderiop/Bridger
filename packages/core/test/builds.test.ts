@@ -20,7 +20,7 @@ import { drive, flight } from "./world.js"
 
 const made = (concurrency = Infinity) => Effect.gen(function* () {
   const failOf = new Map<string, Fail>(), causes: Array<string | undefined> = []
-  const { log, plugins, registry, revisions, stops, transitions }: Effect.Success<ReturnType<typeof wired>> = yield* wired({
+  const { handoffs, log, plugins, registry, revisions, stops, transitions }: Effect.Success<ReturnType<typeof wired>> = yield* wired({
     complete: (w) => Effect.andThen(Effect.map(CurrentOrigin, ({ recordId }) => { causes.push(recordId) }), builds.startReady(w)), follows: (w, r, status) => { builds.follows(w, r, status) },
     fulfil: ({ move }, log, w, r, { kind }) => {
       log.push(`${r.def.id} ${kind}`)
@@ -32,7 +32,7 @@ const made = (concurrency = Infinity) => Effect.gen(function* () {
   const { deliveryTo } = makeCaptures({ policy: undefined, log: undefined, resolutionTimeout: Duration.seconds(5), nextId: Effect.succeed("id"), tell: () => Effect.void })
   const builds: Builds = makeBuilds({
     deliveryTo: (owner) => deliveryTo(toPlugin(registry, owner)),
-    registry, revisions, scheduler: atOnce, transitions, stops, activationScopes: yield* Effect.scope, concurrency, ...limits, config: () => Effect.undefined, injection: nothingInjected,
+    registry, revisions, scheduler: atOnce, transitions, stops, handoffs, activationScopes: yield* Effect.scope, concurrency, ...limits, config: () => Effect.undefined, injection: nothingInjected,
     staleFailureLimit: 5, refusalList: undefined, nextId: Effect.succeed("id"), nextRecordId: Effect.succeed("record"),
     runtimeOf: ({ registration, running }, _cause, { fail }) => {
       failOf.set(registration.def.id, fail)
@@ -48,7 +48,7 @@ const made = (concurrency = Infinity) => Effect.gen(function* () {
   const ask = (r: Registration, operation: "disable" | "restart") => Effect.suspend(() => {
     const { status } = r, own = flight(r, { operation }, drive())
     return Effect.as(revisions.locked((lock) => Effect.sync(() => {
-      if (!isUnderway(status)) throw new Error("it does not build")
+      if (!isUnderway(status) || status.phase === "importing") throw new Error("it does not build")
       awaitBuild(lock, status, own)
     })), own)
   })

@@ -57,7 +57,7 @@ test("a gate answers with its own error, and who refused is told by the type", (
 
 test("the phase and code of a failure are closed lists", () => {
   expect<ActivationFailed["failure"]["phase"]>().type.toBe<"load" | "build" | "activation" | "runtime" | "cleanup">()
-  expect<ActivationFailed["failure"]["code"]>().type.toBe<"LoadFailed" | "InvalidDefinition" | "ManifestMismatch" | "BuildFailed" | "BuildTimeout" | "UndeclaredAccess" | "ConfigInvalid" | "KeyMismatch" | "IncompatibleContract" | "InterceptionFailed" | "ResolutionRefused" | "NotProvided" | "RuntimeFailed" | "CleanupFailed">()
+  expect<ActivationFailed["failure"]["code"]>().type.toBe<"LoadFailed" | "HandoffFailed" | "InvalidDefinition" | "ManifestMismatch" | "BuildFailed" | "BuildTimeout" | "UndeclaredAccess" | "ConfigInvalid" | "KeyMismatch" | "IncompatibleContract" | "InterceptionFailed" | "ResolutionRefused" | "NotProvided" | "RuntimeFailed" | "CleanupFailed">()
 })
 
 class Db extends Context.Service<Db, { readonly query: () => number }>()("types/Db") {}

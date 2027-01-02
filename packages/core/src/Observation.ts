@@ -77,7 +77,7 @@ const freshSnapshotOf = (registry: Registry, r: Registration, staleFailureLimit:
   switch (status.state) {
     case "dormant": return { ...common, state: "dormant", triggers: def.manifest ? triggersOf(def.manifest) : [] }
     case "waiting": return { ...common, state: "waiting", missingServiceIds: missing(registry, r.realm, def), ...(discardedFailures >= staleFailureLimit && { flapping: { discardedFailures } }) }
-    case "starting": return { ...common, state: "starting", activation: status.activation, providerIds: providerIds(registry, r, runOf(r)?.providers), phase: isBuilding(status) && !codeOf(r) ? "loading" : status.phase }
+    case "starting": return { ...common, state: "starting", activation: status.activation, providerIds: providerIds(registry, r, runOf(r)?.providers), phase: !isBuilding(status) ? status.phase : codeOf(r) ? "building" : "loading" }
     case "active": return { ...common, state: "active", activation: status.running.number, providerIds: providerIds(registry, r, status.running.providers), health: status.running.health }
     case "stopping": return { ...common, state: "stopping", reason: reasonOf(registry, r, status), next: nextOf(registry, r, status), parked: status.phase === "parked" }
     case "failed": return { ...common, state: "failed", failure: status.failure, missingServiceIds: missing(registry, r.realm, def) }

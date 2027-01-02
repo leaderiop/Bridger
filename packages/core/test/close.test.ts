@@ -6,6 +6,8 @@ import { makeClose, type Close } from "../src/Close.js"
 import { leasing } from "../src/Lease.js"
 import { become, runOf, type Registration } from "../src/Registration.js"
 import { isClosing } from "../src/Resolver.js"
+import { makeHandoffs } from "../src/Handoff.js"
+import { nothingInjected } from "../src/Injection.js"
 import { makeRevisions } from "../src/Revisions.js"
 import { atOnce } from "../src/Scheduler.js"
 import { makeStops } from "../src/Stops.js"
@@ -22,7 +24,7 @@ const made = ({ endLists = () => Effect.void, onClose = () => Effect.void }: { r
     observe: (event: HostEvent) => Effect.sync(() => { log.push(`${event.revision} ${brief(event)}`) })
   })
   const transitions = makeTransitions({ registry, plugins, revision: revisions.current, redacted: (_tag, message) => ({ _tag, message }), follows: () => {} })
-  const stops = makeStops({ registry, revisions, scheduler: atOnce, transitions, telemetry: { time: () => () => {} }, nextRecordId: Effect.undefined, ...limits, fulfil: () => Exit.void })
+  const stops = makeStops({ registry, revisions, scheduler: atOnce, transitions, telemetry: { time: () => () => {} }, nextRecordId: Effect.undefined, ...limits, fulfil: () => Exit.void, handoffs: makeHandoffs({ registry, note: transitions.note, injection: nothingInjected, handoffTimeout: Duration.seconds(5) }) })
   const close: Close = makeClose({ registry, revisions, stops, audit: undefined, endLists, onClose: alone(onClose) })
   return { add, close, log, plugins, registry }
 })

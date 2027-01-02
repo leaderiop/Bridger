@@ -47,7 +47,7 @@ export const unlocked: Locked = { assertLocked: () => {} }
 /** Has an operation in flight on a plugin that builds or stops: one that builds goes on, and one that stops does so for the operation. */
 export const ask = (r: Registration, request: Request, of: Drive = drive()): Flight => {
   const { status } = r, own = flight(r, request, of)
-  if (isUnderway(status)) awaitBuild(unlocked, status, own)
+  if (isUnderway(status) && status.phase !== "importing") awaitBuild(unlocked, status, own)
   else if (status.state === "stopping") become(unlocked, r, { ...status, drive: own })
   else throw new Error(`${r.def.id} neither builds nor stops`)
   return own

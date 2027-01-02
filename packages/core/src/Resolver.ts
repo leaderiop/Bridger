@@ -12,7 +12,7 @@ import { isLazy, type Declared, type Installable } from "./Plugin.js"
 import { keyOf, scopeOf, sharesSlot, type Realm } from "./Realm.js"
 import { only } from "./internal/only.js"
 import { present } from "./internal/present.js"
-import { canReturn, codeOf, driveOf, incoming, isAtRest, isOver, isParked, nameOf, pendingOf, runOf, type Activation, type Drive, type Lease, type Owner, type Provider, type Registration, type Returnable, type Status, type Stopping } from "./Registration.js"
+import { canReturn, codeOf, driveOf, incoming, isAtRest, isBuilding, isOver, isParked, nameOf, pendingOf, runOf, type Activation, type Drive, type Lease, type Owner, type Provider, type Registration, type Returnable, type Status, type Stopping } from "./Registration.js"
 import { type Blocker, DEFAULT, type InactivePlugin, type PluginId } from "./Snapshot.js"
 
 /**
@@ -413,7 +413,7 @@ export const heldUpBy = (registry: Registry, target: Registration): HeldUp | und
   /** A run that closes before `r` does takes its own leases on that along: to wait for them would be to wait for ever. */
   const goesWithItsHolder = ({ by }: Lease, r: Registration) => Option.exists(by, (x) => all.get(x.registration) === x.running && !goingWith(registry, x.registration).has(r))
   for (const [r, running] of all) switch (r.status.state) {
-    case "starting": return { by: r.status.phase === "building" ? "build" : "end", r, running }
+    case "starting": return { by: isBuilding(r.status) ? "build" : "end", r, running }
     case "stopping": {
       if (!canReturn(r.status)) return { by: "end", r, running }
       const [first, ...others] = [...running.leases].filter((lease) => !goesWithItsHolder(lease, r))

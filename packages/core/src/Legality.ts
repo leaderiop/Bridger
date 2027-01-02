@@ -1,6 +1,6 @@
 // What becomes of an operation on an installed plugin (references/core behaviour 08): by the operation in flight on it (BEH-BR-072), else by what it does (BEH-BR-071, 073, 074). Reads the registry; the host carries out what this says.
 import type { Conflict } from "./Errors.js"
-import { configOf, isParked, isQueued, isSameConfig, joinedBy, pendingOf, turnedOffBy, type Active, type Building, type Clearing, type Flight, type Leaked, type Own, type Registration, type Replacing, type Request, type Returnable, type Status, type Stopping, type TurnedOff } from "./Registration.js"
+import { configOf, isParked, isSameConfig, joinedBy, pendingOf, turnedOffBy, type Active, type Building, type Clearing, type Flight, type Importing, type Leaked, type Own, type Registration, type Replacing, type Request, type Returnable, type Status, type Stopping, type TurnedOff } from "./Registration.js"
 import { isBoundToGo, isParkedForGood, lossOf, returnsWith, type Registry } from "./Resolver.js"
 import type { Operation, StopLeft } from "./Snapshot.js"
 
@@ -35,7 +35,7 @@ export type Verdict =
   /** It goes with its parent, unless the stop of that is undone (BEH-BR-125). A conflict with "remove" that comes before what is wrong with the call itself. */
   | { readonly kind: "going" }
   /** That is not redirected: the call is decided when it has ended (BEH-BR-073). */
-  | { readonly kind: "waits"; readonly status: Stopping | Extract<Status, { readonly phase: "cleaning" }> }
+  | { readonly kind: "waits"; readonly status: Stopping | Importing | Extract<Status, { readonly phase: "cleaning" }> }
   | { readonly kind: "stops"; readonly request: Request; readonly status: Active }
   /** The build is left to end, and is then discarded. */
   | { readonly kind: "awaits build"; readonly request: Request; readonly status: Building | Clearing }
@@ -114,7 +114,12 @@ export const verdictOn = (registry: Registry, r: Registration, asked: Asked): Ve
     case "dormant": case "waiting": return by(UNBUILT, asked)
     case "disabled": return by(rowOf(status), asked)
     // To what stops nothing, a build or a run is as good as a start to come.
-    case "starting": return isStop(asked) && !isQueued(status) ? { kind: "awaits build", request: asked, status } : by(UNBUILT, asked)
+    case "starting": switch (status.phase) {
+      case "queued": return by(UNBUILT, asked)
+      case "building": case "clearing": return isStop(asked) ? { kind: "awaits build", request: asked, status } : by(UNBUILT, asked)
+      // Whatever it is: it may come up, or fail (BEH-BR-349).
+      case "importing": return { kind: "waits", status }
+    }
     case "active": return isStop(asked) ? { kind: "stops", request: asked, status } : by(UNBUILT, asked)
     case "stopping":
       if (!isParked(status)) return { kind: "waits", status }
@@ -141,7 +146,7 @@ export const letsStart = ({ status }: Registration, asked: Asked, verdict: Verdi
     case "starts": case "enables": return true
     case "replaces": return turnedOffBy(status) !== "operator"
     // After a cleanup it stays off.
-    case "waits": return verdict.status.state === "stopping" && startsAfresh(asked)
+    case "waits": return verdict.status.state !== "failed" && startsAfresh(asked)
     case "resumes": return verdict.met?.kind !== "joins" && startsAfresh(asked)
     case "stops": case "awaits build": case "overtakes": return startsAfresh(asked)
   }

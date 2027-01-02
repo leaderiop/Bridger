@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-BEH-21                                               |
-> | Revision       | 0.60                                                         |
+> | Revision       | 0.61                                                         |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.60 (2027-01-01): check 86: `EphemeralRealm.realm` (CCR-BR-218)<br>0.59 (2027-01-01): Source: `scriptedGateOf` exists (CCR-BR-216)<br>0.58 (2026-12-31): `mount` of `Plugin.Runtime` (CCR-BR-172)<br>0.57 (2026-12-31): the operations have their places (ADR-BR-059) (CCR-BR-167)<br>0.56 (2026-12-30): BEH-BR-180: a fault is at work when `inject` returns (CCR-BR-159)<br>0.55 (2026-12-30): `ReplaceError` is gone (CCR-BR-158)<br>0.54 (2026-12-30): BEH-BR-177, 178: `TestHost` goes on by itself, `SteppedHost` is stepped (CCR-BR-157)<br>0.53 (2026-12-30): BEH-BR-178: a `TestHost` that goes on by itself, and a hint after one second (CCR-BR-156)<br>0.52 (2026-12-30): BEH-BR-177: `TestHost.layer` provides the host as `TestHost` too (CCR-BR-154)<br>0.51 (2026-12-30): checks 77 to 79 and 93 to 95 withdrawn, 80, 92 and 118 changed (CCR-BR-148)<br>0.50 (2026-12-30): BEH-BR-178: a test that steps nothing is told so (CCR-BR-146)<br>0.49 (2026-12-29): `interceptions`, `mandatoryInterceptions`, `interceptionCatalog`, `mandatoryInterceptionIds` (CCR-BR-136)<br>0.48 (2026-12-29): `TestHost.make` takes `requires` (CCR-BR-130)<br>0.47 (2026-12-29): Check 26: the interceptors of the host (CCR-BR-126)<br>0.46 (2026-12-29): Check 96: a stop right after the start (CCR-BR-125)<br>0.45 (2026-12-29): Check 119, `Plugin.define`; check 90 names both functions that make a definition (CCR-BR-124)<br>0.44 (2026-12-29): Checks 99 and 116: a plugin that does not start begins the undo (CCR-BR-122)<br>0.43 (2026-12-29): BEH-BR-180: a fault reaches the plugin whoever installed it, and one that met no plugin is a defect (CCR-BR-115); BEH-BR-183, 184: the checks follow the stop in two phases, the options of a stop, the event modes, the list of one realm, `Bridger.base` and the leases of contributions (CCR-BR-109 to 110, CCR-BR-116)<br>0.42 (2026-12-29): `scriptedCapabilityPolicy` and `memoryCallLog` exist; its `behave` has no "fail" (CCR-BR-108)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-21) |
+> | Change History | 0.61 (2027-01-02): `Fault.handoffFails`, `handoffHangs` and `handoffWaits`; `heldHandoff` dropped (CCR-BR-219)<br>0.60 (2027-01-01): check 86: `EphemeralRealm.realm` (CCR-BR-218)<br>0.59 (2027-01-01): Source: `scriptedGateOf` exists (CCR-BR-216)<br>0.58 (2026-12-31): `mount` of `Plugin.Runtime` (CCR-BR-172)<br>0.57 (2026-12-31): the operations have their places (ADR-BR-059) (CCR-BR-167)<br>0.56 (2026-12-30): BEH-BR-180: a fault is at work when `inject` returns (CCR-BR-159)<br>0.55 (2026-12-30): `ReplaceError` is gone (CCR-BR-158)<br>0.54 (2026-12-30): BEH-BR-177, 178: `TestHost` goes on by itself, `SteppedHost` is stepped (CCR-BR-157)<br>0.53 (2026-12-30): BEH-BR-178: a `TestHost` that goes on by itself, and a hint after one second (CCR-BR-156)<br>0.52 (2026-12-30): BEH-BR-177: `TestHost.layer` provides the host as `TestHost` too (CCR-BR-154)<br>0.51 (2026-12-30): checks 77 to 79 and 93 to 95 withdrawn, 80, 92 and 118 changed (CCR-BR-148)<br>0.50 (2026-12-30): BEH-BR-178: a test that steps nothing is told so (CCR-BR-146)<br>0.49 (2026-12-29): `interceptions`, `mandatoryInterceptions`, `interceptionCatalog`, `mandatoryInterceptionIds` (CCR-BR-136)<br>0.48 (2026-12-29): `TestHost.make` takes `requires` (CCR-BR-130)<br>0.47 (2026-12-29): Check 26: the interceptors of the host (CCR-BR-126)<br>0.46 (2026-12-29): Check 96: a stop right after the start (CCR-BR-125)<br>0.45 (2026-12-29): Check 119, `Plugin.define`; check 90 names both functions that make a definition (CCR-BR-124)<br>0.44 (2026-12-29): Checks 99 and 116: a plugin that does not start begins the undo (CCR-BR-122)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-21) |
 
 ---
 
@@ -30,8 +30,7 @@ Source: `packages/core/src/Scheduler.ts` for the scheduling interface of
 BEH-BR-177 and the implementation of the production host, and
 `packages/core/src/testing/TestHost.ts` for `TestHost`, `Fault`,
 `counterIdGenerator`, `memoryAuditSink`, `scriptedGate`,
-`scriptedAccessPolicy`, `scriptedRefusalList`, `scriptedCapabilityPolicy`, `scriptedGateOf` and `memoryCallLog`. Not implemented,
-as what they concern does not exist: `Fault.handoffFails` and `heldHandoff` (34). `packages/core/test/test-host.test.ts` tests this file;
+`scriptedAccessPolicy`, `scriptedRefusalList`, `scriptedCapabilityPolicy`, `scriptedGateOf` and `memoryCallLog`. `packages/core/test/test-host.test.ts` tests this file;
 nothing here claims that an acceptance check below has been run as one; the acceptance checks below are what the suite is
 required to contain. How executed test results become qualification evidence
 is governed by [ADR-BR-035](../decisions/035-evidence-from-executed-tests.md).
@@ -347,8 +346,10 @@ Fault.stopFails(ref: PluginRef): Fault
 Fault.holdLease(ref: PluginRef): Fault
 Fault.runtimeFailure(ref: PluginRef): Fault
 Fault.loadFails(ref: PluginRef): Fault            // lazy registrations (27)
-Fault.handoffFails(ref: PluginRef, step: "export" | "upgrade" | "import",
-                   how: "fail" | "delay" | "hang"): Fault   // state handoff (34)
+type HandoffPart = "export" | "upgrade" | "import"   // state handoff (34)
+Fault.handoffFails(ref: PluginRef, part: HandoffPart): Fault
+Fault.handoffHangs(ref: PluginRef, part: HandoffPart): Fault
+Fault.handoffWaits(ref: PluginRef, part: HandoffPart, time: Duration.Input): Fault
 ```
 
 ```
@@ -377,9 +378,11 @@ REQUIREMENT: While active:
                (27 — Manifest and Lazy Activation, BEH-BR-246). That
                message is written from the kind of the failure alone, so
                the log, and not the plugin, says that it was injected;
-             - `handoffFails(ref, step, how)`: that step of the plugin's
-               state handoff MUST fail, be delayed past `handoffTimeout`,
-               or hang, and the outcome MUST be the cold start or failed
+             - `handoffFails(ref, part)`, `handoffHangs(ref, part)` and
+               `handoffWaits(ref, part, time)`: that part of every handoff
+               of the plugin MUST fail without running its code, MUST not
+               end, or MUST begin only after `time`, and the outcome of one
+               that fails or outlasts `handoffTimeout` MUST be the cold start or failed
                activation 34 — State Handoff specifies for it, with its
                record (BEH-BR-349, BEH-BR-350, BEH-BR-351).
 ```
@@ -527,7 +530,6 @@ TestHost.memoryCallLog(options?: {
 TestHost.scriptedGateOf<Req>(
   decide: (request: Req, index: number) => GateDecision<Req> | "die" | "hang"
 ): Effect.Effect<{ readonly gate: Gate<Req>; readonly requests: Effect.Effect<readonly Req[]> }>
-TestHost.heldHandoff(ref: PluginRef): Effect.Effect<Option.Option<unknown>>   // the held value of a replace in progress (34)
 TestHost.scriptedRefusalList(
   refused: (subject: RefusalSubject, index: number) => Option.Option<string> | "die"
 ): Effect.Effect<{ readonly layer: Layer.Layer<RefusalList>; readonly subjects: Effect.Effect<readonly RefusalSubject[]> }>   // 28, BEH-BR-267
@@ -544,8 +546,7 @@ REQUIREMENT: The policy and gate fixtures MUST require their decision
              BEH-BR-313). `memoryCallLog` MUST be documented, like
              `memoryAuditSink`, as a test fixture that keeps entries in
              process memory for the test scope and is not a record store
-             (BEH-BR-276). `heldHandoff` MUST be exported only from
-             `@bridger/core/testing` (34 — State Handoff, BEH-BR-348).
+             (BEH-BR-276).
              `scriptedRefusalList` MUST require its function, with no
              constant that refuses nothing, and MUST be documented as a test
              fixture, not a revocation feed (28, BEH-BR-267).
@@ -1205,7 +1206,7 @@ REQUIREMENT: The core test suite MUST also contain at least one test for each
                  (BEH-BR-353) — exports after the drain and before scope
                  close, as the stop's final step, under the old
                  activation's principal; upgrades through
-                 `accepts`/`upgrade` and imports before publication under
+                 `upgrades` and imports before publication under
                  the new activation's principal, each step with
                  `Actor.unattributed` and an empty annotation bag whatever
                  the calling fiber carries; and writes one `handoff` record

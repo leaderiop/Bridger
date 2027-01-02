@@ -15,6 +15,10 @@ const Common = {
 }
 const OfPlugin = { ...Common, plugin: PluginId, activation: Schema.optionalKey(Schema.Natural) }
 
+/** How a run came to start without the state of the one before: the export failed, the new definition does not read its version, could not upgrade it, could not decode it, or failed to import it; or no build came up that could have taken it. */
+export const HandoffLoss = Schema.Literals(["HandoffExportFailed", "HandoffVersionUnaccepted", "HandoffUpgradeFailed", "HandoffDecodeFailed", "HandoffImportFailed", "HandoffAbandoned"])
+export type HandoffLoss = typeof HandoffLoss.Type
+
 const Change = {
   ...OfPlugin, type: Schema.Literal("state-changed"), from: PluginState,
   /** "system": a build or a stop of the host itself ended. "provider-return": the last missing service appeared. */
@@ -80,6 +84,10 @@ export const HostEvent = Schema.Union([
    * not start. "ended": it was removed, replaced or disabled first, or the host closed. "timeout": it was not active within `holdTimeout`.
    */
   Schema.Struct({ ...OfPlugin, type: Schema.Literal("held-event-dropped"), event: Schema.String, reason: Schema.Literals(["no-listener", "activation-failed", "ended", "timeout"]) }),
+  /** A run has the state of the one before it, and comes up with that. */
+  Schema.Struct({ ...OfPlugin, type: Schema.Literal("handoff-imported") }),
+  /** The state of the last run is gone. With "HandoffImportFailed" the plugin has failed; else the next run, if there is one, starts without it. */
+  Schema.Struct({ ...OfPlugin, type: Schema.Literal("handoff-lost"), tag: HandoffLoss }),
   /** A `reconcile` with `onFailure: "undo"` failed, and could not take these changes back: they stay until somebody deals with them. */
   Schema.Struct({ ...Common, type: Schema.Literal("reconcile-partial"), realm: Schema.String, scope: Schema.String, correlationId: Schema.String, notUndone: Schema.Array(Schema.Struct({ ...PluginId.fields, action: ListOperation })) }),
   /** From now on changes are refused: a record was not written in time, or lost. */

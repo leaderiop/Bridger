@@ -175,6 +175,47 @@ export interface Meta {
   readonly description?: string
 }
 
+/** What `handoff` takes. `S` is the state, which the `schema` turns into JSON and back. */
+export interface HandoffSpec<S, RE, RI> {
+  /** Of the form that the state has here, such as "2". It changes when that does, and need not follow the version of the plugin. */
+  readonly version: string
+  readonly schema: Schema.Codec<S, unknown>
+  /** Takes the state out of the run that stops. Nobody uses the plugin any more, and its services are still open. */
+  readonly export: Effect.Effect<NoInfer<S>, unknown, RE>
+  /** Puts it into the run that follows, before anybody can use that. If this fails the plugin does not start, as it may have a part of the state. */
+  readonly import: (state: NoInfer<S>) => Effect.Effect<void, unknown, RI>
+  /** The earlier versions that it reads too, each with what makes the state of today out of the JSON of then. */
+  readonly upgrades?: { readonly [version: string]: (old: Schema.Json) => Effect.Effect<NoInfer<S>, unknown> }
+}
+interface Defined extends Brand.Brand<"@bridger/core/Plugin"> {}
+const defined = Brand.nominal<Defined>()({})
+interface HandsOff extends Brand.Brand<"@bridger/core/Plugin.Handoff"> {}
+const handsOff = Brand.nominal<HandsOff>()({})
+/** How a plugin hands its state to the run that takes its place. Made by `handoff`. `R` is what its steps use: services that the plugin itself provides. */
+export interface Handoff<R> extends HandsOff {
+  readonly version: string
+  readonly schema: Schema.Codec<unknown, unknown>
+  readonly export: Effect.Effect<unknown, unknown, R>
+  import(state: unknown): Effect.Effect<void, unknown, R>
+  readonly upgrades?: { readonly [version: string]: (old: Schema.Json) => Effect.Effect<unknown, unknown> }
+}
+/**
+ * For `handoff` of a definition: what the plugin holds in memory goes along when a `replace` puts another definition in its place, if both have one. The old run stops first, as always;
+ * between the two the host keeps the state in memory, and shows it to nobody. If it cannot be carried over the new run starts without it, and a record and an event say so.
+ * It does not outlive the process, and a `replace` that failed does not get it back.
+ *
+ * @example
+ * ```ts
+ * handoff: Plugin.handoff({
+ *   version: "2", schema: Schema.Struct({ counts: Schema.Record(Schema.String, Schema.Number) }),
+ *   export: Effect.flatMap(Counter, (counter) => counter.snapshot),
+ *   import: (state) => Effect.flatMap(Counter, (counter) => counter.restore(state)),
+ *   upgrades: { "1": (old) => Effect.map(Schema.decodeUnknownEffect(V1)(old), ({ total }) => ({ counts: { all: total } })) }
+ * })
+ * ```
+ */
+export const handoff = <S, RE = never, RI = never>(spec: HandoffSpec<S, RE, RI>): Handoff<RE | RI> => ({ ...spec, ...handsOff })
+
 /** `C` is the decoded configuration, `Raw` its encoded form: what `install`, `replace` and a source give. */
 export interface PluginDefinition<Requires extends Keys, Provides extends Keys, E, C = void, Raw = never, Optionals extends Keys = readonly [], Volatile extends string = never> {
   readonly id: string
@@ -196,6 +237,8 @@ export interface PluginDefinition<Requires extends Keys, Provides extends Keys, 
   readonly meta?: Meta
   /** The same as data, for those who decide about the plugin without its code: it has to agree with `id`, `meta` and the services here. */
   readonly manifest?: PluginManifest
+  /** Hands the state of this plugin to the run of another definition that takes its place. Its steps use only what `provides` lists. */
+  readonly handoff?: Handoff<IdentifiersOf<NoInfer<Provides>>>
   /** How long the cleanup of this plugin may take. Default: the `timeouts.close` of the host, which is 30 seconds unless the application says otherwise. */
   readonly closeTimeout?: Duration.Input | "forever"
   /**
@@ -205,9 +248,6 @@ export interface PluginDefinition<Requires extends Keys, Provides extends Keys, 
    */
   readonly build: Layer.Layer<IdentifiersOf<Provides>, E, IdentifiersOf<Requires> | Runtime | Config<NoInfer<C>, NoInfer<Volatile>> | OptionalsOf<Optionals>>
 }
-
-interface Defined extends Brand.Brand<"@bridger/core/Plugin"> {}
-const defined = Brand.nominal<Defined>()({})
 
 /** A definition that went through `define` or `fromLayer`. The brand exists in the types only. */
 export type Plugin<Requires extends Keys, Provides extends Keys, E, C, Raw = never, Optionals extends Keys = readonly [], Volatile extends string = never> = PluginDefinition<Requires, Provides, E, C, Raw, Optionals, Volatile> & Defined
@@ -227,6 +267,7 @@ export interface Declared {
 export interface Any extends Defined, Declared {
   readonly config?: Schema.Codec<unknown, unknown>
   readonly volatile?: ReadonlyArray<string>
+  readonly handoff?: Handoff<unknown>
   readonly closeTimeout?: Duration.Input | "forever"
   /** Made by `group`, of these: it counts as active once they are. */
   readonly group?: ReadonlyArray<Member>

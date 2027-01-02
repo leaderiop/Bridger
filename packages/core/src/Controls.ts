@@ -22,7 +22,7 @@ export const HostControlsData = Schema.Struct({
   /** `BridgerOptions.timeouts` as they are, defaults applied. A plugin, a call and `shutdown` can have limits of their own. */
   timeouts: Schema.Struct({
     build: Schema.DurationFromMillis, close: Limit, drain: Limit, shutdown: Schema.DurationFromMillis, gate: Limit, audit: Schema.DurationFromMillis,
-    fingerprint: Schema.DurationFromMillis, capability: Schema.DurationFromMillis, callLog: Schema.DurationFromMillis
+    handoff: Schema.DurationFromMillis, fingerprint: Schema.DurationFromMillis, capability: Schema.DurationFromMillis, callLog: Schema.DurationFromMillis
   }),
   /** `BridgerOptions.limits`, the same. */
   limits: Schema.Struct({
