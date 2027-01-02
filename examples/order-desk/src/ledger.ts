@@ -25,7 +25,9 @@ export const Progress = Schema.Union([
   Schema.Struct({ state: Schema.Literal("failed"), why: Schema.String })
 ])
 export const Change = Schema.Struct({
-  id: Schema.String, shop: Shop, requestedBy: Actor, reason: Schema.NonEmptyString, entries: Entries, plan: ReconcilePlan, progress: Progress
+  id: Schema.String, shop: Shop, requestedBy: Actor, reason: Schema.NonEmptyString, entries: Entries, plan: ReconcilePlan,
+  /** What the shop ran when it was asked for. */
+  from: Entries, progress: Progress
 })
 export type Change = typeof Change.Type
 

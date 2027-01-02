@@ -1,5 +1,5 @@
 // A change to a shop: asked for with a plan, tried out, approved by somebody else, and then applied as planned or not at all.
-import { Actor, Bridger, Plugin, Realm, type Gate, type HostClosed, type ListOptions, type OperationRequest, type RealmRetiring, type ReconcileError, type UnknownRealm } from "@bridger/core"
+import { Actor, Bridger, mismatchesAcrossRuns, PlanStale, Plugin, Realm, type Gate, type HostClosed, type ListOptions, type OperationRequest, type RealmRetiring, type ReconcileError, type UnknownRealm } from "@bridger/core"
 import { Context, Effect, Schema, Semaphore } from "effect"
 import { desiredOf, type NotInCatalog } from "./catalog.ts"
 import { digestOf } from "./digest.ts"
@@ -74,10 +74,11 @@ export const changes = Plugin.define({
       entriesOf: (shop) => Effect.map(ledger.entriesOf(shop), (entries) => entries ?? []),
       request: Effect.fnUntraced(function* ({ by, entries, reason, shop }) {
         const desired = yield* desiredOf(entries), realm = yield* host.realms.get(shop)
-        const plan = yield* realm.plan(LIST, desired, ALL_OR_NOTHING)
+        const from = (yield* ledger.entriesOf(shop)) ?? []
+        const plan = yield* realm.plan(LIST, desired, { ...ALL_OR_NOTHING, from: yield* desiredOf(from) })
         if (plan.rejected.length > 0) return yield* refused(...plan.rejected.map(({ reason }) => reason.message))
         if (plan.entries.length === 0) return yield* refused("it would change nothing")
-        return yield* ledger.add({ shop, requestedBy: by, reason, entries, plan, progress: { state: "waiting" } })
+        return yield* ledger.add({ shop, requestedBy: by, reason, entries, plan, from, progress: { state: "waiting" } })
       }),
       rehearse: Effect.fnUntraced(function* (id, by) {
         const { entries, reason } = yield* ledger.changeOf(id), plugins = yield* desiredOf(entries)
@@ -96,7 +97,10 @@ export const changes = Plugin.define({
         const change = yield* ledger.changeOf(id), approvedBy = yield* approverOf(change)
         const desired = yield* desiredOf(change.entries), realm = yield* host.realms.get(change.shop)
         const applied: Change = { ...change, progress: { state: "applied", approvedBy, appliedBy: by } }
-        const given = { ...ALL_OR_NOTHING, expect: change.plan, context: { actor: by, reason: change.reason, correlationId: id } }
+        // The desk may have been restarted since, and then the plan is of a host that is gone.
+        const plan = yield* realm.plan(LIST, desired, { ...ALL_OR_NOTHING, from: yield* desiredOf(change.from) }), differs = mismatchesAcrossRuns(change.plan, plan)
+        if (differs.length > 0) return yield* moved(change, { state: "stale", why: new PlanStale({ mismatches: differs }).message })
+        const given = { ...ALL_OR_NOTHING, expect: plan, context: { actor: by, reason: change.reason, correlationId: id } }
         return yield* realm.reconcile(LIST, desired, given).pipe(
           Effect.andThen(Effect.as(ledger.saveApplied(applied), applied)),
           Effect.catchTags({

@@ -49,8 +49,8 @@ import * as Plugin from "./Plugin.js"
 import { makeRuntime } from "./PluginRuntime.js"
 import { defaultRealm, isDefined, REALM, realmNamed, type Realm, type RealmOptions } from "./Realm.js"
 import { makeRealms, RETIRE, type Realms, type RetireOptions } from "./Realms.js"
-import type { Checks, ListOptions, OnListFailure } from "./Plan.js"
-import { makePlanning, PLAN, type ReconcilePlan } from "./ReconcilePlan.js"
+import type { Checks, OnListFailure } from "./Plan.js"
+import { makePlanning, PLAN, type PlanningOptions, type ReconcilePlan } from "./ReconcilePlan.js"
 import { failingFor, makeReconcile, RECONCILE, type ReconcileFailure, type ReconcileOptions, type ReconcileReport } from "./Reconcile.js"
 import { policyWithin, UNBOUND } from "./Policy.js"
 import type { Wired } from "./Port.js"
@@ -132,7 +132,7 @@ export interface RealmOperations<E> {
    * What `reconcile` would do now with the same list and options, for a person or a program that has to agree to it first. It changes nothing, asks no gate, records nothing and waits for no list that has its turn.
    * It reads the configuration of each plugin that changes, and asks the refusal list. What a gate will say, or whether a plugin will start, it cannot tell.
    */
-  readonly plan: <const Raws extends ReadonlyArray<unknown>>(list: string, desired: { readonly [I in keyof Raws]: DesiredPlugin<Raws[I]> }, options?: ListOptions) => Effect.Effect<ReconcilePlan, HostClosed | RealmRetiring | E>
+  readonly plan: <const Raws extends ReadonlyArray<unknown>>(list: string, desired: { readonly [I in keyof Raws]: DesiredPlugin<Raws[I]> }, options?: PlanningOptions) => Effect.Effect<ReconcilePlan, HostClosed | RealmRetiring | E>
   /**
    * All of these run, or it fails and says of each that does not why: it has failed, waits for a service that nobody is about to
    * bring, is off, `dormant` or not installed. It answers as soon as none of them changes by itself any more, or when `timeout` has passed.

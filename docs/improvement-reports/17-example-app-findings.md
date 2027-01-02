@@ -94,7 +94,7 @@ One thing could be better in `select`: `args` is a list of `unknown`, though the
 
 ## 9. Plans and restarts
 
-A plan has the id of the host, which is another one in each run. So each approved change that waits while the process restarts is stale after it. That is safe, and surprising: an approval of Friday does not survive the deployment of Monday.
+A plan has the id of the host, which is another one in each run. So each approved change that waits while the process restarts is stale after it. That is safe, and surprising: an approval of Friday does not survive the deployment of Monday. **Built** with CCR-BR-228: `plan` with `from`, and `mismatchesAcrossRuns` ([report 21](./21-plans-across-a-restart/README.md)).
 
 ## 10. Turned off is not gone
 

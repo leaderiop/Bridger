@@ -23,6 +23,8 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/README.md`
 
+- 0.181 (2027-01-01): CCR-BR-193 registered (CCR-BR-193)
+- 0.180 (2027-01-01): CCR-BR-192 registered (CCR-BR-192)
 - 0.179 (2027-01-01): CCR-BR-188 registered (CCR-BR-188)
 - 0.178 (2027-01-01): CCR-BR-191 registered (CCR-BR-191)
 - 0.177 (2027-01-01): CCR-BR-190 registered (CCR-BR-190)
@@ -1485,6 +1487,8 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/behaviors/32-generic-gate-and-plan.md`
 
+- 0.30 (2026-12-31): BEH-BR-322, 323: an undo also for a plugin that the list has broken, which then runs again (CCR-BR-172)
+- 0.29 (2026-12-31): BEH-BR-322: `waited` in place of `timedOut` (CCR-BR-170)
 - 0.28 (2026-12-30): BEH-BR-326: "undo" for a caller that holds a plugin (CCR-BR-169)
 - 0.27 (2026-12-31): BEH-BR-322: `atomic` is `onFailure: "undo"`, with a `timeout` (CCR-BR-167)
 - 0.26 (2026-12-30): BEH-BR-322: `awaitSettled` is gone (CCR-BR-161)
