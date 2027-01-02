@@ -10,7 +10,8 @@ import type { Host } from "../Host.js"
 import { ResolutionRefused } from "../Errors.js"
 import { IdGenerator } from "../IdGenerator.js"
 import { CurrentInjection, type Injection } from "../Injection.js"
-import { GateRefused, OperationGate, type OperationRequest } from "../OperationGate.js"
+import type { Gate, GateDecision } from "../Gate.js"
+import { OperationGate, type OperationRequest } from "../OperationGate.js"
 import * as Plugin from "../Plugin.js"
 import { RefusalList, type RefusalSubject } from "../RefusalList.js"
 import { keyOf } from "../Realm.js"
@@ -285,6 +286,11 @@ export interface TestHostTools {
     readonly layer: Layer.Layer<OperationGate>
     readonly requests: Effect.Effect<ReadonlyArray<OperationRequest>>
   }>
+  /** TEST FIXTURE. As `scriptedGate`, for a `Gate` of the application's own requests. */
+  readonly scriptedGateOf: <Req>(decide: (request: Req, index: number) => GateDecision<Req> | "die" | "hang") => Effect.Effect<{
+    readonly gate: Gate<Req>
+    readonly requests: Effect.Effect<ReadonlyArray<Req>>
+  }>
   /** TEST FIXTURE. As `scriptedGate`, for the `AccessPolicy`: there is none that allows all. A `decide` that throws has denied. */
   readonly scriptedAccessPolicy: (decide: (request: AccessRequest, index: number) => AccessDecision) => Effect.Effect<{
     readonly layer: Layer.Layer<AccessPolicy>
@@ -310,6 +316,20 @@ export interface TestHostTools {
     readonly entries: Effect.Effect<ReadonlyArray<CallEntry>>
   }>
 }
+const scriptedGateOf: TestHostTools["scriptedGateOf"] = <Req>(decide: (request: Req, index: number) => GateDecision<Req> | "die" | "hang") => Effect.sync(() => {
+  const requests: Array<Req> = []
+  const gate: Gate<Req> = {
+    decide: (request) => Effect.suspend(() => {
+      const answer = decide(request, requests.push(request) - 1)
+      switch (answer) {
+        case "hang": return Effect.never
+        case "die": return Effect.die(new Error("the scripted gate was told to die"))
+        default: return Effect.succeed(answer)
+      }
+    })
+  }
+  return { gate, requests: Effect.sync(() => [...requests]) }
+})
 /** Also a key: `yield* SteppedHost` gives the host of `SteppedHost.layer`. The stand-ins for the ports are those of `TestHost`. */
 export const SteppedHost: Context.Service<SteppedHost, SteppedHost> & { readonly make: Make<SteppedHost>; readonly layer: LayerOf<SteppedHost> } = Object.assign(Context.Service<SteppedHost>("@bridger/core/testing/SteppedHost"), {
   make: makeStepped,
@@ -339,19 +359,15 @@ export const TestHost: Context.Service<TestHost, TestHost> & TestHostTools = Obj
     })
     return { layer: Layer.succeed(AuditSink, { record }), records: Effect.sync(() => [...stored]), attempts: Effect.sync(() => attempts) }
   }),
-  scriptedGate: (decide) => Effect.sync(() => {
-    const requests: Array<OperationRequest> = []
-    const authorize: OperationGate["Service"]["authorize"] = (request) => Effect.suspend(() => {
-      const answer = decide(request, requests.push(request) - 1)
-      switch (answer) {
-        case "allow": return Effect.void
-        case "hang": return Effect.never
-        case "die": return Effect.die(new Error("scriptedGate: told to die"))
-        default: return Effect.fail(new GateRefused({ reason: answer.refuse }))
-      }
-    })
-    return { layer: Layer.succeed(OperationGate, { authorize }), requests: Effect.sync(() => [...requests]) }
-  }),
+  scriptedGate: (decide) => Effect.map(scriptedGateOf<OperationRequest>((request, index) => {
+    const answer = decide(request, index)
+    switch (answer) {
+      case "allow": return { _tag: "Allow" }
+      case "hang": case "die": return answer
+      default: return { _tag: "Refuse", reason: answer.refuse }
+    }
+  }), ({ gate, requests }) => ({ layer: Layer.succeed(OperationGate, OperationGate.fromGate(gate)), requests })),
+  scriptedGateOf,
   scriptedAccessPolicy: (decide) => Effect.sync(() => {
     const requests: Array<AccessRequest> = []
     return { layer: Layer.succeed(AccessPolicy, { decide: (request) => decide(request, requests.push(request) - 1) }), requests: Effect.sync(() => [...requests]) }

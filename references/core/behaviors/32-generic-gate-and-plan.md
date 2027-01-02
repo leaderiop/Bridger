@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-BEH-32                                               |
-> | Revision       | 0.39                                                         |
+> | Revision       | 0.40                                                         |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.39 (2027-01-01): BEH-BR-319, 320, 328: `expect` exists; "skip" compares too; the place of an entry among those of both plans; what makes an irreversible removal go first, and the wait before it (CCR-BR-215)<br>0.38 (2027-01-01): BEH-BR-317, 318, 327: `Host.plan` exists; `ListOptions`, `onFailure`, a resolved `drain`, `RealmRetiring`; a plan is of one revision (CCR-BR-214)<br>0.37 (2027-01-01): BEH-BR-317: a refused entry keeps its place for the others (CCR-BR-209)<br>0.36 (2027-01-01): Source: `Plan.ts` has the diff; BEH-BR-318, 319: `retryFailed`, `retry` and three more errors (CCR-BR-206)<br>0.35 (2027-01-01): BEH-BR-322: a list that is taken back waits for its own realm only (CCR-BR-201)<br>0.34 (2027-01-01): BEH-BR-322: one that is removed during the wait, and one that waits after the undo (CCR-BR-189)<br>0.33 (2026-12-31): BEH-BR-322: when it is decided what an undo starts again (CCR-BR-182)<br>0.32 (2026-12-31): BEH-BR-322: the same of an undo, which also names what has failed (CCR-BR-175)<br>0.31 (2026-12-31): BEH-BR-322: the same of an undo (CCR-BR-174)<br>0.30 (2026-12-31): BEH-BR-322, 323: an undo also for a plugin that the list has broken, which then runs again (CCR-BR-172)<br>0.29 (2026-12-31): BEH-BR-322: `waited` in place of `timedOut` (CCR-BR-170)<br>0.28 (2026-12-30): BEH-BR-326: "undo" for a caller that holds a plugin (CCR-BR-169)<br>0.27 (2026-12-31): BEH-BR-322: `atomic` is `onFailure: "undo"`, with a `timeout` (CCR-BR-167)<br>0.26 (2026-12-30): BEH-BR-322: `awaitSettled` is gone (CCR-BR-161)<br>0.25 (2026-12-30): BEH-BR-322: the failure is told once what ran before runs again (CCR-BR-159)<br>0.24 (2026-12-30): `ReplaceError` is gone (CCR-BR-158)<br>0.23 (2026-12-30): `DefinitionError` in place of `InstallError` (CCR-BR-154)<br>0.22 (2026-12-30): decisions with `Proposals.decide` in place of hook points (CCR-BR-148)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-32) |
+> | Change History | 0.40 (2027-01-01): BEH-BR-313 to 316, 321: `Gate`, `Draft` and the adapters exist; who asks is seen; a deadline shortens the wait; what is no decision refuses; a version may fail to be read (CCR-BR-216)<br>0.39 (2027-01-01): BEH-BR-319, 320, 328: `expect` exists; "skip" compares too; the place of an entry among those of both plans; what makes an irreversible removal go first, and the wait before it (CCR-BR-215)<br>0.38 (2027-01-01): BEH-BR-317, 318, 327: `Host.plan` exists; `ListOptions`, `onFailure`, a resolved `drain`, `RealmRetiring`; a plan is of one revision (CCR-BR-214)<br>0.37 (2027-01-01): BEH-BR-317: a refused entry keeps its place for the others (CCR-BR-209)<br>0.36 (2027-01-01): Source: `Plan.ts` has the diff; BEH-BR-318, 319: `retryFailed`, `retry` and three more errors (CCR-BR-206)<br>0.35 (2027-01-01): BEH-BR-322: a list that is taken back waits for its own realm only (CCR-BR-201)<br>0.34 (2027-01-01): BEH-BR-322: one that is removed during the wait, and one that waits after the undo (CCR-BR-189)<br>0.33 (2026-12-31): BEH-BR-322: when it is decided what an undo starts again (CCR-BR-182)<br>0.32 (2026-12-31): BEH-BR-322: the same of an undo, which also names what has failed (CCR-BR-175)<br>0.31 (2026-12-31): BEH-BR-322: the same of an undo (CCR-BR-174)<br>0.30 (2026-12-31): BEH-BR-322, 323: an undo also for a plugin that the list has broken, which then runs again (CCR-BR-172)<br>0.29 (2026-12-31): BEH-BR-322: `waited` in place of `timedOut` (CCR-BR-170)<br>0.28 (2026-12-30): BEH-BR-326: "undo" for a caller that holds a plugin (CCR-BR-169)<br>0.27 (2026-12-31): BEH-BR-322: `atomic` is `onFailure: "undo"`, with a `timeout` (CCR-BR-167)<br>0.26 (2026-12-30): BEH-BR-322: `awaitSettled` is gone (CCR-BR-161)<br>0.25 (2026-12-30): BEH-BR-322: the failure is told once what ran before runs again (CCR-BR-159)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-32) |
 
 ---
 
@@ -31,7 +31,7 @@ show what would change and ask for approval before anything happens. It has
 no SPEC.md source section. Of it, `packages/core/src/Plan.ts` has the
 diff, `packages/core/src/ReconcilePlan.ts` has `Host.plan` and the reversibility of its entries (BEH-BR-317, 318, 327),
 and `packages/core/src/Reconcile.ts` the options `expect` (BEH-BR-319, 320) and `onFailure: "undo"` (BEH-BR-322 to 326, 328), without the handoff;
-`Gate<Req>` is planned ([ADR-BR-047](../decisions/047-generic-gate-and-plan.md),
+`packages/core/src/Gate.ts` has `Gate<Req>` and drafts (BEH-BR-313, 314, 316, 321), and `packages/core/src/OperationGate.ts` the two adapters (BEH-BR-315) ([ADR-BR-047](../decisions/047-generic-gate-and-plan.md),
 building on [ADR-BR-032](../decisions/032-operation-gate.md) and
 [ADR-BR-023](../decisions/023-desired-state-reconcile.md)). This file owns
 BEH-BR-313–328 and uses all of them.
@@ -45,7 +45,7 @@ BEH-BR-313–328 and uses all of them.
 > plan and its application — which is what expected versions detect, not
 > prevent.
 
-Planned source: `packages/core/src/Gate.ts` *(Planned)*. There already: `packages/core/src/Plan.ts`, which holds the diff
+Source: `packages/core/src/Gate.ts`, which asks by `packages/core/src/Port.ts` as the host asks its own gate; `packages/core/src/Plan.ts`, which holds the diff
 that `plan` and `reconcile` share and its order (BEH-BR-328), `packages/core/src/ReconcilePlan.ts`, which tells it as data and compares two plans, `packages/core/src/Reconcile.ts` for `expect`, `packages/core/src/Oversight.ts` for the
 `reversibility` of a gate request, and `packages/core/src/Aftermath.ts`, which says what a call has broken.
 
@@ -95,8 +95,10 @@ REQUIREMENT: `Allow` MUST mean the request may proceed now; `Refuse` MUST
 ```
 REQUIREMENT: `Gate.run` MUST pass `decide` the calling fiber's annotations
              filtered to those whose key declares the flow "gate"
-             (30 — Operation Context Annotations, BEH-BR-292), and nothing
-             else of the caller's context.
+             (30 — Operation Context Annotations, BEH-BR-292). `decide` MUST
+             run as the host runs its own gate (22, BEH-BR-192): it sees the
+             caller's `CurrentActor`, correlation and "gate" annotations, and
+             none of the caller's services (CCR-BR-216).
 ```
 
 ```
@@ -128,7 +130,10 @@ REQUIREMENT: A `decide` that dies, or is interrupted by anything other than
              `decide` that has not completed within `timeout` (measured with
              the `Clock` service) MUST be interrupted and MUST yield
              `Refuse { reason: "gate-timeout" }`. `timeout: "forever"` MUST
-             be accepted only when stated.
+             be accepted only when stated. A `Deadline` among the "gate"
+             annotations MUST shorten `timeout`, and no other label does. A
+             `timeout` that is neither positive and finite nor "forever" MUST
+             be a defect of the call, and of `Gate.all` (CCR-BR-216).
 ```
 
 ```
@@ -137,8 +142,9 @@ REQUIREMENT: When the caller is interrupted while `decide` runs, `decide`
 ```
 
 ```
-REQUIREMENT: A `Defer` whose draft is malformed (BEH-BR-316) MUST yield
-             `Refuse { reason: "gate-defect" }`.
+REQUIREMENT: A `Defer` whose draft is malformed (BEH-BR-316), and any value
+             that is no decision, MUST yield `Refuse { reason: "gate-defect" }`,
+             also through `OperationGate.fromGate` (CCR-BR-216).
 ```
 
 These are the rules of BEH-BR-221, lifted out of the host so that every gate
@@ -233,8 +239,8 @@ type DraftCheck =
       readonly key: string; readonly expected: string; readonly actual: Option.Option<string> }[] }
 
 declare const Draft: {
-  check<Req>(draft: Draft<Req>, read: (key: string) => Effect.Effect<Option.Option<string>>):
-    Effect.Effect<DraftCheck>
+  check<Req, E, R>(draft: Draft<Req>, read: (key: string) => Effect.Effect<Option.Option<string>, E, R>):
+    Effect.Effect<DraftCheck, E, R>      // a version may be in a database, whose failure is the caller's to handle
 }
 ```
 

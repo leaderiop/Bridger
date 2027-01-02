@@ -317,7 +317,7 @@ for which the call will need a `reason`.
 **Apply it with `expect`.** `reconcile` then does what the plan says or nothing: when it would do anything else by now, it fails with [`PlanStale`](./error-catalog.md#planstale),
 which names every difference. Give it the same list and options as `plan`, and make a new plan to have that agreed to. What others do to plugins that the list does not touch makes no plan stale.
 
-**A plan is no approval.** The gate is still asked about each change, and a build can still fail. Two things a plan cannot see:
+**A plan is no approval.** The [gate](#asking-for-approval) is still asked about each change, and a build can still fail. Two things a plan cannot see:
 
 - **Other code under the same version.** It tells definitions apart by `meta.version` and `meta.digest`. Give each definition a digest, or have your gate refuse an `install` and a `replace` without one.
 - **Another value in the same field.** A plan names the field of a configuration that changes, and never its value.
@@ -737,6 +737,56 @@ a change without an actor fails with `Unattributed`. `CurrentActor` and
 With an `AuditSink`, the changes yield records in a sequence, so that gaps can
 be detected. With an `OperationGate`, the gate can refuse a change before it
 happens. Both are services that the program provides to `Bridger.make`.
+
+### Asking for approval
+
+A gate answers at once, and nobody is there to approve at once. So it can also answer "not yet": a `Gate` allows, refuses or defers with a draft, which says what
+would be approved. `OperationGate.fromGate` makes it the gate of a host. To the host a deferred change is refused: nothing waits for the approval. Once it is given, make the call again.
+
+```ts product
+// approving.ts
+import { Bridger, Gate, OperationGate, type OperationRequest } from "@bridger/core"
+import { Console, Effect, References } from "effect"
+import { database, store } from "./plugins.js"
+
+/** Where a program keeps what was approved: a table, in a real one. */
+const approvals = new Set<string>()
+const approval: Gate<OperationRequest> = {
+  decide: (request) => Effect.sync(() => approvals.has(request.correlationId)
+    ? { _tag: "Allow" }
+    : { _tag: "Defer", draft: { draftId: request.correlationId, requests: [request], expected: [] } })
+}
+const named: Gate<OperationRequest> = {
+  decide: ({ actor }) => Effect.succeed(actor.kind === "user" ? { _tag: "Allow" } : { _tag: "Refuse", reason: "only a person may change this host" })
+}
+const gate = OperationGate.fromGate(Gate.all([
+  { name: "person", gate: named, timeout: "1 second" },
+  { name: "approval", gate: approval, timeout: "5 seconds" }
+]), { deferReason: ({ draftId }) => `waits for the approval of ${draftId}` })
+
+await Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+  const host = yield* Bridger.make({ requires: [OperationGate] }), list = [{ plugin: database }, { plugin: store }]
+  const plan = yield* host.plan("app", list, { onFailure: "undo" })
+  const apply = host.reconcile("app", list, { expect: plan, onFailure: "undo", context: { actor: { id: "u-1", kind: "user" }, correlationId: "change-42" } })
+
+  yield* apply.pipe(Effect.catchTag("ApplyRolledBack", ({ failed }) => Effect.forEach(failed, ({ id, reason }) => Console.log(`${id}: ${reason.message}`))))
+  approvals.add("change-42")
+  const { installed } = yield* apply
+  yield* Console.log(`installed ${installed.map(({ id }) => id).join(", ")}`)
+})).pipe(Effect.provideService(OperationGate, gate), Effect.provideService(References.MinimumLogLevel, "Warn")))
+```
+
+It prints:
+
+```text output of approving.ts
+example/database: install of plugin example/database: refused by the gate: waits for the approval of change-42
+installed example/database, example/store
+database closed
+```
+
+- **List the gates that never defer first,** such as the check of a signature. `Gate.all` asks one after the other, and the first that refuses ends it.
+- **A gate that dies or takes too long refuses.** So does one that gives a draft without an id or a request.
+- **For requests of your own,** ask with `Gate.run`. It records nothing. When you apply an approved draft later, `Draft.check` says whether what it was made for still holds.
 
 What is recorded has a place of its own, `host.audit`: `controls` says how the host was set up, and `acknowledge` lets changes go on
 after records may have gone missing, once a person has looked.
