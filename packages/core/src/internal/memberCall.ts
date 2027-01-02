@@ -26,6 +26,11 @@ type Entry = Pick<RegistryEntry<unknown>, "id" | "owner">
 type Make<A> = (value: A, passedOn: PassedOn) => unknown
 /** The same of one that may have a limit: what is not its own time goes through `away`. */
 type MakeWithin<A> = (value: A, passedOn: PassedOn, away: Away) => unknown
+/** The caller gets a defect of it as if it were one of whoever called it, or none at all: the log says whose it is. */
+export const logFailedIn = ({ owner }: Entry, contribution: string, member: string) => (own: Cause.Cause<never>): Effect.Effect<void> => {
+  const log = Effect.logWarning(`Bridger: ${contribution}${owner ? `, from plugin ${owner.id},` : ""} failed in ${member}: ${messagesOf(Exit.failCause(own)).join("; ")}`, own)
+  return owner ? identified(owner)(log) : log
+}
 export interface MemberCalls<A> {
   /**
    * Holds the contribution until the member has ended, and gives how that was. An error is one of the registry: it is not there, or had to go before the end.
@@ -39,11 +44,7 @@ export interface MemberCalls<A> {
 interface Words { readonly service: string; readonly contribution: (id: string) => string; readonly endless: (id: string, member: string) => string }
 
 export const memberCalls = <A>(registry: Pick<RegistryReader<A>, "name" | "use" | "acquire">, { contribution, endless, service }: Words): MemberCalls<A> => {
-  /** The caller gets a defect of it as if it were one of the service: the log says whose it is. */
-  const failedIn = ({ id, owner }: Entry, member: string) => (own: Cause.Cause<never>) => {
-    const log = Effect.logWarning(`Bridger: ${contribution(id)}${owner ? `, from plugin ${owner.id},` : ""} failed in ${member}: ${messagesOf(Exit.failCause(own)).join("; ")}`, own)
-    return owner ? identified(owner)(log) : log
-  }
+  const failedIn = (entry: Entry, member: string) => logFailedIn(entry, contribution(entry.id), member)
   const guardOf = (id: string, member: string) => [`${registry.name} ${id}`, () => `${service}: ${endless(id, member)}`] as const
   const who = (id: string, member: string) => `${service}: ${member} of ${id}`
   return {

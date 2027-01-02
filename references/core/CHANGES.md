@@ -336,6 +336,8 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/roadmap.md`
 
+- 0.171 (2027-01-01): CCR-BR-189 row (CCR-BR-189)
+- 0.170 (2026-12-31): CCR-BR-187 row (CCR-BR-187)
 - 0.169 (2026-12-31): CCR-BR-186 row (CCR-BR-186)
 - 0.168 (2026-12-31): CCR-BR-185 row (CCR-BR-185)
 - 0.167 (2026-12-31): CCR-BR-184 row (CCR-BR-184)
@@ -876,6 +878,8 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/behaviors/09-leases.md`
 
+- 0.33 (2026-12-29): BEH-BR-085, 086: `onDrainTimeout` in place of `force`, one limit for the whole call, and a call that runs out of time is undone; BEH-BR-088: a plugin that drains for a call the caller holds up; BEH-BR-081, 082, 087: `KeyMismatch`, what an error says of the provider and of the lease (CCR-BR-110, CCR-BR-113); who uses a contribution holds its plugin (CCR-BR-116) (CCR-BR-109)
+- 0.32 (2026-12-29): BEH-BR-088: `awaitActive` (CCR-BR-101)
 - 0.31 (2026-12-29): BEH-BR-088: what the read of a configuration source carries (CCR-BR-099)
 - 0.30 (2026-12-29): Source: `Stops.ts` for the drain (CCR-BR-092)
 - 0.29 (2026-12-29): BEH-BR-081, 082, 083: the realm is that of the `RealmHandle` the call is made on, not an option (CCR-BR-086)
@@ -1065,6 +1069,8 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/behaviors/16-event-bus.md`
 
+- 0.35 (2026-12-29): BEH-BR-138: an unknown option is refused (CCR-BR-131)
+- 0.34 (2026-12-29): BEH-BR-138, BEH-BR-142: `requiredFrom` of a `check` event (CCR-BR-129)
 - 0.33 (2026-12-29): BEH-BR-140: among equals the application goes first, then plugins by id, whenever they started (CCR-BR-121)
 - 0.32 (2026-12-29): BEH-BR-138: another key object of the same identifier is refused while somebody listens (CCR-BR-118)
 - 0.31 (2026-12-29): BEH-BR-137 to 144: `check` and `ask` in place of `serial`; `observe` beside `around`, without roles; `realm` of an event (CCR-BR-111)
@@ -1184,6 +1190,7 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/behaviors/19-contribution-registry.md`
 
+- 0.28 (2026-12-30): BEH-BR-163: `schema`, and an arrangement by the application; BEH-BR-165: `before` and `after`; BEH-BR-168: `Extensible.opening`, and sleeping contributors come first (CCR-BR-156)
 - 0.27 (2026-12-30): BEH-BR-163: `arrange`; BEH-BR-168: a call fails only with what its service declares (CCR-BR-155)
 - 0.26 (2026-12-30): BEH-BR-168: a defect of an extension is logged with its name (CCR-BR-154)
 - 0.25 (2026-12-30): decisions with `Proposals.decide` in place of hook points (CCR-BR-148)

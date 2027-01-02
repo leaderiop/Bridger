@@ -168,7 +168,7 @@ const opened = Effect.fnUntraced(function*<I, S>(key: Context.Key<I, S>, { requi
     if (first === undefined) return last
     const inside = effects(member, rest, last, shown), { calls, missed } = askedAs(first)
     return (...args) => Effect.suspend(() => Effect.flatten(turnOf(missed, member, Effect.map(calls.effect(first, member, (extension, passedOn, away) => {
-      const step = stepOf(extension, member), behind = (...given: ReadonlyArray<unknown>) => away(Effect.tapCause(inside(...given), passedOn))
+      const step = stepOf(extension, member), behind = (...given: ReadonlyArray<unknown>) => away(Effect.onError(inside(...given), passedOn))
       return step ? step(shown(behind), ...args) : behind(...args)
     }, limit), Effect.fromResult), () => inside(...args))))
   }
@@ -176,7 +176,7 @@ const opened = Effect.fnUntraced(function*<I, S>(key: Context.Key<I, S>, { requi
     if (first === undefined) return last
     const inside = streams(member, rest, last), { calls, missed } = askedAs(first)
     return (...args) => Stream.unwrap(turnOf(missed, member, calls.stream(first, member, (extension, passedOn) => {
-      const step = stepOf(extension, member), behind = (...given: ReadonlyArray<unknown>) => Stream.tapCause(inside(...given), passedOn)
+      const step = stepOf(extension, member), behind = (...given: ReadonlyArray<unknown>) => Stream.onError(inside(...given), passedOn)
       return step ? step(behind, ...args) : behind(...args)
     }), () => inside(...args)))
   }

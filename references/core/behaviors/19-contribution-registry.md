@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-BEH-19                                               |
-> | Revision       | 0.42                                                         |
+> | Revision       | 0.43                                                         |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.42 (2027-01-02): `Selector` withdrawn (CCR-BR-226)<br>0.41 (2027-01-01): BEH-BR-168: no call begins while too many of the same extension are left behind (CCR-BR-211)<br>0.40 (2027-01-01): BEH-BR-168: `stepTimeout` also ends the call of an extension that ignores its interruption (CCR-BR-208)<br>0.39 (2027-01-01): BEH-BR-168: `requiredFrom` names the plugins that must have an extension (CCR-BR-207)<br>0.38 (2027-01-01): BEH-BR-168: a required extension that goes before its turn is missed (CCR-BR-205)<br>0.37 (2027-01-01): BEH-BR-168: the trigger of `open` (CCR-BR-194)<br>0.36 (2027-01-01): BEH-BR-163: what `declared` of an arrangement may give (CCR-BR-192)<br>0.35 (2026-12-31): BEH-BR-163: an arrangement of a host that closes, or of a realm that is being retired, is not told of (CCR-BR-181)<br>0.34 (2026-12-31): BEH-BR-168: the same, also for an implementation; a stream that comes back to itself (CCR-BR-180)<br>0.33 (2026-12-30): BEH-BR-168: what a `Broker` can send; BEH-BR-238: the points of a service have a type that a package can name (CCR-BR-162)<br>0.32 (2026-12-30): BEH-BR-161: one name in one realm; BEH-BR-168: a required extension (CCR-BR-160)<br>0.31 (2026-12-30): BEH-BR-163: a realm arranges, and an entry keeps the place that its manifest gives; BEH-BR-168: a broker chooses by the realm; the owner calls its service as it is extended (CCR-BR-159)<br>0.30 (2026-12-30): BEH-BR-168: a broker takes a point, and what it does not cover is said; limits of an extension (CCR-BR-158)<br>0.29 (2026-12-30): BEH-BR-163: what is said of an arrangement; BEH-BR-165: an entry moves itself; BEH-BR-168: `open` (CCR-BR-157)<br>0.28 (2026-12-30): BEH-BR-163: `schema`, and an arrangement by the application; BEH-BR-165: `before` and `after`; BEH-BR-168: `Extensible.opening`, and sleeping contributors come first (CCR-BR-156)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-19) |
+> | Change History | 0.43 (2027-01-02): BEH-BR-168: a defect of an extension that was interrupted is told (CCR-BR-227)<br>0.42 (2027-01-02): `Selector` withdrawn (CCR-BR-226)<br>0.41 (2027-01-01): BEH-BR-168: no call begins while too many of the same extension are left behind (CCR-BR-211)<br>0.40 (2027-01-01): BEH-BR-168: `stepTimeout` also ends the call of an extension that ignores its interruption (CCR-BR-208)<br>0.39 (2027-01-01): BEH-BR-168: `requiredFrom` names the plugins that must have an extension (CCR-BR-207)<br>0.38 (2027-01-01): BEH-BR-168: a required extension that goes before its turn is missed (CCR-BR-205)<br>0.37 (2027-01-01): BEH-BR-168: the trigger of `open` (CCR-BR-194)<br>0.36 (2027-01-01): BEH-BR-163: what `declared` of an arrangement may give (CCR-BR-192)<br>0.35 (2026-12-31): BEH-BR-163: an arrangement of a host that closes, or of a realm that is being retired, is not told of (CCR-BR-181)<br>0.34 (2026-12-31): BEH-BR-168: the same, also for an implementation; a stream that comes back to itself (CCR-BR-180)<br>0.33 (2026-12-30): BEH-BR-168: what a `Broker` can send; BEH-BR-238: the points of a service have a type that a package can name (CCR-BR-162)<br>0.32 (2026-12-30): BEH-BR-161: one name in one realm; BEH-BR-168: a required extension (CCR-BR-160)<br>0.31 (2026-12-30): BEH-BR-163: a realm arranges, and an entry keeps the place that its manifest gives; BEH-BR-168: a broker chooses by the realm; the owner calls its service as it is extended (CCR-BR-159)<br>0.30 (2026-12-30): BEH-BR-168: a broker takes a point, and what it does not cover is said; limits of an extension (CCR-BR-158)<br>0.29 (2026-12-30): BEH-BR-163: what is said of an arrangement; BEH-BR-165: an entry moves itself; BEH-BR-168: `open` (CCR-BR-157)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-19) |
 
 ---
 
@@ -773,7 +773,10 @@ REQUIREMENT: A defect of an extension MUST reach the caller as it is, and MUST
              be logged once in each outermost call, for the innermost whose
              work it leaves, also when somebody on its way catches it and
              dies with it again. That an extension had to go MUST NOT be
-             laid to anybody (CCR-BR-180).
+             laid to anybody (CCR-BR-180). It MUST be logged also when the
+             extension was interrupted, and nobody waits for it any more; a
+             caller that is interrupted gets it as in 16, BEH-BR-142
+             (CCR-BR-227).
 ```
 
 ```

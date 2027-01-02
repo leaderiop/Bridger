@@ -19,7 +19,7 @@ export interface Work {
 export const CurrentWork = Context.Reference<Option.Option<Work>>("@bridger/core/CurrentWork", { defaultValue: Option.none })
 
 type Tell = (own: Cause.Cause<never>) => Effect.Effect<void>
-/** For `tapCause` of an effect or a stream that the work runs and that is not its own. */
+/** For `onError` of an effect or a stream that the work runs and that is not its own. */
 export type PassedOn = (cause: Cause.Cause<unknown>) => Effect.Effect<void>
 
 const defectsOf = (cause: Cause.Cause<unknown>) => cause.reasons.filter(Cause.isDieReason)
@@ -35,15 +35,18 @@ const begins = (around: Option.Option<Work>, tell: Tell) => {
   })
   return { inside: Option.some(here), passedOn, leaves }
 }
-/** Runs `work` as that of whoever `tell` knows: it is told once of the defects that are its own. They go on to the caller all the same. */
+/**
+ * Runs `work` as that of whoever `tell` knows: it is told once of the defects that are its own, also of one that the work ends with after an interruption, when nobody may wait for it any more
+ * (`tapCause` would not run then). They go on to the caller all the same.
+ */
 export const asWorkOf = (tell: Tell) => <A, E, R>(work: (passedOn: PassedOn) => Effect.Effect<A, E, R>): Effect.Effect<A, E, R> => Effect.flatMap(CurrentWork, (around) => {
   const { inside, leaves, passedOn } = begins(around, tell)
-  return Effect.tapCause(Effect.provideService(Effect.suspend(() => work(passedOn)), CurrentWork, inside), leaves)
+  return Effect.onError(Effect.provideService(Effect.suspend(() => work(passedOn)), CurrentWork, inside), leaves)
 })
 /** The same of a stream, each time that it is run. */
 export const streamAsWorkOf = (tell: Tell) => <A, E, R>(work: (passedOn: PassedOn) => Stream.Stream<A, E, R>): Stream.Stream<A, E, R> => Stream.unwrap(Effect.map(CurrentWork, (around) => {
   const { inside, leaves, passedOn } = begins(around, tell)
-  return Stream.tapCause(Stream.provideService(Stream.suspend(() => work(passedOn)), CurrentWork, inside), leaves)
+  return Stream.onError(Stream.provideService(Stream.suspend(() => work(passedOn)), CurrentWork, inside), leaves)
 }))
 /** Dies with what is nobody's mistake, such as that a plugin had to go: whoever it passes is not told of it. */
 export const nobodys = (defect: unknown): Effect.Effect<never> => asWorkOf(() => Effect.void)(() => Effect.die(defect))

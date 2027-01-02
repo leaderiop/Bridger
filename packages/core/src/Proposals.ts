@@ -1,18 +1,21 @@
 // Asks several plugins what they would do, or whether something may be done, and leaves it to the caller to do it (references/core BEH-BR-236 and 237; ADR-BR-055, 057).
-import { Cause, Clock, Duration, Effect, Exit, Fiber, Option, Predicate, Schema, type Stream } from "effect"
+import { Cause, Clock, Duration, Effect, Option, Predicate, Schema, type Stream } from "effect"
 import { Annotation, withinDeadline } from "./Annotations.js"
 import type { DeclaredContribution } from "./Arrangement.js"
 import { runAs } from "./CodeContext.js"
 import type { ContractVersion, LocalMember, MethodSpec } from "./Contract.js"
 import type { ContractReader, ContractRegistry, ImplementationEntry } from "./ContributionRegistry.js"
-import { LeaseTimeout, ProposalsFailed, type ProposalFailure } from "./Errors.js"
+import { ProposalsFailed, type ProposalFailure } from "./Errors.js"
 import { HostLink, mostLeftBehind } from "./HostLink.js"
 import { readers, type Participant } from "./internal/contributors.js"
+import { asWorkOf } from "./internal/blame.js"
 import { isPositiveFinite } from "./internal/duration.js"
 import { CurrentWaiters } from "./internal/inside.js"
 import { isCount } from "./internal/isCount.js"
+import { LeftBehind } from "./internal/leftBehind.js"
+import { logFailedIn } from "./internal/memberCall.js"
 import { withNames, type Names } from "./internal/options.js"
-import { GRACE } from "./internal/ownTime.js"
+import { ownTime } from "./internal/ownTime.js"
 import { present } from "./internal/present.js"
 import { callingRealm } from "./Principal.js"
 import { hears } from "./Realm.js"
@@ -173,24 +176,15 @@ const gather = <A, K extends keyof A & string>(from: Asked<A>, method: K, payloa
     return yield* Effect.match(Effect.catchDefect(Effect.flatten(sent(spec.success, said)), Effect.fail), { onFailure: () => failed("invalid"), onSuccess: (value): Answer => ({ value }) })
   }).pipe(Effect.catchCause((cause) => Effect.succeed(failed(Cause.hasFails(cause) ? "failed" : "defect", Cause.squash(cause)))))
 
-  const ask = ({ actsFor, isStill, leftBehind, use }: Participant): Effect.Effect<Answer> => Effect.uninterruptibleMask((restore) => Effect.gen(function* () {
-    const left = yield* withinDeadline(yield* Annotation.current, timeout)
-    if (left === "past") return failed("timeout")
-    if (!isStill()) return failed("withdrawn")
-    if (leftBehind.isFull(yield* mostLeftBehind)) return failed("timeout")
-    // A fiber of its own, which was never given what the caller has.
-    const fiber = yield* Effect.forkDetach(runAs({ kind: "participant", owner: actsFor })(
-      Effect.updateService(use(answerOf, { timeout }), CurrentWaiters, (waiters) => ({ ...waiters, registries: new Set([...waiters.registries, asked]) }))))
-    const endsWithin = (most: Duration.Duration) => Effect.timeoutOption(Fiber.await(fiber), most), leave = Effect.sync(() => leftBehind.add(fiber))
-    const end = yield* restore(endsWithin(Duration.sum(Duration.millis(left), GRACE))).pipe(
-      Effect.onInterrupt(() => Effect.andThen(Effect.forkDetach(Fiber.interrupt(fiber)), Effect.flatMap(endsWithin(GRACE), (end) => Option.isNone(end) ? leave : Effect.void))))
-    if (Option.isNone(end)) yield* leave
-    if (Option.isNone(end)) return failed("timeout")
-    if (Exit.isSuccess(end.value)) return end.value.value
-    if (Cause.squash(end.value.cause) instanceof LeaseTimeout) return failed("timeout")
+  const limit = Duration.fromInputUnsafe(timeout), most = yield* mostLeftBehind
+  const ask = ({ actsFor, entry, isStill, leftBehind, use }: Participant): Effect.Effect<Answer> => Effect.suspend(() => ownTime({
+    // One that has gone is not called, whatever it has left behind: `use` says so.
+    limit, most, leftBehind: isStill() ? leftBehind : new LeftBehind(), unanswered: () => Effect.succeed(failed("timeout"))
+  }, () => runAs({ kind: "participant", owner: actsFor })(
+    // That is told of what it dies with as it is interrupted: until then a defect is its answer.
+    Effect.updateService(asWorkOf(logFailedIn(entry, `${entry.id} of registry ${name}`, method))(() => use(answerOf)), CurrentWaiters, (waiters) => ({ ...waiters, registries: new Set([...waiters.registries, asked]) }))))).pipe(
     // It was taken back, or it has ended its own fiber.
-    return failed(isStill() ? "defect" : "withdrawn")
-  }))
+    Effect.catchCause(() => Effect.sync(() => failed(isStill() ? "defect" : "withdrawn"))))
 
   const waits = yield* withinDeadline(yield* Annotation.current, timeout)
   if (waits !== "past") yield* awake(name, realm, Duration.millis(waits))
