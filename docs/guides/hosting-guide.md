@@ -842,6 +842,48 @@ NodeRuntime.runMain(app)
 - **A plugin that fails later does not end the application.** Follow `host.events`, or look at
   `host.snapshot` where your platform asks whether the process is well.
 
+### A front that all tenants share
+
+A web server that serves every tenant uses their plugins through `Bridger.Host`. The host does not know of that, and stops all at the same time when it closes: a request that the server has taken,
+and that has not used a plugin yet, finds none any more. So take the front away first. Give it a list of its own, and apply an empty one right before the host closes:
+
+```ts product
+// closing-the-front.ts
+import { Bridger, Plugin } from "@bridger/core"
+import { Console, Effect, References } from "effect"
+import { Database, database, Reader, store, Writer } from "./plugins.js"
+
+/** In place of a web server: as it stops, it answers a request that it has taken already. */
+const front = Plugin.define({ id: "example/front", requires: [Bridger.Host], provides: {} }, Effect.fnUntraced(function* () {
+  const host = yield* Bridger.Host
+  const answer = Effect.flatMap(host.realms.get("acme"), (acme) => acme.use(Reader, ({ read }) => read("a-1")))
+  yield* Effect.addFinalizer(() => Effect.catch(Effect.flatMap(answer, (order) => Console.log(`200 ${order}`)), ({ _tag }) => Console.log(`503 ${_tag}`)))
+}))
+
+await Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+  const host = yield* Bridger.make()
+  // Right after `make`, so that it runs right before the host closes. That goes on, whatever comes of this.
+  yield* Effect.addFinalizer(() => Effect.catch(host.reconcile("front", []), (error) => Effect.logWarning("the front stops with all others", error)))
+
+  const acme = yield* host.realms.open("acme", { isolate: [Database, Reader, Writer] })
+  yield* acme.reconcile("app", [{ plugin: database }, { plugin: store }])
+  yield* acme.use(Writer, ({ write }) => write("a-1", "two chairs"))
+  // Last, so that nobody is let in before the tenants are there.
+  yield* host.reconcile("front", [{ plugin: front }])
+})).pipe(Effect.provideService(References.MinimumLogLevel, "Warn")))
+```
+
+It prints:
+
+```text output of closing-the-front.ts
+200 two chairs
+database closed
+```
+
+- **`host.shutdown()` does not do this.** Where you call it yourself, take the front away before.
+- **Limit how long the front waits for its requests,** as its `timeouts.close` does not count for `timeouts.shutdown`: the two add up, and both have to be over before your platform kills the process.
+- **With `attribution: { require: true }`** the list needs a `context`, and a gate has to let it through.
+
 ## Attribution and audit
 
 Every change to a host can carry an `OperationContext`: an actor, and

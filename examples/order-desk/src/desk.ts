@@ -17,6 +17,7 @@ export interface DeskOptions {
 }
 /** What the application does by itself: it brings back what was approved before. */
 const STARTING = { context: { actor: DESK, reason: "the desk starts" } }
+const STOPPING = { context: { actor: DESK, reason: "the desk stops" } }
 const isParcel = Schema.is(Parcel), isShop = Schema.is(Shop)
 
 /** Runs once all of it does, until the scope closes. */
@@ -43,6 +44,9 @@ export const desk = Effect.fnUntraced(function* ({ directory, port }: DeskOption
   }).pipe(
     Effect.provideService(OperationGate, OperationGate.fromGate(gateOf(ledger), { deferReason: ({ draftId }) => `waits for the approval of ${draftId}` })),
     Effect.provideService(AuditSink, { record: ledger.record }))
+
+  // Before the host closes, which stops all at the same time: it does not know that the web server uses the shops. So whoever has asked already still gets an answer.
+  yield* Effect.addFinalizer(() => Effect.catch(host.reconcile("front", [], STOPPING), (error) => Effect.logWarning("the web server stops with the shops", error)))
 
   yield* host.reconcile("carriers", [{ plugin: post }, { plugin: courier }], STARTING)
   yield* Effect.forEach(Shop.literals, (shop) => Effect.gen(function* () {

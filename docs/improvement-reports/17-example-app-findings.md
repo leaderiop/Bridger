@@ -102,7 +102,7 @@ After `disable` of `desk/minimum` every order is refused, as its manifest declar
 
 ## 11. The close
 
-The web server uses the shops through `Bridger.Host`, so the host does not know that it depends on them and stops all at the same time. A request that holds a plugin is answered, and a test shows it. One that comes while the shops already stop should get a 503 by the code; that was not tried.
+The web server uses the shops through `Bridger.Host`, so the host does not know that it depends on them and stops all at the same time. A request that holds a plugin is answered, and a test shows it. One that comes while the shops already stop should get a 503 by the code; that was not tried. **Answered** with CCR-BR-229: it got one, and the desk now takes its front away first ([report 22](./22-shared-plugins-at-shutdown/README.md)).
 
 ## 12. Small things
 

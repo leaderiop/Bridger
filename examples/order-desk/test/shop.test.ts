@@ -1,7 +1,9 @@
 import { Plugin } from "@bridger/core"
-import { Deferred, Effect, Exit, Fiber, Scope } from "effect"
+import { Deferred, Effect, Exit, Fiber, Scope, Stream } from "effect"
+import { HttpClient, HttpClientRequest } from "effect/http"
 import { expect, it } from "vitest"
 import { Carriers, CarrierV1, Database } from "../src/contracts.ts"
+import { desk } from "../src/desk.ts"
 import { openSqlite } from "../src/sqlite.ts"
 import { asDesk, directory, opened, run, until } from "./helpers.ts"
 
@@ -110,4 +112,29 @@ it("who has asked before the stop gets an answer, and then every database is clo
   for (const query of queries) expect(Exit.isFailure(yield* Effect.exit(Effect.suspend(() => query("select 1"))))).toBe(true)
   const sql = yield* openSqlite(`${path}/south.sqlite`)
   expect(yield* sql`select count(*) as n from orders`).toEqual([{ n: 1 }])
+})))
+
+it("the web server stops before the shops, so who has asked but not yet said for what gets an answer too", run(Effect.gen(function* () {
+  const scope = yield* Scope.make(), { host, url } = yield* Scope.provide(desk({ directory: yield* directory, port: 0 }), scope), gone: Array<string> = []
+  yield* Effect.forkScoped(Stream.runForEach(host.events, (event) => Effect.sync(() => { if (event.type === "plugin-removed") gone.push(event.plugin.id) })), { startImmediately: true })
+  // The web server takes it with the first part. Until the other one comes, it uses nothing of the shop.
+  const goOn = yield* Deferred.make<void>(), body = Stream.concat(Stream.make("{"), Stream.fromEffect(Effect.as(Deferred.await(goOn), `"quantity":1}`)))
+  const put = HttpClientRequest.bodyStream(HttpClientRequest.put(`${url}/shops/north/baskets/ada/chair`), Stream.encodeText(body), { contentType: "application/json" })
+  const asking = yield* Effect.forkChild(HttpClient.execute(put), { startImmediately: true })
+  yield* Effect.sleep("50 millis")
+  const closing = yield* Effect.forkChild(Scope.close(scope, Exit.void), { startImmediately: true })
+  yield* Effect.sleep("100 millis")
+  yield* Deferred.succeed(goOn, undefined)
+  const { status } = yield* Fiber.join(asking)
+  yield* Fiber.join(closing)
+  expect(status).toBe(200)
+  expect(gone[0]).toBe("desk/web")
+})))
+
+it("the desk closes also when the web server cannot be taken away first", run(Effect.gen(function* () {
+  const path = yield* directory, scope = yield* Scope.make(), { ask, host } = yield* Scope.provide(opened(path), scope)
+  // The host refuses each change once it has begun to close.
+  yield* host.shutdown(asDesk)
+  yield* Scope.close(scope, Exit.void)
+  expect(yield* Effect.exit(ask("GET", "/shops/north/orders"))).toMatchObject({ _tag: "Failure" })
 })))
