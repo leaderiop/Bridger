@@ -2,7 +2,7 @@
 import { Cause, Context, Deferred, Duration, Effect, Exit, Option, Scope } from "effect"
 import { correlated, correlation, following, origin, type Origin } from "./Attribution.js"
 import type { ConfigSource } from "./ConfigSource.js"
-import { unwantedOf, verdictOnBuild, verdictOnImport, type Unwanted } from "./Ending.js"
+import { isSuperseded, unwantedOf, verdictOnBuild, verdictOnImport, type Unwanted } from "./Ending.js"
 import type { HandoffLoss } from "./Events.js"
 import type { Handoffs, Received } from "./Handoff.js"
 import { wholeMillis } from "./internal/duration.js"
@@ -163,7 +163,7 @@ export const makeBuilds = ({ activationScopes, buildTimeout, cleanup, concurrenc
     queue.sort((a, b) => a.status.activation - b.status.activation)
     yield* places.admit(queue, ({ r, status: { activation: number, madeReadyIn = here, revision } }) => Effect.gen(function* () {
       const providers = new Map(r.def.requires.map(({ key }) => [key, present(resolve(registry, r.realm, key), `the provider of ${key}`)]))
-      const running: Activation = { number, principal: principalFor(r, revision), providers, ...keeping(yield* Scope.fork(activationScopes, "sequential")), ended: yield* Deferred.make<void>(), leases: new Set(), listeners: new Set(), contributions: new Set(), registries: new Set(), resources: new Set(), reactive: [], background: [], health: "unknown", failedChecks: 0 }
+      const running: Activation = { number, principal: principalFor(r, revision), providers, ...keeping(yield* Scope.fork(activationScopes, "sequential")), ended: yield* Deferred.make<void>(), leases: new Set(), listeners: new Set(), contributions: new Set(), registries: new Set(), resources: new Set(), reactive: [], background: [], health: "unknown", failedChecks: 0, publication: { state: "to come" } }
       const building: Building = { state: "starting", phase: "building", activation: number, running, config: undefined, unwanted: Deferred.makeUnsafe(), place: { state: "held" } }
       mint({ registration: r, running })
       become(w, r, building)
@@ -210,7 +210,9 @@ export const makeBuilds = ({ activationScopes, buildTimeout, cleanup, concurrenc
   const publishBuilt = (r: Registration, running: Activation, built: Built, durationMs: number, mine: Origin, received: Received | undefined) => revisions.locked(({ commit }): Effect.Effect<"broke" | "built" | Drive> => {
     const verdict = (received ? verdictOnImport : verdictOnBuild)(registry, r, running, mine)
     const goUp = (w: Writer) => {
-      const active = up(running, built)
+      const active = up(running, built), { publication } = running
+      running.publication = { state: "done" }
+      if (publication.state === "to come" && publication.begin) w.after(publication.begin)
       buildFinished(w, r, "success", durationMs, false)
       tellHandoff(w, r, received, true)
       note(w, "system-start", r, mine)
@@ -267,8 +269,8 @@ export const makeBuilds = ({ activationScopes, buildTimeout, cleanup, concurrenc
     yield* endUnborn(r, running, { kind: "failed", drive, broken, unwanted })
   })
   const buildOnce = Effect.fnUntraced(function* (r: Registration, building: Building): Effect.fn.Return<void> {
-    const { running } = building, mine = yield* origin, owner: Owner = { registration: r, running }
-    const [took, result] = yield* Effect.timed(build(r, building, runtimeOf(owner, mine, { fail: signal(r, running), mayRunAgain: mayRunAgain(r, running) }), { config, injection, buildTimeout, cleanup, cutShort: Effect.raceFirst(Effect.as(untilClosing(registry), HOST_CLOSED), Effect.as(Deferred.await(building.unwanted), TAKEN_AWAY)), delivery: deliveryTo(owner), isOffered: (id) => isOffered(registry, r.realm, id), keep: (code) => revisions.commit((w) => Effect.sync(() => { load(w, r, code) })) }))
+    const { running } = building, mine = yield* origin, owner: Owner = { registration: r, running }, superseded = () => isSuperseded(registry, owner, mine)
+    const [took, result] = yield* Effect.timed(build(r, building, runtimeOf(owner, mine, { fail: signal(r, running), mayRunAgain: mayRunAgain(r, running), superseded, whenSuperseded: revisions.until(superseded), buildTimeout }), { config, injection, buildTimeout, cleanup, superseded, cutShort: Effect.raceFirst(Effect.as(untilClosing(registry), HOST_CLOSED), Effect.as(Deferred.await(building.unwanted), TAKEN_AWAY)), delivery: deliveryTo(owner), isOffered: (id) => isOffered(registry, r.realm, id), keep: (code) => revisions.commit((w) => Effect.sync(() => { load(w, r, code) })) }))
     const durationMs = wholeMillis(took)
     if (Exit.isFailure(result)) return yield* clearFailed(r, building, Option.getOrElse(Exit.findErrorOption(result), () => brokeWhileBuilding(running)), durationMs, mine)
     const received = yield* importInto(r, building, result.value, mine)

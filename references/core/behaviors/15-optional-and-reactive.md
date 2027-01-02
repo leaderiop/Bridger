@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-BEH-15                                               |
-> | Revision       | 0.25                                                         |
+> | Revision       | 0.26                                                         |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.25 (2027-01-01): BEH-BR-130, 131: the key object goes before the version; Source: `Fit.ts` (CCR-BR-195)<br>0.24 (2026-12-30): BEH-BR-132: `whenAvailable` takes the keys (CCR-BR-161)<br>0.23 (2026-12-30): BEH-BR-134: `schedule` and `resetAfter`; BEH-BR-131: a service of another version is told of, and so are two plugins that use each other without an end (CCR-BR-159)<br>0.22 (2026-12-30): BEH-BR-134: work that can fail says what happens then (CCR-BR-158)<br>0.21 (2026-12-30): BEH-BR-131: `attempt` (CCR-BR-156)<br>0.20 (2026-12-29): BEH-BR-130: an optional service looked up in the context is refused (CCR-BR-120)<br>0.19 (2026-12-29): BEH-BR-130, 131 and 134: a service under another key object is there, fails `use` with `KeyMismatch`, and is a failure of a `whenAvailable` run (CCR-BR-113); BEH-BR-133: what follows an expired drain, `StopOptions` in place of `force` (CCR-BR-110)<br>0.18 (2026-12-29): The `RefusalList` exists (CCR-BR-107)<br>0.17 (2026-12-29): Contract ranges and `dormant` providers exist (CCR-BR-106)<br>0.16 (2026-12-29): BEH-BR-130 to 132: an optional service is reached through `Plugin.Optional`, and an undeclared one does not compile (CCR-BR-080)<br>0.15 (2026-12-28): BEH-BR-132 keys and services are records with the same names (CCR-BR-072)<br>0.14 (2026-12-28): BEH-BR-132 a run asks for no service but its scope (CCR-BR-071)<br>0.13 (2026-12-28): Source: interceptions exist; BEH-BR-130 what `useOptional` and `whenAvailable` hand out is wrapped, as `optional` hands out nothing (CCR-BR-068)<br>0.12 (2026-12-28): Source: realms exist (CCR-BR-067)<br>0.11 (2026-12-28): Source exists; BEH-BR-132 what a run acquired stays after it returns, a registration ends with the scope it was made in; BEH-BR-134 what a failure and a failed finalizer lead to (CCR-BR-062)<br>0.10 (2026-12-28): `HeldPlugins` holds `PluginId` records (CCR-BR-047)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-15) |
+> | Change History | 0.26 (2027-01-02): BEH-BR-130: a service that was kept is the defect `ServiceEnded`, in place of `InactiveAccess`, once the activation of its provider has ended (CCR-BR-221)<br>0.25 (2027-01-01): BEH-BR-130, 131: the key object goes before the version; Source: `Fit.ts` (CCR-BR-195)<br>0.24 (2026-12-30): BEH-BR-132: `whenAvailable` takes the keys (CCR-BR-161)<br>0.23 (2026-12-30): BEH-BR-134: `schedule` and `resetAfter`; BEH-BR-131: a service of another version is told of, and so are two plugins that use each other without an end (CCR-BR-159)<br>0.22 (2026-12-30): BEH-BR-134: work that can fail says what happens then (CCR-BR-158)<br>0.21 (2026-12-30): BEH-BR-131: `attempt` (CCR-BR-156)<br>0.20 (2026-12-29): BEH-BR-130: an optional service looked up in the context is refused (CCR-BR-120)<br>0.19 (2026-12-29): BEH-BR-130, 131 and 134: a service under another key object is there, fails `use` with `KeyMismatch`, and is a failure of a `whenAvailable` run (CCR-BR-113); BEH-BR-133: what follows an expired drain, `StopOptions` in place of `force` (CCR-BR-110)<br>0.18 (2026-12-29): The `RefusalList` exists (CCR-BR-107)<br>0.17 (2026-12-29): Contract ranges and `dormant` providers exist (CCR-BR-106)<br>0.16 (2026-12-29): BEH-BR-130 to 132: an optional service is reached through `Plugin.Optional`, and an undeclared one does not compile (CCR-BR-080)<br>0.15 (2026-12-28): BEH-BR-132 keys and services are records with the same names (CCR-BR-072)<br>0.14 (2026-12-28): BEH-BR-132 a run asks for no service but its scope (CCR-BR-071)<br>0.13 (2026-12-28): Source: interceptions exist; BEH-BR-130 what `useOptional` and `whenAvailable` hand out is wrapped, as `optional` hands out nothing (CCR-BR-068)<br>0.12 (2026-12-28): Source: realms exist (CCR-BR-067)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-15) |
 
 ---
 
@@ -27,8 +27,8 @@ eight.
 Source: `packages/core/src/PluginRuntime.ts`, with `packages/core/src/Lease.ts` for the
 leases and for when a provider starts leaving, `packages/core/src/Fit.ts` for whether
 a provider will do, and `packages/core/src/Host.ts`
-for `inspect`. Not implemented: the binding of a service to its provider's
-activation (`InactiveAccess`, BEH-BR-130).
+for `inspect`. What binds a service to the activation of its provider is `offered` in
+`packages/core/src/Wrapping.ts`.
 
 ## BEH-BR-129: Optional dependencies never gate activation
 
@@ -122,15 +122,15 @@ REQUIREMENT: Interceptions in scope for the consumer MUST apply to the
 ```
 REQUIREMENT: A service obtained from a provider plugin through `use`,
              `useAll`, `OptionalService.use`, `Host.use` or `Host.lease` MUST be
-             bound to its provider's activation. While that activation is
-             active, a reference kept past the call that obtained it keeps
-             working; once the lease has ended and the activation has
-             ended or is no longer `active`, every member of the
-             reference, including a method taken from it earlier, MUST
-             throw the defect `InactiveAccess`, naming the `ServiceId` and
-             the provider's id. The binding is shallow, as grants are: a
+             bound to its provider's activation. Until that activation has
+             ended, a reference kept past the call that obtained it keeps
+             working; from then on its methods, including one taken from it
+             earlier, and the effects and streams that it has or has given
+             MUST be the defect `ServiceEnded`, naming the `ServiceId` and
+             the provider (09, BEH-BR-081). A plain value that it holds stays
+             readable. The binding is shallow, as grants are: a
              sub-object a member returns is not wrapped. Services of the
-             base are not bound, as they have no activation.
+             base are not bound, as they have no activation (CCR-BR-221).
 ```
 
 ```
@@ -160,6 +160,13 @@ first build, whether the service is there or not, and names the key, where the
 warning left a feature dark for good. A key in `requires` is not declared
 here (CCR-BR-032): the build already has its service, held for the whole
 activation, and a second way to it would lease it differently.
+
+**Settled here (CCR-BR-221).** This text asked for a defect `InactiveAccess`,
+and behaviour 09 for `ServiceEnded`, which is the one that is built: one fact
+has one name. The defect comes when the activation has ended, and not as soon
+as it stops. While a plugin drains its services have to work for those that
+still hold a lease, and nothing tells their calls from those of somebody who
+kept a reference.
 
 **Settled here (CCR-BR-120).** `Effect.serviceOption(key)` in a build was
 always `None`, also with the service there, and nothing said so. It cannot give

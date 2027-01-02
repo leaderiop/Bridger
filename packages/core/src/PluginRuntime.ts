@@ -23,6 +23,11 @@ export interface Watch {
   readonly fail: Fail
   /** Asked before each run that follows a failed one. When it says no, the plugin stops. */
   readonly mayRunAgain: Effect.Effect<boolean>
+  /** Whether what the build makes will never be published, and until it is so. */
+  readonly superseded: () => boolean
+  readonly whenSuperseded: Effect.Effect<void>
+  /** For each thing that is done once the build is published. */
+  readonly buildTimeout: Duration.Duration
 }
 /** Tells the host that the activation can no longer do its work. The cause goes to the log, the message to whoever watches. */
 export type Fail = (message: string, cause: Cause.Cause<unknown>) => Effect.Effect<void>
@@ -64,7 +69,7 @@ const BACKGROUND: Names<Plugin.BackgroundOptions> = { onFailure: true, schedule:
 const ACQUIRE: Names<Plugin.AcquireOptions> = { irreversible: true }
 const HEALTH: Names<Plugin.HealthOptions> = { every: true, timeout: true, failureThreshold: true }
 
-export const makeRuntime = (registration: Registration, running: Activation, { fail, mayRunAgain }: Watch, leases: Leases, changes: Stream.Stream<unknown>, mount: Plugin.RuntimeShape["mount"], { def } = registration): Context.Context<Plugin.Runtime> => {
+export const makeRuntime = (registration: Registration, running: Activation, { buildTimeout, fail, mayRunAgain, superseded, whenSuperseded }: Watch, leases: Leases, changes: Stream.Stream<unknown>, mount: Plugin.RuntimeShape["mount"], { def } = registration): Context.Context<Plugin.Runtime> => {
   /** Runs `work` until it ends, or the activation does. */
   const besideUntilStop = <E>(work: Effect.Effect<void, E>) => Effect.flatMap(layerWork, (layer) => Effect.forkIn(runAs({ kind: "beside", owner: { registration, running } })(forLayer(layer)(work)), running.scope))
   /** The same, but what a build began ends before that lets go of what it has acquired, as when it fails. */
@@ -117,19 +122,20 @@ export const makeRuntime = (registration: Registration, running: Activation, { f
   const optionals = (def.optional ?? []).map((key) => optionalOf(def.id, leases, key, unfit))
   let registered = 0
 
+  /** How one run of `effect` has ended. It has a fiber of its own: a revoked lease interrupts that, and nothing inside it could react. */
+  const attempted = (what: string, effect: Effect.Effect<unknown, unknown, unknown>) => Effect.flatMap(Effect.forkChild(Effect.scoped(alone(effect))), (fiber) =>
+    Fiber.await(fiber).pipe(Effect.onInterrupt(() => Effect.flatMap(Effect.andThen(Fiber.interrupt(fiber), Fiber.await(fiber)), (end) => unclean(what, failuresOf(end))))))
   /** `run` says how long the work goes on at most. */
   const backgroundWith = <R>(isAsked: boolean, run: (work: Effect.Effect<void>, name: string) => Effect.Effect<Fiber.Fiber<void>, never, R>) => <A, E>(name: string, effect: Effect.Effect<A, E, unknown>, options: Plugin.BackgroundOptions = {}): Effect.Effect<void, never, R> => {
     const { onFailure: policy = "fail-plugin" } = options
     checkNames(`plugin ${def.id}, background ${name}`, BACKGROUND, options)
     const work: Background = { name, policy, restarts: 0, state: "running", isAsked }, what = `background ${name}`
     const failed = failures(what, options)
-    // Watches from outside: a revoked lease interrupts the fiber that runs `effect`, and nothing inside it could react to that.
     const supervise = Effect.gen(function* () {
       while (true) {
         const begun = yield* Clock.currentTimeMillis
-        const fiber = yield* Effect.forkChild(Effect.scoped(alone(effect)))
         work.state = "running"
-        const exit = yield* Fiber.await(fiber).pipe(Effect.onInterrupt(() => Effect.flatMap(Effect.andThen(Fiber.interrupt(fiber), Fiber.await(fiber)), (end) => unclean(what, failuresOf(end)))))
+        const exit = yield* attempted(what, effect)
         work.state = "between restarts"
         if (Exit.isSuccess(exit) || !(yield* failed(exit.cause, (yield* Clock.currentTimeMillis) - begun)) || !(yield* mayRunAgain)) return
         work.restarts++
@@ -149,7 +155,29 @@ export const makeRuntime = (registration: Registration, running: Activation, { f
     })
   }
 
+  const start = backgroundWith(true, besideCalls)
+  /** In order, what the build wants done once it is published. */
+  const queue: Array<Effect.Effect<unknown, unknown, unknown>> = []
+  const AFTER = "afterPublish"
+  /** One that fails changes nothing for the plugin, nor for those after it. */
+  const following = (effects: ReadonlyArray<Effect.Effect<unknown, unknown, unknown>>) => start(AFTER, Effect.forEach(effects, (effect) => Effect.flatMap(Effect.timeoutOption(attempted(AFTER, effect), buildTimeout), (end) => {
+    const exit = Option.getOrElse(end, () => Exit.fail(`it took longer than ${Duration.toMillis(buildTimeout)} ms`))
+    return Exit.isSuccess(exit) ? Effect.void : Effect.logWarning(`Bridger: plugin ${def.id}: ${AFTER} failed: ${messageOf(exit.cause)}`, exit.cause)
+  }), { discard: true }), { onFailure: "ignore" })
+
   const runtime: Plugin.RuntimeShape = {
+    superseded: Effect.sync(superseded), whenSuperseded,
+    afterPublish: (effect) => Effect.suspend(() => {
+      const { publication } = running
+      switch (publication.state) {
+        case "done": return following([effect])
+        // What it is for may never come: then nobody runs it.
+        case "to come":
+          queue.push(effect)
+          publication.begin ??= Effect.suspend(() => following(queue))
+          return Effect.void
+      }
+    }),
     plugin: nameOf(registration), mount, principal: running.principal, asSelf: actingAs({ registration, running }),
     reportFailure: (cause) => fail(messageOf(cause), cause),
     acquire: (label, acquire, release, options: Plugin.AcquireOptions = {}) => Effect.suspend(() => {
@@ -173,7 +201,7 @@ export const makeRuntime = (registration: Registration, running: Activation, { f
       if (running.healthCheck) throw new Error(`${what}: the plugin has a check already, which can look at several things`)
       running.healthCheck = { check: alone(check), every, failureThreshold, timeout }
     }),
-    background: backgroundWith(false, (work, name) => Effect.flatMap(callingOwner, (owner) => beside(work, owner?.running === running ? Effect.void : lost(name)))), start: backgroundWith(true, besideCalls),
+    background: backgroundWith(false, (work, name) => Effect.flatMap(callingOwner, (owner) => beside(work, owner?.running === running ? Effect.void : lost(name)))), start,
     whenAvailable: (given, run, options: Plugin.WhenAvailableOptions = {}) => Effect.gen(function* () {
       const { name, onFailure: policy = "fail-plugin" } = options, clock = yield* Clock.Clock
       checkNames(`plugin ${def.id}, whenAvailable`, WHEN_AVAILABLE, options)

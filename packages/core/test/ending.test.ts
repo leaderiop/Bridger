@@ -2,7 +2,7 @@
 import { describe, expect, it } from "@effect/vitest"
 import { Effect, Exit, Struct, SubscriptionRef } from "effect"
 import { verdictOnConfig } from "../src/Configuration.js"
-import { answerAfterCleanup, verdictOnBuild, verdictOnCleanup, verdictOnEnd } from "../src/Ending.js"
+import { answerAfterCleanup, isSuperseded, verdictOnBuild, verdictOnCleanup, verdictOnEnd } from "../src/Ending.js"
 import { leakedWith, remainsOf } from "../src/Lifecycle.js"
 import { become, define, driveOf, isAtRest, runOf, stopOf, verdictOnClose, verdictOnRemoval, type AtClose, type AtRemoval, type Flight, type Request } from "../src/Registration.js"
 import { verdictOnSignal, type AfterSignal, type Fate } from "../src/Resolver.js"
@@ -59,6 +59,27 @@ describe("BEH-BR-039, 091, 125: a build that made what it should", () => {
       expect(verdict()).toMatchObject({ kind: "discarded", unwanted: alone })
       ask(kid, { operation: "disable" })
       expect(verdict()).toMatchObject({ kind: "discarded", unwanted: whenAsked ?? alone })
+    }
+  })
+  it("is superseded exactly when it would be discarded, also if it broke; and for good once it has ended without having been published", () => {
+    for (const fate of FATES) for (const importing of [false, true]) for (const asked of [false, true]) {
+      const { kid, registry, running, verdict } = building(fate), owner = { registration: kid, running }, superseded = () => isSuperseded(registry, owner, mine)
+      running.publication = { state: "to come" }
+      if (asked) ask(kid, { operation: "disable" })
+      const { status } = kid
+      if (importing && status.state === "starting" && status.phase === "building") become(unlocked, kid, { ...status, phase: "importing", origin: mine })
+      const isDiscarded = importing ? fate === "host-closes" : verdict().kind === "discarded"
+      expect([fate, importing, asked, superseded()]).toEqual([fate, importing, asked, isDiscarded])
+      running.signal = { message: "no route" }
+      expect(superseded()).toBe(isDiscarded)
+      running.publication = { state: "done" }
+      expect(superseded()).toBe(false)
+    }
+    const { kid, registry, running } = building("stays")
+    running.publication = { state: "to come" }
+    for (const status of [PUT.broken(), PUT.waiting(), PUT.queued()]) {
+      become(unlocked, kid, status)
+      expect(isSuperseded(registry, { registration: kid, running }, mine)).toBe(true)
     }
   })
   it("goes under the very drive of its removal", () => {

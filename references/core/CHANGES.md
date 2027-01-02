@@ -327,6 +327,8 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/roadmap.md`
 
+- 0.165 (2026-12-31): CCR-BR-182 row (CCR-BR-182)
+- 0.164 (2026-12-31): CCR-BR-181 row (CCR-BR-181)
 - 0.163 (2026-12-31): CCR-BR-180 row (CCR-BR-180)
 - 0.162 (2026-12-31): CCR-BR-179 row (CCR-BR-179)
 - 0.161 (2026-12-31): CCR-BR-178 row (CCR-BR-178)
@@ -735,6 +737,8 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/behaviors/05-activation.md`
 
+- 0.32 (2026-12-29): BEH-BR-036: a lookup that can do without the service does not hide a slip in the declaration (CCR-BR-120)
+- 0.31 (2026-12-29): BEH-BR-040: a `dormant` plugin has settled (CCR-BR-112)
 - 0.30 (2026-12-29): BEH-BR-038: also services of the base and keys of interceptions (CCR-BR-113); BEH-BR-039: a build that ends while the stop of its provider or parent can be undone joins that stop (CCR-BR-109); BEH-BR-040: `awaitSettled` as it is; Source (CCR-BR-110)
 - 0.29 (2026-12-29): Source: `Builds.ts` (CCR-BR-095)
 - 0.28 (2026-12-28): Source: BEH-BR-036 holds for work started from a call too (CCR-BR-071)
@@ -1586,6 +1590,8 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/behaviors/15-optional-and-reactive.md`
 
+- 0.11 (2026-12-28): Source exists; BEH-BR-132 what a run acquired stays after it returns, a registration ends with the scope it was made in; BEH-BR-134 what a failure and a failed finalizer lead to (CCR-BR-062)
+- 0.10 (2026-12-28): `HeldPlugins` holds `PluginId` records (CCR-BR-047)
 - 0.9 (2026-11-22): BEH-BR-130 a service reference kept past its lease throws `InactiveAccess` once the activation it came from has ended (improvement report 06, R1)
 - 0.8 (2026-11-21): BEH-BR-130 `optional` returns an existence witness, the service only through `useOptional` (improvement report 01, R8)
 - 0.7 (2026-11-11): BEH-BR-134 a revocation of a run's lease on one of its keys is the provider leaving, not a failure, and why; a revocation of a scoped lease on another provider follows the background rule (CL6); BEH-BR-136 a `whenAvailable` run inherits a scoped lease the forking fiber held (C8) (SPEC-AUDIT-09) (CCR-BR-041)

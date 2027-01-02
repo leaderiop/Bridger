@@ -6,7 +6,7 @@ import { present } from "./internal/present.js"
 import { verdictAfter, type AtRest } from "./Legality.js"
 import * as Plugin from "./Plugin.js"
 import type { Remains } from "./Lifecycle.js"
-import { codeOf, driveOf, isCold, isHostStop, leakOf, ownRequest, pendingOf, stopOf, type Activation, type Drive, type Flight, type Leaked, type Registration, type Request, type TurnedOff } from "./Registration.js"
+import { buildOf, codeOf, driveOf, isCold, isHostStop, leakOf, ownRequest, pendingOf, stopOf, type Activation, type Drive, type Flight, type Leaked, type Owner, type Registration, type Request, type TurnedOff } from "./Registration.js"
 import { fateOf, isClosing, isGoing, isInstalled, lossOf, type Fate, type Loss, type Registry } from "./Resolver.js"
 import type { Why } from "./Revisions.js"
 import type { Failure } from "./Snapshot.js"
@@ -50,9 +50,8 @@ export type AfterBuild =
   /** What it uses, or its parent, stops, and may come back: so it goes up, and stops with that. */
   | { readonly kind: "joins the stop"; readonly loss: Extract<Loss, { readonly kind: "may return" }> }
   | { readonly kind: "discarded"; readonly unwanted: Unwanted }
-/** What becomes of a build that made what it should (BEH-BR-039). One that broke is discarded, if it has to be, once it is cleared. */
-export const verdictOnBuild = (registry: Registry, r: Registration, running: Activation, mine: Origin): AfterBuild => {
-  if (running.signal) return { kind: "broke" }
+/** What others leave a build that has nothing wrong with itself. Once that is "discarded" it stays so: nobody takes an operation back that waits for a build, and what it uses waits for it before it closes. */
+const claimOn = (registry: Registry, r: Registration, running: Activation, mine: Origin): Exclude<AfterBuild, { readonly kind: "broke" }> => {
   const unwanted = unwantedBy(registry, r)
   if (unwanted) return { kind: "discarded", unwanted }
   const loss = lossOf(r, running)
@@ -62,6 +61,9 @@ export const verdictOnBuild = (registry: Registry, r: Registration, running: Act
     case "gone": return { kind: "discarded", unwanted: unwantedFor(loss.of, mine) }
   }
 }
+/** What becomes of a build that made what it should (BEH-BR-039). One that broke is discarded, if it has to be, once it is cleared. */
+export const verdictOnBuild = (registry: Registry, r: Registration, running: Activation, mine: Origin): AfterBuild =>
+  running.signal ? { kind: "broke" } : claimOn(registry, r, running, mine)
 
 export type AfterImport = AfterBuild
   /** What it uses is about to close, or somebody removes it. It goes up all the same, as else the state would be lost that it has by now, and stops for that in the same change. */
@@ -70,6 +72,23 @@ export type AfterImport = AfterBuild
 export const verdictOnImport = (registry: Registry, r: Registration, running: Activation, mine: Origin): AfterImport => {
   const verdict = verdictOnBuild(registry, r, running, mine)
   return verdict.kind === "discarded" && !isClosing(registry) ? { kind: "goes up, then stops", unwanted: verdict.unwanted } : verdict
+}
+
+/** Whether a run will never be published, for what others do or because its build is over (BEH-BR-039). One that has only reported itself broken still fails for that, and is to say so. */
+export const isSuperseded = (registry: Registry, owner: Owner, mine: Origin): boolean => {
+  const { registration, running } = owner
+  switch (running.publication.state) {
+    case "done": return false
+    case "to come": {
+      const building = buildOf(owner)
+      if (!building) return true
+      switch (building.phase) {
+        case "building": return claimOn(registry, registration, running, mine).kind === "discarded"
+        // It has the state of the run before, so nothing but the close of the host keeps it from going up (`verdictOnImport`).
+        case "importing": return isClosing(registry)
+      }
+    }
+  }
 }
 
 /** Whether what follows a stop for `request` can take the state that `mine` exports. */

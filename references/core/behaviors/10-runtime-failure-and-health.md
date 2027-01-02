@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-BEH-10                                               |
-> | Revision       | 0.36                                                         |
+> | Revision       | 0.37                                                         |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.36 (2027-01-01): BEH-BR-090: work of `start` that is over is forgotten (CCR-BR-212)<br>0.35 (2026-12-30): BEH-BR-090: work of `start` in a build that fails (CCR-BR-169)<br>0.34 (2026-12-30): BEH-BR-090: `start` always says what a failure means; it is told of when the plugin has stopped (CCR-BR-162)<br>0.33 (2026-12-30): BEH-BR-090: `background` asks what happens to the plugin, as `start` does (CCR-BR-161)<br>0.32 (2026-12-30): BEH-BR-090: `resetAfter` (CCR-BR-159)<br>0.31 (2026-12-30): BEH-BR-090: `background` that ends with a call is told of (CCR-BR-156)<br>0.30 (2026-12-30): BEH-BR-089, 092: `checkHealth` in the build, in place of `health` in the definition (CCR-BR-155)<br>0.29 (2026-12-30): BEH-BR-089: `ChildInstallError` (CCR-BR-154)<br>0.28 (2026-12-30): BEH-BR-089, 090: `start`, for work that a method starts (CCR-BR-149)<br>0.27 (2026-12-29): BEH-BR-089: `Plugin.Runtime.plugin`, one form of `install`; BEH-BR-090: `schedule` beside `onFailure: "restart"` (CCR-BR-115); BEH-BR-091, 093 to 095: a stop is undone at a drain limit too, a runtime failure never is (CCR-BR-109, CCR-BR-110)<br>0.26 (2026-12-29): The `RefusalList`, `principal` and `asSelf` exist (CCR-BR-107)<br>0.25 (2026-12-29): Source: `Builds.ts` (CCR-BR-095)<br>0.24 (2026-12-29): BEH-BR-089: `optional` and `useOptional` left `Plugin.Runtime` for `Plugin.Optional` (CCR-BR-080)<br>0.23 (2026-12-29): BEH-BR-089: `unmount` left `Plugin.Runtime` for the handle of a child (CCR-BR-078)<br>0.22 (2026-12-29): BEH-BR-089 and BEH-BR-090: the restart schedule is part of the failure policy (CCR-BR-076)<br>0.21 (2026-12-28): the type of `whenAvailable` (CCR-BR-072)<br>0.20 (2026-12-28): BEH-BR-089 and 090 the work asks for no service but its scope (CCR-BR-071)<br>0.19 (2026-12-28): Source: `CodeContext.ts` (CCR-BR-070)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-10) |
+> | Change History | 0.37 (2027-01-02): the three members in the interface; *Source*: only `entitled` is missing (CCR-BR-221)<br>0.36 (2027-01-01): BEH-BR-090: work of `start` that is over is forgotten (CCR-BR-212)<br>0.35 (2026-12-30): BEH-BR-090: work of `start` in a build that fails (CCR-BR-169)<br>0.34 (2026-12-30): BEH-BR-090: `start` always says what a failure means; it is told of when the plugin has stopped (CCR-BR-162)<br>0.33 (2026-12-30): BEH-BR-090: `background` asks what happens to the plugin, as `start` does (CCR-BR-161)<br>0.32 (2026-12-30): BEH-BR-090: `resetAfter` (CCR-BR-159)<br>0.31 (2026-12-30): BEH-BR-090: `background` that ends with a call is told of (CCR-BR-156)<br>0.30 (2026-12-30): BEH-BR-089, 092: `checkHealth` in the build, in place of `health` in the definition (CCR-BR-155)<br>0.29 (2026-12-30): BEH-BR-089: `ChildInstallError` (CCR-BR-154)<br>0.28 (2026-12-30): BEH-BR-089, 090: `start`, for work that a method starts (CCR-BR-149)<br>0.27 (2026-12-29): BEH-BR-089: `Plugin.Runtime.plugin`, one form of `install`; BEH-BR-090: `schedule` beside `onFailure: "restart"` (CCR-BR-115); BEH-BR-091, 093 to 095: a stop is undone at a drain limit too, a runtime failure never is (CCR-BR-109, CCR-BR-110)<br>0.26 (2026-12-29): The `RefusalList`, `principal` and `asSelf` exist (CCR-BR-107)<br>0.25 (2026-12-29): Source: `Builds.ts` (CCR-BR-095)<br>0.24 (2026-12-29): BEH-BR-089: `optional` and `useOptional` left `Plugin.Runtime` for `Plugin.Optional` (CCR-BR-080)<br>0.23 (2026-12-29): BEH-BR-089: `unmount` left `Plugin.Runtime` for the handle of a child (CCR-BR-078)<br>0.22 (2026-12-29): BEH-BR-089 and BEH-BR-090: the restart schedule is part of the failure policy (CCR-BR-076)<br>0.21 (2026-12-28): the type of `whenAvailable` (CCR-BR-072)<br>0.20 (2026-12-28): BEH-BR-089 and 090 the work asks for no service but its scope (CCR-BR-071)<br>0.19 (2026-12-28): Source: `CodeContext.ts` (CCR-BR-070)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-10) |
 
 ---
 
@@ -29,8 +29,8 @@ Source: `packages/core/src/PluginRuntime.ts`, with
 (BEH-BR-090), `plugin` and the health checks (BEH-BR-092, 093), and
 `packages/core/src/Builds.ts` the runtime failure transition (BEH-BR-091, 094 to
 096). `packages/core/src/RefusalList.ts` is asked before a restart. `whenAvailable`
-(15), `install` (14), `principal` and `asSelf` (28) exist too. Not
-implemented: every other member of `Plugin.Runtime`.
+(15), `install` (14), `principal` and `asSelf` (28), `afterPublish`, `superseded` and
+`whenSuperseded` (05) exist too. Not implemented: `entitled`.
 
 The other `Plugin.Runtime` members are specified where they belong:
 `whenAvailable` in
@@ -63,6 +63,11 @@ interface PluginRuntime {
     check: Effect.Effect<A, E, Scope.Scope>,
     options?: { readonly every?: Duration.Input; readonly timeout?: Duration.Input; readonly failureThreshold?: number }
   ) => Effect.Effect<void>
+  // Once the activation is published, or never: behaviour 05 (BEH-BR-037).
+  readonly afterPublish: <A, E>(effect: Effect.Effect<A, E, Scope.Scope>) => Effect.Effect<void>
+  // Whether the build is certain to be discarded, and until it is: behaviour 05 (BEH-BR-039).
+  readonly superseded: Effect.Effect<boolean>
+  readonly whenSuperseded: Effect.Effect<void>
   // Report an unrecoverable condition detected by the plugin itself (BEH-BR-091).
   readonly reportFailure: (cause: Cause.Cause<unknown>) => Effect.Effect<void>
   // Reactive dependencies: behaviour 15, as is Plugin.Optional.

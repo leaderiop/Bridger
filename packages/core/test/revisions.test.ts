@@ -137,3 +137,20 @@ it.effect("`closed` ends both feeds and stays the newest event; what is reported
   expect((yield* Stream.runCollect(revisions.changes)).map(({ revision }) => revision)).toEqual([1])
   expect(log).toEqual(["snapshot 1", "event 1 closed in 1", "record late"])
 }))
+
+it.effect("BEH-BR-039: whoever waits for something is asked after each step, also one that publishes nothing, and no more once it is over or interrupted", () => Effect.gen(function* () {
+  const { revisions } = yield* made(), asked: Array<string> = []
+  let isSo = false
+  const wait = (name: string) => Effect.forkChild(revisions.until(() => { asked.push(name); return isSo }), { startImmediately: true })
+  const first = yield* wait("first"), second = yield* wait("second")
+  yield* revisions.report(() => {})
+  expect(asked).toEqual(["first", "second", "first", "second"])
+  yield* Fiber.interrupt(second)
+  isSo = true
+  yield* revisions.locked(() => Effect.void)
+  yield* Fiber.join(first)
+  yield* revisions.locked(() => Effect.void)
+  expect(asked).toEqual(["first", "second", "first", "second", "first"])
+  // One that holds already waits for nothing.
+  yield* revisions.until(() => true)
+}))

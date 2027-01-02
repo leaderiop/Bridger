@@ -308,6 +308,47 @@ of it. A bare fork has none of this. Do not wrap `background` in
 `Effect.scoped` inside a method: that scope ends with the call, and the work
 with it. The log then says that it was cut short.
 
+### A build that takes long
+
+What a build does to others happens at once, also when the build then fails: an event that says "the index is ready" would be wrong.
+Give it to `afterPublish`, and it runs once the plugin is active, or never. And while a long build runs, somebody may remove the
+plugin, or what it uses may break. The host lets the build end, and throws away what it made. `whenSuperseded` tells the build, which can then stop early:
+
+```ts product
+// search.ts
+import { Bridger, Plugin } from "@bridger/core"
+import { Console, Context, Effect } from "effect"
+
+class Search extends Context.Service<Search, { readonly find: (text: string) => Effect.Effect<number> }>()("example/Search") {}
+
+const search = (indexing: Effect.Effect<number>) => Plugin.define({
+  id: "example/search",
+  provides: { search: Search }
+}, Effect.fnUntraced(function* () {
+  const { afterPublish, whenSuperseded } = yield* Plugin.Runtime
+  yield* afterPublish(Console.log("the index is ready"))
+  const entries = yield* Effect.raceFirst(indexing, Effect.andThen(whenSuperseded, Effect.fail("nobody wants the index any more")))
+  return { search: { find: () => Effect.succeed(entries) } }
+}))
+
+const program = Effect.scoped(Effect.gen(function* () {
+  const host = yield* Bridger.make()
+  yield* host.install(search(Effect.succeed(3)))
+  console.log(yield* host.use(Search, ({ find }) => find("apple")))
+  yield* host.plugin("example/search").remove()
+  // This one would never end by itself.
+  yield* host.install(search(Effect.never), { onFailure: "report" }).pipe(Effect.forkScoped)
+  yield* Effect.sleep("20 millis")
+  yield* host.plugin("example/search").remove()
+  console.log("gone")
+}))
+
+Effect.runFork(program)
+```
+
+A build that fails because it was superseded does not make its plugin `failed`. While a provider only waits for its calls to end, a build that needs it is
+not superseded: that stop can still be undone.
+
 ### Telling whether the plugin is well
 
 A plugin that can lose its connection says how to check it, with `checkHealth`:
@@ -911,4 +952,4 @@ it.effect("hears of a new task", () => Effect.scoped(Effect.gen(function* () {
 A host can install a plugin without its code and load it when something needs
 it: [lazy plugins](./lazy-plugins.md).
 
-Change log: 2027-01-01 — `acquire` of `Plugin.Runtime` (CCR-BR-213). 2026-12-31 — the examples follow `install`, which waits, and `configFrom` (CCR-BR-171). 2026-12-29 — rewritten against `packages/core` and `packages/kit`; the page was written for the prototype. Contracts, lazy plugins, hook points, `host.plan`, `ctx.use`, the test harness and the command line moved to [planned](./planned.md). Older entries are in the history of this file. 2026-12-29 — `Plugin.define` in place of the kit's `definePlugin`, and `Plugin.fromLayer` for a layer (CCR-BR-124). 2026-12-30 — new sections on [replacing a plugin with a way back](./hosting-guide.md#replacing-a-plugin-with-a-way-back) and on [the kinds of event](#which-kind-of-event). 2026-12-30 — what an application does moved to [Hosting plugins](./hosting-guide.md); `checkHealth` in place of `health`.
+Change log: 2027-01-02 — `afterPublish` and `whenSuperseded` (CCR-BR-221). 2027-01-01 — `acquire` of `Plugin.Runtime` (CCR-BR-213). 2026-12-31 — the examples follow `install`, which waits, and `configFrom` (CCR-BR-171). 2026-12-29 — rewritten against `packages/core` and `packages/kit`; the page was written for the prototype. Contracts, lazy plugins, hook points, `host.plan`, `ctx.use`, the test harness and the command line moved to [planned](./planned.md). Older entries are in the history of this file. 2026-12-29 — `Plugin.define` in place of the kit's `definePlugin`, and `Plugin.fromLayer` for a layer (CCR-BR-124). 2026-12-30 — new sections on [replacing a plugin with a way back](./hosting-guide.md#replacing-a-plugin-with-a-way-back) and on [the kinds of event](#which-kind-of-event). 2026-12-30 — what an application does moved to [Hosting plugins](./hosting-guide.md); `checkHealth` in place of `health`.

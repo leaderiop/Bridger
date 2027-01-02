@@ -1,5 +1,5 @@
 // How a change of the host becomes visible: one at a time, as one revision, in one order (references/core behaviours 04 and 13).
-import { type Context, DateTime, Effect, Fiber, PubSub, Semaphore, Stream, SubscriptionRef } from "effect"
+import { type Context, DateTime, Deferred, Effect, Fiber, PubSub, Semaphore, Stream, SubscriptionRef } from "effect"
 import { originIn, type Origin } from "./Attribution.js"
 import type { AuditWriter, RecordDraft } from "./AuditWriter.js"
 import type { HostEvent } from "./Events.js"
@@ -45,6 +45,8 @@ export interface Revisions extends Pick<UnderLock, "commit" | "report"> {
   readonly locked: <A, E>(decide: (under: UnderLock) => Effect.Effect<A, E>) => Effect.Effect<A, E>
   /** Reads between two changes, so that the state and the revision belong together. Changes nothing, so whoever waits for it can be interrupted. */
   readonly between: <A, E>(read: (revision: number) => Effect.Effect<A, E>) => Effect.Effect<A, E>
+  /** Until `holds`, which is asked after each of these steps: also after one that publishes nothing. It reads what only they change. */
+  readonly until: (holds: () => boolean) => Effect.Effect<void>
   readonly current: () => number
   readonly snapshot: Effect.Effect<HostSnapshot>
   /** Ends with the revision that has the `closed` event. */
@@ -71,6 +73,9 @@ export const makeRevisions = ({ audit, complete, eventBuffer, hostId, observe, s
   const pubsub = yield* PubSub.sliding<HostEvent>({ capacity: eventBuffer, replay: eventBuffer })
   /** What is still to be told, in order. Not of one change alone: when telling of one dies, the next tells what is left (BEH-BR-107). */
   const events: Array<Numbered> = [], records: Array<readonly [make: () => RecordDraft, recordId: string | undefined]> = [], work: Array<Effect.Effect<unknown>> = []
+  /** Each until its question is answered with yes. */
+  const waiting = new Map<Deferred.Deferred<void>, () => boolean>()
+  const answer = () => { for (const [answered, holds] of waiting) if (holds()) Deferred.doneUnsafe(answered, Effect.void) }
   const isClosed = () => events.some(({ type }) => type === "closed")
 
   const notLocked = () => new Error("Bridger: a change by a fiber that does not have the lock")
@@ -125,7 +130,7 @@ export const makeRevisions = ({ audit, complete, eventBuffer, hostId, observe, s
   }
   const alone = <A, E>(step: () => Effect.Effect<A, E>) => Effect.withFiber<A, E>((fiber) => fiber === holder
     ? Effect.die(new Error("Bridger: a change inside another one, which it would wait for: use what `locked` gives"))
-    : Semaphore.withPermit(lock, Effect.ensuring(Effect.suspend(() => { holder = fiber; return step() }), Effect.sync(() => { holder = undefined }))))
+    : Semaphore.withPermit(lock, Effect.ensuring(Effect.suspend(() => { holder = fiber; return step() }), Effect.sync(() => { holder = undefined; answer() }))))
   const locked: Revisions["locked"] = (decide) => Effect.uninterruptible(alone(() => decide(under)))
 
   return {
@@ -133,6 +138,12 @@ export const makeRevisions = ({ audit, complete, eventBuffer, hostId, observe, s
     between: (read) => alone(() => read(revision)),
     commit: (change) => locked(({ commit }) => commit(change)),
     report: (write) => locked(({ report }) => report(write)),
+    until: (holds) => Effect.suspend(() => {
+      if (holds()) return Effect.void
+      const answered = Deferred.makeUnsafe<void>()
+      waiting.set(answered, holds)
+      return Effect.ensuring(Deferred.await(answered), Effect.sync(() => { waiting.delete(answered) }))
+    }),
     current: () => revision,
     snapshot: SubscriptionRef.get(feed),
     changes: SubscriptionRef.changes(feed).pipe(Stream.takeUntil((s) => s.revision === last)),

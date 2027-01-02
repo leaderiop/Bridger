@@ -93,6 +93,12 @@ test("Plugin.Any takes every defined plugin and no plain literal", () => {
 })
 
 declare const runtime: Plugin.RuntimeShape
+test("what a build leaves for when it is published needs nothing but a scope, may fail, and gives no work that nobody runs", () => {
+  expect(runtime.afterPublish(Effect.scope)).type.toBe<Effect.Effect<void>>()
+  expect<Plugin.RuntimeShape["afterPublish"]>().type.toBeCallableWith(Effect.fail("no route"))
+  expect<Plugin.RuntimeShape["afterPublish"]>().type.not.toBeCallableWith(Db)
+  expect<Plugin.RuntimeShape["afterPublish"]>().type.not.toBeCallableWith(Effect.sync(() => Effect.void))
+})
 declare const events: EventBus
 test("`acquire` asks for what both of its parts need, and its release cannot fail", () => {
   expect(runtime.acquire("db", Db, () => Effect.asVoid(Mailer))).type.toBe<Effect.Effect<typeof Db.Service, never, Db | Mailer | Scope.Scope>>()
