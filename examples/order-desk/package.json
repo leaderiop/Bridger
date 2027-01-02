@@ -1,0 +1,15 @@
+{
+  "name": "@bridger/example-order-desk",
+  "private": true,
+  "type": "module",
+  "description": "Two shops in one process, built on @bridger/core. An example, not a product.",
+  "scripts": {
+    "start": "node src/main.ts",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@bridger/core": "workspace:*",
+    "@effect/platform-node": "4.2.1",
+    "effect": "4.2.1"
+  }
+}
