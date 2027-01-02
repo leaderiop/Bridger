@@ -322,6 +322,51 @@ which names every difference. Give it the same list and options as `plan`, and m
 - **Other code under the same version.** It tells definitions apart by `meta.version` and `meta.digest`. Give each definition a digest, or have your gate refuse an `install` and a `replace` without one.
 - **Another value in the same field.** A plan names the field of a configuration that changes, and never its value.
 
+**After a restart a plan is stale,** as it is that of one run of the host. When approvals have to outlive a deployment, plan with `from`, the list that is in place, and store both lists with the plan. After the restart make
+the plan again with the same two lists, and compare the two:
+
+```ts product
+// after-a-restart.ts
+import { Bridger, mismatchesAcrossRuns, Plugin, type DesiredPlugin, type ReconcilePlan } from "@bridger/core"
+import { Console, Effect, References, Schema } from "effect"
+
+const greeter = Plugin.define({
+  id: "example/greeter", requires: [], provides: {},
+  config: Schema.Struct({ greeting: Schema.String }),
+  meta: { version: "1.0.0", digest: "sha256-1f0c" }
+}, () => Effect.void)
+const greeting = (greeting: string): ReadonlyArray<DesiredPlugin> => [{ plugin: greeter, config: { greeting } }]
+const from = greeting("Hello"), list = greeting("Good morning")
+
+/** One run of the program, that brings back the list which is in place. */
+const run = <A, E>(inPlace: ReadonlyArray<DesiredPlugin>, work: (host: Bridger.Host) => Effect.Effect<A, E>) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+  const host = yield* Bridger.make()
+  yield* host.reconcile("app", inPlace)
+  return yield* work(host)
+})).pipe(Effect.provideService(References.MinimumLogLevel, "Warn")))
+
+const agreed = await run(from, (host) => host.plan("app", list, { from }))
+const applying = (agreed: ReconcilePlan) => Effect.fnUntraced(function* (host: Bridger.Host) {
+  const now = yield* host.plan("app", list, { from }), differs = mismatchesAcrossRuns(agreed, now)
+  if (differs.length > 0) return yield* Console.log(`not applied: ${differs.map(({ reason }) => reason).join("; ")}`)
+  yield* host.reconcile("app", list, { expect: now })
+  yield* Console.log("applied as agreed")
+})
+await run(from, applying(agreed))
+// Another change was applied first: the same field would change, but not from what it was then.
+await run(greeting("Hi"), applying(agreed))
+```
+
+It prints:
+
+```text output of after-a-restart.ts
+applied as agreed
+not applied: the host is not as the list `from` says
+```
+
+With `from` the host says whether it is as that list says, values included, and that is what makes the two plans comparable. Each plugin that changes needs a `meta.digest`. Compare only once your plugins are
+back: until then the list is not in place. [The order desk](../../examples/order-desk/src/changes.ts) stores its changes and applies them like this.
+
 With `onFailure: "undo"`, what cannot be taken back (`irreversible`) goes last where the order is free, and only once all before it is seen to run.
 
 ## Replacing a plugin, with a way back

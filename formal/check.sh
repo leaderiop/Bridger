@@ -101,6 +101,8 @@ if has smaller; then
     done <<< $'no-port-limit EndsInTime\nawaits-port EndsInTime\ndeaf LeavingEnds\nclose-unseen CloseEnds\nleaves-port PortsStop'
     module=MemberCall; tlc member-call member-call.cfg 1 -coverage 1; tlc member-again member-again.cfg 1
     for m in separate for-ever keeps-it lays-next blames-removed lets-go-early stream-unguarded; do mutant "$m" member-again.cfg; tlc "$m" "$out/$m.cfg" 1; done
+    module=PlanRestart; tlc plan-restart plan-restart.cfg 1 -coverage 1
+    for m in forgets-run asks-now-only looks-twice trusts-version one-run-only; do mutant "$m" plan-restart.cfg; tlc "$m" "$out/$m.cfg" 1; done
     module=LostDefect; tlc lost-defect lost-defect.cfg 1 -coverage 1
     for m in only-awaited told-from-outside drops-inner drops-for-gone blames-behind; do mutant "$m" lost-defect.cfg; tlc "$m" "$out/$m.cfg" 1; done
     module=LateWarning; tlc late-plugins late-plugins.cfg 1 -coverage 1; tlc late-realms late-realms.cfg 1 -coverage 1
@@ -177,10 +179,10 @@ if has stop-protocol; then
   breaks patient-revoke "Temporal properties were violated"
 fi
 if has smaller; then
-  for case in turns turns-two turns-limited build-work retire retire-closing retire-two port-call member-call member-again lost-defect late-plugins late-realms aftermath aftermath-held own-wait own-wait-four wait-for wait-for-time way-in wanted dispatch-wait list-realm realm-family realm-family-forever handoff handoff-back; do passes "$case"; done
+  for case in turns turns-two turns-limited build-work retire retire-closing retire-two port-call member-call member-again lost-defect plan-restart late-plugins late-realms aftermath aftermath-held own-wait own-wait-four wait-for wait-for-time way-in wanted dispatch-wait list-realm realm-family realm-family-forever handoff handoff-back; do passes "$case"; done
   never="$(comm -12 <(idle turns-two) <(idle turns-limited))"
   [ -z "$never" ] || bad turns-two "actions that never happen: $never"
-  for case in build-work retire port-call member-call lost-defect late-plugins late-realms aftermath own-wait wait-for way-in wanted dispatch-wait list-realm realm-family handoff-back; do [ -z "$(idle "$case")" ] || bad "$case" "actions that never happen: $(idle "$case")"; done
+  for case in build-work retire port-call member-call lost-defect plan-restart late-plugins late-realms aftermath own-wait wait-for way-in wanted dispatch-wait list-realm realm-family handoff-back; do [ -z "$(idle "$case")" ] || bad "$case" "actions that never happen: $(idle "$case")"; done
   for m in blind-queue blind-to-stop; do breaks "$m" "Temporal properties were violated"; done
   breaks no-refusal "Temporal properties were violated"
   breaks no-look-ahead "Invariant WholeSeesItself is violated"
@@ -227,6 +229,8 @@ if has smaller; then
   breaks hasty "Invariant OnlyApproved is violated"
   breaks stale-yes "Action property NoneOnceClosing is violated"
   for m in no-port-limit awaits-port deaf close-unseen leaves-port; do breaks "$m" "Temporal properties were violated"; done
+  for m in forgets-run asks-now-only looks-twice trusts-version; do breaks "$m" "Invariant AsAgreed is violated"; done
+  breaks one-run-only "Invariant Survives is violated"
   for m in only-awaited drops-inner; do breaks "$m" "Invariant OwnerHears is violated"; done
   for m in told-from-outside blames-behind; do breaks "$m" "Invariant ToldOnce is violated"; done
   breaks drops-for-gone "Invariant CallerGets is violated"

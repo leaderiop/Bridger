@@ -71,9 +71,22 @@ it("a plan that no longer holds changes nothing", run(Effect.gen(function* () {
     expect((yield* desk.ask("POST", `${change}/apply`, undefined, "bob")).status).toBe(409)
     return yield* approved(desk, without("desk/mailer"))
   }))
-  // A plan is that of one run of the host.
+  // It was made for a shop that somebody had changed by hand, and that is gone now.
   const desk = yield* opened(path)
   expect(yield* desk.ask("POST", `${later}/apply`, undefined, "bob")).toMatchObject({ body: { progress: { state: "stale" } } })
+})))
+
+it("an approval outlives a restart, unless the shop has changed meanwhile", run(Effect.gen(function* () {
+  const path = yield* directory, [first, second] = yield* Effect.scoped(Effect.gen(function* () {
+    const desk = yield* opened(path)
+    return [yield* approved(desk, signature("Bye")), yield* approved(desk, signature("Cheers"))] as const
+  }))
+  const desk = yield* opened(path), apply = (change: string) => desk.ask("POST", `${change}/apply`, undefined, "bob")
+  expect(yield* apply(first)).toMatchObject({ status: 200, body: { progress: { state: "applied", approvedBy: { id: "bob" } } } })
+  expect(yield* running(desk, "south")).toMatchObject({ entries: signature("Bye") })
+  // The same field would change, but it is no longer what was there when that was approved.
+  expect(yield* apply(second)).toMatchObject({ body: { progress: { state: "stale", why: containing("the host is not as the list `from` says") } } })
+  expect(yield* running(desk, "south")).toMatchObject({ entries: signature("Bye") })
 })))
 
 it("a rehearsal tells whether the list runs, and touches no shop", run(Effect.gen(function* () {

@@ -87,12 +87,18 @@ export const ReconcilePlan = Schema.Struct({
     })
   })),
   /** The operations for which the host wants a `reason` and that the call would make: with any of them it fails without one. */
-  reasonRequiredFor: Schema.Array(Mutation)
+  reasonRequiredFor: Schema.Array(Mutation),
+  /** Of a plan with `from`: whether the host was as that list says, with every value. `expect` does not compare it. */
+  from: Schema.optionalKey(Schema.Literals(["in place", "not in place"]))
 })
 export type ReconcilePlan = typeof ReconcilePlan.Type
 
+export interface PlanningOptions extends ListOptions {
+  /** The list that is in place, as the application knows it. The plan then says whether it is, which `mismatchesAcrossRuns` needs for a plan that is to be applied after a restart. */
+  readonly from?: ReadonlyArray<DesiredPlugin> | undefined
+}
 const { drain, onDrainTimeout } = STOP
-export const PLAN: Names<ListOptions> = { drain, onDrainTimeout, onFailure: true, prune: true, retryFailed: true, pruneAcknowledgeLeaks: true, cold: true }
+export const PLAN: Names<PlanningOptions> = { from: true, drain, onDrainTimeout, onFailure: true, prune: true, retryFailed: true, pruneAcknowledgeLeaks: true, cold: true }
 
 const reasonOf = (reason: Objection): ReconcilePlan["rejected"][number]["reason"] =>
   ({ _tag: reason._tag, message: reason._tag === "OperationRejected" ? refusedDigest(reason.refusal.reason) : reason.message })
@@ -130,6 +136,27 @@ export const mismatchesOf = (agreed: ReconcilePlan, now: ReconcilePlan): Readonl
   return [...ofCall, ...ofPlugins]
 }
 
+/** What keeps a plan from being compared with one of another run: only when the host is as a list says that the application has, nothing is left that a plan does not show. */
+const unlikeFrom = ({ from }: ReconcilePlan, when: "was" | "is"): ReadonlyArray<Mismatch> => {
+  switch (from ?? "not asked") {
+    case "in place": return []
+    case "not in place": return [{ reason: `the host ${when} not as the list \`from\` says` }]
+    case "not asked": return [{ reason: `the plan ${when} made without \`from\`` }]
+  }
+}
+/**
+ * Whether what somebody agreed to in an earlier run of the application is what would be done now: all that differs. With nothing, give `now` as `expect`. Both plans have to be made with the same list
+ * and the same `from`, as the application has stored them with the first. Only its `meta.digest` tells then which code a plugin has, so each one that changes needs it. Two plans of one run are compared as `expect` does.
+ */
+export const mismatchesAcrossRuns = (agreed: ReconcilePlan, now: ReconcilePlan): ReadonlyArray<Mismatch> => {
+  if (agreed.hostId === now.hostId) return mismatchesOf(agreed, now)
+  const unknown = now.entries.flatMap(({ expected, incoming, target }): ReadonlyArray<Mismatch> =>
+    (expected.installed && expected.digest === undefined) || (incoming && incoming.digest === undefined) ? [{ ...target, reason: "has code without a `meta.digest`, which may be other code by now" }] : [])
+  // Each run has an id of its own, and counts its revisions afresh.
+  const ofAnyRun = (plan: ReconcilePlan): ReconcilePlan => ({ ...plan, hostId: "", entries: plan.entries.map((entry) => entry.expected.installed ? { ...entry, expected: { ...entry.expected, registeredAt: 0 } } : entry) })
+  return [...unlikeFrom(agreed, "was"), ...unlikeFrom(now, "is"), ...unknown, ...mismatchesOf(ofAnyRun(agreed), ofAnyRun(now))]
+}
+
 /** What was found out about a step without the lock: what is wrong with it, or what it makes of the configuration. */
 type Checked = { readonly is: "refused"; readonly reason: Objection } | { readonly is: "possible"; readonly found: Found }
 
@@ -146,11 +173,16 @@ export const makePlanning = ({ attribution: { requireReason = [] }, between, con
   readonly configurations: Pick<Configurations, "ofInstall" | "prepare">
   readonly drainTimeout: Duration.Duration
   readonly startedBy: Operations["startedBy"]
-}) => (scope: string, given: ReadonlyArray<DesiredPlugin>, { cold = LIST.cold, drain = drainTimeout, onDrainTimeout = "abort", onFailure = LIST.onFailure, prune = LIST.prune, pruneAcknowledgeLeaks = LIST.pruneAcknowledgeLeaks, retryFailed = LIST.retryFailed }: ListOptions = {}) => {
-  const desired = asGiven(given)
+}) => (scope: string, given: ReadonlyArray<DesiredPlugin>, { cold = LIST.cold, drain = drainTimeout, from, onDrainTimeout = "abort", onFailure = LIST.onFailure, prune = LIST.prune, pruneAcknowledgeLeaks = LIST.pruneAcknowledgeLeaks, retryFailed = LIST.retryFailed }: PlanningOptions = {}) => {
+  const desired = asGiven(given), listFrom = from && asGiven(from)
   return (realm: Realm): Effect.Effect<Planned, HostClosed | UnknownRealm | RealmRetiring> => {
     const thereFor = ({ target }: Step) => namedIn(registry, realm, target.id).find()
     const now = (refused: Refused) => planOf(registry, desired, { realm, scope }, { onFailure, prune, retryFailed, refused })
+    /** Whether that list would change nothing, nor leave alone what is not in it. */
+    const standingOf = (list: ReadonlyArray<DesiredPlugin>): ReconcilePlan["from"] => {
+      const { rejected, steps } = planOf(registry, list, { realm, scope }, { onFailure, prune: true, retryFailed: false })
+      return steps.length === 0 && rejected.length === 0 ? "in place" : "not in place"
+    }
     /** In one step with what it reads of the host. */
     const reading = <A>(read: (revision: number) => A) => between((revision) => Effect.suspend((): Effect.Effect<A, HostClosed | UnknownRealm | RealmRetiring> =>
       isClosing(registry) ? Effect.fail(new HostClosed()) : Effect.map(admitting(registry, realm), () => read(revision))))
@@ -195,7 +227,8 @@ export const makePlanning = ({ attribution: { requireReason = [] }, between, con
       const operations = new Set<Mutation>(["reconcile", ...operationsOf(plan, onFailure)]), limit = limitOf(drain)
       return {
         hostId, revision, realm: realm.id, scope, prune, retryFailed, pruneAcknowledgeLeaks, cold, onFailure, drain: Duration.isFinite(limit) ? Math.max(0, Duration.toMillis(limit)) : "forever", onDrainTimeout,
-        entries, unchanged: plan.unchanged, rejected: rejected.map(({ id, realm, reason }) => ({ id, realm, reason: reasonOf(reason) })), reasonRequiredFor: [...new Set(requireReason)].filter((x) => operations.has(x))
+        entries, unchanged: plan.unchanged, rejected: rejected.map(({ id, realm, reason }) => ({ id, realm, reason: reasonOf(reason) })), reasonRequiredFor: [...new Set(requireReason)].filter((x) => operations.has(x)),
+        ...only("from", listFrom && standingOf(listFrom))
       }
     }
     const attempt = Effect.gen(function* () {

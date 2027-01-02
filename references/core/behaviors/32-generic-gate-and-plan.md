@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-BEH-32                                               |
-> | Revision       | 0.44                                                         |
+> | Revision       | 0.45                                                         |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.44 (2027-01-02): BEH-BR-323: the undo has the state that the plugin has exported (CCR-BR-224)<br>0.43 (2027-01-02): `cold` of the plan and of `expect` is no longer planned (CCR-BR-220)<br>0.42 (2027-01-02): *Source*: an undo hands state on as any `replace` (CCR-BR-219)<br>0.41 (2027-01-01): BEH-BR-317, 319: a plan says and compares `pruneAcknowledgeLeaks`; BEH-BR-326: a forward removal that leaks may leave nothing (CCR-BR-217)<br>0.40 (2027-01-01): BEH-BR-313 to 316, 321: `Gate`, `Draft` and the adapters exist; who asks is seen; a deadline shortens the wait; what is no decision refuses; a version may fail to be read (CCR-BR-216)<br>0.39 (2027-01-01): BEH-BR-319, 320, 328: `expect` exists; "skip" compares too; the place of an entry among those of both plans; what makes an irreversible removal go first, and the wait before it (CCR-BR-215)<br>0.38 (2027-01-01): BEH-BR-317, 318, 327: `Host.plan` exists; `ListOptions`, `onFailure`, a resolved `drain`, `RealmRetiring`; a plan is of one revision (CCR-BR-214)<br>0.37 (2027-01-01): BEH-BR-317: a refused entry keeps its place for the others (CCR-BR-209)<br>0.36 (2027-01-01): Source: `Plan.ts` has the diff; BEH-BR-318, 319: `retryFailed`, `retry` and three more errors (CCR-BR-206)<br>0.35 (2027-01-01): BEH-BR-322: a list that is taken back waits for its own realm only (CCR-BR-201)<br>0.34 (2027-01-01): BEH-BR-322: one that is removed during the wait, and one that waits after the undo (CCR-BR-189)<br>0.33 (2026-12-31): BEH-BR-322: when it is decided what an undo starts again (CCR-BR-182)<br>0.32 (2026-12-31): BEH-BR-322: the same of an undo, which also names what has failed (CCR-BR-175)<br>0.31 (2026-12-31): BEH-BR-322: the same of an undo (CCR-BR-174)<br>0.30 (2026-12-31): BEH-BR-322, 323: an undo also for a plugin that the list has broken, which then runs again (CCR-BR-172)<br>0.29 (2026-12-31): BEH-BR-322: `waited` in place of `timedOut` (CCR-BR-170)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-32) |
+> | Change History | 0.45 (2027-01-02): BEH-BR-317, 318: `from`; BEH-BR-320: a plan that is applied after a restart (CCR-BR-228)<br>0.44 (2027-01-02): BEH-BR-323: the undo has the state that the plugin has exported (CCR-BR-224)<br>0.43 (2027-01-02): `cold` of the plan and of `expect` is no longer planned (CCR-BR-220)<br>0.42 (2027-01-02): *Source*: an undo hands state on as any `replace` (CCR-BR-219)<br>0.41 (2027-01-01): BEH-BR-317, 319: a plan says and compares `pruneAcknowledgeLeaks`; BEH-BR-326: a forward removal that leaks may leave nothing (CCR-BR-217)<br>0.40 (2027-01-01): BEH-BR-313 to 316, 321: `Gate`, `Draft` and the adapters exist; who asks is seen; a deadline shortens the wait; what is no decision refuses; a version may fail to be read (CCR-BR-216)<br>0.39 (2027-01-01): BEH-BR-319, 320, 328: `expect` exists; "skip" compares too; the place of an entry among those of both plans; what makes an irreversible removal go first, and the wait before it (CCR-BR-215)<br>0.38 (2027-01-01): BEH-BR-317, 318, 327: `Host.plan` exists; `ListOptions`, `onFailure`, a resolved `drain`, `RealmRetiring`; a plan is of one revision (CCR-BR-214)<br>0.37 (2027-01-01): BEH-BR-317: a refused entry keeps its place for the others (CCR-BR-209)<br>0.36 (2027-01-01): Source: `Plan.ts` has the diff; BEH-BR-318, 319: `retryFailed`, `retry` and three more errors (CCR-BR-206)<br>0.35 (2027-01-01): BEH-BR-322: a list that is taken back waits for its own realm only (CCR-BR-201)<br>0.34 (2027-01-01): BEH-BR-322: one that is removed during the wait, and one that waits after the undo (CCR-BR-189)<br>0.33 (2026-12-31): BEH-BR-322: when it is decided what an undo starts again (CCR-BR-182)<br>0.32 (2026-12-31): BEH-BR-322: the same of an undo, which also names what has failed (CCR-BR-175)<br>0.31 (2026-12-31): BEH-BR-322: the same of an undo (CCR-BR-174)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-32) |
 
 ---
 
@@ -300,7 +300,7 @@ registration revision (BEH-BR-318) — can supply them.
 ```ts
 // illustrative — not type-checked
 interface Host {                 // also on a RealmHandle, whose union adds UnknownRealm (17, BEH-BR-147)
-  plan(list: string, desired: readonly DesiredPlugin[], options?: ListOptions): Effect.Effect<ReconcilePlan, HostClosed | RealmRetiring>
+  plan(list: string, desired: readonly DesiredPlugin[], options?: PlanningOptions): Effect.Effect<ReconcilePlan, HostClosed | RealmRetiring>
 }
 // What of the options of `reconcile` decides about its changes. The others are about the call itself.
 interface ListOptions {
@@ -310,6 +310,9 @@ interface ListOptions {
   readonly prune?: boolean
   readonly retryFailed?: boolean
   readonly pruneAcknowledgeLeaks?: boolean
+}
+interface PlanningOptions extends ListOptions {
+  readonly from?: readonly DesiredPlugin[]   // the list in place, as the application knows it (CCR-BR-228)
 }
 ```
 
@@ -381,6 +384,17 @@ REQUIREMENT: The plan MUST be that of one revision, `revision`. What `plan`
              what it `expected` changed meanwhile, it MUST begin again.
 ```
 
+```
+REQUIREMENT: With `from`, the plan MUST say whether that list is in place, at
+             the same revision: "in place" when `reconcile` of it with `prune`
+             and without `retryFailed` would have no entry and reject none,
+             and "not in place" otherwise. Nothing else of the plan MUST
+             depend on `from`, and without it the plan MUST have no `from`
+             (CCR-BR-228).
+```
+
+A list that is in place tells of every value in the host, as the host has compared them, and the plan still shows none.
+
 A `reconfigure` is refused by the list only when it would restart the plugin: a value that the run can take over starts nothing.
 
 **Settled here.** The architecture review wrote the dry run as
@@ -421,6 +435,7 @@ interface ReconcilePlan {
                                      | "OperationRejected"   // a RefusalList refusal only; message "refused-digest: <reason>"
                        readonly message: string }   // core-written; never a value, never a cause
   }[]                                                 // validation-stage rejections and RefusalList refusals only
+  readonly from?: "in place" | "not in place"        // with the option `from` only (BEH-BR-317); not compared by `expect`
   readonly reasonRequiredFor: readonly Mutation[]    // of "reconcile" and the operations of the diff (and, with "undo", of its undo) those listed in requireReason
   readonly retryFailed: boolean                      // the option of 18, which adds "retry" actions; compared by `expect`
   readonly pruneAcknowledgeLeaks: boolean            // whether a leak is forgotten (18, BEH-BR-155); compared by `expect`
@@ -695,6 +710,33 @@ REQUIREMENT: Core MUST NOT treat a plan, a draft or an approval as an
              authorisation. Only a wired `OperationGate` authorises host
              lifecycle operations (BEH-BR-222).
 ```
+
+```ts
+// illustrative — not type-checked: the process may have restarted since
+const now = yield* host.plan("agent-tools", desired, { from })   // both lists as stored with the proposal, which was planned with the same `from`
+const differs = mismatchesAcrossRuns(proposal, now)              // PlanStale["mismatches"]
+if (differs.length === 0) yield* host.reconcile("agent-tools", desired, { expect: now, context })
+```
+
+```
+REQUIREMENT: `expect` MUST NOT accept a plan of another run of the host
+             (BEH-BR-319). `mismatchesAcrossRuns(agreed, now)` MUST tell what
+             differs between two such plans. It MUST leave out `hostId` and
+             `registeredAt`, which mean nothing in another run, and compare
+             all else that `expect` compares. It MUST also report: a plan
+             whose `from` is not "in place"; and each plugin that changes
+             and whose `expected` or `incoming` has no `digest`. Of two plans
+             of one run it MUST tell what `expect` would
+             (CCR-BR-228).
+```
+
+Of what `registeredAt` tells, a value that has changed since is what the rest of a plan does not show: two approved changes of one
+field look alike. Were it only left out, the first could be applied and, after a restart, the second too, though it was
+stale before. With the list in place both times, the values are the ones that were there when the change was agreed to.
+
+Three things stay with the application. It stores both lists with the proposal, and gives those and not the ones that it has by then. It
+brings its plugins back before it compares, as a list that is not in place yet counts as another one. And a plan does not tell which code the plugins have that
+it leaves alone.
 
 A system that changes its own plugin set — an agent adding a tool, an update
 service applying a bundle — is safe to the extent that each change is seen

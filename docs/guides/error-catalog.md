@@ -499,7 +499,7 @@ definition that was not taken.
 
 - **Cause.** The host or the desired list changed since `Host.plan` produced the plan (`mismatches`) — an entry's action, its `incoming` version or digest, its `consentDiff`, or a compared option, `pruneAcknowledgeLeaks` and `cold` included (BEH-BR-319) — at the call or at its intent; nothing was applied.
 - **Example.** Another operator replaced a plugin between plan and approval; or the resolver now returns another digest for an entry.
-- **Fix.** Run `Host.plan` again, have it approved, and apply the new plan.
+- **Fix.** Run `Host.plan` again, have it approved, and apply the new plan. After a restart every plan is stale: `mismatchesAcrossRuns` tells whether the approval still holds for the new one (BEH-BR-320).
 
 ### RealmInUse
 
