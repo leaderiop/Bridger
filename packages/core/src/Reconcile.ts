@@ -47,8 +47,8 @@ export interface ReconcileOptions<Mode extends OnListFailure = OnListFailure, Ex
 }
 /** By what it does about a failure: one that does not wait takes no `timeout`. */
 export const RECONCILE = {
-  report: { ...STOP, expect: true, onFailure: true, prune: true, retryFailed: true, pruneAcknowledgeLeaks: true, onUnchanged: true },
-  waiting: { ...STOP, expect: true, onFailure: true, prune: true, retryFailed: true, pruneAcknowledgeLeaks: true, onUnchanged: true, timeout: true }
+  report: { ...STOP, expect: true, onFailure: true, prune: true, retryFailed: true, pruneAcknowledgeLeaks: true, cold: true, onUnchanged: true },
+  waiting: { ...STOP, expect: true, onFailure: true, prune: true, retryFailed: true, pruneAcknowledgeLeaks: true, cold: true, onUnchanged: true, timeout: true }
 } satisfies { readonly waiting: Names<ReconcileOptions>; readonly report: Names<Omit<ReconcileOptions, "timeout">> }
 /** What the call as a whole fails with; what goes wrong with one plugin is in the report. */
 export type ReconcileError = Unattributed | ReasonRequired | AuditUnavailable | RealmRetiring | HostClosed
@@ -143,8 +143,8 @@ const whyNotUp = (x: NotActive["plugins"][number], late: ReadonlyArray<PluginId>
   ({ id: x.id, realm: x.realm, reason: x.state === "failed" ? new ActivationFailed(x) : new NotActive({ plugins: [x], waited: late.some(({ id, realm }) => id === x.id && realm === x.realm) ? "timeout" : "settled" }) })
 /** The change did not come about, and yet the plugin is not as it was: its stop is parked, or it has failed to close. Somebody has to deal with that. */
 const isHalfDone = (reason: ApplyRolledBack["failed"][number]["reason"]) => reason._tag === "CleanupError" || (reason._tag === "DrainTimeout" && reason.stop.state === "parked")
-/** How a list stops a plugin, and what it does about the leak of one that it removes. */
-interface StopLimits extends Pick<StopOptions, "drain" | "onDrainTimeout">, Pick<Removing, "onLeak"> {}
+/** How a list stops a plugin, what it does about the leak of one that it removes, and whether one that it starts anew may have its state. */
+interface StopLimits extends Pick<StopOptions, "drain" | "onDrainTimeout">, Pick<Removing, "onLeak"> { readonly cold: boolean }
 /** The lists of a realm, one after another. */
 interface Turns {
   /** Done once the last of them has ended. */
@@ -189,14 +189,14 @@ export const makeReconcile = ({ between, byList, fits, install, operate, plannin
     return Effect.acquireUseRelease(SubscriptionRef.update(awaited, (all) => [...all, ...these]), () => during, () => SubscriptionRef.update(awaited, (all) => all.filter((x) => !these.includes(x))))
   })
   /** The operation that a caller would use for it. */
-  const perform = (ask: Ask, target: PluginId, action: Action, domain: Domain, { onLeak, ...limits }: StopLimits, isMeant: (r: Registration) => boolean = () => true): Effect.Effect<unknown, OperationError> => {
+  const perform = (ask: Ask, target: PluginId, action: Action, domain: Domain, { cold, onLeak, ...limits }: StopLimits, isMeant: (r: Registration) => boolean = () => true): Effect.Effect<unknown, OperationError> => {
     const named = namedIn(registry, domain.realm, target.id)
     // By now somebody else may have installed another one under that name, which is not the list's to change.
     const own = () => { const r = named.find(); return r && isPartOf(domain)(r) && isMeant(r) ? r : undefined }
     switch (action.do) {
       case "install": return install(ask, domain, action.def, action.config, { disabled: action.disabled, ...action.policy })
-      case "replace": return awaiting(domain.realm, "stop", [named])(operate(ask, { operation: "replace", def: action.def, config: action.config }, own, target, limits))
-      case "reconfigure": return awaiting(domain.realm, "stop", [named])(operate(ask, { operation: "reconfigure", config: action.config }, own, target, limits))
+      case "replace": return awaiting(domain.realm, "stop", [named])(operate(ask, { operation: "replace", def: action.def, config: action.config, ...(cold && { cold }) }, own, target, limits))
+      case "reconfigure": return awaiting(domain.realm, "stop", [named])(operate(ask, { operation: "reconfigure", config: action.config, ...(cold && { cold }) }, own, target, limits))
       case "disable": return awaiting(domain.realm, "stop", [named])(operate(ask, { operation: "disable" }, own, target, limits))
       case "remove": return awaiting(domain.realm, "stop", [named])(operate(ask, { operation: "remove", onLeak }, own, target, limits))
       // A list asks for these only of a plugin that is off or has failed for good: they wait for nothing.
@@ -311,12 +311,12 @@ export const makeReconcile = ({ between, byList, fits, install, operate, plannin
     for (const { action, target } of applied) report[LISTS[action.do]].push(target)
     return report
   })
-  return (scope: string, given: ReadonlyArray<DesiredPlugin>, { drain, expect, onDrainTimeout, onFailure = LIST.onFailure, onUnchanged = "record", prune = LIST.prune, pruneAcknowledgeLeaks = LIST.pruneAcknowledgeLeaks, retryFailed = LIST.retryFailed, timeout, ...options }: ReconcileOptions = {}) => {
-    const desired = asGiven(given), waits: StopOptions = { ...only("drain", drain), ...only("onDrainTimeout", onDrainTimeout) }, limits: StopLimits = { ...waits, onLeak: pruneAcknowledgeLeaks ? "acknowledge" : "keep" }
+  return (scope: string, given: ReadonlyArray<DesiredPlugin>, { cold = LIST.cold, drain, expect, onDrainTimeout, onFailure = LIST.onFailure, onUnchanged = "record", prune = LIST.prune, pruneAcknowledgeLeaks = LIST.pruneAcknowledgeLeaks, retryFailed = LIST.retryFailed, timeout, ...options }: ReconcileOptions = {}) => {
+    const desired = asGiven(given), waits: StopOptions = { ...only("drain", drain), ...only("onDrainTimeout", onDrainTimeout) }, limits: StopLimits = { ...waits, cold, onLeak: pruneAcknowledgeLeaks ? "acknowledge" : "keep" }
     return (realm: Realm): Effect.Effect<ReconcileReport, UnknownRealm | AnyFailure> => {
       const domain = { realm, scope }, now = (refused?: Refused) => planOf(registry, desired, domain, { onFailure, prune, retryFailed, ...only("refused", refused) })
       /** What the list needs now, if that is what `expect` says. Asked before anything is on record, and again once the list has its turn. */
-      const agreed = expect && Effect.flatMap(planning(scope, desired, { ...waits, onFailure, prune, pruneAcknowledgeLeaks, retryFailed })(realm), ({ found, plan }) => {
+      const agreed = expect && Effect.flatMap(planning(scope, desired, { ...waits, cold, onFailure, prune, pruneAcknowledgeLeaks, retryFailed })(realm), ({ found, plan }) => {
         const mismatches = mismatchesOf(expect, plan)
         return mismatches.length === 0 ? Effect.succeed(found) : Effect.fail(new PlanStale({ mismatches }))
       })

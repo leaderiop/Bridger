@@ -38,9 +38,17 @@ const SAYS: Readonly<Record<HandoffLoss, string>> = {
 export interface Handoffs {
   /** Runs the plugin's `export`, and yields what that gives, or why there is nothing. */
   readonly exported: (owner: Owner, built: Built, handoff: Plugin.Handoff<unknown>) => Effect.Effect<Exported | HandoffLoss>
+  /** The export of its run is about to begin. `keep` follows, however that goes. */
+  readonly begin: (r: Registration) => void
   /** The run stops and its `export` is over: the state is held for the next build, or its loss told. */
   readonly keep: (w: Writer, from: Owner, origin: Origin, exported: Exported | HandoffLoss) => void
   readonly isHeldFor: (r: Registration) => boolean
+  /** Whether a run has exported its state, or does so now, and no build has it yet, whoever may still get it. */
+  readonly isOnItsWay: (r: Registration) => boolean
+  /** A call that `origin` tells of wants a cold start: nobody gets what is on its way, and that is on record as what the call asked for, not as a loss. */
+  readonly giveUp: (w: Writer, r: Registration, origin: Origin) => void
+  /** The one record of a state that was not exported, as the call asked for a cold start. No event: nothing has arrived, and nothing was lost. */
+  readonly skip: (w: Writer, r: Registration, origin: Origin) => void
   /** From here on whoever takes it tells how it went. Only while it is held. */
   readonly take: (r: Registration) => { readonly exported: Exported; readonly origin: Origin } | undefined
   /** Brings the state into a run that is built, and not yet published. */
@@ -52,6 +60,13 @@ export interface Handoffs {
   /** Part of every change: gives up what can reach no build any more. */
   readonly sweep: (w: Writer) => void
 }
+
+/** The state of one plugin between two runs. */
+type OnItsWay =
+  | { readonly as: "exporting" }
+  /** The export still runs, and a call has made an end of the handoff, which is on record. */
+  | { readonly as: "given up" }
+  | { readonly as: "held"; readonly exported: Exported; readonly from: Activation; readonly origin: Origin }
 
 /** Names the kind of failure alone: its text may quote the state, as that of a schema does. */
 const kindOf = (exit: Exit.Failure<unknown, unknown>): string => {
@@ -68,7 +83,11 @@ export const makeHandoffs = ({ handoffTimeout, injection, note, registry }: {
   readonly handoffTimeout: Duration.Duration
 }): Handoffs => {
   /** At most one for a plugin; almost always empty. */
-  const held = new Map<Registration, { readonly exported: Exported; readonly from: Activation; readonly origin: Origin }>()
+  const onItsWay = new Map<Registration, OnItsWay>()
+  const heldFor = (r: Registration) => {
+    const mine = onItsWay.get(r)
+    return mine?.as === "held" ? mine : undefined
+  }
 
   const tell: Handoffs["tell"] = (w, r, origin, loss) => {
     note(w, "handoff", r, origin, only("error", loss && { _tag: loss, message: SAYS[loss] }))
@@ -76,10 +95,11 @@ export const makeHandoffs = ({ handoffTimeout, injection, note, registry }: {
     w.event({ type: "handoff-lost", ...about(r), tag: loss })
     w.after(identified(nameOf(r))(Effect.logWarning(`Bridger: plugin ${r.def.id} has lost the state of its last run: ${SAYS[loss]}`)))
   }
+  const skip: Handoffs["skip"] = (w, r, origin) => { note(w, "handoff", r, origin, { cold: true }) }
   const letGo = (w: Writer, r: Registration) => {
-    const mine = held.get(r)
+    const mine = heldFor(r)
     if (!mine) return
-    held.delete(r)
+    onItsWay.delete(r)
     tell(w, r, mine.origin, "HandoffAbandoned")
   }
 
@@ -100,6 +120,8 @@ export const makeHandoffs = ({ handoffTimeout, injection, note, registry }: {
 
   return {
     tell,
+    skip,
+    begin: (r) => { onItsWay.set(r, { as: "exporting" }) },
     exported: (owner, built, { export: exports, schema, version }) => Effect.map(
       step("export", owner, built, Effect.flatMap(exports, Schema.encodeUnknownEffect(Schema.toCodecJson(schema)))),
       (end) => {
@@ -110,14 +132,28 @@ export const makeHandoffs = ({ handoffTimeout, injection, note, registry }: {
         }
       }),
     keep: (w, { registration: r, running: from }, origin, exported) => {
+      const isGivenUp = onItsWay.get(r)?.as === "given up"
+      onItsWay.delete(r)
+      if (isGivenUp) return
       if (typeof exported === "string") return tell(w, r, origin, exported)
-      // An operation may have come meanwhile that has no use for it: then the end of this change lets it go (`sweep`).
-      held.set(r, { exported, from, origin })
+      // An operation may have come meanwhile that has no use for it: then the end of the next change lets it go (`sweep`).
+      onItsWay.set(r, { as: "held", exported, from, origin })
     },
-    isHeldFor: (r) => held.has(r),
+    isHeldFor: (r) => heldFor(r) !== undefined,
+    isOnItsWay: (r) => onItsWay.has(r),
+    giveUp: (w, r, origin) => {
+      const mine = onItsWay.get(r)
+      if (!mine) return
+      switch (mine.as) {
+        case "given up": return
+        case "exporting": onItsWay.set(r, { as: "given up" }); break
+        case "held": onItsWay.delete(r); break
+      }
+      skip(w, r, origin)
+    },
     take: (r) => {
-      const mine = held.get(r)
-      held.delete(r)
+      const mine = heldFor(r)
+      if (mine) onItsWay.delete(r)
       return mine
     },
     receive: (owner, built, handoff, { encoded, version }) => Effect.gen(function* (): Effect.fn.Return<Received> {
@@ -139,9 +175,9 @@ export const makeHandoffs = ({ handoffTimeout, injection, note, registry }: {
       }
     }),
     redefines: (w, r) => {
-      const mine = held.get(r)
+      const mine = heldFor(r)
       if (mine && runOf(r) !== mine.from) letGo(w, r)
     },
-    sweep: (w) => { for (const [r, { from }] of held) if (!mayStillTake(registry, r, from)) letGo(w, r) }
+    sweep: (w) => { for (const [r, mine] of onItsWay) if (mine.as === "held" && !mayStillTake(registry, r, mine.from)) letGo(w, r) }
   }
 }

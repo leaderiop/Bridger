@@ -51,12 +51,18 @@ The old version stops before the new one starts, and nobody uses either while
 the state is on its way. If it cannot be carried over, the new version starts
 empty, and the log, the event `handoff-lost` and a record of the audit trail say
 so. If `import` fails the new version does not start, as it may have a part of
-the state. Only a `replace` hands on, and only if both versions have a `handoff`:
-after a restart the plugin is empty.
+the state. Both versions need a `handoff`.
+
+After a `restart` the plugin is empty, which is often what a restart is for. If it
+should keep its state then too, and when a new configuration restarts it, the
+handoff says so: `alsoOn: ["restart", "reconfigure"]`. A call can still ask for an
+empty plugin, whatever the handoff says: `restart({ cold: true })`. `replace`,
+`reconfigure` and `reconcile` take `cold` as well. The audit trail says that the
+state was left behind, and for which call.
 
 ## Or keep it in a plugin of its own
 
-This also keeps the state when the plugin restarts, or is taken out and put back:
+This also keeps the state when the plugin is taken out and put back:
 
 ```ts product
 // counter.ts

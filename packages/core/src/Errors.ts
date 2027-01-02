@@ -211,11 +211,13 @@ export class ConfigInvalid extends Schema.TaggedError<ConfigInvalid>()("ConfigIn
  * removal, which left it unfinished). For `abort` also "not-parked" (there is no unfinished stop) and "provider-stopping"
  * (it would run without its provider); for `retryCleanup` also "not-cleanup-failed". Of `Plugin.Runtime.mount`, about the parent: why it stops, or
  * "activation-over" (that run of it has failed or ended).
+ * `reason` is "cold-mismatch" when the call would share the operation in flight but for its `cold`, which is not the same.
  */
 export class Conflict extends Schema.TaggedError<Conflict>()("Conflict", {
-  ...Plugin, pending: Schema.Literals([...Operation.literals, "disabled", "cleanup-failure", "dependency-loss", "runtime-failure", "not-parked", "provider-stopping", "not-cleanup-failed", "activation-over"])
+  ...Plugin, pending: Schema.Literals([...Operation.literals, "disabled", "cleanup-failure", "dependency-loss", "runtime-failure", "not-parked", "provider-stopping", "not-cleanup-failed", "activation-over"]),
+  reason: Schema.optionalKey(Schema.Literal("cold-mismatch"))
 }) {
-  override get message() { return `not possible for ${named(this)} now: ${inTheWay(this.pending)} (${this.pending})` }
+  override get message() { return `not possible for ${named(this)} now: ${inTheWay(this.pending)}${this.reason ? ", and only one of the two is to be `cold`" : ""} (${[this.pending, ...this.reason ? [this.reason] : []].join(", ")})` }
 }
 const inTheWay = (pending: Conflict["pending"]): string => {
   switch (pending) {

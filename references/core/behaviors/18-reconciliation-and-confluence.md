@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-BEH-18                                               |
-> | Revision       | 0.52                                                         |
+> | Revision       | 0.53                                                         |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.52 (2027-01-01): BEH-BR-155: `pruneAcknowledgeLeaks` exists (CCR-BR-217)<br>0.51 (2027-01-01): Source: `expect` exists; `PlanStale` is in the type only with it (CCR-BR-215)<br>0.50 (2027-01-01): BEH-BR-156: what a group provides, entries that come in place of refused ones; BEH-BR-158: the `retry` of an undo; Source: `Plan.ts` (CCR-BR-206)<br>0.49 (2027-01-01): BEH-BR-156: a finalizer that runs again, and a list that waits for that (CCR-BR-190)<br>0.48 (2027-01-01): BEH-BR-159: when a list with "undo" is skipped (CCR-BR-189)<br>0.47 (2026-12-31): Source: `Wanted.ts` (CCR-BR-187)<br>0.46 (2026-12-31): BEH-BR-157: a lazy plugin that the list names, and one that has waited for what the list installs (CCR-BR-182)<br>0.45 (2026-12-31): BEH-BR-157: the same of a list (CCR-BR-175)<br>0.44 (2026-12-31): BEH-BR-157: the same of a list, for each change; Source: `Settling.ts` (CCR-BR-174)<br>0.43 (2026-12-31): BEH-BR-157: a list tells of what it has broken; BEH-BR-159: `onUnchanged` (CCR-BR-172)<br>0.42 (2026-12-31): BEH-BR-155: `configFrom` in place of `NextConfig` (CCR-BR-171)<br>0.41 (2026-12-31): BEH-BR-156: a plugin stays when what was to take its place is refused; BEH-BR-157: `waited` of `NotActive` (CCR-BR-170)<br>0.40 (2026-12-30): BEH-BR-156: a list that waits for its turn behind one that waits for its caller (CCR-BR-169)<br>0.39 (2026-12-30): BEH-BR-157: `ListNotApplied` has the whole report, and what does not run (CCR-BR-168)<br>0.38 (2026-12-31): BEH-BR-153, 155: a list has a name; BEH-BR-157: `onFailure`, and a list that is not applied fails; the two warnings are gone (CCR-BR-167)<br>0.37 (2026-12-30): BEH-BR-155: `NotOwned` in place of `DuplicatePlugin`; an empty list is told of (CCR-BR-159)<br>0.36 (2026-12-30): BEH-BR-154: a list that removes all that another left says so; `ReplaceError` is gone (CCR-BR-158)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-18) |
+> | Change History | 0.53 (2027-01-02): *Source*: `cold` exists, and goes to every `reconfigure` (CCR-BR-220)<br>0.52 (2027-01-01): BEH-BR-155: `pruneAcknowledgeLeaks` exists (CCR-BR-217)<br>0.51 (2027-01-01): Source: `expect` exists; `PlanStale` is in the type only with it (CCR-BR-215)<br>0.50 (2027-01-01): BEH-BR-156: what a group provides, entries that come in place of refused ones; BEH-BR-158: the `retry` of an undo; Source: `Plan.ts` (CCR-BR-206)<br>0.49 (2027-01-01): BEH-BR-156: a finalizer that runs again, and a list that waits for that (CCR-BR-190)<br>0.48 (2027-01-01): BEH-BR-159: when a list with "undo" is skipped (CCR-BR-189)<br>0.47 (2026-12-31): Source: `Wanted.ts` (CCR-BR-187)<br>0.46 (2026-12-31): BEH-BR-157: a lazy plugin that the list names, and one that has waited for what the list installs (CCR-BR-182)<br>0.45 (2026-12-31): BEH-BR-157: the same of a list (CCR-BR-175)<br>0.44 (2026-12-31): BEH-BR-157: the same of a list, for each change; Source: `Settling.ts` (CCR-BR-174)<br>0.43 (2026-12-31): BEH-BR-157: a list tells of what it has broken; BEH-BR-159: `onUnchanged` (CCR-BR-172)<br>0.42 (2026-12-31): BEH-BR-155: `configFrom` in place of `NextConfig` (CCR-BR-171)<br>0.41 (2026-12-31): BEH-BR-156: a plugin stays when what was to take its place is refused; BEH-BR-157: `waited` of `NotActive` (CCR-BR-170)<br>0.40 (2026-12-30): BEH-BR-156: a list that waits for its turn behind one that waits for its caller (CCR-BR-169)<br>0.39 (2026-12-30): BEH-BR-157: `ListNotApplied` has the whole report, and what does not run (CCR-BR-168)<br>0.38 (2026-12-31): BEH-BR-153, 155: a list has a name; BEH-BR-157: `onFailure`, and a list that is not applied fails; the two warnings are gone (CCR-BR-167)<br>0.37 (2026-12-30): BEH-BR-155: `NotOwned` in place of `DuplicatePlugin`; an empty list is told of (CCR-BR-159)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-18) |
 
 ---
 
@@ -29,8 +29,7 @@ Source: `packages/core/src/Desired.ts` (the entries and `Desired.overlay`),
 order, the validation and what is held back), `packages/core/src/Reconcile.ts` (the whole call:
 its turn, the steps and the report), `packages/core/src/Host.ts` (`install`) and
 `packages/core/src/Operations.ts` (the other operations that the steps are), `packages/core/src/Settling.ts` (the wait
-for what they change), `packages/core/src/Wanted.ts` (whom that is about, and who falls short) and `packages/core/src/Aftermath.ts` (what they have broken). Not implemented: the option
-`cold` (34). The individual operations
+for what they change), `packages/core/src/Wanted.ts` (whom that is about, and who falls short) and `packages/core/src/Aftermath.ts` (what they have broken). The individual operations
 `reconcile` issues are specified in [03 — Installation](./03-installation.md),
 [06 — Removal](./06-removal.md),
 [07 — Replacement and Reactivation](./07-replacement-and-reactivation.md) and
@@ -82,7 +81,7 @@ interface ReconcileOptions<Mode extends "fail" | "report" | "undo" = "fail"> ext
   readonly pruneAcknowledgeLeaks?: boolean   // a prune remove whose own target's cleanup fails ends in the
                                          // system acknowledgement (06, BEH-BR-047); default false
   readonly expect?: ReconcilePlan        // apply this plan or nothing (32, BEH-BR-319)
-  readonly cold?: boolean                // skip a handoff in every replace and restarting reconfigure
+  readonly cold?: boolean                // skip a handoff in every replace and reconfigure
                                          // the reconcile issues (34, BEH-BR-353); default false
 }
 

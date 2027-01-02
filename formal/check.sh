@@ -133,7 +133,7 @@ if has smaller; then
   ) &
   (
     module=Handoff; tlc handoff handoff.cfg 1 -coverage 1
-    for m in stale-import late-call patient silent keeps two-owners forgets; do mutant "$m" handoff.cfg; tlc "$m" "$out/$m.cfg" 1; done
+    for m in stale-import late-call patient silent keeps two-owners forgets cold-later cold-exports quiet-cold; do mutant "$m" handoff.cfg; tlc "$m" "$out/$m.cfg" 1; done
   ) &
   (
     module=DispatchWait; tlc dispatch-wait dispatch-wait.cfg 1 -coverage 1
@@ -184,7 +184,9 @@ if has smaller; then
   breaks one-each "Invariant OneCreation is violated"
   for m in stale-import late-call; do breaks "$m" "Invariant NotDiscarded is violated"; done
   breaks patient "Invariant OnlyOnTheWay is violated"
-  for m in silent keeps two-owners; do breaks "$m" "Invariant OneOutcome is violated"; done
+  breaks cold-later "Invariant ColdIsCold is violated"
+  breaks cold-exports "Action property ColdExportsNothing is violated"
+  for m in silent keeps two-owners quiet-cold; do breaks "$m" "Invariant OneOutcome is violated"; done
   breaks forgets "Action property RestartKeeps is violated"
   breaks blind-idle "Action property IdleIsUnused is violated"
   breaks revokes "Invariant NeverForced is violated"

@@ -186,7 +186,11 @@ export interface HandoffSpec<S, RE, RI> {
   readonly import: (state: NoInfer<S>) => Effect.Effect<void, unknown, RI>
   /** The earlier versions that it reads too, each with what makes the state of today out of the JSON of then. */
   readonly upgrades?: { readonly [version: string]: (old: Schema.Json) => Effect.Effect<NoInfer<S>, unknown> }
+  /** The calls that hand the state on too, from one run of this definition to the next. Default: none, so that a `restart` clears it. A call with `cold: true` still does. */
+  readonly alsoOn?: ReadonlyArray<HandoffOccasion>
 }
+/** What starts a plugin anew with the definition that it has: a `reconfigure` only where it does not reach the plugin while it runs. */
+export type HandoffOccasion = "restart" | "reconfigure"
 interface Defined extends Brand.Brand<"@bridger/core/Plugin"> {}
 const defined = Brand.nominal<Defined>()({})
 interface HandsOff extends Brand.Brand<"@bridger/core/Plugin.Handoff"> {}
@@ -198,11 +202,12 @@ export interface Handoff<R> extends HandsOff {
   readonly export: Effect.Effect<unknown, unknown, R>
   import(state: unknown): Effect.Effect<void, unknown, R>
   readonly upgrades?: { readonly [version: string]: (old: Schema.Json) => Effect.Effect<unknown, unknown> }
+  readonly alsoOn?: ReadonlyArray<HandoffOccasion>
 }
 /**
  * For `handoff` of a definition: what the plugin holds in memory goes along when a `replace` puts another definition in its place, if both have one. The old run stops first, as always;
  * between the two the host keeps the state in memory, and shows it to nobody. If it cannot be carried over the new run starts without it, and a record and an event say so.
- * It does not outlive the process, and a `replace` that failed does not get it back.
+ * It does not outlive the process, and a `replace` that failed does not get it back. With `alsoOn` the same holds for a `restart` or a `reconfigure`; a call with `cold: true` leaves the state behind.
  *
  * @example
  * ```ts

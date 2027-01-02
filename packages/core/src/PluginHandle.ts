@@ -1,7 +1,7 @@
 // A handle of a plugin, with all that can be done with it (references/core behaviours 03, 06 and 07).
 import type { Effect } from "effect"
 import type { ConfigFingerprintUnavailable, ConfigInvalid, DefinitionError, NotActive, ReplaceRolledBack, StopError } from "./Errors.js"
-import type { PluginControl, StartOptions, StopOptions } from "./Handle.js"
+import type { HandoffCallOptions, PluginControl, StartOptions, StopOptions } from "./Handle.js"
 import type { Names } from "./internal/options.js"
 import type { ConfigFrom, OwnConfig } from "./GivenConfig.js"
 import type * as Plugin from "./Plugin.js"
@@ -9,7 +9,7 @@ import type { PluginId } from "./Snapshot.js"
 
 /** What the new definition gets. The plugin may already have a configuration of its own, so it has to be said, but for a definition that is known to have no schema. "current" has to fit the schema of the new definition: that is checked before anything stops. */
 type GivenConfig<Raw> = [Raw] extends [never] ? { readonly config?: never; readonly configFrom?: "source" | "current" } : OwnConfig<NoInfer<Raw>> | ConfigFrom<"source" | "current">
-export interface ReplaceOptions extends StopOptions {
+export interface ReplaceOptions extends StopOptions, HandoffCallOptions {
   /**
    * Put in the place of the new definition should that fail to start, once, with the configuration that the plugin has now. If that
    * does not fit, the call fails with `ConfigInvalid` before anything stops. That is a second replacement, not an undo: its build runs its effects again.
@@ -21,7 +21,7 @@ export type Fallback = Plugin.Installable | undefined
 /** `ReplaceRolledBack` only of a call that names a `rollback`. One that does has no `NotActive`, but whether an optional one is there the types cannot tell. */
 export type Replaced<Rollback extends Fallback, Raw = unknown> = Effect.Effect<PluginHandle<Raw>, StopError | DefinitionError | ConfigInvalid | ConfigFingerprintUnavailable | NotActive | ([Rollback] extends [undefined] ? never : ReplaceRolledBack)>
 type Instead<Raw, Options> = [Raw] extends [never] ? [options?: Options] : [options: Options]
-export type Replace = <Raw, Rollback extends Fallback = undefined>(plugin: Plugin.Configured<Raw> | Plugin.Lazy<Raw>, ...how: Instead<Raw, GivenConfig<Raw> & StopOptions & { readonly rollback?: Rollback } & ([Rollback] extends [undefined] ? StartOptions : { readonly onFailure?: never })>) => Replaced<Rollback, Raw>
+export type Replace = <Raw, Rollback extends Fallback = undefined>(plugin: Plugin.Configured<Raw> | Plugin.Lazy<Raw>, ...how: Instead<Raw, GivenConfig<Raw> & StopOptions & HandoffCallOptions & { readonly rollback?: Rollback } & ([Rollback] extends [undefined] ? StartOptions : { readonly onFailure?: never })>) => Replaced<Rollback, Raw>
 
 /**
  * All that can be asked of one plugin and done with it. That of an `install` stands for its installation, and never speaks for a later plugin
@@ -31,7 +31,7 @@ export type Replace = <Raw, Rollback extends Fallback = undefined>(plugin: Plugi
 export interface PluginHandle<Raw = unknown> extends PluginControl<Raw> {
   /**
    * Stops the plugin as `remove` does, puts the new definition, which has the same id, in its place, and waits until that runs and the plugins
-   * that need it have started again, or cannot. What the plugin had in memory is gone, also when a rollback brings the old version back.
+   * that need it have started again, or cannot. What the plugin had in memory is gone unless both definitions have a `handoff`, also when a rollback brings the old version back.
    * The definition and its configuration are checked before anything stops, that of the source only for a plugin
    * that runs; the build reads the source again. Should it fail to build, the plugin is `failed`: the
    * old one does not come back by itself, unless `rollback` names it: then the call fails with

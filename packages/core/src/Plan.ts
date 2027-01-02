@@ -47,9 +47,11 @@ export interface ListOptions extends Pick<StopOptions, "drain" | "onDrainTimeout
    * `rejected` with the `CleanupError`. For a list that empties a realm with nobody there to look at what is left. Default: false, and the plugin stays as failed until somebody removes it.
    */
   readonly pruneAcknowledgeLeaks?: boolean
+  /** Each `replace` and `reconfigure` of the list, and each that takes one back, is given this: no plugin hands its state on. Default: false. */
+  readonly cold?: boolean
 }
 /** What holds of a list for which nothing else is said. */
-export const LIST = { onFailure: "fail", prune: true, retryFailed: false, pruneAcknowledgeLeaks: false } as const
+export const LIST = { onFailure: "fail", prune: true, retryFailed: false, pruneAcknowledgeLeaks: false, cold: false } as const
 
 /** One thing to do with one plugin. */
 export type Action =

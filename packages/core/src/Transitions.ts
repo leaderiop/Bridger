@@ -29,7 +29,7 @@ export interface Transitions {
   /** What a call names, for the gate and the records. */
   readonly installedAs: (find: () => Registration | undefined) => NonNullable<Subject<never>["installed"]>
   /** Puts a consequence on record, before the change that it tells of. The origin is what the change follows from; a `recordId` is given when others follow from this one. */
-  readonly note: (w: Writer, operation: SystemTransition, r: Placed, origin: Origin, more?: Pick<RecordDraft, "error" | "endsIntentOf" | "configChange" | "requestedBy" | "trigger" | "onBehalfOf">, recordId?: string) => void
+  readonly note: (w: Writer, operation: SystemTransition, r: Placed, origin: Origin, more?: Pick<RecordDraft, "cold" | "error" | "endsIntentOf" | "configChange" | "requestedBy" | "trigger" | "onBehalfOf">, recordId?: string) => void
   /** The event that woke the plugin will not reach it. That there was one is told, and nothing of what it said. */
   readonly letGo: (w: Writer, r: Registration, reason: Extract<HostEvent, { readonly type: "held-event-dropped" }>["reason"]) => void
   /** What a record says of a failure. */

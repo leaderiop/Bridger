@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-BEH-25                                               |
-> | Revision       | 0.27                                                         |
+> | Revision       | 0.28                                                         |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.27 (2027-01-01): Source: `reversibility` exists (CCR-BR-214)<br>0.26 (2026-12-31): `configFrom` in place of `NextConfig` (CCR-BR-171)<br>0.25 (2026-12-31): the operations have their places (ADR-BR-059) (CCR-BR-167)<br>0.24 (2026-12-29): `requires` can name `OperationGate` (CCR-BR-130)<br>0.23 (2026-12-29): BEH-BR-218: an approval of a `replace` or `reconfigure` with the source holds for one configuration too; BEH-BR-219: `configFrom` (CCR-BR-114)<br>0.22 (2026-12-29): `manifest`, `onBehalfOf`, `allowChildren` and `mandatoryInterceptions` exist (CCR-BR-107)<br>0.21 (2026-12-29): BEH-BR-217, 218: an approval holds for one configuration (CCR-BR-089)<br>0.20 (2026-12-29): BEH-BR-217, 220: the record tells who refused, as the error does (CCR-BR-083)<br>0.19 (2026-12-29): BEH-BR-217, 220, 221: a gate refuses with `GateRefused`; `OperationRejected.refusal` tells who refused (CCR-BR-081)<br>0.18 (2026-12-29): BEH-BR-219: `configChange` on a `replace` with `config` (CCR-BR-076)<br>0.17 (2026-12-28): Source: `Oversight.ts` (CCR-BR-070)<br>0.16 (2026-12-28): Source: BEH-BR-222 the gate is asked about each action of a `reconcile` (CCR-BR-069)<br>0.15 (2026-12-28): BEH-BR-218 an approval given while nothing was installed (CCR-BR-064)<br>0.14 (2026-12-28): Source: `annotations` exists (CCR-BR-060)<br>0.13 (2026-12-28): Source: `configChange.fingerprints` exists (CCR-BR-059)<br>0.12 (2026-12-28): Source: the port, the request and the refusals exist; BEH-BR-218 an approval holds for the definition the request named; BEH-BR-219 `undo` marks the fallback of a `replace` too; BEH-BR-221 a host that closes while the gate decides (CCR-BR-058)<br>0.11 (2026-11-22): `OperationRequest.reversibility`, set by core for a `remove` or `replace` of a plugin holding an irreversible resource (32, BEH-BR-327) (improvement report 06, R4)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-25) |
+> | Change History | 0.28 (2027-01-02): *Source*: `cold` exists (CCR-BR-220)<br>0.27 (2027-01-01): Source: `reversibility` exists (CCR-BR-214)<br>0.26 (2026-12-31): `configFrom` in place of `NextConfig` (CCR-BR-171)<br>0.25 (2026-12-31): the operations have their places (ADR-BR-059) (CCR-BR-167)<br>0.24 (2026-12-29): `requires` can name `OperationGate` (CCR-BR-130)<br>0.23 (2026-12-29): BEH-BR-218: an approval of a `replace` or `reconfigure` with the source holds for one configuration too; BEH-BR-219: `configFrom` (CCR-BR-114)<br>0.22 (2026-12-29): `manifest`, `onBehalfOf`, `allowChildren` and `mandatoryInterceptions` exist (CCR-BR-107)<br>0.21 (2026-12-29): BEH-BR-217, 218: an approval holds for one configuration (CCR-BR-089)<br>0.20 (2026-12-29): BEH-BR-217, 220: the record tells who refused, as the error does (CCR-BR-083)<br>0.19 (2026-12-29): BEH-BR-217, 220, 221: a gate refuses with `GateRefused`; `OperationRejected.refusal` tells who refused (CCR-BR-081)<br>0.18 (2026-12-29): BEH-BR-219: `configChange` on a `replace` with `config` (CCR-BR-076)<br>0.17 (2026-12-28): Source: `Oversight.ts` (CCR-BR-070)<br>0.16 (2026-12-28): Source: BEH-BR-222 the gate is asked about each action of a `reconcile` (CCR-BR-069)<br>0.15 (2026-12-28): BEH-BR-218 an approval given while nothing was installed (CCR-BR-064)<br>0.14 (2026-12-28): Source: `annotations` exists (CCR-BR-060)<br>0.13 (2026-12-28): Source: `configChange.fingerprints` exists (CCR-BR-059)<br>0.12 (2026-12-28): Source: the port, the request and the refusals exist; BEH-BR-218 an approval holds for the definition the request named; BEH-BR-219 `undo` marks the fallback of a `replace` too; BEH-BR-221 a host that closes while the gate decides (CCR-BR-058)<br>0.11 (2026-11-22): `OperationRequest.reversibility`, set by core for a `remove` or `replace` of a plugin holding an irreversible resource (32, BEH-BR-327) (improvement report 06, R4)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-25) |
 
 ---
 
@@ -42,8 +42,7 @@ BEH-BR-217–224 and uses all eight.
 
 Source: `packages/core/src/OperationGate.ts` (the port, the request, and what
 counts as a refusal) and `packages/core/src/Oversight.ts` (step 5 of the call), for
-the operations that exist, each action of a `reconcile` among them. Absent from `OperationRequest` until what it
-describes exists: `cold`. The call
+the operations that exist, each action of a `reconcile` among them. The call
 order is [BEH-BR-188](./22-attributable-operations.md) in
 22 — Attributable Operations; the `rejected` record is in
 [23 — Audit Sink and Record](./23-audit-sink-and-record.md).
@@ -231,7 +230,7 @@ interface OperationRequest {
   }[]
   readonly undo?: true                             // an undo action of an atomic reconcile (32, BEH-BR-325), or the fallback of a replace (07, BEH-BR-049)
   readonly reversibility?: "reversible" | "compensable" | "irreversible"   // 32, BEH-BR-327: "irreversible" when the call stops or replaces a plugin holding an irreversible resource; otherwise absent
-  readonly cold?: true                             // a call passing cold: true, and each replace and restarting
+  readonly cold?: true                             // a call passing cold: true, and each replace and
                                                    // reconfigure a cold reconcile issues (34, BEH-BR-353)
 }
 ```

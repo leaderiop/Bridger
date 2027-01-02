@@ -127,7 +127,7 @@ it.effect("BEH-BR-119: `inspect` names the record of the request in flight, whic
     yield* settle
     const asked = records.find((r) => r.operation === "remove" && r.phase === "requested")
     expect(asked !== undefined).toBe(recorded)
-    expect((yield* host.plugin("a").inspect).pending).toEqual({ operation: "remove", correlationId: "r-1", ...(asked && { requestedRecordId: asked.recordId }) })
+    expect((yield* host.plugin("a").inspect).pending).toEqual({ operation: "remove", cold: false, correlationId: "r-1", ...(asked && { requestedRecordId: asked.recordId }) })
     yield* Deferred.succeed(until, undefined)
     yield* Fiber.join(removing)
   }

@@ -12,7 +12,7 @@ import { brief } from "./support.js"
 import { world } from "./world.js"
 
 export const limits = { buildTimeout: Duration.minutes(1), cleanup: { each: Duration.seconds(30), share: Effect.never }, drainTimeout: Duration.seconds(30) }
-/** `log` has every event in short. Without `complete` and `follows` nothing is built; without `fulfil` an operation comes to nothing. */
+/** `log` has every event in short, and each state that a call for a cold start has left behind. Without `complete` and `follows` nothing is built; without `fulfil` an operation comes to nothing. */
 export const wired = ({ complete = () => Effect.void, follows = () => {}, fulfil = () => Exit.void, scheduler = atOnce }: {
   readonly scheduler?: Scheduler
   readonly complete?: (w: Writer) => Effect.Effect<void>
@@ -25,7 +25,10 @@ export const wired = ({ complete = () => Effect.void, follows = () => {}, fulfil
     snapshotAt: (revision): HostSnapshot => ({ hostId: "h", revision, plugins: [], availableServiceIds: [], realms: [], audit: { state: "unwired" } })
   })
   const transitions = makeTransitions({ registry, plugins, revision: revisions.current, redacted: (_tag, message) => ({ _tag, message }), follows })
-  const handoffs = makeHandoffs({ registry, note: transitions.note, injection: nothingInjected, handoffTimeout: Duration.seconds(5) })
+  const handoffs = makeHandoffs({ registry, note: (w, operation, r, origin, more, recordId) => {
+    if (more?.cold) log.push(`left-behind ${r.def.id}`)
+    transitions.note(w, operation, r, origin, more, recordId)
+  }, injection: nothingInjected, handoffTimeout: Duration.seconds(5) })
   const stops = makeStops({ registry, revisions, scheduler, transitions, handoffs, telemetry: { time: () => () => {} }, nextRecordId: Effect.undefined, ...limits, fulfil: (...end) => fulfil(transitions, log, ...end) })
   return { add, handoffs, log, plugins, realms, registry, revisions, stops, transitions }
 })
