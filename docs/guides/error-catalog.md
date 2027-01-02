@@ -521,15 +521,15 @@ definition that was not taken.
 
 *error* · origin: core/33 · raised by: `Realm.family` use; `Realm.ephemeral` creation (`family` "ephemeral", `key` the segment)
 
-- **Cause.** The member realm for `key` could not be used (`reason`: rejected, failed, activation-timeout, options-changed, invalid-key, closed).
-- **Example.** A failed member is not recreated until reset.
-- **Fix.** Act on the reason: `reset` a failed member, fix the key, or get the operation approved.
+- **Cause.** The realm of that key is not there with its plugins running. `why.reason` says how: "invalid-key", "closed" (the family's scope), "options-changed" (`realm(key)` says something else than what the realm has), "rejected" (a plugin did not get in), "failed" (one has failed), or "not-ready" (one has not started in time, or waits for a service that nobody brings). All but the first two carry the typed `error`.
+- **Example.** A plugin of the key failed to build. Each `use` fails until somebody has had it start by `retry`, or has called `reset`.
+- **Fix.** "not-ready": call again, as the next call goes on waiting. "failed" and "rejected": mend what `why.error` names, then `retry` the plugin or `reset` the key. "options-changed": make the functions in the options once and keep them.
 
 ### FamilyEvictionError
 
 *error* · origin: core/33 · raised by: `family.evict`, `family.reset`
 
-- **Cause.** Eviction could not complete; carries the eviction's `outcome` ("incomplete" for a `DrainTimeout`, "realm-kept" for `RealmInUse`, "refused" for any other error), the `step` that stopped it (`reconcile` or `retire`) and that step's `error` (a gate refusal, the audit latch, `HostClosed` among them).
+- **Cause.** The member was not taken out as a whole. `error` is that of the step that stopped it: a `ListNotApplied` names each plugin that is still there and why (`DrainTimeout`, a gate that refused), and after a `RealmInUse` the member is gone and its realm stays for the plugins of somebody else.
 - **Example.** A long lease on a member's provider outlasts the drain limit; or a plugin the family does not own is installed in the member's realm.
 - **Fix.** Act on the carried error: wait for the lease to end, get the operation approved, or remove the foreign plugin, then evict again; eviction never forces and never bypasses the gate or the latch.
 

@@ -2152,7 +2152,7 @@ never passes `onDrainTimeout: "revoke"` and never revokes a lease.
 
 **Source**: `packages/core/src/Realms.ts` — the emptiness check
 at the linearization point;
-`packages/core/src/RealmFamily.ts` *(Planned)* — eviction through
+`packages/core/src/RealmFamily.ts` and `packages/core/src/internal/ownRealm.ts` — eviction through
 `reconcile(list, [], { onFailure: "report" })` with a bounded drain that is undone at its limit, abandoned on
 `DrainTimeout`.
 

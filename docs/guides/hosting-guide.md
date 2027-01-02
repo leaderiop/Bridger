@@ -528,6 +528,74 @@ nothing,nothing
 database closed
 ```
 
+### Realms that come and go
+
+With many keys, most of them idle, a realm for each would stay for ever. `Realm.family` makes the realm of a key at its first use, and takes it out again once no call has used it for `idleAfter`:
+
+```ts product
+// family.ts
+import { Bridger, Realm } from "@bridger/core"
+import { Console, Effect, References } from "effect"
+import { Database, database, Reader, store, Writer } from "./plugins.js"
+
+await Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+  const host = yield* Bridger.make()
+  const workspaces = yield* Realm.family(host, {
+    id: "workspace",
+    realm: () => ({ isolate: [Database, Reader, Writer] }),
+    plugins: () => [{ plugin: database }, { plugin: store }],
+    context: { actor: { id: "workspaces", kind: "service" }, reason: "on demand" },
+    idleAfter: "50 millis"
+  })
+  const there = Effect.flatMap(host.snapshot, ({ realms }) => Console.log(realms.map(({ id }) => id).join()))
+  yield* workspaces.use("north", { reader: Reader }, ({ reader }) => reader.read("a-1"))
+  yield* there
+  yield* Effect.sleep("500 millis")
+  yield* there
+})).pipe(Effect.provideService(References.MinimumLogLevel, "Warn")))
+```
+
+```text output of family.ts
+default,workspace/north
+database closed
+default
+```
+
+- Calls that come together share one creation. Each change is made in `context`, never in that of the visitor, and your gate and audit sink see it as any other.
+- It never takes a plugin from who uses it. One that is in use for longer than `drain` runs on, and the family tries again later. Only when its scope closes are they interrupted.
+- A key whose plugin has failed stays, so that somebody sees it: `retry` the plugin, or `reset` the key in your own name. `members` and `events` tell how all are.
+- `realm(key)` is asked each time and has to say the same, so make interceptions once and keep them.
+- A realm says which provider a service means, and no more. To keep the data of customers apart is the work of the services.
+
+`Realm.ephemeral` is the same for one piece of work, such as that of an agent with tools of its own. The realm is there as long as the scope, and `context` has the actor for what the work itself changes:
+
+```ts product
+// ephemeral.ts
+import { Bridger, Realm } from "@bridger/core"
+import { Console, Effect, References } from "effect"
+import { Database, database, Reader, store, Writer } from "./plugins.js"
+
+await Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+  const host = yield* Bridger.make()
+  yield* Effect.scoped(Effect.gen(function* () {
+    const { context, realm } = yield* Realm.ephemeral(host, {
+      segment: "task-7",
+      realm: { isolate: [Database, Reader, Writer] },
+      plugins: [{ plugin: database }, { plugin: store }],
+      context: { actor: { id: "ann", kind: "user" } }
+    })
+    yield* Console.log(realm.id, context.actor?.id)
+  }))
+  yield* Console.log((yield* host.snapshot).realms.length)
+})).pipe(Effect.provideService(References.MinimumLogLevel, "Warn")))
+```
+
+```text output of ephemeral.ts
+ephemeral/task-7 ann/task-7
+database closed
+1
+```
+
 `onUnchanged: "skip"` is for a list that is applied again and again: when all of it is in place and runs, the call ends with its
 report, asks no gate and writes nothing to the audit trail. Without it each request would leave its records there.
 
