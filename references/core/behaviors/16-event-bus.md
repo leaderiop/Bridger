@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-BEH-16                                               |
-> | Revision       | 0.51                                                         |
+> | Revision       | 0.52                                                         |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.51 (2027-01-01): BEH-BR-142: no call begins while too many of the same listener are left behind (CCR-BR-211)<br>0.50 (2027-01-01): BEH-BR-138, 142, 143: `timeout` of an event limits what each listener takes for itself (CCR-BR-208)<br>0.49 (2027-01-01): BEH-BR-144: a loop that begins a new run each time has no end (CCR-BR-209)<br>0.48 (2027-01-01): BEH-BR-140: a call that does not end when it is interrupted holds the scope of its listener for a limited time (CCR-BR-203)<br>0.47 (2027-01-01): BEH-BR-140, 143, 144: what a listener waits for counts on, and what it does not wait for does not (CCR-BR-202)<br>0.46 (2027-01-01): BEH-BR-142: a close lets nothing pass (CCR-BR-199)<br>0.45 (2027-01-01): BEH-BR-142: a dispatch asks again for whom it waits; Source: `Audience.ts` (CCR-BR-194)<br>0.44 (2026-12-31): BEH-BR-142: a defect that goes through several listeners or extensions is told once (CCR-BR-180)<br>0.43 (2026-12-31): BEH-BR-138: `IncompatibleEvent`; BEH-BR-141, 142: a rule is part of the definition, and one that is installed is missed (CCR-BR-172)<br>0.42 (2026-12-30): BEH-BR-141, 142: a rule is waited for while its plugin is on its way back (CCR-BR-160)<br>0.41 (2026-12-30): BEH-BR-141: a dispatch that waits for its listeners starts those that sleep (CCR-BR-159)<br>0.40 (2026-12-30): BEH-BR-142: a crash of a listener is told as one of its plugin (CCR-BR-158)<br>0.39 (2026-12-30): BEH-BR-138: an event may say its version and its schemas (CCR-BR-156)<br>0.38 (2026-12-30): BEH-BR-142: a rule returns nothing (CCR-BR-149)<br>0.37 (2026-12-30): decisions with `Proposals.decide` in place of hook points (CCR-BR-148)<br>0.36 (2026-12-30): BEH-BR-138, 141: a listener with another key fails alone under `emit` (CCR-BR-141)<br>0.35 (2026-12-29): BEH-BR-138: an unknown option is refused (CCR-BR-131)<br>0.34 (2026-12-29): BEH-BR-138, BEH-BR-142: `requiredFrom` of a `check` event (CCR-BR-129)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-16) |
+> | Change History | 0.52 (2027-01-02): BEH-BR-142: a defect of a call that was interrupted is told (CCR-BR-227)<br>0.51 (2027-01-01): BEH-BR-142: no call begins while too many of the same listener are left behind (CCR-BR-211)<br>0.50 (2027-01-01): BEH-BR-138, 142, 143: `timeout` of an event limits what each listener takes for itself (CCR-BR-208)<br>0.49 (2027-01-01): BEH-BR-144: a loop that begins a new run each time has no end (CCR-BR-209)<br>0.48 (2027-01-01): BEH-BR-140: a call that does not end when it is interrupted holds the scope of its listener for a limited time (CCR-BR-203)<br>0.47 (2027-01-01): BEH-BR-140, 143, 144: what a listener waits for counts on, and what it does not wait for does not (CCR-BR-202)<br>0.46 (2027-01-01): BEH-BR-142: a close lets nothing pass (CCR-BR-199)<br>0.45 (2027-01-01): BEH-BR-142: a dispatch asks again for whom it waits; Source: `Audience.ts` (CCR-BR-194)<br>0.44 (2026-12-31): BEH-BR-142: a defect that goes through several listeners or extensions is told once (CCR-BR-180)<br>0.43 (2026-12-31): BEH-BR-138: `IncompatibleEvent`; BEH-BR-141, 142: a rule is part of the definition, and one that is installed is missed (CCR-BR-172)<br>0.42 (2026-12-30): BEH-BR-141, 142: a rule is waited for while its plugin is on its way back (CCR-BR-160)<br>0.41 (2026-12-30): BEH-BR-141: a dispatch that waits for its listeners starts those that sleep (CCR-BR-159)<br>0.40 (2026-12-30): BEH-BR-142: a crash of a listener is told as one of its plugin (CCR-BR-158)<br>0.39 (2026-12-30): BEH-BR-138: an event may say its version and its schemas (CCR-BR-156)<br>0.38 (2026-12-30): BEH-BR-142: a rule returns nothing (CCR-BR-149)<br>0.37 (2026-12-30): decisions with `Proposals.decide` in place of hook points (CCR-BR-148)<br>0.36 (2026-12-30): BEH-BR-138, 141: a listener with another key fails alone under `emit` (CCR-BR-141)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-16) |
 
 ---
 
@@ -24,7 +24,7 @@ context listeners run in, and the absence of veto hooks over host
 operations. This file owns BEH-BR-137–144 and uses all eight.
 
 Source: `packages/core/src/EventBus.ts`, with `packages/core/src/Lease.ts` for the
-lease of a running listener, `packages/core/src/Audience.ts` for who listens, who is waited for and whose rule is missing, `packages/core/src/CodeContext.ts` for what it sees, `packages/core/src/internal/blame.ts` for whose a defect is, `packages/core/src/internal/ownTime.ts` for how long it may take, and
+lease of a running listener, `packages/core/src/Audience.ts` for who listens, who is waited for and whose rule is missing, `packages/core/src/CodeContext.ts` for what it sees, `packages/core/src/internal/blame.ts` for whose a defect is, `packages/core/src/internal/ownTime.ts` for how long it may take, `packages/core/src/internal/diedOf.ts` for what whoever leaves gets, and
 `packages/core/src/Host.ts`, which makes the
 bus, reports its events and lists listeners in `inspect`.
 
@@ -771,6 +771,18 @@ REQUIREMENT: A defect of a listener of `check`, `ask`, `parallel` or `waterfall`
              listener, or of an extension (19, BEH-BR-168), inside it. The next
              dispatch that ends with the same value MUST be told again (CCR-BR-180).
 ```
+
+```
+REQUIREMENT: So MUST a defect with which a call of such a listener ends after it was
+             interrupted, because it took too long, or because the dispatcher was
+             interrupted: also when nobody waits for the call any more. A dispatcher
+             that is interrupted MUST end with the defects with which the call has ended by then
+             (CCR-BR-227).
+```
+
+Until then nobody heard of a listener that broke as it cleaned up, such as one that could not give back a
+connection: whoever would have told of it had stopped to wait. It is now told of in the fiber of the call itself. What the dispatcher's
+own code behind `next` breaks with is laid to nobody, as before. If that happens more than a second after the dispatcher was interrupted, nobody is there to get it.
 
 ```
 REQUIREMENT: A `check`, `ask`, `parallel` or `waterfall` MUST also wait for each plugin that has

@@ -3,6 +3,7 @@ import { Cause, Context, Deferred, type Duration, Effect, Exit, Fiber, HashSet, 
 import { Annotation, withinDeadline } from "./Annotations.js"
 import type { Route } from "./Capability.js"
 import type { Delivery } from "./Captures.js"
+import { diedOf } from "./internal/diedOf.js"
 import { only } from "./internal/only.js"
 import { present } from "./internal/present.js"
 import type { Get } from "./internal/servicesOf.js"
@@ -200,7 +201,8 @@ export const leasing = <A, E, R>(decide: () => Leasing<A, E, R> | Effect.Effect<
   const run: RunLeased = (work, watch) => Effect.flatMap(Effect.forkChild(Effect.updateService(work, HeldPlugins, (held) => [...held, ...holdsOf(lease)])), (fiber) => {
     Deferred.doneUnsafe(child, Exit.succeed(fiber))
     // If the lease ended first, the finalizers of `work` would find a closed provider (BEH-BR-084).
-    return Effect.ensuring(restore(watch(fiber)), Effect.andThen(Fiber.interrupt(fiber), Effect.sync(() => release(lease)))).pipe(
+    const end = Effect.andThen(Fiber.interrupt(fiber), Effect.sync(() => release(lease)))
+    return Effect.onExit(restore(watch(fiber)), (watched) => Exit.isSuccess(watched) ? end : Effect.andThen(end, Effect.flatMap(Fiber.await(fiber), diedOf))).pipe(
       Effect.flatMap((watched) => Effect.map(Fiber.await(fiber), (exit) => ({ watched, end: endOf(lease, exit) }))))
   })
   return Effect.ensuring(use(run), Effect.sync(() => giveUp(reserved)))
