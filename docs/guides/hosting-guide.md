@@ -389,6 +389,8 @@ the mailer is active
 - **The call fails even when the way back worked.** `ReplaceRolledBack` says why
   the new version failed. Its `rollback.state` is `restored` when the old one
   runs again, or `failed`, with a `message`, when that could not be done.
+- **The old version has its state back,** if it has a `handoff`: what it had in memory as it stopped. That holds as long as the new version has not
+  run. Once it has, others have used it, and what goes back is what the new version hands on. `onFailure: "undo"` of a list does the same.
 - **It covers a version that fails to start, and one that cannot.** If the new
   version requires a service that nobody provides, or whose provider has failed, the old one comes
   back too. The call waits for a provider that is still starting.

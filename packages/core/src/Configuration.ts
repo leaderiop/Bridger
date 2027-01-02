@@ -11,7 +11,7 @@ import { only } from "./internal/only.js"
 import type { Asked, Given } from "./Legality.js"
 import * as Plugin from "./Plugin.js"
 import type { Wired } from "./Port.js"
-import { codeOf, isHostStop, isSameConfig, nameOf, runConfigOf, runOf, type Override, type Own, type Registration, type Request, type RunConfig } from "./Registration.js"
+import { codeOf, isHostStop, isSameConfig, nameOf, rollbackOf, runConfigOf, runOf, type Override, type Own, type Registration, type Request, type RunConfig } from "./Registration.js"
 import type { ConfigOrigin } from "./Snapshot.js"
 import { identified } from "./Telemetry.js"
 
@@ -262,9 +262,9 @@ export const makeConfigurations = ({ buildTimeout, fingerprinter, fingerprintTim
     : Effect.flatMap(read(coming, coming.def, override), ({ result }) => Exit.isFailure(result) ? Effect.fail(misfit(coming, result)) : Effect.void)
   /** What a rollback would bring back, if that has to be checked: the very definition that has a configuration has taken it before, and of code that is not loaded the build finds out. */
   const broughtBackBy = (r: Registration, request: Bringing) => {
-    if (request.operation !== "replace" || !request.fallback || !r.override) return undefined
-    const { def } = request.fallback
-    return def === r.def || Plugin.isLazy(def) ? undefined : { def, override: r.override }
+    if (request.operation !== "replace" || !r.override) return undefined
+    const def = rollbackOf(request.wayBack)?.def
+    return def === undefined || def === r.def || Plugin.isLazy(def) ? undefined : { def, override: r.override }
   }
   const readBack = (r: Registration, { def, override }: { readonly def: Plugin.Any; readonly override: Override }) => read(r, def, override)
   const misfitBack = (r: Registration, result: Exit.Failure<unknown, string>) =>

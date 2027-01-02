@@ -64,7 +64,7 @@ it.effect("BEH-BR-072, 088: only the source that is read for a plugin cannot wai
 it.effect("BEH-BR-049: a replace whose definition fails puts its fallback in place, once, as an undo of the call", () => Effect.gen(function* () {
   const { add, ask, log, operations, put, registry } = yield* made(Effect.never), a = add("a", A), old = a.def, next = service("a", A, [])
   const failure = { phase: "build", code: "BuildFailed", message: "no route" } as const
-  const call = yield* Effect.forkScoped(operations.operate(ask, { operation: "replace", def: next, config: { override: undefined }, fallback: { def: old } }, () => find(registry, id("a")), id("a")))
+  const call = yield* Effect.forkScoped(operations.operate(ask, { operation: "replace", def: next, config: { override: undefined }, wayBack: { by: "rollback", def: old } }, () => find(registry, id("a")), id("a")))
   yield* settle
   expect(a.def).toBe(next)
   yield* put(a, { state: "failed", phase: "broken", failure })
@@ -72,7 +72,7 @@ it.effect("BEH-BR-049: a replace whose definition fails puts its fallback in pla
   // The fallback comes to rest too.
   yield* put(a, { state: "disabled", by: "operator" })
   expect(yield* Fiber.await(call)).toEqual(Exit.fail(new ReplaceRolledBack({ ...id("a"), failure, rollback: { state: "restored" } })))
-  expect(a.fallback).toBeUndefined()
+  expect(a.wayBack).toBeUndefined()
 }).pipe(Effect.scoped))
 
 it.effect("BEH-BR-072: a call that ends while it reads its configuration lets the next one go on, whether it is interrupted or refused", () => Effect.gen(function* () {

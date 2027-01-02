@@ -132,8 +132,9 @@ if has smaller; then
     mutant waits-for-own-eviction realm-family-forever.cfg; sed -i.bak 's/^PROPERTIES.*/PROPERTIES InsideEnds/' "$out/waits-for-own-eviction.cfg"; tlc waits-for-own-eviction "$out/waits-for-own-eviction.cfg" 1
   ) &
   (
-    module=Handoff; tlc handoff handoff.cfg 1 -coverage 1
+    module=Handoff; tlc handoff handoff.cfg 1; tlc handoff-back handoff-back.cfg 1 -coverage 1
     for m in stale-import late-call patient silent keeps two-owners forgets cold-later cold-exports quiet-cold; do mutant "$m" handoff.cfg; tlc "$m" "$out/$m.cfg" 1; done
+    for m in new-alone beside unswept; do mutant "$m" handoff-back.cfg; tlc "$m" "$out/$m.cfg" 1; done
   ) &
   (
     module=DispatchWait; tlc dispatch-wait dispatch-wait.cfg 1 -coverage 1
@@ -174,16 +175,17 @@ if has stop-protocol; then
   breaks patient-revoke "Temporal properties were violated"
 fi
 if has smaller; then
-  for case in turns turns-two turns-limited build-work retire retire-closing retire-two port-call member-call member-again late-plugins late-realms aftermath aftermath-held own-wait own-wait-four wait-for wait-for-time way-in wanted dispatch-wait list-realm realm-family realm-family-forever handoff; do passes "$case"; done
+  for case in turns turns-two turns-limited build-work retire retire-closing retire-two port-call member-call member-again late-plugins late-realms aftermath aftermath-held own-wait own-wait-four wait-for wait-for-time way-in wanted dispatch-wait list-realm realm-family realm-family-forever handoff handoff-back; do passes "$case"; done
   never="$(comm -12 <(idle turns-two) <(idle turns-limited))"
   [ -z "$never" ] || bad turns-two "actions that never happen: $never"
-  for case in build-work retire port-call member-call late-plugins late-realms aftermath own-wait wait-for way-in wanted dispatch-wait list-realm realm-family handoff; do [ -z "$(idle "$case")" ] || bad "$case" "actions that never happen: $(idle "$case")"; done
+  for case in build-work retire port-call member-call late-plugins late-realms aftermath own-wait wait-for way-in wanted dispatch-wait list-realm realm-family handoff-back; do [ -z "$(idle "$case")" ] || bad "$case" "actions that never happen: $(idle "$case")"; done
   for m in blind-queue blind-to-stop; do breaks "$m" "Temporal properties were violated"; done
   breaks no-refusal "Temporal properties were violated"
   breaks no-look-ahead "Invariant WholeSeesItself is violated"
   breaks one-each "Invariant OneCreation is violated"
   for m in stale-import late-call; do breaks "$m" "Invariant NotDiscarded is violated"; done
-  breaks patient "Invariant OnlyOnTheWay is violated"
+  for m in patient beside unswept; do breaks "$m" "Invariant OnlyOnTheWay is violated"; done
+  breaks new-alone "Action property ComesBack is violated"
   breaks cold-later "Invariant ColdIsCold is violated"
   breaks cold-exports "Action property ColdExportsNothing is violated"
   for m in silent keeps two-owners quiet-cold; do breaks "$m" "Invariant OneOutcome is violated"; done

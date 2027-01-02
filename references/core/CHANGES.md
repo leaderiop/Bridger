@@ -23,6 +23,8 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/README.md`
 
+- 0.177 (2027-01-01): CCR-BR-190 registered (CCR-BR-190)
+- 0.176 (2027-01-01): CCR-BR-189 registered (CCR-BR-189)
 - 0.175 (2026-12-31): CCR-BR-187 registered (CCR-BR-187)
 - 0.174 (2026-12-31): CCR-BR-186 registered (CCR-BR-186)
 - 0.173 (2026-12-31): CCR-BR-185 registered (CCR-BR-185)
@@ -226,6 +228,8 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/invariants.md`
 
+- 0.65 (2026-12-29): INV-BR-005, 006, 009, 017, 030: a stop drains, then ends; INV-BR-012, 013, 022, 027, 028: what a record tells of a configuration; INV-BR-015, 031: keys of the base; INV-BR-016: `check` and `ask`; INV-BR-021: a list is that of one realm; the introduction: part of it is implemented (CCR-BR-109 to CCR-BR-116)
+- 0.64 (2026-12-29): Sources of INV-BR-038 and 052 (CCR-BR-108)
 - 0.63 (2026-12-29): Sources of INV-BR-035, 036, 037 and 050 (CCR-BR-107)
 - 0.62 (2026-12-29): Sources of INV-BR-032 to 034, 046 and 047 (CCR-BR-106)
 - 0.61 (2026-12-29): Source: `Contract.ts` exists (CCR-BR-105)
@@ -540,6 +544,7 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/gxp/03-risk-assessment.md`
 
+- 0.30 (2026-11-22): RSK-BR-008 residual: `Host.Options.auditMessage` is the control for plugin error text (improvement report 06, S14)
 - 0.29 (2026-11-22): RSK-BR-008 residual: plugin-authored error text copied into a record is not scrubbed by core (improvement report 06, follow-up review)
 - 0.28 (2026-11-22): RSK-BR-028 control and residual: `bridger:via` names the provider on a mutation (BEH-BR-282) (improvement report 06, R6)
 - 0.27 (2026-11-22): RSK-BR-001 residual: stored references and the closed context (improvement report 06, R1)
@@ -796,6 +801,8 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/behaviors/07-replacement-and-reactivation.md`
 
+- 0.24 (2026-12-29): BEH-BR-049: what follows the first outcome of a rollback does not count (CCR-BR-098)
+- 0.23 (2026-12-29): Source: `Builds.ts` (CCR-BR-095)
 - 0.22 (2026-12-29): Source: `Operations.ts` (CCR-BR-094)
 - 0.21 (2026-12-29): BEH-BR-049: the realm is that of the `RealmHandle`, not an option (CCR-BR-086)
 - 0.20 (2026-12-29): BEH-BR-049: `ReplaceRolledBack` carries the `failure`, and `rollback` is one union (CCR-BR-081)
@@ -1512,6 +1519,7 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/behaviors/34-state-handoff.md`
 
+- 0.13 (2026-11-11): BEH-BR-349 a sub-scope close or `unmount` removal meeting the import steps waits for the build step as a cascade does, and a take-over waits only for the owning operation's stop step and its export, so no build or import runs and the held value is abandoned; REQ-BR-088 row (C10) (SPEC-AUDIT-09) (CCR-BR-041)
 - 0.12 (2026-11-11): BEH-BR-351 the rule abandoning a handoff when the plugin is replaced again, and the rule keeping a held value across a superseding `restart` or `reconfigure`, both except a superseding call with `cold: true` (C6); BEH-BR-353 the `cold` mismatch fails `Conflict` with `reason` "cold-mismatch" and `inspect().pending.cold` shows the operation's `cold` (CL1); REQ-BR-088 and REQ-BR-103 rows (SPEC-AUDIT-08) (CCR-BR-040)
 - 0.11 (2026-11-11): `cold` made part of the operation (decision R5): BEH-BR-353 a join requires equal `cold`, a different one is `Conflict` (C7); BEH-BR-351 a `cold: true` call that supersedes abandons the handoff with the skip record (C7); BEH-BR-350 the skip record is the one record of such an abandoned handoff and is reported by no host event (CL5); BEH-BR-353 the exclusion names the skip record (C6) and the plan carries `cold` (C8); REQ-BR-103 row (SPEC-AUDIT-07) (CCR-BR-039)
 - 0.10 (2026-11-11): BEH-BR-350 a handoff skipped by `cold: true` writes one `handoff` record with `cold: true` and no `error`; BEH-BR-353 `cold` carried on the gate request and the call's records (and those of the actions a cold `reconcile` issues), no longer kept out of them; REQ-BR-103 row (C7) (SPEC-AUDIT-06) (CCR-BR-038)
@@ -1666,5 +1674,6 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/decisions/049-state-handoff-on-replace.md`
 
+- 0.3 (2026-11-09): Amended to follow BEH-BR-346, 347, 350, 351 and 353: scope includes `restart` and a restarting `reconfigure` under `alsoOn`; export as the stop's final step, in the step that closes the scope (and, for a `replace`, swaps the definition); a `restart` or `reconfigure` superseding the new build keeps the value; the record is caused by the attempting call's `requested` record (C-14, U-02) (CCR-BR-033)
 - 0.2 (2026-11-08): Alternative "Hand off on restart and reconfigure too" adopted as an opt-in (BEH-BR-353) (CCR-BR-025)
 - 0.1 (2026-11-08): Initial draft (CCR-BR-019)                

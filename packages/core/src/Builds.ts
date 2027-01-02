@@ -4,7 +4,7 @@ import { correlated, correlation, following, origin, type Origin } from "./Attri
 import type { ConfigSource } from "./ConfigSource.js"
 import { isSuperseded, unwantedOf, verdictOnBuild, verdictOnImport, type Unwanted } from "./Ending.js"
 import type { HandoffLoss } from "./Events.js"
-import type { Handoffs, Received } from "./Handoff.js"
+import type { Handed, Handoffs, Received } from "./Handoff.js"
 import { wholeMillis } from "./internal/duration.js"
 import { only } from "./internal/only.js"
 import { present } from "./internal/present.js"
@@ -190,7 +190,7 @@ export const makeBuilds = ({ activationScopes, buildTimeout, cleanup, concurrenc
     }
   }
   /** Gives a run that is built, and will go up, the state of the one before, if there is any. Nothing when there is none for it. */
-  const importInto = Effect.fnUntraced(function* (r: Registration, building: Building, built: Built, mine: Origin): Effect.fn.Return<Received | undefined> {
+  const importInto = Effect.fnUntraced(function* (r: Registration, building: Building, built: Built, mine: Origin): Effect.fn.Return<Handed | undefined> {
     const handoff = codeOf(r)?.handoff, { activation, running } = building
     if (!handoff || !handoffs.isHeldFor(r)) return undefined
     const taken = yield* revisions.locked((lock) => Effect.sync(() => {
@@ -204,7 +204,7 @@ export const makeBuilds = ({ activationScopes, buildTimeout, cleanup, concurrenc
         }
       }
     }))
-    return taken && (yield* handoffs.receive({ registration: r, running }, built, handoff, taken.exported))
+    return taken && { taken, received: yield* handoffs.receive({ registration: r, running }, built, handoff, taken.exported) }
   })
   /** It is active with what it has built, as far as anybody can still tell, or it is discarded: then it closes at once, under the drive that this yields. */
   const publishBuilt = (r: Registration, running: Activation, built: Built, durationMs: number, mine: Origin, received: Received | undefined) => revisions.locked(({ commit }): Effect.Effect<"broke" | "built" | Drive> => {
@@ -251,14 +251,15 @@ export const makeBuilds = ({ activationScopes, buildTimeout, cleanup, concurrenc
   }
   const notImported = (message: string): BuildFailure => ({ message, failure: { phase: "activation", code: "HandoffFailed", message }, end: (clear) => Effect.as(clear, []) })
   /** Says that the build has failed, and has what it leaves cleared. */
-  const clearFailed = Effect.fnUntraced(function* (r: Registration, { config, running }: Building, broken: BuildFailure, durationMs: number, mine: Origin, received?: Received) {
+  const clearFailed = Effect.fnUntraced(function* (r: Registration, { config, running }: Building, broken: BuildFailure, durationMs: number, mine: Origin, handed?: Handed) {
     const { failure } = broken
     let unwanted: Unwanted | undefined, drive = alone(mine)
     yield* revisions.report((w) => {
       unwanted = unwantedOf(registry, r, running, mine)
       if (unwanted) drive = driveFor(unwanted)
-      tellHandoff(w, r, received, false)
+      tellHandoff(w, r, handed?.received, false)
       become(w, r, { state: "starting", phase: "clearing", activation: running.number, running, config, drive, awaitedBy: pendingOf(r) })
+      if (handed) handoffs.giveBack(r, handed.taken)
       if (failure.code === "ConfigInvalid") w.event({ type: "config-rejected", ...about(r), message: failure.message })
       buildFinished(w, r, failure.code === "BuildTimeout" ? "interrupted" : "failure", durationMs, unwanted !== undefined)
       // Nothing begins again of itself: the operation that waited for it decides.
@@ -273,11 +274,11 @@ export const makeBuilds = ({ activationScopes, buildTimeout, cleanup, concurrenc
     const [took, result] = yield* Effect.timed(build(r, building, runtimeOf(owner, mine, { fail: signal(r, running), mayRunAgain: mayRunAgain(r, running), superseded, whenSuperseded: revisions.until(superseded), buildTimeout }), { config, injection, buildTimeout, cleanup, superseded, cutShort: Effect.raceFirst(Effect.as(untilClosing(registry), HOST_CLOSED), Effect.as(Deferred.await(building.unwanted), TAKEN_AWAY)), delivery: deliveryTo(owner), isOffered: (id) => isOffered(registry, r.realm, id), keep: (code) => revisions.commit((w) => Effect.sync(() => { load(w, r, code) })) }))
     const durationMs = wholeMillis(took)
     if (Exit.isFailure(result)) return yield* clearFailed(r, building, Option.getOrElse(Exit.findErrorOption(result), () => brokeWhileBuilding(running)), durationMs, mine)
-    const received = yield* importInto(r, building, result.value, mine)
-    if (received?.as === "broken") return yield* clearFailed(r, building, notImported(received.message), durationMs, mine, received)
+    const handed = yield* importInto(r, building, result.value, mine), received = handed?.received
+    if (received?.as === "broken") return yield* clearFailed(r, building, notImported(received.message), durationMs, mine, handed)
     const outcome = yield* publishBuilt(r, running, result.value, durationMs, mine, received)
     if (outcome === "built") return
-    yield* outcome === "broke" ? clearFailed(r, building, brokeWhileBuilding(running), durationMs, mine, received) : endUnborn(r, running, { kind: "built", drive: outcome })
+    yield* outcome === "broke" ? clearFailed(r, building, brokeWhileBuilding(running), durationMs, mine, handed) : endUnborn(r, running, { kind: "built", drive: outcome })
   })
   const activate = (r: Registration, building: Building): Effect.Effect<void> => rescued(buildOnce(r, building), Effect.suspend(() => {
     const { running } = building

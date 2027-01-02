@@ -110,6 +110,6 @@ it.effect("BEH-BR-121: a mount with several things wrong is refused for the host
 
 it.effect("BEH-BR-121, 050: a child may not provide what its parent would need if it were put back", () => Effect.gen(function* () {
   const { install, parent } = yield* made
-  parent.fallback = { asked: { def: service("app", A, [B]) }, override: undefined }
+  parent.wayBack = { asked: { by: "rollback", def: service("app", A, [B]) }, override: undefined }
   expect(yield* Effect.flip(install)).toMatchObject({ _tag: "DependencyCycle", path: [{ id: "app/kid" }, { id: "app" }] })
 }).pipe(Effect.scoped))

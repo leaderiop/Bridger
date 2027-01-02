@@ -89,12 +89,24 @@ export interface Removing {
   /** What becomes of the plugin when its own cleanup fails: kept as failed, until somebody acknowledges the leak by another `remove`, or forgotten at once with the leak on record (BEH-BR-047). */
   readonly onLeak: "keep" | "acknowledge"
 }
+/** What takes the place of a new definition again should that not stand. Made once for each call, so that it tells one `replace` from another by the same definition. */
+export interface WayBack {
+  /** "rollback": the same call brings it back. "undo": a list does, by a `replace` of its own. */
+  readonly by: "rollback" | "undo"
+  readonly def: Plugin.Installable
+}
+/** The one that the call itself brings back. It is checked with the new definition, and its services are kept for it. That of a list ran before, and is checked once it is due. */
+export const rollbackOf = (wayBack: WayBack | undefined): WayBack | undefined => {
+  switch (wayBack?.by) {
+    case "rollback": return wayBack
+    case "undo": case undefined: return undefined
+  }
+}
 export interface Replacing extends Cold {
   readonly operation: "replace"
   /** What it puts in place. */
   readonly def: Plugin.Installable
-  /** What takes its place again should it fail. Made once for each call, so that it tells one `replace` from another by the same definition. */
-  readonly fallback?: { readonly def: Plugin.Installable }
+  readonly wayBack?: WayBack
   readonly config: Own
 }
 /** The configuration that the plugin gets with it; nothing when it keeps the one it has. */
@@ -387,8 +399,8 @@ export interface Registration {
   registeredAt: number
   /** The events for whose answer somebody waits, and that a run of it has listened to: they wait for the next one. */
   asked?: Set<string>
-  /** Held for a `replace` that still waits to see whether `def` starts. */
-  fallback?: { readonly asked: NonNullable<Replacing["fallback"]>; readonly override: Override | undefined }
+  /** Of the call that has put `def` in place, until that has ended. */
+  wayBack?: { readonly asked: WayBack; readonly override: Override | undefined }
   /** Written by `become` alone. */
   readonly status: Status
   lastBuildMs?: number
