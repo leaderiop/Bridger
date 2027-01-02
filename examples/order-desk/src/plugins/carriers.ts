@@ -4,7 +4,7 @@ import { Effect } from "effect"
 import { Carriers, CarrierV1, type Destination } from "../contracts.ts"
 import { digestOf } from "../digest.ts"
 
-const digest = digestOf(import.meta.url)
+const digest = await digestOf(import.meta.url)
 const carrier = (name: string, baseCents: Readonly<Record<Destination, number>>) => Plugin.define({
   id: `desk/${name}`,
   requires: [Carriers],

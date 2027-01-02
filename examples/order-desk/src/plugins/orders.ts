@@ -22,7 +22,7 @@ export const orders = Plugin.define({
   requires: [Database, Basket, Carrier, OrderRules, Bridger.Events],
   provides: { orders: Orders },
   config: Schema.Struct({ prices: Schema.Record(Schema.String, Cents) }),
-  meta: { version: "1.0.0", digest: digestOf(import.meta.url) }
+  meta: { version: "1.0.0", digest: await digestOf(import.meta.url) }
 }, Effect.fnUntraced(function* ({ config: { prices } }) {
   const { query } = yield* Database, basket = yield* Basket, carrier = yield* Carrier, rules = yield* OrderRules, events = yield* Bridger.Events
   const { plugin: { realm: shop } } = yield* Plugin.Runtime

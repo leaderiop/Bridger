@@ -10,7 +10,7 @@ export const minimum = Plugin.define({
   config: Schema.Struct({ leastCents: Cents }),
   // A veto: while it is installed and does not run, be it turned off, every order is refused. To be rid of the rule, take it out of the list.
   declares: { contributions: [OrderRules.contribution({ id: "minimum", role: "veto" })] },
-  meta: { version: "1.0.0", digest: digestOf(import.meta.url) }
+  meta: { version: "1.0.0", digest: await digestOf(import.meta.url) }
 }, Effect.fnUntraced(function* ({ config: { leastCents } }) {
   const rules = yield* OrderRules
   yield* rules.add("minimum", {

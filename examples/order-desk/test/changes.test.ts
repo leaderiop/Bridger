@@ -1,6 +1,5 @@
 import { Realm, verifyAuditSequence } from "@bridger/core"
-import { Deferred, Effect, Fiber, Schema } from "effect"
-import { existsSync, readdirSync } from "node:fs"
+import { Deferred, Effect, Fiber, FileSystem, Schema } from "effect"
 import { expect, it } from "vitest"
 import { Mailer, Orders } from "../src/contracts.ts"
 import { FIRST, LIST, SHOP } from "../src/shops.ts"
@@ -77,13 +76,13 @@ it("a plan that no longer holds changes nothing", run(Effect.gen(function* () {
 })))
 
 it("a rehearsal tells whether the list runs, and touches no shop", run(Effect.gen(function* () {
-  const path = yield* directory, desk = yield* opened(path), files = readdirSync(path).sort()
+  const fs = yield* FileSystem.FileSystem, path = yield* directory, desk = yield* opened(path), files = (yield* fs.readDirectory(path)).sort()
   const good = yield* asked(desk, signature("Bye")), bad = yield* asked(desk, without("desk/database")), before = yield* running(desk, "south")
   expect(yield* desk.ask("POST", `${good}/rehearse`, undefined, "ada")).toEqual({ status: 200, body: { ran: true } })
   expect(yield* desk.ask("POST", `${bad}/rehearse`, undefined, "ada")).toMatchObject({ status: 409, body: { reasons: [containing("desk/Database")] } })
   expect(yield* running(desk, "south")).toEqual(before)
   expect((yield* desk.host.snapshot).realms.map(({ id }) => id).sort()).toEqual(["default", "north", "south"])
-  expect(readdirSync(path).sort()).toEqual(files)
+  expect((yield* fs.readDirectory(path)).sort()).toEqual(files)
 
   // What is rehearsed does not see the orders of the shop.
   yield* desk.ask("PUT", "/shops/south/baskets/ada/chair", { quantity: 1 })
@@ -122,7 +121,7 @@ it("a shop that does not get up keeps neither the other nor the operators out", 
   const fix = yield* approved(desk, FIRST.south)
   expect(yield* desk.ask("POST", `${fix}/apply`, undefined, "bob")).toMatchObject({ body: { progress: { state: "applied" } } })
   expect((yield* desk.ask("GET", "/shops/south/orders")).status).toBe(200)
-  expect(existsSync(`${path}/south.sqlite`)).toBe(true)
+  expect(yield* Effect.flatMap(FileSystem.FileSystem, (fs) => fs.exists(`${path}/south.sqlite`))).toBe(true)
 })))
 
 it("a change is written down also when whoever applies it hangs up", run(Effect.gen(function* () {

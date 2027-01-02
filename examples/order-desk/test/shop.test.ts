@@ -1,8 +1,8 @@
 import { Plugin } from "@bridger/core"
 import { Deferred, Effect, Exit, Fiber, Scope } from "effect"
-import { DatabaseSync } from "node:sqlite"
 import { expect, it } from "vitest"
 import { Carriers, CarrierV1, Database } from "../src/contracts.ts"
+import { openSqlite } from "../src/sqlite.ts"
 import { asDesk, directory, opened, run, until } from "./helpers.ts"
 
 const chair = { quantity: 1 }
@@ -108,7 +108,6 @@ it("who has asked before the stop gets an answer, and then every database is clo
   yield* Fiber.join(closing)
 
   for (const query of queries) expect(Exit.isFailure(yield* Effect.exit(Effect.suspend(() => query("select 1"))))).toBe(true)
-  const db = new DatabaseSync(`${path}/south.sqlite`)
-  expect(db.prepare("select count(*) as n from orders").get()).toEqual({ n: 1 })
-  db.close()
+  const sql = yield* openSqlite(`${path}/south.sqlite`)
+  expect(yield* sql`select count(*) as n from orders`).toEqual([{ n: 1 }])
 })))

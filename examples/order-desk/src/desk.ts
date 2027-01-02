@@ -1,7 +1,6 @@
 // The application: one host, the carriers that all share, a realm for each shop, and the web server in front.
 import { AuditSink, Bridger, Broker, OperationGate } from "@bridger/core"
-import { Effect, Option, Schema } from "effect"
-import { join } from "node:path"
+import { Effect, Option, Path, Schema } from "effect"
 import { desiredOf } from "./catalog.ts"
 import { changes, Changes, DESK, gateOf } from "./changes.ts"
 import { CarrierDown, Carriers, CarrierV1, OrderRules, Parcel, Web } from "./contracts.ts"
@@ -22,6 +21,7 @@ const isParcel = Schema.is(Parcel), isShop = Schema.is(Shop)
 
 /** Runs once all of it does, until the scope closes. */
 export const desk = Effect.fnUntraced(function* ({ directory, port }: DeskOptions) {
+  const { join } = yield* Path.Path
   const { registry, service } = yield* Broker.make(Carriers, {
     unavailable: () => Effect.fail(new CarrierDown()),
     // The one that the shop wants, and any other while that is not there.
