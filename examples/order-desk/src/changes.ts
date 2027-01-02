@@ -55,7 +55,7 @@ export const changes = Plugin.define({
   id: "desk/changes",
   requires: [Bridger.Host, Ledger],
   provides: { changes: Changes },
-  meta: { version: "1.0.0", digest: digestOf(import.meta.url) }
+  meta: { version: "1.0.0", digest: await digestOf(import.meta.url) }
 }, Effect.fnUntraced(function* () {
   const host = yield* Bridger.Host, ledger = yield* Ledger
   // What a change has come to is read, and written again: one at a time.

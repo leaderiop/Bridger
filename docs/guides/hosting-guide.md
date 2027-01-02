@@ -798,30 +798,24 @@ does that: when it closes, the host stops all plugins, those that need others fi
 
 ```ts product
 // server.ts
-import { createServer } from "node:http"
+import { createServer } from "node:http" // the server that NodeHttpServer runs on: nothing else here is of Node
 import { Bridger, Plugin } from "@bridger/core"
-import { Effect, FiberSet, Schema } from "effect"
+import * as NodeHttpServer from "@effect/platform-node/NodeHttpServer"
+import * as NodeRuntime from "@effect/platform-node/NodeRuntime"
+import { Effect, Layer, Schema } from "effect"
+import { HttpServer, HttpServerRequest, HttpServerResponse } from "effect/http"
 import { Mailer, mailer } from "./plugins.js"
 
 const web = Plugin.define({
   id: "example/web",
   requires: [Mailer],
-  config: Schema.Struct({ port: Schema.Number })
-}, Effect.fnUntraced(function* ({ config }) {
+  config: Schema.Struct({ port: Schema.Int })
+}, Effect.fnUntraced(function* ({ config: { port } }) {
   const { send } = yield* Mailer
-  // Runs what a callback of Node asks for with the logger and tracer of the application, and ends with the plugin
-  const run = yield* FiberSet.makeRuntime<never>()
-  const server = createServer((request, response) => {
-    run(Effect.map(send(request.url ?? "nobody"), (text) => { response.end(text) }))
-  })
-  yield* Effect.acquireRelease(
-    Effect.callback<void, Error>((resume) => {
-      server.once("error", (error) => { resume(Effect.fail(error)) })
-      server.listen(config.port, () => { resume(Effect.void) })
-    }),
-    // Takes no new requests, and waits for those that run
-    () => Effect.callback<void>((resume) => { server.close(() => { resume(Effect.void) }) })
-  )
+  const answer = Effect.flatMap(HttpServerRequest.HttpServerRequest, ({ url }) => Effect.map(send(url), (text) => HttpServerResponse.text(text)))
+  // When the plugin stops, it takes no new requests, and waits that long for those that run
+  const server = NodeHttpServer.layer(() => createServer(), { port, gracefulShutdownTimeout: "10 seconds" })
+  yield* Layer.build(Layer.provide(HttpServer.serve(answer), server))
 }))
 
 const app = Effect.scoped(Effect.gen(function* () {
@@ -834,12 +828,11 @@ const app = Effect.scoped(Effect.gen(function* () {
   yield* Effect.never
 }))
 
-const running = Effect.runFork(app)
-for (const signal of ["SIGINT", "SIGTERM"] as const) process.once(signal, () => { running.interruptUnsafe() })
+NodeRuntime.runMain(app)
 ```
 
-- **`NodeRuntime.runMain(app)`** of `@effect/platform-node` does what the last two lines do, and also
-  ends the process with an error code when `app` fails. Take it if you have that package.
+- **`NodeRuntime.runMain(app)`** of `@effect/platform-node` interrupts `app` with SIGINT or SIGTERM, and
+  ends the process with an error code when `app` fails.
 - **With layers,** provide `Bridger.layer(…)` and start the program with `Layer.launch`.
 - **`timeouts.shutdown` limits the whole end.** Set it below the time after which your platform kills the
   process, often 30 seconds. `host.shutdown()` ends the host earlier, with a reason for the audit trail.

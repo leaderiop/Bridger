@@ -5,6 +5,7 @@ import { Basket, Customer, Lines } from "../contracts.ts"
 import { digestOf } from "../digest.ts"
 import { Baskets1, withLine } from "./basket.ts"
 
+const digest = await digestOf(import.meta.url)
 const NONE: Lines = {}, KEPT = Duration.toMillis("30 days")
 const Baskets = Schema.ReadonlyMap(Customer, Schema.Struct({ lines: Lines, changedAt: Schema.Finite }))
 type Baskets = typeof Baskets.Type
@@ -16,7 +17,7 @@ const from1 = (old: Schema.Json) => Effect.zipWith(Schema.decodeUnknownEffect(Sc
 const definition = <E>(version: string, opening: Effect.Effect<void, E>) => Plugin.define({
   id: "desk/basket",
   provides: { basket: Basket },
-  meta: { version, digest: digestOf(import.meta.url) },
+  meta: { version, digest },
   handoff: { version: "2", schema: Baskets, upgrades: { "1": from1 } }
 }, Effect.fnUntraced(function* () {
   yield* opening

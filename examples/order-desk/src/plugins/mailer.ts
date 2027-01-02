@@ -9,7 +9,7 @@ export const mailer = Plugin.define({
   provides: { mailer: Mailer },
   config: Schema.Struct({ from: Schema.String, signature: Schema.String }),
   volatile: ["signature"], // a new `from` starts it anew
-  meta: { version: "1.0.0", digest: digestOf(import.meta.url) }
+  meta: { version: "1.0.0", digest: await digestOf(import.meta.url) }
 }, ({ config: { from }, current }) => Effect.succeed({
   mailer: { send: (to, text) => Effect.flatMap(current, ({ signature }) => Effect.logInfo(`mail from ${from} to ${to}: ${text}. ${signature}`)) }
 }))
