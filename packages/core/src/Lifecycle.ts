@@ -13,6 +13,7 @@ import { limitOf } from "./internal/duration.js"
 import { only } from "./internal/only.js"
 import { present } from "./internal/present.js"
 import { keepFinalizers } from "./internal/keepFinalizers.js"
+import { lacksSteps, OwnSteps } from "./internal/ownSteps.js"
 import { rescued } from "./internal/rescued.js"
 import { watchedContext } from "./internal/watchedContext.js"
 import { OptionalLookup, undeclared } from "./internal/optional.js"
@@ -204,9 +205,10 @@ export const build = (
   if (unseen.length > 0) yield* Effect.logWarning(`Bridger: plugin ${def.id} looked for ${unseen.join(", ")} and was told that there is none, as its definition does not list it: list it in \`requires\`, or in \`optional\` and use \`Plugin.Optional\``)
   const absent = def.provides.filter((key) => !services.mapUnsafe.has(key.key)).map((key) => key.key)
   if (absent.length > 0) return yield* activation("NotProvided", `the build did not provide ${absent.join(", ")}`)
+  if (lacksSteps(def.handoff, services)) return yield* activation("NotProvided", "`make` did not return `export` and `import` of its handoff, as `handoff`")
   const foreign = def.provides.filter((key) => isMadeByPoint(key)).find(({ key }) => { const given: unknown = services.mapUnsafe.get(key); return !(Predicate.hasProperty(given, MADE_BY) && given[MADE_BY] === key) })
   if (foreign) return yield* activation("NotProvided", `the build provides ${foreign.key} with a registry that this extension point has not made, and which may take what the point does not allow: get it with \`make\` of the point`)
-  const unlisted = [...services.mapUnsafe.keys()].filter((id) => !captured.mapUnsafe.has(id) && id !== Layer.CurrentMemoMap.key && !def.provides.some((key) => key.key === id))
+  const unlisted = [...services.mapUnsafe.keys()].filter((id) => !captured.mapUnsafe.has(id) && id !== Layer.CurrentMemoMap.key && id !== OwnSteps.key && !def.provides.some((key) => key.key === id))
   if (unlisted.length > 0) yield* Effect.logWarning(`Bridger: plugin ${def.id} also builds ${unlisted.join(", ")}, which its definition does not list in \`provides\`: no other plugin can use it`)
   return { services, offered: offered(building, def.provides, services), captured: required, config: current }
 }).pipe(runAs({ kind: "build", owner: { registration, running: building.running } }), identified(nameOf(registration)), traced("build", nameOf(registration), building.running.number), Effect.exit, partOfChange(registration))

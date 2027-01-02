@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-BEH-34                                               |
-> | Revision       | 0.25                                                         |
+> | Revision       | 0.26                                                         |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.25 (2027-01-02): BEH-BR-352: the definition that a call brings back has its state, if nothing else has gone up; BEH-BR-346, 348, 349, 351 follow (CCR-BR-224)<br>0.24 (2027-01-02): BEH-BR-353 is implemented. BEH-BR-351: a call with `cold: true` gives the state up when it is decided; until an export begins the operation that the stop is for by then decides; such a call also reaches a build that waits for its place. BEH-BR-353: `reconcile` gives `cold` to every `reconfigure`, and the fallback of a cold `replace` is cold (CCR-BR-220)<br>0.23 (2027-01-02): BEH-BR-345 to 352 are implemented for `replace`: `Plugin.handoff`, `upgrades` in place of `accepts` and `upgrade`, no `HandoffError`; a `replace` that overtakes the export takes the state over; no fixture shows the held value (CCR-BR-219)<br>0.22 (2026-12-31): `configFrom` in place of `NextConfig` (CCR-BR-171)<br>0.21 (2026-12-31): Examples: `fromLayer` with a function (CCR-BR-170)<br>0.20 (2026-12-29): Examples: `Plugin.fromLayer` (CCR-BR-124)<br>0.19 (2026-12-29): BEH-BR-347 and 353: `StopOptions`, `NextConfig` and `rollback`; a stop out of time is undone and exports nothing (CCR-BR-109, CCR-BR-110)<br>0.18 (2026-12-29): `ReplaceOptions` has no `realm` (CCR-BR-086)<br>0.17 (2026-12-29): `unmount` belongs to the handle of a child (CCR-BR-078)<br>0.16 (2026-12-29): signature of `reconfigure` (CCR-BR-076)<br>0.15 (2026-12-28): `CurrentTransition` holds a `PluginId` (CCR-BR-047)<br>0.14 (2026-12-27): `Lifecycle.ts` exists, without handoffs (CCR-BR-046)<br>0.14 (2026-11-22): `abort` of a parked stop causes no export and no handoff record; `replace` rollback is opt-in and carries no state (improvement report 01)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-34) |
+> | Change History | 0.26 (2027-01-02): BEH-BR-345: `make` of `define` returns the steps of the handoff (CCR-BR-225)<br>0.25 (2027-01-02): BEH-BR-352: the definition that a call brings back has its state, if nothing else has gone up; BEH-BR-346, 348, 349, 351 follow (CCR-BR-224)<br>0.24 (2027-01-02): BEH-BR-353 is implemented. BEH-BR-351: a call with `cold: true` gives the state up when it is decided; until an export begins the operation that the stop is for by then decides; such a call also reaches a build that waits for its place. BEH-BR-353: `reconcile` gives `cold` to every `reconfigure`, and the fallback of a cold `replace` is cold (CCR-BR-220)<br>0.23 (2027-01-02): BEH-BR-345 to 352 are implemented for `replace`: `Plugin.handoff`, `upgrades` in place of `accepts` and `upgrade`, no `HandoffError`; a `replace` that overtakes the export takes the state over; no fixture shows the held value (CCR-BR-219)<br>0.22 (2026-12-31): `configFrom` in place of `NextConfig` (CCR-BR-171)<br>0.21 (2026-12-31): Examples: `fromLayer` with a function (CCR-BR-170)<br>0.20 (2026-12-29): Examples: `Plugin.fromLayer` (CCR-BR-124)<br>0.19 (2026-12-29): BEH-BR-347 and 353: `StopOptions`, `NextConfig` and `rollback`; a stop out of time is undone and exports nothing (CCR-BR-109, CCR-BR-110)<br>0.18 (2026-12-29): `ReplaceOptions` has no `realm` (CCR-BR-086)<br>0.17 (2026-12-29): `unmount` belongs to the handle of a child (CCR-BR-078)<br>0.16 (2026-12-29): signature of `reconfigure` (CCR-BR-076)<br>0.15 (2026-12-28): `CurrentTransition` holds a `PluginId` (CCR-BR-047)<br>0.14 (2026-12-27): `Lifecycle.ts` exists, without handoffs (CCR-BR-046)<br>0.14 (2026-11-22): `abort` of a parked stop causes no export and no handoff record; `replace` rollback is opt-in and carries no state (improvement report 01)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-34) |
 
 ---
 
@@ -71,6 +71,22 @@ imports; `packages/core/src/Plugin.ts` has `Plugin.handoff`, and
 
 ```ts
 // illustrative — not type-checked
+// With `define`: the form here, and the steps from `make`, as `handoff` beside the services
+interface HandoffForm<S> { version; schema; upgrades?; alsoOn? }                       // each as below
+interface HandoffSteps<S> {
+  readonly export: Effect.Effect<S, unknown>
+  readonly import: (state: S) => Effect.Effect<void, unknown>
+}
+const basket = Plugin.define({
+  id: "shop/basket",
+  provides: { basket: Basket },
+  handoff: { version: "1", schema: Baskets }
+}, () => Effect.map(Ref.make(none), (state) => ({
+  basket: basketOver(state),
+  handoff: { export: Ref.get(state), import: (baskets) => Ref.set(state, baskets) }
+})))
+
+// With `fromLayer`, whose layer has nothing but services
 Plugin.handoff<S, RE = never, RI = never>(spec: {
   readonly version: string                                   // the handoff format this definition writes
   readonly schema: Schema.Codec<S, unknown>                  // what the state is; the host keeps it as JSON (`Schema.toCodecJson`)
@@ -105,10 +121,22 @@ REQUIREMENT: `handoff` MUST be optional on a plugin definition. A definition
 ```
 
 ```
-REQUIREMENT: `export` and `import` MUST have as their only requirements the
-             services the definition provides (`Provided`); the host MUST
-             run them against the activation's own built services. They
-             MUST NOT be able to require another plugin's services.
+REQUIREMENT: With `define`, `make` MUST return `export` and `import` as
+             `handoff`, if and only if the definition has one, and they MUST
+             need no service. Anything else MUST NOT compile, and the
+             message MUST name what is missing. Without types, an activation
+             whose `make` has not returned both MUST fail with the code
+             "NotProvided" (01, BEH-BR-004). The host MUST show the steps to
+             no other plugin, in no snapshot and in no warning
+             (CCR-BR-225).
+```
+
+```
+REQUIREMENT: With `fromLayer`, `export` and `import` MUST have as their only
+             requirements the services the definition provides
+             (`Provided`); the host MUST run them against the activation's
+             own built services. They MUST NOT be able to require another
+             plugin's services.
 ```
 
 ```
@@ -122,10 +150,11 @@ REQUIREMENT: `version` MUST be a non-empty string, `upgrades`, when given,
              `InvalidDefinition` (03 — Installation).
 ```
 
-The state lives in services the plugin provides — a counter, a cache, a
-session table — so the declaration can be static, part of the definition,
-and still reach the activation's state: the host runs `export` against the
-old activation's services and `import` against the new one's. This keeps the
+The form of the state is static, part of the definition, so that it can be
+checked before anything stops. The steps belong to an activation: `make`
+returns them over what it has made — a counter, a cache, a session table —
+and with a layer they reach that through the services it provides. The host
+runs `export` of the old activation and `import` of the new one. This keeps the
 build a plain `Layer` ([ADR-BR-002](../decisions/002-plugin-build-is-a-layer.md))
 with no handoff API to call from inside it.
 
@@ -138,8 +167,11 @@ versions it reads and how, where a list `accepts` beside one function
 `upgrade` could disagree (CCR-BR-219). An upgrade yields the state itself and
 not its encoded form, so the compiler checks it. (3) The steps may fail with
 anything: the host never shows what, and nobody can catch it, so there is no
-error class for it (CCR-BR-219). A plugin whose state is private
-to its build provides a private key for it, or does not declare a handoff.
+error class for it (CCR-BR-219). (4) Until CCR-BR-225 the steps of `define`
+too used the services that the plugin provides. A plugin whose state is
+private to its build then had to provide a key for it that nobody should use,
+one for each form of the state, and each realm had to isolate it. There is
+one way for each kind of definition: `define` takes no `Plugin.handoff`.
 
 ## BEH-BR-346: Handoff applies only to replace of an active plugin, and where BEH-BR-353 admits it
 

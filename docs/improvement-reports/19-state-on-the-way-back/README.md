@@ -1,6 +1,6 @@
 # Round 19: state on the way back, state that is no service, and `Selector`
 
-On main at `8bbe4e0c`, 2027-01-02. The rules were fixed first: [rules.md](./rules.md). The first is built with CCR-BR-224.
+On main at `8bbe4e0c`, 2027-01-02. The rules were fixed first: [rules.md](./rules.md). The first two are built with CCR-BR-224 and CCR-BR-225.
 
 | # | Question | Verdict |
 | --- | --- | --- |
@@ -80,3 +80,5 @@ Rule 3 asked whether another document requires it. Core 26 (BEH-BR-233) has one 
 ## Built, and what the build added
 
 **1, with CCR-BR-224.** `fallback` and the spike's `wayBack` are one field now, which says whether the call itself brings the definition back or a list does. A run that reports itself broken *after* its import had succeeded still lost the state in the spike; now that counts as a build that failed. The random histories of the handoff tests name a `rollback` too. `formal/Handoff.tla` has the rest of the call, in place of the separate model here.
+
+**2, with CCR-BR-225.** Both open cases are refused when the plugin starts: a `make` without types that returns no steps, or not both, and a service under the name `handoff` beside a handoff. Where the steps are kept is inside the package, and not part of `Plugin` as in the spike.

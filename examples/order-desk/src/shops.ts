@@ -3,14 +3,12 @@ import type { RealmOptions } from "@bridger/core"
 import { Schema } from "effect"
 import { Basket, Database, Mailer, Orders, Receipts } from "./contracts.ts"
 import type { Entries } from "./ledger.ts"
-import { BasketState } from "./plugins/basket.ts"
-import { BasketState as BasketState2 } from "./plugins/basket-2.ts"
 
 export const Shop = Schema.Literals(["north", "south"])
 export type Shop = typeof Shop.Type
 
 /** What each shop has for itself. Anything else, such as the carriers, they share. */
-export const SHOP: RealmOptions = { isolate: [Database, Basket, BasketState, BasketState2, Orders, Receipts, Mailer] }
+export const SHOP: RealmOptions = { isolate: [Database, Basket, Orders, Receipts, Mailer] }
 /** The name of the list, which is the same in the realm of each shop. */
 export const LIST = "shop"
 

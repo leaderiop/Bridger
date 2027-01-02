@@ -835,3 +835,37 @@ it.effect("BEH-BR-352: the state that waits for a way back is not for a third ve
   yield* host.awaitIdle()
   expect([(yield* host.plugin("counter").inspect).meta?.version, yield* counts(host), yield* lost]).toEqual(["3", {}, ["HandoffAbandoned"]])
 }))
+
+// ---- steps that `make` returns
+it.effect("BEH-BR-345: `make` gives the state to the handoff alone: no service shows it, and no warning", () => Effect.gen(function* () {
+  const tally = (version: string) => Plugin.define({ id: "counter", provides: { counts: Counts }, meta: { version }, handoff: { version: "1", schema: Schema.Struct({ counts: Schema.Record(Schema.String, Schema.Finite) }) } }, () => Effect.sync(() => {
+    let counts: Readonly<Record<string, number>> = {}
+    return {
+      counts: { add: (name) => Effect.sync(() => { counts = { ...counts, [name]: (counts[name] ?? 0) + 1 } }), all: Effect.sync(() => counts), restore: () => Effect.die("not for the handoff") },
+      handoff: { export: Effect.sync(() => ({ counts })), import: (state: typeof State.Type) => Effect.sync(() => { counts = state.counts }) }
+    }
+  }))
+  const { layer, lines } = logged()
+  yield* Effect.gen(function* () {
+    const { host, records } = yield* counting(tally("1"))
+    yield* Effect.flip(host.plugin("counter").replace(counter(undefined, { version: "2", build: Effect.fail("no") }), { configFrom: "source", rollback: tally("1") }))
+    yield* replace(host, tally("3"))
+    yield* host.awaitIdle()
+    expect([yield* counts(host), handoffs(yield* next(records))]).toEqual([{ x: 2 }, ["imported", "imported"]])
+  }).pipe(Effect.provide(layer))
+  expect(lines.filter((line) => line.includes("OwnSteps"))).toEqual([])
+}))
+
+it.effect("BEH-BR-345: a plugin whose `make` returns no steps, or not both, does not start, and neither does one that gives their name to a service", () => Effect.gen(function* () {
+  const handoff = { version: "1", schema: Schema.Finite }, steps = { export: Effect.succeed(1), import: () => Effect.void }, counts = { add: () => Effect.void, all: Effect.succeed({}), restore: () => Effect.void }
+  const why = Effect.fnUntraced(function* (provides: object, made: object) {
+    const def = Plugin.define(untyped<{ readonly id: "p" }>({ id: "p", provides, handoff }), untyped<() => Effect.Effect<void>>(() => Effect.succeed(made))), { host } = yield* closable()
+    yield* host.install(def, { onFailure: "report" })
+    yield* host.awaitIdle()
+    return the((yield* host.snapshot).plugins[0])
+  })
+  const lacking = { state: "failed", failure: { phase: "activation", code: "NotProvided", message: "`make` did not return `export` and `import` of its handoff, as `handoff`" } }
+  for (const handed of [{}, { handoff: { export: steps.export } }, { handoff: { ...steps, import: 1 } }]) expect(yield* why({}, handed)).toMatchObject(lacking)
+  expect(yield* why({}, { handoff: steps })).toMatchObject({ state: "active" })
+  expect(yield* why({ handoff: Counts }, { handoff: counts })).toMatchObject({ state: "failed", failure: { code: "NotProvided" } })
+}))

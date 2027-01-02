@@ -19,11 +19,19 @@ test("its steps use what the plugin provides, and nothing else", () => {
   expect(Plugin.fromLayer).type.toBeCallableWith({ id: "p", provides: [Counts], handoff: plain }, layer)
   expect(Plugin.fromLayer).type.not.toBeCallableWith({ id: "p", provides: [Counts], handoff: other }, layer)
   expect(Plugin.fromLayer({ id: "p", provides: [Counts], handoff: plain }, layer)).type.toBeAssignableTo<Plugin.Any>()
-  Plugin.define({ id: "p", provides: { counts: Counts }, handoff: plain }, () => Effect.succeed({ counts }))
-  // @ts-expect-error Other
-  Plugin.define({ id: "p", provides: { counts: Counts }, handoff: other }, () => Effect.succeed({ counts }))
-  // One that needs nothing goes with any plugin.
-  Plugin.define({ id: "p", handoff: Plugin.handoff({ version: "1", schema, export: Effect.succeed({ total: 1 }), import: () => Effect.void }) }, () => Effect.void)
+})
+test("`make` returns the steps, of the state that the form says", () => {
+  const handoff = { version: "1", schema }, steps = { export: Effect.succeed({ total: 1 }), import: () => Effect.void }
+  Plugin.define({ id: "p", provides: { counts: Counts }, handoff: { version: "1", schema: Schema.Struct({ total: Schema.Finite }) } }, () => Effect.succeed({ counts, handoff: { export: steps.export, import: (state) => { expect(state.total).type.toBe<number>(); return Effect.void } } }))
+  Plugin.define({ id: "p", handoff }, () => Effect.succeed({ handoff: steps }))
+  // @ts-expect-error p: make does not return the steps of its handoff as handoff
+  Plugin.define({ id: "p", provides: { counts: Counts }, handoff }, () => Effect.succeed({ counts }))
+  // @ts-expect-error p: make returns handoff, which provides does not name
+  Plugin.define({ id: "p", provides: { counts: Counts } }, () => Effect.succeed({ counts, handoff: steps }))
+  // @ts-expect-error import is missing
+  Plugin.define({ id: "p", provides: { counts: Counts }, handoff }, () => Effect.succeed({ counts, handoff: { export: steps.export } }))
+  // @ts-expect-error export uses types/Counts, which a method does not have: get it in make
+  Plugin.define({ id: "p", provides: { counts: Counts }, handoff }, () => Effect.succeed({ counts, handoff: { ...steps, export: out } }))
 })
 test("the schema says what the state is", () => {
   expect(Plugin.handoff).type.not.toBeCallableWith({ version: "1", schema, export: Effect.succeed({ total: "1" }), import: () => Effect.void })
