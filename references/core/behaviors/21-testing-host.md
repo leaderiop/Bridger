@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-BEH-21                                               |
-> | Revision       | 0.63                                                         |
+> | Revision       | 0.64                                                         |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.63 (2027-01-02): check 88: the definition that a call brings back (CCR-BR-224)<br>0.62 (2027-01-02): check 115 names `ServiceEnded` (CCR-BR-221)<br>0.61 (2027-01-02): `Fault.handoffFails`, `handoffHangs` and `handoffWaits`; `heldHandoff` dropped (CCR-BR-219)<br>0.60 (2027-01-01): check 86: `EphemeralRealm.realm` (CCR-BR-218)<br>0.59 (2027-01-01): Source: `scriptedGateOf` exists (CCR-BR-216)<br>0.58 (2026-12-31): `mount` of `Plugin.Runtime` (CCR-BR-172)<br>0.57 (2026-12-31): the operations have their places (ADR-BR-059) (CCR-BR-167)<br>0.56 (2026-12-30): BEH-BR-180: a fault is at work when `inject` returns (CCR-BR-159)<br>0.55 (2026-12-30): `ReplaceError` is gone (CCR-BR-158)<br>0.54 (2026-12-30): BEH-BR-177, 178: `TestHost` goes on by itself, `SteppedHost` is stepped (CCR-BR-157)<br>0.53 (2026-12-30): BEH-BR-178: a `TestHost` that goes on by itself, and a hint after one second (CCR-BR-156)<br>0.52 (2026-12-30): BEH-BR-177: `TestHost.layer` provides the host as `TestHost` too (CCR-BR-154)<br>0.51 (2026-12-30): checks 77 to 79 and 93 to 95 withdrawn, 80, 92 and 118 changed (CCR-BR-148)<br>0.50 (2026-12-30): BEH-BR-178: a test that steps nothing is told so (CCR-BR-146)<br>0.49 (2026-12-29): `interceptions`, `mandatoryInterceptions`, `interceptionCatalog`, `mandatoryInterceptionIds` (CCR-BR-136)<br>0.48 (2026-12-29): `TestHost.make` takes `requires` (CCR-BR-130)<br>0.47 (2026-12-29): Check 26: the interceptors of the host (CCR-BR-126)<br>0.46 (2026-12-29): Check 96: a stop right after the start (CCR-BR-125)<br>0.45 (2026-12-29): Check 119, `Plugin.define`; check 90 names both functions that make a definition (CCR-BR-124)<br>0.44 (2026-12-29): Checks 99 and 116: a plugin that does not start begins the undo (CCR-BR-122)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-21) |
+> | Change History | 0.64 (2027-01-02): checks 80 and 102 without `Selector` (CCR-BR-226)<br>0.63 (2027-01-02): check 88: the definition that a call brings back (CCR-BR-224)<br>0.62 (2027-01-02): check 115 names `ServiceEnded` (CCR-BR-221)<br>0.61 (2027-01-02): `Fault.handoffFails`, `handoffHangs` and `handoffWaits`; `heldHandoff` dropped (CCR-BR-219)<br>0.60 (2027-01-01): check 86: `EphemeralRealm.realm` (CCR-BR-218)<br>0.59 (2027-01-01): Source: `scriptedGateOf` exists (CCR-BR-216)<br>0.58 (2026-12-31): `mount` of `Plugin.Runtime` (CCR-BR-172)<br>0.57 (2026-12-31): the operations have their places (ADR-BR-059) (CCR-BR-167)<br>0.56 (2026-12-30): BEH-BR-180: a fault is at work when `inject` returns (CCR-BR-159)<br>0.55 (2026-12-30): `ReplaceError` is gone (CCR-BR-158)<br>0.54 (2026-12-30): BEH-BR-177, 178: `TestHost` goes on by itself, `SteppedHost` is stepped (CCR-BR-157)<br>0.53 (2026-12-30): BEH-BR-178: a `TestHost` that goes on by itself, and a hint after one second (CCR-BR-156)<br>0.52 (2026-12-30): BEH-BR-177: `TestHost.layer` provides the host as `TestHost` too (CCR-BR-154)<br>0.51 (2026-12-30): checks 77 to 79 and 93 to 95 withdrawn, 80, 92 and 118 changed (CCR-BR-148)<br>0.50 (2026-12-30): BEH-BR-178: a test that steps nothing is told so (CCR-BR-146)<br>0.49 (2026-12-29): `interceptions`, `mandatoryInterceptions`, `interceptionCatalog`, `mandatoryInterceptionIds` (CCR-BR-136)<br>0.48 (2026-12-29): `TestHost.make` takes `requires` (CCR-BR-130)<br>0.47 (2026-12-29): Check 26: the interceptors of the host (CCR-BR-126)<br>0.46 (2026-12-29): Check 96: a stop right after the start (CCR-BR-125)<br>0.45 (2026-12-29): Check 119, `Plugin.define`; check 90 names both functions that make a definition (CCR-BR-124)<br>0.44 (2026-12-29): Checks 99 and 116: a plugin that does not start begins the undo (CCR-BR-122)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-21) |
 
 ---
 
@@ -1113,9 +1113,9 @@ REQUIREMENT: The core test suite MUST also contain at least one test for each
              77. Withdrawn with hook points (CCR-BR-148).
              78. Withdrawn with hook points (CCR-BR-148).
              79. Withdrawn with hook points (CCR-BR-148).
-             80. A selector holds the chosen implementation for the call, fails
-                 with `NoImplementation` when none is chosen, never fails
-                 over, and never restarts a plugin (31 — Selecting an
+             80. The implementation that is chosen from a registry is held for
+                 the call; when it fails no other is tried, and none that
+                 comes or goes restarts a plugin (31 — Selecting an
                  Implementation, BEH-BR-307).
              81. `Gate.run` calls `decide` once with only "gate"-flow
                  annotations, maps defects, timeouts and malformed drafts to
@@ -1434,8 +1434,8 @@ REQUIREMENT: The core test suite MUST also contain at least one test for each
             102. A contract registry refuses an `add` without `implements`,
                  below its range, or claiming too few methods, with
                  `IncompatibleContract` (`dependent` `{ registry }`)
-                 and registers nothing; `within(range)` and a selector range
-                 hide out-of-range entries; a claim of another service, or an
+                 and registers nothing; `within(range)`
+                 hides out-of-range entries; a claim of another service, or an
                  absent one, is incompatible, and one that contradicts
                  itself, or any on a plain registry, is a defect; `MethodSpec.timeout` appears in
                  `descriptor.timeouts`, is never enforced in-process and

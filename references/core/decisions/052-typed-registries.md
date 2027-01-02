@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-ADR-052                                              |
-> | Revision       | 0.3                                                          |
+> | Revision       | 0.4                                                          |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Proposed — amends ADR-BR-024                                 |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Architecture Decision Record                                 |
-> | Change History | 0.3 (2026-12-30): decisions with `Proposals.decide` in place of hook points (CCR-BR-148)<br>0.2 (2026-12-29): `implements` is a `ContractClaim`, as in `provides`; `dependent` names the registry (CCR-BR-116)<br>0.1 (2026-11-08): Initial draft (CCR-BR-025)                 |
+> | Change History | 0.4 (2027-01-02): without `Selector` (CCR-BR-226)<br>0.3 (2026-12-30): decisions with `Proposals.decide` in place of hook points (CCR-BR-148)<br>0.2 (2026-12-29): `implements` is a `ContractClaim`, as in `provides`; `dependent` names the registry (CCR-BR-116)<br>0.1 (2026-11-08): Initial draft (CCR-BR-025)                 |
 
 ---
 
@@ -25,7 +25,7 @@ Several implementations of one contract are expressed as one provider of the con
 - `ContributionRegistry.make({ contract, range? })` declares the contract the registry's values implement and the range it accepts (default `^` plus the contract's version). The value type is the contract's shape.
 - On such a registry every `add` declares `implements`: a `ContractClaim`, which is the contributor's own copy of the contract, or `Contract.at(copy, version, { methods })` for one that speaks an earlier version, as `provides` of a definition says it (CCR-BR-116). The pair (registry as dependent, contribution as provision) must pass the three conditions of BEH-BR-228. A refusal is `IncompatibleContract` with `dependent` `{ registry: name }`, and registers nothing. The check runs after the `AccessPolicy` and before the id is reserved.
 - The check reads declarations only. It never inspects, calls or decodes the value.
-- `registry.within(range)` gives a reader that treats out-of-range entries as absent, and `Selector.make(..., { range })` chooses only among them.
+- `registry.within(range)` gives a reader that treats out-of-range entries as absent.
 - Each entry of such a registry carries the claimed `version` and `methods`; an entry of a registry without a contract has neither. `implements`, `range` and `within` exist only with a contract.
 
 ## Alternatives considered

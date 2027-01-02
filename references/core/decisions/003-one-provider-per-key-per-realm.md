@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-ADR-003                                              |
-> | Revision       | 0.4                                                          |
+> | Revision       | 0.5                                                          |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Proposed                                                     |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Architecture Decision Record                                 |
-> | Change History | 0.4 (2026-12-28): `DuplicateProvider.provider` (CCR-BR-047)<br>0.3 (2026-11-11): `DuplicateProvider` shows `providerRealm` (CL2) (SPEC-AUDIT-06) (CCR-BR-038)<br>0.2 (2026-11-08): Contract versions do not change the one-provider rule (ADR-BR-040) (CCR-BR-017); several implementations per site through a registry and `Selector` (CCR-BR-019)<br>0.1 (2026-10-02): Initial draft (CCR-BR-001) |
+> | Change History | 0.5 (2027-01-02): without `Selector` (CCR-BR-226)<br>0.4 (2026-12-28): `DuplicateProvider.provider` (CCR-BR-047)<br>0.3 (2026-11-11): `DuplicateProvider` shows `providerRealm` (CL2) (SPEC-AUDIT-06) (CCR-BR-038)<br>0.2 (2026-11-08): Contract versions do not change the one-provider rule (ADR-BR-040) (CCR-BR-017); several implementations per site through a registry and `Selector` (CCR-BR-019)<br>0.1 (2026-10-02): Initial draft (CCR-BR-001) |
 ---
 
 ## Context
@@ -59,7 +59,7 @@ The legitimate need behind multiple providers is multiplexing: several implement
 **Amendments (2026-11-08)**:
 
 - The major of a contract is part of its `ServiceId`, so versions never create a second provider slot for one key ([ADR-BR-040](../decisions/040-versioned-contracts-in-core.md)).
-- Several implementations per site: a registry provider plus `Selector` ([ADR-BR-046](../decisions/046-hook-points.md)).
+- Several implementations per site: a registry provider, of which the caller or a `Broker` chooses for each call (BEH-BR-307).
 
 ## References
 

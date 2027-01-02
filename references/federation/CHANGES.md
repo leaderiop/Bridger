@@ -97,6 +97,7 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `federation/behaviors/03-links-and-skew-handshake.md`
 
+- 0.9 (2026-11-11): Specification audit of 2026-11-11 (SPEC-AUDIT-05) — BEH-FD-017: `PeerLinkStatus` state `delivery-only`, its only use in step 1 of a re-bootstrap attempt that starts with links suspended (H4); BEH-FD-018: the step-1 exception to the suspended control endpoint, with an offer listing only the delivery imports and no export (F1) (CCR-FD-008)
 - 0.8 (2026-11-10): Specification audit of 2026-11-10 (SPEC-AUDIT-04) — BEH-FD-017: `LinkDialer.dial` and `LinkListener.accept` yield a `LinkConnection` with the `TransportProfile` of the end that made it, passed to both `multiplex` calls (H4); BEH-FD-018: `LinkAgreement.refused` gains "placement-refused" (PL16); BEH-FD-020: the accepted range is `"^" + V` (C9) (CCR-FD-007)
 - 0.7 (2026-11-10): round 2 follow-up: `DialFailed` and `ListenFailed` declared (BEH-FD-017) (CCR-FD-005)
 - 0.6 (2026-11-09): BEH-FD-023 reads identity claims only when present; provenance entry without `ref` when no actor is disclosed (CCR-FD-004)

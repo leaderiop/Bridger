@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-ADR-057                                              |
-> | Revision       | 0.4                                                          |
+> | Revision       | 0.5                                                          |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Proposed — withdraws ADR-BR-046; amends ADR-BR-050           |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Architecture Decision Record                                 |
-> | Change History | 0.4 (2027-01-01): a rule that ignores its interruption is not asked without an end (CCR-BR-211)<br>0.3 (2027-01-01): `timeout` of an event is no decision (CCR-BR-208)<br>0.2 (2026-12-30): a code has details (CCR-BR-155)<br>0.1 (2026-12-30): Initial draft (CCR-BR-148) |
+> | Change History | 0.5 (2027-01-02): `Selector` withdrawn as well (CCR-BR-226)<br>0.4 (2027-01-01): a rule that ignores its interruption is not asked without an end (CCR-BR-211)<br>0.3 (2027-01-01): `timeout` of an event is no decision (CCR-BR-208)<br>0.2 (2026-12-30): a code has details (CCR-BR-155)<br>0.1 (2026-12-30): Initial draft (CCR-BR-148) |
 
 ---
 
@@ -31,7 +31,7 @@ That is most of what a decision needs. Reviewers of the package who had to take 
 - **`deadline`** limits a whole collection or decision (BEH-BR-236).
 - **Additions come first.** What plugins add is collected before and goes into the payload that the rules judge. This is the order that ADR-BR-050 gave to phases, written as two calls.
 - **Who may add a rule** is for the `AccessPolicy` (BEH-BR-264), not for a rule of admission of its own.
-- **Selection stays.** A contract with several implementations is one provider, a registry, with the implementations as contributions. `Selector.make(registry, choose)` picks per call by a pure policy and holds the chosen one for the call, without failover (BEH-BR-307).
+- **Several implementations.** A contract that has them is one provider, a registry, with the implementations as contributions, without failover (BEH-BR-307). The `Selector` that this decision kept at first is withdrawn by CCR-BR-226: a registry has `view` and `use`, a `Broker` chooses by the arguments, and the example application needed no more.
 
 ## Alternatives considered
 

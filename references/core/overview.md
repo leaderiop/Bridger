@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-OVW                                                  |
-> | Revision       | 0.53                                                         |
+> | Revision       | 0.54                                                         |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification — Overview                          |
-> | Change History | 0.53 (2027-01-02): `HandoffForm`, `HandoffSteps` (CCR-BR-225)<br>0.52 (2027-01-02): a path for each module that is a namespace of the index; `Actor` is a schema (CCR-BR-223)<br>0.51 (2027-01-02): the three members of `Plugin.Runtime` (CCR-BR-221)<br>0.50 (2027-01-02): `HandoffCallOptions`; `alsoOn` and `cold` exist (CCR-BR-220)<br>0.49 (2027-01-02): `Plugin.handoff`; `HandoffError` dropped (CCR-BR-219)<br>0.48 (2026-12-31): `Interception.every` and `replace`; `MandatoryInterception` as a value (CCR-BR-177)<br>0.47 (2026-12-31): `IncompatibleEvent` (CCR-BR-172)<br>0.46 (2026-12-31): `Bridger.baseOf`; `OwnConfig` and `ConfigFrom` for `NextConfig` (CCR-BR-171)<br>0.45 (2026-12-31): `RealmRetiring` (CCR-BR-170)<br>0.44 (2026-12-31): the operations have their places (ADR-BR-059) (CCR-BR-167)<br>0.43 (2026-12-30): `awaitSettled` is gone; `timeouts` and `limits` (CCR-BR-161)<br>0.42 (2026-12-30): `ReplaceError` is gone (CCR-BR-158)<br>0.41 (2026-12-30): errors: `RemoveAllFailed` in place of `IdleTimeout` (CCR-BR-157)<br>0.40 (2026-12-30): `DefinitionError` in place of `InstallError` (CCR-BR-154)<br>0.39 (2026-12-30): `HeldPlugins` holds `Hold`s (CCR-BR-152)<br>0.38 (2026-12-30): `requireApplied`; what plugins declare, loaded or not (CCR-BR-149)<br>0.37 (2026-12-30): decisions with `Proposals.decide` in place of hook points (CCR-BR-148)<br>0.36 (2026-12-30): handles have no errors of their own (CCR-BR-146)<br>0.35 (2026-12-30): `ContractExtensions` (CCR-BR-143)<br>0.34 (2026-12-29): `Extensible` (CCR-BR-137)<br>0.33 (2026-12-29): `interceptions`, `mandatoryInterceptions`, `interceptionCatalog`, `mandatoryInterceptionIds` (CCR-BR-136)<br>0.32 (2026-12-29): `Plugin.define` takes a function, `Plugin.fromLayer` a layer; the example uses the first; `fromEffect` is withdrawn; the kit has no facade (CCR-BR-124)<br>Earlier revisions: [CHANGES.md](CHANGES.md#bridger-ovw) |
+> | Change History | 0.54 (2027-01-02): `Selector`, `NoImplementation` withdrawn (CCR-BR-226)<br>0.53 (2027-01-02): `HandoffForm`, `HandoffSteps` (CCR-BR-225)<br>0.52 (2027-01-02): a path for each module that is a namespace of the index; `Actor` is a schema (CCR-BR-223)<br>0.51 (2027-01-02): the three members of `Plugin.Runtime` (CCR-BR-221)<br>0.50 (2027-01-02): `HandoffCallOptions`; `alsoOn` and `cold` exist (CCR-BR-220)<br>0.49 (2027-01-02): `Plugin.handoff`; `HandoffError` dropped (CCR-BR-219)<br>0.48 (2026-12-31): `Interception.every` and `replace`; `MandatoryInterception` as a value (CCR-BR-177)<br>0.47 (2026-12-31): `IncompatibleEvent` (CCR-BR-172)<br>0.46 (2026-12-31): `Bridger.baseOf`; `OwnConfig` and `ConfigFrom` for `NextConfig` (CCR-BR-171)<br>0.45 (2026-12-31): `RealmRetiring` (CCR-BR-170)<br>0.44 (2026-12-31): the operations have their places (ADR-BR-059) (CCR-BR-167)<br>0.43 (2026-12-30): `awaitSettled` is gone; `timeouts` and `limits` (CCR-BR-161)<br>0.42 (2026-12-30): `ReplaceError` is gone (CCR-BR-158)<br>0.41 (2026-12-30): errors: `RemoveAllFailed` in place of `IdleTimeout` (CCR-BR-157)<br>0.40 (2026-12-30): `DefinitionError` in place of `InstallError` (CCR-BR-154)<br>0.39 (2026-12-30): `HeldPlugins` holds `Hold`s (CCR-BR-152)<br>0.38 (2026-12-30): `requireApplied`; what plugins declare, loaded or not (CCR-BR-149)<br>0.37 (2026-12-30): decisions with `Proposals.decide` in place of hook points (CCR-BR-148)<br>0.36 (2026-12-30): handles have no errors of their own (CCR-BR-146)<br>0.35 (2026-12-30): `ContractExtensions` (CCR-BR-143)<br>0.34 (2026-12-29): `Extensible` (CCR-BR-137)<br>0.33 (2026-12-29): `interceptions`, `mandatoryInterceptions`, `interceptionCatalog`, `mandatoryInterceptionIds` (CCR-BR-136)<br>0.32 (2026-12-29): `Plugin.define` takes a function, `Plugin.fromLayer` a layer; the example uses the first; `fromEffect` is withdrawn; the kit has no facade (CCR-BR-124)<br>Earlier revisions: [CHANGES.md](CHANGES.md#bridger-ovw) |
 
 ---
 
@@ -189,11 +189,10 @@ All signatures are illustrative until code exists.
 | `CallLog`, `CallEntry`, `CurrentCall` | port, types, reference | Optional: one entry per intercepted call; seam for per-call tokens (remote companion); failure policy drop or refuse (BEH-BR-279); entry kinds |
 | `Annotation`, `Annotations`, `AnnotationKey`, `CurrentAnnotations` | functions, types, reference | Typed labels (`Deadline`, `Taint`, `Provenance`, companion keys) carried along declared flows |
 
-### Selection, plans, realm families and handoff — behaviours [31](./behaviors/31-hook-points.md)–[34](./behaviors/34-state-handoff.md)
+### Plans, realm families and handoff — behaviours [32](./behaviors/32-generic-gate-and-plan.md)–[34](./behaviors/34-state-handoff.md)
 
 | Export | Kind | Purpose |
 | ------ | ---- | ------- |
-| `Selector.make`, `Selector` | function, type | Per-call choice among implementations contributed to one registry, optionally within a contract range |
 | `Gate`, `Gate.run`, `Gate.all`, `GateContext`, `GateDecision`, `Draft`, `Draft.check`, `OperationGate.fromGate`, `OperationGate.asGate` | types, functions | Generic Allow/Refuse/Defer gate; drafts with expected versions; adapters to the host port |
 | `Host.plan`, `ReconcilePlan`, `PlannedEntry`, `ListOptions`, `Reversibility`, `ReconcileOptions.expect`, `ReconcileOptions.onFailure` | method, types | Read-only dry run of `reconcile`; apply a plan or nothing; apply all entries or undo them |
 | `DesiredPlugin.mandatoryInterceptionIds`, `DesiredPlugin.allowChildren`, `NamedInterception` | fields, type | Mandatory policy in a desired list, by catalog id |
@@ -222,7 +221,7 @@ configuration values, keys, fibers or raw causes
 | Loading (activation causes, phase "load") | `LoadFailed`, `ManifestMismatch`, `InvalidDefinition` (a loaded definition breaking BEH-BR-003) |
 | Operations | `UnknownPlugin`, `Conflict`, `Superseded`, `HostClosed`, `ConfigInvalid`, `CleanupError`, `SettleTimeout`, `RealmMismatch`, `RealmRetiring`, `InvalidRealm` |
 | Policy | `ResolutionRefused`, `ChildNotAllowed`, `NoPluginPrincipal`, `AccessRefused`, `CallLogUnavailable`, `InvalidCallEntry`; defects `PrincipalForged`, `PrincipalRetired`, `AccessDenied`, `CapabilityDenied`, `DuplicateAnnotationKey`, `MonotonicAnnotation` |
-| Decisions, plans, realms, handoff | `NoImplementation`, `PlanStale`, `PolicyMismatch`, `ApplyRolledBack`, `PartialApply`, `RealmInUse`, `FamilyMemberUnavailable`, `FamilyEvictionError` |
+| Decisions, plans, realms, handoff | `PlanStale`, `PolicyMismatch`, `ApplyRolledBack`, `PartialApply`, `RealmInUse`, `FamilyMemberUnavailable`, `FamilyEvictionError` |
 | Leases | `ServiceUnavailable`, `LeaseRevoked`, `LeaseTimeout`, `DrainTimeout`, `GenerationDrainTimeout`, `WouldDeadlock`, `KeyMismatch`, `SettleTimeout` |
 | Replace | `ReplaceRolledBack` (`replace` with `rollback`) |
 | Activation | `ActivationFailed`, `NotActive` |

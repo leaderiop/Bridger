@@ -41,7 +41,7 @@ definition that was not taken.
 
 - **Cause.** Another plugin (or the base) already holds the provider slot for the key in this resolution scope (`provider`: its `{ id, realm }`, or "base").
 - **Example.** Two plugins both list `Logger` in `provides` in the same realm.
-- **Fix.** Remove or disable the other provider, isolate the key in a realm, or for several implementations use a registry and selector (BEH-BR-307).
+- **Fix.** Remove or disable the other provider, isolate the key in a realm, or for several implementations use a registry (BEH-BR-307).
 
 ### DependencyCycle
 
@@ -452,14 +452,6 @@ definition that was not taken.
 - **Example.** Registering a veto hook from code the application does not allow to veto.
 - **Fix.** Add a rule to a contract registry and ask it with `Proposals.decide`: [Take one decision with several plugins](./cookbook/02-decision.md).
 
-
-### NoImplementation
-
-*error* · origin: core/31 · raised by: `Selector.use`
-
-- **Cause.** No id the selector chose is in the registry's view, or the chosen id left the view before its hold was taken (BEH-BR-307); `run` did not run and no other id was tried.
-- **Example.** The selector for a site finds no implementation in the registry, or the one it chose is removed at that moment.
-- **Fix.** Install an implementation, or change the selector; when the chosen one was being removed, call again.
 
 ### LoadFailed
 

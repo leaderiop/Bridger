@@ -23,6 +23,8 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/README.md`
 
+- 0.179 (2027-01-01): CCR-BR-188 registered (CCR-BR-188)
+- 0.178 (2027-01-01): CCR-BR-191 registered (CCR-BR-191)
 - 0.177 (2027-01-01): CCR-BR-190 registered (CCR-BR-190)
 - 0.176 (2027-01-01): CCR-BR-189 registered (CCR-BR-189)
 - 0.175 (2026-12-31): CCR-BR-187 registered (CCR-BR-187)
@@ -1182,6 +1184,7 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/behaviors/19-contribution-registry.md`
 
+- 0.27 (2026-12-30): BEH-BR-163: `arrange`; BEH-BR-168: a call fails only with what its service declares (CCR-BR-155)
 - 0.26 (2026-12-30): BEH-BR-168: a defect of an extension is logged with its name (CCR-BR-154)
 - 0.25 (2026-12-30): decisions with `Proposals.decide` in place of hook points (CCR-BR-148)
 - 0.24 (2026-12-30): BEH-BR-168: an extension of a service with a contract is checked (CCR-BR-143)
@@ -1366,6 +1369,8 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/behaviors/26-versioned-contracts.md`
 
+- 0.24 (2026-12-30): BEH-BR-237, `Proposals.decide`; BEH-BR-236: `deadline` (CCR-BR-148)
+- 0.23 (2026-12-30): BEH-BR-236: a declared veto that does not run is absent (CCR-BR-142)
 - 0.22 (2026-12-29): BEH-BR-225, 228 and 230: a later version may add fields; `shapes`, `schemaVersion` (CCR-BR-135)
 - 0.21 (2026-12-29): BEH-BR-236: the view of one realm (CCR-BR-134)
 - 0.20 (2026-12-29): Examples: `Plugin.fromLayer` (CCR-BR-124)
@@ -1459,6 +1464,7 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/behaviors/31-hook-points.md`
 
+- 0.9 (2026-11-10): BEH-BR-307 `Selector.use` fails `NoImplementation` when the chosen id leaves the view before its hold is taken (audit round 2, Low) (CCR-BR-034)
 - 0.8 (2026-11-08): BEH-BR-305 and BEH-BR-309 a link without `hostId` counts as `HostLink.none` and is recorded "none" (host-core prototype finding G-P20); BEH-BR-309 a "waking" declaration is skipped only after a wait that ran to the end of a non-empty wake window (G-P21); check REQ-BR-092 amended (CCR-BR-030)
 - 0.7 (2026-11-08): BEH-BR-302 `policy` consulted once per contribution or declaration per dispatch, a woken contribution reuses its pre-wake decision; no `settle` for a declaration answered `Run` and never called, recorded as URS gap G70 (agent review R3-17) (CCR-BR-029)
 - 0.6 (2026-11-08): BEH-BR-297 option `allowNoLink`; BEH-BR-305 record field `link`; BEH-BR-309 declarations matched by id, owner and role, "idling" and "refused" statuses, `HostLink.none` and failed or late reads deny on a veto point, enrich allowance in the wake window, a long "waking" declaration not waited for again, Settled (5)–(7); BEH-BR-312 G63 closed by `settle` (agent review R1-03–R1-06, R1-08–R1-10, R1-13) (CCR-BR-029)
@@ -1539,6 +1545,8 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/traceability.md`
 
+- 0.68 (2026-12-29): The sources of 27 exist (CCR-BR-106)
+- 0.67 (2026-12-29): `Contract.ts` and `Proposals.ts` exist (CCR-BR-105)
 - 0.66 (2026-12-29): `Generation.ts` exists (CCR-BR-104)
 - 0.65 (2026-12-29): `ContributionRegistry.ts` exists (CCR-BR-103)
 - 0.64 (2026-12-29): `TestHost.ts` exists (CCR-BR-102)
