@@ -68,7 +68,8 @@ const fieldsProblem = (def: Plugin.Installable): string | undefined => {
   if (field !== undefined) return `the field ${notOneOf(known, field)}`
   return ofMeta === undefined ? undefined : `in its meta the field ${notOneOf(META, ofMeta)}`
 }
-const HANDOFF: { readonly [K in Exclude<keyof Plugin.Handoff<unknown>, `~${string}`>]-?: true } = { version: true, schema: true, export: true, import: true, upgrades: true }
+const HANDOFF: { readonly [K in Exclude<keyof Plugin.Handoff<unknown>, `~${string}`>]-?: true } = { version: true, schema: true, export: true, import: true, upgrades: true, alsoOn: true }
+const ALSO_ON: { readonly [K in Plugin.HandoffOccasion]: true } = { restart: true, reconfigure: true }
 const handoffProblem = (handoff: unknown): string | undefined => {
   if (!Predicate.isObject(handoff)) return "handoff is not one: make it with Plugin.handoff"
   const field = unknownName(HANDOFF, handoff), has = (name: string, is: (x: unknown) => boolean) => Predicate.hasProperty(handoff, name) && is(handoff[name])
@@ -77,6 +78,8 @@ const handoffProblem = (handoff: unknown): string | undefined => {
   if (!has("schema", Schema.isSchema)) return "the schema of its handoff is not one"
   if (!has("export", Effect.isEffect)) return "the export of its handoff is not an Effect"
   if (!has("import", Predicate.isFunction)) return "the import of its handoff is not a function"
+  const alsoOn = Predicate.hasProperty(handoff, "alsoOn") ? handoff.alsoOn : undefined
+  if (alsoOn !== undefined && !(Array.isArray(alsoOn) && alsoOn.every((x) => typeof x === "string" && Object.hasOwn(ALSO_ON, x)) && new Set(alsoOn).size === alsoOn.length)) return `the alsoOn of its handoff is not a list of ${Object.keys(ALSO_ON).map((x) => JSON.stringify(x)).join(" and ")}, each once at most`
   const upgrades = Predicate.hasProperty(handoff, "upgrades") ? handoff.upgrades : undefined
   if (upgrades === undefined) return undefined
   if (!Predicate.isObject(upgrades)) return "the upgrades of its handoff are not functions by version"

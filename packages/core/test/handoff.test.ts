@@ -1,7 +1,7 @@
 // The state that a plugin hands to the run that takes its place (references/core behaviour 34).
 import { expect } from "@effect/vitest"
 import { Arbitrary, Cause, Context, Deferred, Effect, Exit, Fiber, Layer, Option, Schema, Stream } from "effect"
-import { type AuditRecord, type Bridger, CurrentActor, CurrentCorrelation, type HostEvent, Manifest, Plugin } from "../src/index.js"
+import { type AuditRecord, type Bridger, CurrentActor, CurrentCorrelation, type DesiredPlugin, GateRefused, type HostEvent, Manifest, OperationGate, type OperationRequest, Plugin } from "../src/index.js"
 import { CurrentTransition } from "../src/CodeContext.js"
 import { Fault, TestHost } from "../src/testing/TestHost.js"
 import { A, audit, B, by, C, closable, fork, id, installed, logged, next, pass, problemOf, rising, service, settle, states, the, told, untyped } from "./support.js"
@@ -26,7 +26,7 @@ const counter = (handoff?: Plugin.Handoff<Counts>, { build = Effect.void, onClos
 })
 const add = (host: Bridger.Host, name = "x") => host.use(Counts, ({ add }) => add(name))
 const counts = (host: Bridger.Host) => host.use(Counts, ({ all }) => all)
-const handoffs = (records: ReadonlyArray<AuditRecord>) => records.filter(({ operation }) => operation === "handoff").map(({ error }) => error?._tag ?? "imported")
+const handoffs = (records: ReadonlyArray<AuditRecord>) => records.filter(({ operation }) => operation === "handoff").map(({ cold, error }) => cold ? "left behind" : error?._tag ?? "imported")
 /** One that has counted to 2, with what is told of it from then on. */
 const counting = Effect.fnUntraced(function* (plugin: Plugin.Any = counter(plain), { more = [], options }: { readonly more?: ReadonlyArray<Plugin.Any>; readonly options?: Bridger.BridgerOptions } = {}) {
   const sink = audit(), { close, host } = yield* sink.wired(installed([...more, plugin], options)), events: Array<HostEvent> = []
@@ -433,6 +433,229 @@ it.effect("BEH-BR-347: `timeouts.handoff` is the limit of each part", () => Effe
   expect(yield* counts(host)).toEqual({ x: 2 })
 }))
 
+const also = Plugin.handoff({ ...spec, alsoOn: ["restart", "reconfigure"] })
+/** One whose configuration has a field that it takes over while it runs, and one that it does not. */
+const Config = Schema.Struct({ live: Schema.Finite, fixed: Schema.Finite })
+const configured = (handoff: Plugin.Handoff<Counts>, more: More = {}): Plugin.Any => ({ ...counter(handoff, more), config: Config, volatile: ["live"] })
+const source = { options: { config: () => Effect.succeed({ live: 1, fixed: 1 }) } }
+
+it.effect("BEH-BR-353: with `alsoOn` the state goes along with a `restart`, and with a `reconfigure` that starts the plugin anew", () => Effect.gen(function* () {
+  const built: Array<unknown> = [], build = untyped<Effect.Effect<void>>(Effect.flatMap(Plugin.Config<typeof Config.Type>(), ({ current }) => Effect.map(current, (config) => { built.push(config) })))
+  const { host, lost, records } = yield* counting(configured(also, { build }), source), handle = host.plugin("counter")
+  yield* handle.restart(by("again"))
+  const all = yield* next(records)
+  expect(all.map(told)).toEqual(["restart counter requested", "system-stop counter >starting", "restart counter completed", "handoff counter >active", "system-start counter >active"])
+  expect(the(all.find(({ operation }) => operation === "handoff"))).toMatchObject({ causationId: the(all[0]).recordId, correlationId: "again" })
+  yield* handle.reconfigure({ config: { live: 1, fixed: 2 } })
+  expect([yield* counts(host), handoffs(yield* next(records)), built]).toEqual([{ x: 2 }, ["imported"], [{ live: 1, fixed: 1 }, { live: 1, fixed: 1 }, { live: 1, fixed: 2 }]])
+  // Nothing stops, so there is nothing to hand on.
+  yield* handle.reconfigure({ config: { live: 2, fixed: 2 }, cold: true })
+  expect([yield* counts(host), handoffs(yield* next(records)), yield* lost, built.length]).toEqual([{ x: 2 }, [], ["imported", "imported"], 3])
+}))
+
+it.effect("BEH-BR-353: a call that `alsoOn` does not list, and a plugin that stops or starts for another reason, hand nothing on", () => Effect.gen(function* () {
+  const only = (on: Plugin.HandoffOccasion) => configured(Plugin.handoff({ ...spec, alsoOn: [on] }), { requires: [A] })
+  for (const [on, other] of [["restart", "reconfigure"], ["reconfigure", "restart"]] as const) for (const cold of [false, true]) {
+    const { host, records } = yield* counting(only(on), { ...source, more: [service("a", A, [])] }), handle = host.plugin("counter")
+    yield* other === "restart" ? handle.restart({ cold }) : handle.reconfigure({ config: { live: 1, fixed: 2 }, cold })
+    expect([yield* counts(host), handoffs(yield* next(records))]).toEqual([{}, []])
+    yield* add(host)
+    yield* host.plugin("a").restart({ cold })
+    expect([yield* counts(host), handoffs(yield* next(records))]).toEqual([{}, []])
+  }
+  const { host, records } = yield* counting(counter(also, { requires: [A] }), { more: [service("a", A, [])] }), handle = host.plugin("counter")
+  yield* host.plugin("a").disable()
+  yield* handle.restart({ cold: true, onFailure: "report" })
+  yield* host.plugin("a").enable()
+  expect([yield* counts(host), handoffs(yield* next(records))]).toEqual([{}, []])
+}))
+
+it.effect("BEH-BR-350, 353: with `cold` nothing is exported, which is on record as what the call asked for, and no event tells of it", () => Effect.gen(function* () {
+  const ran: Array<string> = [], watched = Plugin.handoff({ ...spec, alsoOn: ["restart", "reconfigure"], export: Effect.tap(exporting, () => Effect.sync(() => { ran.push("export") })) })
+  for (const what of ["replace", "restart", "reconfigure"] as const) {
+    const asked: Array<OperationRequest> = [], gate = OperationGate.of({ authorize: (request) => Effect.sync(() => { asked.push(request) }) })
+    const { host, lost, records } = yield* Effect.provideService(counting(configured(watched), source), OperationGate, gate), handle = host.plugin("counter"), how = { cold: true, ...by("c") }
+    asked.length = 0
+    yield* what === "replace" ? handle.replace(configured(watched, { version: "2" }), { configFrom: "source", ...how }) : what === "restart" ? handle.restart(how) : handle.reconfigure({ config: { live: 1, fixed: 2 }, ...how })
+    const all = yield* next(records)
+    const fields = what === "reconfigure" ? " {fixed}" : ""
+    expect(all.map(told)).toEqual([`${what} counter requested${fields}`, "handoff counter >stopping", "system-stop counter >starting", `${what} counter completed${fields}`, "system-start counter >active"])
+    expect(all.map(({ cold }) => cold)).toEqual([true, true, undefined, true, undefined])
+    expect(the(all[1])).toMatchObject({ causationId: the(all[0]).recordId, correlationId: "c" })
+    expect(all[1]).not.toHaveProperty("error")
+    expect([yield* counts(host), yield* lost, asked.map(({ cold }) => cold)]).toEqual([{}, [], [true]])
+    yield* handle.restart({ cold: false })
+    expect([asked.at(-1), ...(yield* next(records)).filter(({ operation }) => operation === "restart")].map((x) => "cold" in the(x))).toEqual([false, false, false])
+  }
+  expect(ran).toEqual(["export", "export", "export"])
+}))
+
+it.effect("BEH-BR-353: `cold` is on the record of a call that is rejected, and changes nothing for a plugin without a handoff", () => Effect.gen(function* () {
+  const refusing = OperationGate.of({ authorize: ({ cold }) => cold ? Effect.fail(new GateRefused({ reason: "no" })) : Effect.void })
+  const refused = yield* Effect.provideService(counting(), OperationGate, refusing)
+  expect(yield* Effect.flip(refused.host.plugin("counter").restart({ cold: true }))).toMatchObject({ _tag: "OperationRejected" })
+  expect((yield* next(refused.records)).map(({ cold, phase }) => [phase, cold])).toEqual([["rejected", true]])
+  const { host, records } = yield* counting(counter())
+  yield* host.plugin("counter").restart({ cold: true })
+  expect([yield* counts(host), handoffs(yield* next(records))]).toEqual([{}, []])
+}))
+
+it.effect("BEH-BR-351: a call with `cold` makes an end of a state that is on its way, whatever comes after it", () => Effect.gen(function* () {
+  for (const during of ["the export", "the build", "a build that fails", "the wait for a place"] as const) for (const [what, after] of [["replace", false], ["replace", true], ["restart", false], ["reconfigure", false], ["reconfigure", true]] as const) {
+    // These do not overtake a `replace`.
+    if (during === "the export" && what !== "replace") continue
+    const { go, here, until } = yield* halting, open = yield* Deferred.make<void>()
+    let builds = 0
+    const old = during === "the export" ? Plugin.handoff({ ...spec, export: Effect.andThen(until, exporting) }) : plain
+    const build = Effect.suspend(() => ++builds > 1 || !during.includes("build") ? Effect.void : during === "the build" ? until : Effect.andThen(until, Effect.fail("no")))
+    const { host, lost, records } = yield* counting(configured(old), { options: { ...source.options, ...(during === "the wait for a place" && { limits: { concurrency: 1 } }) } }), handle = host.plugin("counter")
+    if (during === "the wait for a place") yield* host.install(rising("b", B, Deferred.await(open)), { onFailure: "report" })
+    const calls: Array<Fiber.Fiber<unknown>> = [yield* fork(Effect.exit(replace(host, configured(plain, { version: "2", build }))))]
+    if (during !== "the wait for a place") yield* here
+    const again = (name: string, fixed: number, cold: boolean): Effect.Effect<unknown, unknown> => what === "replace" ? handle.replace(configured(plain, { version: name }), { configFrom: "source", onFailure: "report", cold, ...by(name) })
+      : what === "restart" ? handle.restart({ cold, onFailure: "report", ...by(name) }) : handle.reconfigure({ config: { live: 1, fixed }, cold, onFailure: "report", ...by(name) })
+    calls.push(yield* fork(Effect.exit(again("cold", 2, true))))
+    // It wants the state, and comes too late for it.
+    if (after) calls.push(yield* fork(Effect.exit(again("late", 3, false))))
+    yield* go
+    yield* Deferred.succeed(open, undefined)
+    for (const call of calls) yield* Fiber.join(call)
+    yield* host.awaitIdle()
+    const all = yield* next(records), asked = the(all.find(({ correlationId, phase }) => correlationId === "cold" && phase === "requested"))
+    expect([during, what, states(yield* host.snapshot).counter, yield* counts(host), yield* lost, handoffs(all)]).toEqual([during, what, "active", {}, [], ["left behind"]])
+    expect(the(all.find(({ operation }) => operation === "handoff"))).toMatchObject({ correlationId: "cold", causationId: asked.recordId })
+    expect(all.find((x) => x.correlationId === "cold" && x.phase === "completed")?.noop).toBeUndefined()
+  }
+}))
+
+it.effect("BEH-BR-351, 353: a call with `cold` that is refused leaves the state to whoever is to have it", () => Effect.gen(function* () {
+  const { go, here, until } = yield* halting, { host, lost } = yield* counting(counter(Plugin.handoff({ ...spec, export: Effect.andThen(until, exporting) })))
+  const call = yield* fork(replace(host, counter(plain, { version: "2" })))
+  yield* here
+  const error = yield* Effect.flip(host.plugin("counter").restart({ cold: true }))
+  expect(error).toMatchObject({ _tag: "Conflict", pending: "replace" })
+  expect(error).not.toHaveProperty("reason")
+  yield* go
+  yield* Fiber.join(call)
+  yield* host.awaitIdle()
+  expect([yield* counts(host), yield* lost]).toEqual([{ x: 2 }, ["imported"]])
+}))
+
+it.effect("BEH-BR-351: a second call with `cold` has nothing more to give up", () => Effect.gen(function* () {
+  const { go, here, until } = yield* halting, { host, records } = yield* counting(counter(Plugin.handoff({ ...spec, export: Effect.andThen(until, exporting) })))
+  const calls = [yield* fork(Effect.exit(replace(host, counter(plain, { version: "2" }))))]
+  yield* here
+  for (const name of ["one", "two"]) calls.push(yield* fork(Effect.exit(host.plugin("counter").replace(counter(plain, { version: name }), { configFrom: "source", cold: true, ...by(name) }))))
+  yield* go
+  for (const call of calls) yield* Fiber.join(call)
+  expect((yield* next(records)).filter(({ operation }) => operation === "handoff").map(({ cold, correlationId }) => [correlationId, cold])).toEqual([["one", true]])
+}))
+
+it.effect("BEH-BR-346, 353: an operation that takes up a stop of the host's own hands nothing on, and leaves nothing behind", () => Effect.gen(function* () {
+  for (const cold of [true, false]) {
+    const { host, records } = yield* counting(counter(also, { requires: [A] }), { more: [service("a", A, [])] }), open = yield* Deferred.make<void>()
+    const inUse = yield* fork(host.use(Counts, () => Deferred.await(open)))
+    yield* fork(Effect.exit(host.plugin("a").restart({ drain: "1 second", onDrainTimeout: "park" })))
+    yield* pass("1 second")
+    const call = yield* fork(Effect.exit(host.plugin("counter").restart({ cold, onFailure: "report" })))
+    yield* Deferred.succeed(open, undefined)
+    yield* Fiber.join(inUse)
+    yield* Fiber.join(call)
+    expect(handoffs(yield* next(records))).toEqual([])
+  }
+}))
+
+it.effect("BEH-BR-351: until the export begins, the operation that the stop is for by then decides", () => Effect.gen(function* () {
+  for (const last of [true, false]) {
+    const { host, lost, records } = yield* counting(), open = yield* Deferred.make<void>()
+    const inUse = yield* fork(host.use(Counts, () => Deferred.await(open)))
+    const calls = [yield* fork(Effect.exit(replace(host, counter(plain, { version: "2" }))))]
+    for (const cold of [!last, last]) calls.push(yield* fork(Effect.exit(host.plugin("counter").replace(counter(plain, { version: `3 ${cold}` }), { configFrom: "source", cold, ...by(String(cold)) }))))
+    yield* Deferred.succeed(open, undefined)
+    yield* Fiber.join(inUse)
+    for (const call of calls) yield* Fiber.join(call)
+    expect([yield* counts(host), yield* lost, (yield* next(records)).filter(({ operation }) => operation === "handoff").map(({ cold, correlationId }) => [correlationId, cold])])
+      .toEqual(last ? [{}, [], [["true", true]]] : [{ x: 2 }, ["imported"], [["false", undefined]]])
+  }
+}))
+
+it.effect("BEH-BR-353: a call joins one in flight only with the same `cold`, and the one in flight goes on", () => Effect.gen(function* () {
+  for (const cold of [true, false]) for (const parked of [true, false]) {
+    const { host, records } = yield* counting(configured(also), source), handle = host.plugin("counter"), open = yield* Deferred.make<void>()
+    const inUse = yield* fork(host.use(Counts, () => Deferred.await(open))), first = yield* fork(Effect.exit(handle.restart({ cold, drain: "1 second", onDrainTimeout: "park" })))
+    if (parked) yield* pass("1 second")
+    expect(yield* handle.inspect).toMatchObject({ parked, pending: { operation: "restart", cold } })
+    for (const other of [handle.restart({ cold: !cold }), handle.reconfigure({ config: { live: 1, fixed: 2 }, cold: !cold })]) {
+      const error = yield* Effect.flip(other)
+      expect(error).toMatchObject({ _tag: "Conflict", pending: "restart", reason: "cold-mismatch" })
+      expect(error.message).toBe("not possible for plugin counter now: a call of `restart` is not done yet, and only one of the two is to be `cold` (restart, cold-mismatch)")
+    }
+    expect(yield* handle.inspect).toMatchObject({ parked, pending: { operation: "restart", cold } })
+    const second = yield* fork(handle.reconfigure({ config: { live: 1, fixed: 2 }, cold }))
+    yield* Deferred.succeed(open, undefined)
+    yield* Fiber.join(inUse)
+    yield* Effect.flatten(Fiber.join(second))
+    yield* Fiber.join(first)
+    expect([yield* counts(host), handoffs(yield* next(records))]).toEqual(cold ? [{}, ["left behind"]] : [{ x: 2 }, ["imported"]])
+  }
+}))
+
+it.effect("BEH-BR-353: another refusal than that of a different `cold` has no reason", () => Effect.gen(function* () {
+  const { host } = yield* counting(counter(also)), handle = host.plugin("counter")
+  yield* handle.disable()
+  const error = yield* Effect.flip(handle.restart({ cold: true }))
+  expect(error).toMatchObject({ _tag: "Conflict", pending: "disabled" })
+  expect(error).not.toHaveProperty("reason")
+}))
+
+it.effect("BEH-BR-353: a list with `cold` gives it to each of its changes, and to those that take them back", () => Effect.gen(function* () {
+  for (const cold of [true, false]) {
+    const { host, records } = yield* counting(configured(also), source), versions = { 1: configured(also), 2: configured(also, { version: "2" }), 3: configured(also, { version: "3" }) }, entry = (version: keyof typeof versions, fixed: number) => ({ plugin: versions[version], config: { live: 1, fixed } }), list = (...all: ReadonlyArray<DesiredPlugin>) => host.reconcile("l", all, { cold, onFailure: "undo" })
+    yield* host.plugin("counter").remove()
+    yield* list(entry(1, 1))
+    yield* add(host)
+    yield* next(records)
+    const told = Effect.map(next(records), (all) => all.filter(({ phase, target }) => target?.id === "counter" && phase !== "system").map(({ cold, operation, phase }): ReadonlyArray<unknown> => [operation, phase, cold]).concat(handoffs(all).map((x) => [x])))
+    const both = (operation: string) => [[operation, "requested", cold || undefined], [operation, "completed", cold || undefined]], end = [[cold ? "left behind" : "imported"]]
+    yield* list(entry(1, 2))
+    expect([yield* counts(host), yield* told]).toEqual([cold ? {} : { x: 1 }, [...both("reconfigure"), ...end]])
+    yield* list(entry(2, 2))
+    expect([yield* counts(host), yield* told]).toEqual([cold ? {} : { x: 1 }, [...both("replace"), ...end]])
+    // The second one fails, so the first is taken back.
+    yield* Effect.flip(list(entry(3, 2), { plugin: Plugin.fromLayer({ id: "bad" }, () => Layer.effectDiscard(Effect.fail("no"))) }))
+    expect([(yield* host.plugin("counter").inspect).meta?.version, yield* counts(host), yield* told]).toEqual(["2", cold ? {} : { x: 1 }, [...both("replace"), ...both("replace"), ...end, ...end]])
+  }
+}))
+
+it.effect("BEH-BR-319, 353: a plan has the `cold` that it was made with, and holds for no other", () => Effect.gen(function* () {
+  const { host } = yield* counting(), desired = [{ plugin: counter(plain, { version: "2" }) }]
+  const made = yield* host.plan("l", desired, { cold: true })
+  expect([made.cold, (yield* host.plan("l", desired)).cold]).toEqual([true, false])
+  expect(yield* Effect.flip(host.reconcile("l", desired, { expect: made }))).toMatchObject({ _tag: "PlanStale", mismatches: [{ reason: "cold was true and is false" }] })
+  yield* Effect.exit(host.reconcile("l", desired, { expect: made, cold: true }))
+}))
+
+it.effect("BEH-BR-049, 353: the way back of a `replace` with `cold` is cold too", () => Effect.gen(function* () {
+  for (const cold of [true, false]) {
+    const both = counter(plain), old: Plugin.Any = { ...both, provides: [Counts, C], build: Layer.merge(untyped<Layer.Layer<unknown>>(both.build), Layer.succeed(C, "c")) }, { host, records } = yield* counting(old)
+    // It runs, and lacks what the other one needs: so that it is a run with a state of its own that goes back.
+    yield* host.install(service("user", B, [C]))
+    yield* next(records)
+    expect(yield* Effect.flip(host.plugin("counter").replace(counter(plain, { version: "2" }), { configFrom: "source", rollback: old, cold }))).toMatchObject({ _tag: "ReplaceRolledBack" })
+    const all = yield* next(records)
+    expect([all.filter(({ operation, phase }) => operation === "replace" && phase !== "system").map((x) => x.cold), handoffs(all)]).toEqual([Array.from({ length: 4 }, () => cold || undefined), cold ? ["left behind", "left behind"] : ["imported", "imported"]])
+  }
+}))
+
+it.effect("BEH-BR-351: a host that closes during an export that nobody wants any more tells nothing else of it", () => Effect.gen(function* () {
+  const { here, until } = yield* halting, { host, records } = yield* counting(counter(Plugin.handoff({ ...spec, export: Effect.andThen(until, Effect.never) })))
+  yield* fork(Effect.exit(replace(host, counter(plain, { version: "2" }))))
+  yield* here
+  yield* fork(Effect.exit(host.plugin("counter").replace(counter(plain, { version: "3" }), { configFrom: "source", cold: true })))
+  yield* host.shutdown()
+  expect(handoffs(yield* next(records))).toEqual(["left behind"])
+}))
+
 it.effect("URS-BR-040: a plugin that is replaced while it is in use hands on all that was counted", () => Effect.gen(function* () {
   const { host, records } = yield* counting()
   let asked = 0, going = true
@@ -453,6 +676,8 @@ it.effect("URS-BR-040: a plugin that is replaced while it is in use hands on all
 }))
 
 const Steps = Arbitrary.array(Arbitrary.schema(Schema.Struct({
+  /** Of those that it can be given to. */
+  cold: Schema.Boolean,
   op: Schema.Literals(["replace", "restart", "disable", "enable", "remove", "restart a"]), waits: Schema.Literals(["no", "a little", "until all is at rest"]),
   /** Of what it puts in place, if it is a `replace`. */
   build: Schema.Literals(["good", "fails"]), import: Schema.Literals(["good", "fails"])
@@ -461,23 +686,27 @@ it.effect.prop("INV-BR-045: whatever is done to a plugin, each state that it exp
   let states = 0
   const exported: Array<number> = [], got: Array<number> = [], sink = audit(), meanwhile = Effect.andThen(Effect.yieldNow, settle)
   const made = (step?: typeof steps[number]) => counter(Plugin.handoff({
-    version: "1", schema: Schema.Finite, export: Effect.andThen(meanwhile, Effect.sync(() => { exported.push(++states); return states })),
+    version: "1", schema: Schema.Finite, alsoOn: ["restart"], export: Effect.andThen(meanwhile, Effect.sync(() => { exported.push(++states); return states })),
     import: (state) => Effect.andThen(meanwhile, Effect.suspend(() => { got.push(state); return step?.import === "fails" ? Effect.fail("no") : Effect.void }))
   }), { requires: [A], build: Effect.andThen(meanwhile, step?.build === "fails" ? Effect.fail("no") : Effect.void) })
   const { close, host } = yield* sink.wired(installed([service("a", A, []), made()])), handle = host.plugin("counter")
   for (const step of steps) {
-    const call: Effect.Effect<unknown, unknown> = step.op === "replace" ? handle.replace(made(step), { configFrom: "source", onFailure: "report" }) : step.op === "restart a" ? host.plugin("a").restart({ onFailure: "report" })
+    const call: Effect.Effect<unknown, unknown> = step.op === "replace" ? handle.replace(made(step), { configFrom: "source", onFailure: "report", cold: step.cold }) : step.op === "restart" ? handle.restart({ cold: step.cold, onFailure: "report" }) : step.op === "restart a" ? host.plugin("a").restart({ onFailure: "report" })
       : step.op === "remove" ? Effect.andThen(handle.remove(), host.install(made(step), { onFailure: "report" })) : step.op === "disable" ? handle.disable() : handle[step.op]({ onFailure: "report" })
     yield* Effect.forkDetach(Effect.exit(call), { startImmediately: true })
     if (step.waits === "a little") yield* Effect.yieldNow
     if (step.waits === "until all is at rest") yield* host.awaitIdle()
   }
   yield* close
-  const outcomes = handoffs(yield* next(sink.records))
+  const all = yield* next(sink.records), outcomes = handoffs(all)
   // The close can cut one export short, which is on record too.
-  const cut = outcomes.length - exported.length
-  expect([0, 1]).toContain(cut)
-  if (cut === 1) expect(outcomes.at(-1)).toBe("HandoffAbandoned")
+  const cut = outcomes.filter((x) => x !== "left behind").length - exported.length
+  expect(cut).toBeLessThanOrEqual(1)
+  // A call for a cold start that came after the export had begun has the one record of that.
+  expect(cut).toBeGreaterThanOrEqual(-outcomes.filter((x) => x === "left behind").length)
+  // Each is the doing of one call that asked for it.
+  const cold = new Set(all.flatMap((x) => x.cold && x.phase === "requested" ? [x.recordId] : [])), behind = all.flatMap((x) => x.operation === "handoff" && x.cold ? [x.causationId] : [])
+  expect(behind.every((id) => id !== undefined && cold.has(id)) && new Set(behind).size === behind.length).toBe(true)
   expect(new Set(got).size).toBe(got.length)
   // What an import had begun with is there, or that import failed, or its run broke or was cut short.
   expect(outcomes.filter((x) => x === "imported").length).toBeLessThanOrEqual(got.length)
@@ -489,9 +718,10 @@ it("BEH-BR-345: a handoff that is not one is refused with the definition", () =>
   expect(given({})).toBeUndefined()
   expect([
     problemOf({ ...counter(), handoff: untyped<Plugin.Handoff<unknown>>("x") }), given({ version: "" }), given({ schema: {} }), given({ export: 1 }), given({ import: 1 }), given({ upgrades: 1 }),
-    given({ upgrades: { "0": 1 } }), given({ upgrades: { "1": () => Effect.void } }), given({ accepts: ["1"] })
+    given({ upgrades: { "0": 1 } }), given({ upgrades: { "1": () => Effect.void } }), given({ accepts: ["1"] }), given({ alsoOn: ["remove"] }), given({ alsoOn: ["restart", "restart"] }), given({ alsoOn: "restart" })
   ]).toEqual([
     "handoff is not one: make it with Plugin.handoff", "the version of its handoff is not a text, or an empty one", "the schema of its handoff is not one", "the export of its handoff is not an Effect", "the import of its handoff is not a function",
-    "the upgrades of its handoff are not functions by version", `the upgrade of its handoff from "0" is not a function`, "its handoff has an upgrade from its own version", `in its handoff the field "accepts" is none of export, import, schema, upgrades, version`
+    "the upgrades of its handoff are not functions by version", `the upgrade of its handoff from "0" is not a function`, "its handoff has an upgrade from its own version", `in its handoff the field "accepts" is none of alsoOn, export, import, schema, upgrades, version`,
+    ...Array.from({ length: 3 }, () => `the alsoOn of its handoff is not a list of "restart" and "reconfigure", each once at most`)
   ])
 })

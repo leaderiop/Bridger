@@ -29,7 +29,7 @@ it.effect("BEH-BR-317, 318: a plan says what `reconcile` then does, in plain dat
   const after = [listing(tunable("2"), { config: { port: 7, key: "hunter2" } }), listing(service("b", B, [A]), { disabled: true }), listing(service("d", D, [A]))]
   const plan = yield* planned(host, after, { drain: "2 seconds", onFailure: "undo" })
   expect(plan).toEqual({
-    hostId: host.link.hostId, revision, realm: "default", scope: "default", prune: true, retryFailed: false, pruneAcknowledgeLeaks: false, onFailure: "undo", drain: 2000, onDrainTimeout: "abort", unchanged: [], rejected: [],
+    hostId: host.link.hostId, revision, realm: "default", scope: "default", prune: true, retryFailed: false, pruneAcknowledgeLeaks: false, cold: false, onFailure: "undo", drain: 2000, onDrainTimeout: "abort", unchanged: [], rejected: [],
     reasonRequiredFor: ["remove", "install"],
     entries: [
       { target: id("c"), actions: ["remove"], expected: { installed: true, registeredAt: aRevision }, undo: ["install"], reversibility: "reversible" },

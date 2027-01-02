@@ -39,6 +39,8 @@ export interface OperationRequest {
   readonly configChange?: ConfigChange
   /** Of a `replace` and a `reconfigure`: where the configuration comes from now, and where it would. */
   readonly configFrom?: ConfigMove
+  /** Of a `replace`, a `restart` or a `reconfigure` whose caller wants a cold start: no state of the plugin is handed on. */
+  readonly cold?: true
   /** Only of a `remove` or a `replace` that is "irreversible". */
   readonly reversibility?: Reversibility
   /** The labels of the call whose key declares "gate". `authorize` runs with these alone. */

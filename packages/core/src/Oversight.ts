@@ -60,6 +60,8 @@ export interface Subject<E> {
   readonly def?: Plugin.Installable
   /** Of an `install`: what comes with it. */
   readonly policy?: Policy
+  /** The call passes `cold: true`. */
+  readonly cold?: true | undefined
   /** What can be refused before the request is recorded, and what that found out. */
   readonly check?: Effect.Effect<Found | void, E>
   /** What it would have start, if anything: the refusal list is asked about that before the gate is. */
@@ -143,9 +145,9 @@ export const makeOversight = ({ attribution, audit, controls, fingerprinter, gat
     return { _tag, message: text("message") || _tag }
   }
   /** What stays the same about one call that is put on record or before the gate. */
-  const overseeing = (operation: Mutation, who: Who, { def, installed = () => undefined, policy, starts = () => undefined, target }: Subject<unknown>, mine: string, role: Role) => {
+  const overseeing = (operation: Mutation, who: Who, { cold, def, installed = () => undefined, policy, starts = () => undefined, target }: Subject<unknown>, mine: string, role: Role) => {
     const { actor: { display, id, kind }, onBehalfOf, reason } = who, correlationId = who.correlationId || mine, labels = who.annotations ?? Annotations.empty, cause = causeOf(role)
-    const request = { actor: { id, kind, ...only("display", display) }, ...only("reason", reason), operation, ...only("target", target), correlationId, ...only("onBehalfOf", onBehalfOf) }
+    const request = { actor: { id, kind, ...only("display", display) }, ...only("reason", reason), operation, ...only("target", target), correlationId, ...only("onBehalfOf", onBehalfOf), ...only("cold", cold) }
     return {
       operation, def, installed, policy, starts, target, mine, role, labels, request, closes: operation === "shutdown", forPlugin: onBehalfOf !== undefined, acknowledges: operation === "acknowledgeAuditDegraded",
       common: { ...request, ...(audit && recorded(labels)), ...only("causationId", cause), ...only("list", role.as === "list" ? role.list : undefined), ...only("undoes", role.as === "undo" ? role.made.recordId : undefined) }

@@ -75,7 +75,7 @@ export const makeStops = ({ cleanup, drainTimeout, fulfil, handoffs, nextRecordI
   readonly scheduler: Scheduler
   readonly transitions: Transitions
   readonly telemetry: Pick<Telemetry, "time">
-  readonly handoffs: Pick<Handoffs, "exported" | "keep" | "tell">
+  readonly handoffs: Pick<Handoffs, "begin" | "exported" | "keep" | "skip" | "tell">
   readonly drainTimeout: Duration.Duration
   readonly cleanup: CleanupLimits
   /** Nothing when nobody records. */
@@ -464,14 +464,20 @@ export const makeStops = ({ cleanup, drainTimeout, fulfil, handoffs, nextRecordI
       const { status } = r
       if (drive.settled || status.state !== "stopping" || status.drive !== drive) return undefined
       closes()
-      const handoff = passesOn(registry, r)
-      become(lock, r, { ...status, phase: handoff ? "exporting" : "closing" })
-      return { built: status.built, handoff }
+      const passing = passesOn(registry, r), exports = passing.kind === "is handed on"
+      become(lock, r, { ...status, phase: exports ? "exporting" : "closing" })
+      if (exports) handoffs.begin(r)
+      return { built: status.built, passing }
     }))
     if (!own) return undefined
-    if (own.handoff) yield* handOn({ registration: r, running }, own.built, own.handoff, drive.origin)
+    switch (own.passing.kind) {
+      case "ends with the run": break
+      case "is left behind": yield* leftBehind(r, drive.origin); break
+      case "is handed on": yield* handOn({ registration: r, running }, own.built, own.passing.handoff, drive.origin)
+    }
     return yield* closeStopped(r, running)
   }).pipe(traced("stop", nameOf(r), running.number), Effect.flatMap((leaks) => leaks ? stopEnded(r, running)(leaks) : Effect.void))
+  const leftBehind = (r: Registration, origin: Origin) => Effect.ignoreCause(onItsOwn(revisions.report((w) => { handoffs.skip(w, r, origin) })))
   /** The last that the run does before its scope closes, which has to follow however this goes: without the state the next run starts all the same. */
   const handOn = (owner: Owner, built: Built, handoff: Plugin.Handoff<unknown>, origin: Origin): Effect.Effect<void> => {
     const { registration: r } = owner
@@ -490,11 +496,17 @@ export const makeStops = ({ cleanup, drainTimeout, fulfil, handoffs, nextRecordI
     /** Its provider closes next, so it has to be closed itself, whatever cannot be told any more. It still waits for what uses it, and for its leases, also for those that somebody else has revoked. */
     const atOnce = revisions.locked((lock) => Effect.sync(() => {
       closes()
-      const handsOn = passesOn(registry, r) !== undefined
+      const passing = passesOn(registry, r)
       if (r.status.state === "stopping") become(lock, r, { ...r.status, phase: "closing" })
-      return handsOn
+      return passing
     })).pipe(
-      Effect.flatMap((handsOn) => handsOn ? Effect.ignoreCause(onItsOwn(revisions.report((w) => { handoffs.tell(w, r, drive.origin, "HandoffExportFailed") }))) : Effect.void),
+      Effect.flatMap((passing) => {
+        switch (passing.kind) {
+          case "ends with the run": return Effect.void
+          case "is left behind": return leftBehind(r, drive.origin)
+          case "is handed on": return Effect.ignoreCause(onItsOwn(revisions.report((w) => { handoffs.tell(w, r, drive.origin, "HandoffExportFailed") })))
+        }
+      }),
       Effect.andThen(hurryAlong(r, drive)),
       Effect.andThen(Effect.suspend(() => Effect.forkDetach(revoke(running).interrupt, { startImmediately: true }))),
       // A clock that fails must not end the wait early.

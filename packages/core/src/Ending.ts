@@ -6,7 +6,7 @@ import { present } from "./internal/present.js"
 import { verdictAfter, type AtRest } from "./Legality.js"
 import * as Plugin from "./Plugin.js"
 import type { Remains } from "./Lifecycle.js"
-import { codeOf, driveOf, incoming, isHostStop, leakOf, pendingOf, stopOf, type Activation, type Drive, type Flight, type Leaked, type Registration, type Request, type TurnedOff } from "./Registration.js"
+import { codeOf, driveOf, isCold, isHostStop, leakOf, ownRequest, pendingOf, stopOf, type Activation, type Drive, type Flight, type Leaked, type Registration, type Request, type TurnedOff } from "./Registration.js"
 import { fateOf, isClosing, isGoing, isInstalled, lossOf, type Fate, type Loss, type Registry } from "./Resolver.js"
 import type { Why } from "./Revisions.js"
 import type { Failure } from "./Snapshot.js"
@@ -72,14 +72,29 @@ export const verdictOnImport = (registry: Registry, r: Registration, running: Ac
   return verdict.kind === "discarded" && !isClosing(registry) ? { kind: "goes up, then stops", unwanted: verdict.unwanted } : verdict
 }
 
-/** What the run that stops hands to the next one: nothing, unless a `replace` of its own ends it, and both definitions say how (BEH-BR-346). */
-export const passesOn = (registry: Registry, r: Registration): Plugin.Handoff<unknown> | undefined => {
-  const next = incoming(r)
-  // Nothing of a lazy one has run that could take it, and nobody knows when that will be.
-  if (!next || Plugin.isLazy(next.def) || !next.def.handoff) return undefined
+/** Whether what follows a stop for `request` can take the state that `mine` exports. */
+const takesState = (request: Request, mine: Plugin.Handoff<unknown>): boolean => {
+  switch (request.operation) {
+    case "remove": case "disable": return false
+    // Nothing of a lazy one has run that could take it, and nobody knows when that will be.
+    case "replace": return !Plugin.isLazy(request.def) && request.def.handoff !== undefined
+    case "restart": case "reconfigure": return mine.alsoOn?.includes(request.operation) ?? false
+  }
+}
+/** What becomes of the state of a run that stops. */
+export type Passing =
+  | { readonly kind: "ends with the run" }
+  | { readonly kind: "is handed on"; readonly handoff: Plugin.Handoff<unknown> }
+  /** It would be handed on, had the call not asked for a cold start. */
+  | { readonly kind: "is left behind" }
+const ends: Passing = { kind: "ends with the run" }
+/** Only an operation of its own hands the state on, if the definitions say how (BEH-BR-346, 353). */
+export const passesOn = (registry: Registry, r: Registration): Passing => {
+  const request = ownRequest(r), handoff = codeOf(r)?.handoff
+  if (!request || !handoff || !takesState(request, handoff)) return ends
   switch (fateOf(registry, r).kind) {
-    case "stays": case "parent-stops": return codeOf(r)?.handoff
-    case "host-closes": case "removed": case "parent-ends": return undefined
+    case "stays": case "parent-stops": return isCold(request) ? { kind: "is left behind" } : { kind: "is handed on", handoff }
+    case "host-closes": case "removed": case "parent-ends": return ends
   }
 }
 /** It ends with another build of the same definition, which can have what was meant for the one that it discards. */
@@ -89,7 +104,7 @@ const buildsAgain = ({ operation }: Request): boolean => {
     case "remove": case "disable": case "replace": return false
   }
 }
-/** Whether what the run `from` has exported can still reach a build that will be published (BEH-BR-351). It waits for nothing else: not for a service to come back, nor for somebody to turn the plugin on. */
+/** Whether what the run `from` has exported can still reach a build that will be published (BEH-BR-351). A call for a cold start has made an end of it before this is asked (`Handoffs.giveUp`). It waits for nothing else: not for a service to come back, nor for somebody to turn the plugin on. */
 export const mayStillTake = (registry: Registry, r: Registration, from: Activation): boolean => {
   if (isClosing(registry) || !isInstalled(registry, r)) return false
   const { status } = r, pending = pendingOf(r)
@@ -102,7 +117,7 @@ export const mayStillTake = (registry: Registry, r: Registration, from: Activati
       case "importing": return false
     }
     // The stop that it was exported in, or that of a build which was discarded.
-    case "stopping": return status.running === from ? passesOn(registry, r) !== undefined : pending !== undefined && buildsAgain(pending.request)
+    case "stopping": return status.running === from ? passesOn(registry, r).kind === "is handed on" : pending !== undefined && buildsAgain(pending.request)
     case "dormant": case "waiting": case "active": case "failed": case "disabled": return false
   }
 }

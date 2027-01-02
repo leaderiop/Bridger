@@ -1,11 +1,12 @@
 // What the compiler must allow and refuse of a handoff (references/core behaviour 34).
 import { Context, Effect, Layer, Schema } from "effect"
 import { expect, test } from "tstyche"
-import { Plugin } from "../../src/index.js"
+import { type Bridger, Plugin } from "../../src/index.js"
 
 interface CountsShape { readonly all: Effect.Effect<number> }
 class Counts extends Context.Service<Counts, CountsShape>()("types/Counts") {}
 class Other extends Context.Service<Other, CountsShape>()("types/Other") {}
+declare const host: Bridger.Host
 const schema = Schema.Struct({ total: Schema.Finite }), counts: CountsShape = { all: Effect.succeed(1) }
 const out = Effect.flatMap(Counts, ({ all }) => Effect.map(all, (total) => ({ total })))
 const plain = Plugin.handoff({ version: "1", schema, export: out, import: ({ total }) => { expect(total).type.toBe<number>(); return Effect.asVoid(Counts) } })
@@ -34,4 +35,13 @@ test("the schema says what the state is", () => {
 })
 test("only what `handoff` made is one", () => {
   expect<Plugin.Handoff<Counts>>().type.not.toBeAssignableFrom({ version: "1", schema, export: out, import: () => Effect.void })
+})
+test("only what starts a plugin anew can be cold, and be listed in `alsoOn`", () => {
+  Plugin.handoff({ version: "1", schema, export: out, import: () => Effect.void, alsoOn: ["restart", "reconfigure"] })
+  expect(Plugin.handoff).type.not.toBeCallableWith({ version: "1", schema, export: out, import: () => Effect.void, alsoOn: ["disable"] })
+  const plugin = host.plugin("p")
+  expect(plugin.restart).type.toBeCallableWith({ cold: true })
+  expect(plugin.reconfigure).type.toBeCallableWith({ configFrom: "source", cold: true })
+  expect(plugin.disable).type.not.toBeCallableWith({ cold: true })
+  expect(plugin.retry).type.not.toBeCallableWith({ cold: true })
 })

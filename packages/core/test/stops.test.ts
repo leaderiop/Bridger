@@ -146,13 +146,15 @@ it.effect("INV-BR-006, BEH-BR-107: a stop whose step dies twice still waits for 
 }).pipe(Effect.scoped))
 
 it.effect("BEH-BR-347, 350: a stop whose step dies twice has no state to hand on, and says so", () => Effect.gen(function* () {
-  const { add, log, revisions, stops } = yield* wired({ scheduler: { ...atOnce, begins: () => Effect.die("no turn") } }), a = add("a", A), ran: Array<string> = []
-  const handoff = Plugin.handoff({ version: "1", schema: Schema.String, export: Effect.sync(() => { ran.push("export"); return "x" }), import: () => Effect.void })
-  define(unlocked, a, { ...a.def, handoff })
-  yield* plants("defects")
-  const flying = flight(a, { operation: "replace", def: a.def, config: { override: undefined } }, drive())
-  yield* Effect.andThen(revisions.commit((w) => Effect.sync(() => { if (a.status.state === "active") stops.beginStop(w, a, a.status, flying, false, { trigger: "operator" }) })), settle)
-  expect([ran, log.filter((x) => x.includes("handoff"))]).toEqual([[], ["handoff-lost a"]])
+  for (const [cold, told] of [[{}, "handoff-lost a"], [{ cold: true }, "left-behind a"]] as const) {
+    const { add, log, revisions, stops } = yield* wired({ scheduler: { ...atOnce, begins: () => Effect.die("no turn") } }), a = add("a", A), ran: Array<string> = []
+    const handoff = Plugin.handoff({ version: "1", schema: Schema.String, export: Effect.sync(() => { ran.push("export"); return "x" }), import: () => Effect.void })
+    define(unlocked, a, { ...a.def, handoff })
+    yield* plants("defects")
+    const flying = flight(a, { operation: "replace", def: a.def, config: { override: undefined }, ...cold }, drive())
+    yield* Effect.andThen(revisions.commit((w) => Effect.sync(() => { if (a.status.state === "active") stops.beginStop(w, a, a.status, flying, false, { trigger: "operator" }) })), settle)
+    expect([ran, log.filter((x) => x.includes("handoff") || x.includes("left"))]).toEqual([[], [told]])
+  }
 }))
 
 it.effect("INV-BR-005, BEH-BR-107: a stop whose step dies twice still closes after what uses the plugin, and takes the leases on that back", () => Effect.gen(function* () {

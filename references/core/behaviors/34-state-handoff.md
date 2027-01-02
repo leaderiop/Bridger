@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-BEH-34                                               |
-> | Revision       | 0.23                                                         |
+> | Revision       | 0.24                                                         |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.23 (2027-01-02): BEH-BR-345 to 352 are implemented for `replace`: `Plugin.handoff`, `upgrades` in place of `accepts` and `upgrade`, no `HandoffError`; a `replace` that overtakes the export takes the state over; no fixture shows the held value (CCR-BR-219)<br>0.22 (2026-12-31): `configFrom` in place of `NextConfig` (CCR-BR-171)<br>0.21 (2026-12-31): Examples: `fromLayer` with a function (CCR-BR-170)<br>0.20 (2026-12-29): Examples: `Plugin.fromLayer` (CCR-BR-124)<br>0.19 (2026-12-29): BEH-BR-347 and 353: `StopOptions`, `NextConfig` and `rollback`; a stop out of time is undone and exports nothing (CCR-BR-109, CCR-BR-110)<br>0.18 (2026-12-29): `ReplaceOptions` has no `realm` (CCR-BR-086)<br>0.17 (2026-12-29): `unmount` belongs to the handle of a child (CCR-BR-078)<br>0.16 (2026-12-29): signature of `reconfigure` (CCR-BR-076)<br>0.15 (2026-12-28): `CurrentTransition` holds a `PluginId` (CCR-BR-047)<br>0.14 (2026-12-27): `Lifecycle.ts` exists, without handoffs (CCR-BR-046)<br>0.14 (2026-11-22): `abort` of a parked stop causes no export and no handoff record; `replace` rollback is opt-in and carries no state (improvement report 01)<br>0.13 (2026-11-11): BEH-BR-349 a sub-scope close or `unmount` removal meeting the import steps waits for the build step as a cascade does, and a take-over waits only for the owning operation's stop step and its export, so no build or import runs and the held value is abandoned; REQ-BR-088 row (C10) (SPEC-AUDIT-09) (CCR-BR-041)<br>0.12 (2026-11-11): BEH-BR-351 the rule abandoning a handoff when the plugin is replaced again, and the rule keeping a held value across a superseding `restart` or `reconfigure`, both except a superseding call with `cold: true` (C6); BEH-BR-353 the `cold` mismatch fails `Conflict` with `reason` "cold-mismatch" and `inspect().pending.cold` shows the operation's `cold` (CL1); REQ-BR-088 and REQ-BR-103 rows (SPEC-AUDIT-08) (CCR-BR-040)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-34) |
+> | Change History | 0.24 (2027-01-02): BEH-BR-353 is implemented. BEH-BR-351: a call with `cold: true` gives the state up when it is decided; until an export begins the operation that the stop is for by then decides; such a call also reaches a build that waits for its place. BEH-BR-353: `reconcile` gives `cold` to every `reconfigure`, and the fallback of a cold `replace` is cold (CCR-BR-220)<br>0.23 (2027-01-02): BEH-BR-345 to 352 are implemented for `replace`: `Plugin.handoff`, `upgrades` in place of `accepts` and `upgrade`, no `HandoffError`; a `replace` that overtakes the export takes the state over; no fixture shows the held value (CCR-BR-219)<br>0.22 (2026-12-31): `configFrom` in place of `NextConfig` (CCR-BR-171)<br>0.21 (2026-12-31): Examples: `fromLayer` with a function (CCR-BR-170)<br>0.20 (2026-12-29): Examples: `Plugin.fromLayer` (CCR-BR-124)<br>0.19 (2026-12-29): BEH-BR-347 and 353: `StopOptions`, `NextConfig` and `rollback`; a stop out of time is undone and exports nothing (CCR-BR-109, CCR-BR-110)<br>0.18 (2026-12-29): `ReplaceOptions` has no `realm` (CCR-BR-086)<br>0.17 (2026-12-29): `unmount` belongs to the handle of a child (CCR-BR-078)<br>0.16 (2026-12-29): signature of `reconfigure` (CCR-BR-076)<br>0.15 (2026-12-28): `CurrentTransition` holds a `PluginId` (CCR-BR-047)<br>0.14 (2026-12-27): `Lifecycle.ts` exists, without handoffs (CCR-BR-046)<br>0.14 (2026-11-22): `abort` of a parked stop causes no export and no handoff record; `replace` rollback is opt-in and carries no state (improvement report 01)<br>0.13 (2026-11-11): BEH-BR-349 a sub-scope close or `unmount` removal meeting the import steps waits for the build step as a cascade does, and a take-over waits only for the owning operation's stop step and its export, so no build or import runs and the held value is abandoned; REQ-BR-088 row (C10) (SPEC-AUDIT-09) (CCR-BR-041)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-34) |
 
 ---
 
@@ -57,8 +57,10 @@ imports; `packages/core/src/Plugin.ts` has `Plugin.handoff`, and
 `packages/core/src/internal/definition.ts` its checks. Tests:
 `packages/core/test/handoff.test.ts` and
 `packages/core/test/types/handoff.tst.ts`; the protocol is modelled in
-`formal/Handoff.tla`. Not implemented: BEH-BR-353 *(Planned)*, which is
-`alsoOn` and `cold`, and what the other behaviours here say of them.
+`formal/Handoff.tla`. `packages/core/src/Operations.ts` has a call with
+`cold: true` give up a state that is on its way, and
+`packages/core/src/Legality.ts` keeps such a call from joining another one
+(BEH-BR-351, 353).
 
 ## BEH-BR-345: A definition may declare a handoff
 
@@ -75,7 +77,7 @@ Plugin.handoff<S, RE = never, RI = never>(spec: {
   readonly upgrades?: {                                      // code_change: an older format it reads → the state of this one
     readonly [version: string]: (old: Schema.Json) => Effect.Effect<S, unknown>
   }
-  // alsoOn: BEH-BR-353, Planned
+  readonly alsoOn?: readonly ("restart" | "reconfigure")[]   // the calls that hand the state on too (BEH-BR-353)
 }): Handoff<RE | RI>
 interface Handoff<R> { /* branded: only `Plugin.handoff` makes one; R is what its steps use */ }
 
@@ -554,8 +556,29 @@ REQUIREMENT: A call with `cold: true` that supersedes an operation in flight
              the superseding call's `requested` record), written when the
              value is dropped or the export is cancelled and before any
              later `system-start` of the registration. A call without
-             `cold` that supersedes a `cold: true` operation hands nothing
-             off either: nothing was exported (CCR-BR-039).
+             `cold` that supersedes such a call gets nothing either: the
+             state is gone (CCR-BR-039). The host MUST do this when the
+             superseding call is decided, and not when the value would be
+             used, so that no later call can come between (CCR-BR-220).
+```
+
+```
+REQUIREMENT: Until an `export` begins nothing is given up: the operation that
+             the stop is for when its drain completes MUST decide whether
+             the state is handed on, skipped or neither, whatever `cold`
+             those that it has superseded had. An `export` that runs when a
+             call with `cold: true` supersedes its operation MUST be left to
+             end, its result MUST be dropped, and nothing more of it MUST be
+             recorded (CCR-BR-220).
+```
+
+```
+REQUIREMENT: A `restart` with `cold: true`, and a `reconfigure` with
+             `cold: true` that changes the configuration, MUST give up a
+             value that is held for a build which still waits for its place,
+             although such a call stops nothing there: the build to come is
+             the cold start that it asks for. One that is refused, or that
+             changes nothing, MUST leave the value (CCR-BR-220).
 ```
 
 ```
@@ -636,8 +659,7 @@ previous version cold, because nothing was kept for it.
 
 ```ts
 // illustrative — not type-checked
-interface HandoffCallOptions { readonly cold?: boolean }        // default false: hand off when admitted
-interface ReplaceOptions extends StopOptions { /* rollback */ readonly cold?: boolean }   // default false
+interface HandoffCallOptions { readonly cold?: boolean }        // default false: hand off when admitted; a part of ReplaceOptions, ReconfigureOptions and the options of `restart`
 interface ReconcileOptions extends StopOptions { /* scope, prune, ... */ readonly cold?: boolean }   // default false; every replace
                                                                    // and restarting reconfigure it issues
 // replace(plugin, next?, options?: ReplaceOptions)                      (07, BEH-BR-049)
@@ -646,13 +668,14 @@ interface ReconcileOptions extends StopOptions { /* scope, prune, ... */ readonl
 // PluginHandle.restart(options?: StopOptions & HandoffCallOptions)      (07, BEH-BR-059)
 // every signature: 02 — Host Construction, BEH-BR-013
 // reconfigure(ref, options: ReconfigureOptions & HandoffCallOptions)   (11, BEH-BR-101)
+// each of them is a method of the plugin's handle
 
 const sessions = Plugin.fromLayer({
   id: "pos/sessions",
   provides: [Sessions],
   config: SessionsConfig,
-  handoff: { version: "1", schema: SessionTable, export: exportTable, import: importTable,
-             alsoOn: ["restart", "reconfigure"] }
+  handoff: Plugin.handoff({ version: "1", schema: SessionTable, export: exportTable, import: importTable,
+                            alsoOn: ["restart", "reconfigure"] })
 }, () => SessionsLive)
 ```
 
@@ -675,9 +698,12 @@ REQUIREMENT: `ReplaceOptions.cold` and `ReconcileOptions.cold` MUST skip a
              would otherwise have been attempted, the `handoff` record of a
              skip (`cold: true`, BEH-BR-350), and the new activation starts
              cold as if a definition declared no `handoff`. `ReconcileOptions.cold: true` MUST be
-             passed as `cold: true` to every `replace` and every restarting
+             passed as `cold: true` to every `replace` and every
              `reconfigure` the reconcile issues, entry actions and undo
-             actions alike (32 — Generic Gate and Plan, BEH-BR-323).
+             actions alike (32 — Generic Gate and Plan, BEH-BR-323). The
+             fallback of a `replace` with `cold: true` MUST be cold too, and
+             its request and records MUST say so (07, BEH-BR-049;
+             CCR-BR-220).
 ```
 
 ```
@@ -737,8 +763,8 @@ REQUIREMENT: Apart from the join and supersede outcomes above and in
              (25 — Operation Gate, BEH-BR-219) and on its `requested`,
              terminal and `rejected` records (23 — Audit Sink and Record,
              BEH-BR-195), and a `reconcile` that passes it MUST carry it the
-             same way on those of every `replace` and restarting
-             `reconfigure` it issues; no other request or record carries
+             same way on those of every `replace` and `reconfigure` it
+             issues; no other request or record carries
              `cold`, except the `handoff` record of a skip it causes
              (BEH-BR-350) (CCR-BR-038, CCR-BR-039).
 ```
@@ -756,7 +782,10 @@ reload (`bridger dev --cold`) can skip a handoff the definitions declare
 without changing the definition, and therefore without changing its digest.
 `restart` is also the way to *clear* state — a development adapter restarts
 a plugin because its external world changed (BEH-BR-058) — so handing off by
-default would turn a reset into a no-op. (2) A volatile-only `reconfigure`
+default would turn a reset into a no-op. A `restart` that joins a
+`reconfigure` in flight goes the way of that one, as any join does; whoever
+needs an empty plugin says `cold: true`, which then is a `Conflict` and no
+silent surprise. (2) A volatile-only `reconfigure`
 needs no handoff: its activation keeps running and its state with it. (3) The
 handoff stays in memory and in one process; it is not persistence, and a
 crash still loses the state (BEH-BR-352). This closes gap G44.

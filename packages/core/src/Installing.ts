@@ -117,7 +117,7 @@ export const makeInstalling = ({ access, builds, configurations, link, refusalLi
     if (!isOver(owner)) return Effect.void
     // One that is gone keeps the status of its last stop.
     const why = isInstalled(registry, parent) && parent.status.state === "stopping" && parent.status.running === running ? reasonOf(registry, parent, parent.status) : "activation-over"
-    return Effect.fail(why === "shutdown" ? new HostClosed() : conflict(parent, why === "idle" || why === "refused-digest" ? "activation-over" : why))
+    return Effect.fail(why === "shutdown" ? new HostClosed() : conflict(parent, { pending: why === "idle" || why === "refused-digest" ? "activation-over" : why }))
   })
   /** Why a plugin may not mount one that its code calls `id`, and the host `child`, if it may not. */
   const forbids = (owner: Owner, id: string, { def: child, realm }: Place): Effect.Effect<string | undefined> => {

@@ -74,20 +74,22 @@ export interface Override { readonly raw: unknown; /** What a record said of it 
 export const isSameConfig = (a: Override | undefined, b: Override | undefined) => a && b ? Equal.equals(a.raw, b.raw) : a === b
 /** The configuration that an operation gives the plugin for its own. Without `override` the source counts again. */
 export interface Own { readonly override: Override | undefined; /** What it changes; absent when nobody records or approves it, and when it clears nothing. */ readonly change?: ConfigChange | undefined }
+/** Part of an operation that starts the plugin anew: the next run starts without the state of the last, also where that would be handed on (BEH-BR-353). */
+interface Cold { readonly cold?: true }
 /** An operation that stops the plugin, with what it brings. That takes effect only when the operation does, so one that is ended leaves nothing to undo. */
 export type Request =
   | Removing
   | { readonly operation: "disable" }
   /** `config`: that of a `reconfigure` which has joined it. */
-  | { readonly operation: "restart"; readonly config?: Own }
-  | { readonly operation: "reconfigure"; readonly config: Own }
+  | { readonly operation: "restart"; readonly config?: Own } & Cold
+  | { readonly operation: "reconfigure"; readonly config: Own } & Cold
   | Replacing
 export interface Removing {
   readonly operation: "remove"
   /** What becomes of the plugin when its own cleanup fails: kept as failed, until somebody acknowledges the leak by another `remove`, or forgotten at once with the leak on record (BEH-BR-047). */
   readonly onLeak: "keep" | "acknowledge"
 }
-export interface Replacing {
+export interface Replacing extends Cold {
   readonly operation: "replace"
   /** What it puts in place. */
   readonly def: Plugin.Installable
@@ -100,6 +102,12 @@ export const configOf = (request: Request): Own | undefined => {
   switch (request.operation) {
     case "remove": case "disable": return undefined
     case "restart": case "reconfigure": case "replace": return request.config
+  }
+}
+export const isCold = (request: Request): boolean => {
+  switch (request.operation) {
+    case "remove": case "disable": return false
+    case "restart": case "reconfigure": case "replace": return request.cold === true
   }
 }
 /** What `first`, in flight, has to do once `later` has joined it: the same, but for a value that `later` brings, and for a leak that `later` acknowledges. */
@@ -642,11 +650,13 @@ export const leakOf = (r: Registration): CleanupError | undefined => {
   }
 }
 export const cleanupError = (r: Registration, { causes, message }: CleanupFailure) => new CleanupError({ ...nameOf(r), message, causes })
-export const conflict = (r: Registration, pending: Conflict["pending"]) => new Conflict({ ...nameOf(r), pending })
-/** The `replace` that will put its definition in place, unless it waits for a stop that is not its own (BEH-BR-074). */
+export const conflict = (r: Registration, { pending, reason }: Pick<Conflict, "pending" | "reason">) => new Conflict({ ...nameOf(r), pending, ...only("reason", reason) })
+/** What the plugin stops for, or has its build discarded for. Nothing when that waits for a stop that is not its own (BEH-BR-074). */
+export const ownRequest = (r: Registration): Request | undefined => isHostStop(r) ? undefined : pendingOf(r)?.request
+/** The `replace` that will put its definition in place. */
 export const incoming = (r: Registration): Replacing | undefined => {
-  const request = pendingOf(r)?.request
-  return request?.operation !== "replace" || isHostStop(r) ? undefined : request
+  const request = ownRequest(r)
+  return request?.operation === "replace" ? request : undefined
 }
 
 export interface Provider {

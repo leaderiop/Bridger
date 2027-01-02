@@ -1,6 +1,6 @@
 // What becomes of an operation on an installed plugin (references/core behaviour 08): by the operation in flight on it (BEH-BR-072), else by what it does (BEH-BR-071, 073, 074). Reads the registry; the host carries out what this says.
 import type { Conflict } from "./Errors.js"
-import { configOf, isParked, isSameConfig, joinedBy, pendingOf, turnedOffBy, type Active, type Building, type Clearing, type Flight, type Importing, type Leaked, type Own, type Registration, type Replacing, type Request, type Returnable, type Status, type Stopping, type TurnedOff } from "./Registration.js"
+import { configOf, isCold, isParked, isSameConfig, joinedBy, pendingOf, turnedOffBy, type Active, type Building, type Clearing, type Flight, type Importing, type Leaked, type Own, type Registration, type Replacing, type Request, type Returnable, type Status, type Stopping, type TurnedOff } from "./Registration.js"
 import { isBoundToGo, isParkedForGood, lossOf, returnsWith, type Registry } from "./Resolver.js"
 import type { Operation, StopLeft } from "./Snapshot.js"
 
@@ -17,7 +17,7 @@ export const isStop = (asked: Pick<Asked, "operation">): asked is Request => {
   }
 }
 
-export interface Refused { readonly kind: "refused"; readonly pending: Conflict["pending"] }
+export interface Refused extends Pick<Conflict, "pending" | "reason"> { readonly kind: "refused" }
 /** Nothing of the plugin runs, so the operation is done with a change of the registration. */
 export type AtRest =
   | Refused
@@ -101,6 +101,8 @@ const verdictInFlight = (status: Status, flight: Flight, asked: Asked): Verdict 
   if (!isStop(asked)) return refused(flight.request.operation)
   const met = meets(flight, asked)
   if (!met) return refused(flight.request.operation)
+  // Its caller would get the other kind of start.
+  if (met.kind === "joins" && isCold(asked) !== isCold(flight.request)) return { ...refused(flight.request.operation), reason: "cold-mismatch" }
   const request = met.kind === "joins" ? joinedBy(flight.request, asked) : asked
   return isParked(status) ? { kind: "resumes", request, status, met } : { kind: met.kind, request, flight }
 }

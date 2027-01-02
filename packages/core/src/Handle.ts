@@ -67,11 +67,19 @@ export interface StartOptions {
   readonly onFailure?: "fail" | "report"
 }
 
+export interface HandoffCallOptions {
+  /**
+   * The plugin starts without the state of its last run, also where its `handoff` would hand that on. That it was left behind is on record as what this call asked for. A call shares one that is still in flight
+   * only if both say the same here, and else fails with `Conflict`. Nothing else depends on it, so it may be given for any plugin. Default: false.
+   */
+  readonly cold?: boolean
+}
+
 /** `config` is all of the new configuration, as `install` takes it, and not only what changes. */
-export type ReconfigureOptions<Raw = unknown> = (OwnConfig<Raw> | ConfigFrom<"source">) & StopOptions & StartOptions
+export type ReconfigureOptions<Raw = unknown> = (OwnConfig<Raw> | ConfigFrom<"source">) & StopOptions & StartOptions & HandoffCallOptions
 
 export const STOP: Names<StopOptions> = { ...OPERATION, drain: true, onDrainTimeout: true }
-export const START: Names<OperationOptions & StartOptions> = { ...OPERATION, onFailure: true }, RESTART: Names<StopOptions & StartOptions> = { ...STOP, onFailure: true }
+export const START: Names<OperationOptions & StartOptions> = { ...OPERATION, onFailure: true }, RESTART: Names<StopOptions & StartOptions & HandoffCallOptions> = { ...STOP, cold: true, onFailure: true }
 export const INSTALL: Names<InstallOptions> = { ...START, config: true, disabled: true, interceptions: true, mandatoryInterceptions: true, allowChildren: true }
 
 /** What can be asked of one plugin and done with it, but to put another definition in its place. */
@@ -96,8 +104,8 @@ export interface PluginControl<Raw = unknown> extends PluginId {
    * disabled or waits gets the value when it next starts. Waits until the plugin runs with it. A method, so that a list can hold the handles of different plugins.
    */
   reconfigure(how: ReconfigureOptions<Raw>): Effect.Effect<void, StopError | NotActive | ConfigInvalid | ConfigFingerprintUnavailable>
-  /** Stops the plugin as `remove` does and starts it afresh, or starts one that failed, and waits until it runs. */
-  readonly restart: (options?: StopOptions & StartOptions) => Effect.Effect<void, StopError | NotActive>
+  /** Stops the plugin as `remove` does and starts it afresh, or starts one that failed, and waits until it runs. What it had in memory is gone, unless its `handoff` lists "restart" in `alsoOn`. */
+  readonly restart: (options?: StopOptions & StartOptions & HandoffCallOptions) => Effect.Effect<void, StopError | NotActive>
   /** Stops the plugin as `remove` does but keeps it, with its `config`. Until `enable`, others may provide its services. */
   readonly disable: (options?: StopOptions) => Effect.Effect<void, StopError>
   /** Lets a disabled plugin start again, once `install` would accept it now. Does nothing to any other, not even one that failed. Waits as `install` does. */

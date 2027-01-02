@@ -292,7 +292,7 @@ it.effect("BEH-BR-118, 192: only an inspection shows the correlation of what is 
     yield* settle
     const failed = yield* Effect.forkChild(Effect.flip(host.plugin("a").restart({ drain: "1 second", context })))
     yield* settle
-    expect((yield* host.plugin("a").inspect).pending).toEqual({ operation: "restart", correlationId: "secret-id" })
+    expect((yield* host.plugin("a").inspect).pending).toEqual({ operation: "restart", cold: false, correlationId: "secret-id" })
     const during = yield* host.snapshot
     yield* TestClock.adjust("1 second")
     const error = yield* Fiber.join(failed)

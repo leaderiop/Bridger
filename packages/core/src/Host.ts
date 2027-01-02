@@ -13,7 +13,7 @@ import { makeChildren, type Children } from "./Children.js"
 import type { HostControls } from "./Controls.js"
 import { Events, makeBus } from "./EventBus.js"
 import type { HostEvent } from "./Events.js"
-import { ACTIVE, INSTALL, OPERATION, RESTART, START, STOP, TIMEOUT, type ActiveOptions, type ChildHandle, type InstallOptions, type StartOptions, type StopOptions } from "./Handle.js"
+import { ACTIVE, INSTALL, OPERATION, RESTART, START, STOP, TIMEOUT, type ActiveOptions, type ChildHandle, type HandoffCallOptions, type InstallOptions, type StartOptions, type StopOptions } from "./Handle.js"
 import { GRANTABLE, type Fallback, type PluginHandle, type Replaced } from "./PluginHandle.js"
 import { unreadIn, type LazyTrigger } from "./internal/manifest.js"
 import type { Arrangement } from "./Arrangement.js"
@@ -365,22 +365,22 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
       state: Effect.sync(() => mine()?.status.state ?? "uninstalled"),
       requireActive: (options = {}) => withNames("requireActive", ACTIVE, options)(activeOnceSettled([named], options)),
       remove: (options) => on({ operation: "remove", onLeak: "keep" }, mine, plugin, options),
-      replace: <Rollback extends Fallback = undefined>(def: Plugin.Installable, { onFailure, rollback, ...given }: ToldConfig & StopOptions & StartOptions & { readonly rollback?: Rollback } = {}) => {
+      replace: <Rollback extends Fallback = undefined>(def: Plugin.Installable, { cold, onFailure, rollback, ...given }: ToldConfig & StopOptions & HandoffCallOptions & StartOptions & { readonly rollback?: Rollback } = {}) => {
         const { config: _, configFrom: __, ...options } = given, config = toldOf(given) ?? { override: undefined }
         const lost = Effect.suspend(() => mine()?.override && !Plugin.isLazy(def) && !def.config && rollback === undefined
           ? Effect.logWarning(`Bridger: plugin ${plugin.id} had a configuration of its own, which is gone with a version that takes none`).pipe(identified(plugin)) : Effect.void)
         // Another id would leave the plugin under a name that is not its own.
         if (def.id !== plugin.id) return Effect.fail(new InvalidDefinition({ id: def.id, reason: `it is to replace plugin ${plugin.id}, and has another id` }))
-        if (rollback) checkNames("replace with a rollback", STOP, { ...options, onFailure })
-        const replaced = (noted?: Aftermath["of"]) => doneTo({ operation: "replace", def, config, ...(rollback && { fallback: { def: rollback } }) }, mine, plugin, options, noted)
+        if (rollback) checkNames("replace with a rollback", { ...STOP, cold: true }, { ...options, onFailure })
+        const replaced = (noted?: Aftermath["of"]) => doneTo({ operation: "replace", def, config, ...(rollback && { fallback: { def: rollback } }), ...(cold && { cold }) }, mine, plugin, options, noted)
         return Effect.andThen(lost, (rollback ? replaced() : up(onFailure, replaced)).pipe(
           Effect.catch((error): Effect.Effect<never, Effect.Error<Replaced<Rollback>>> => isErrorWith(rollback, error) ? Effect.fail(error) : Effect.die(error)),
           Effect.map(handleOf)))
       },
-      restart: ({ onFailure, ...options } = {}) => up(onFailure, (noted) => on({ operation: "restart" }, mine, plugin, options, noted)),
-      reconfigure: ({ onFailure, ...given }) => {
+      restart: ({ cold, onFailure, ...options } = {}) => up(onFailure, (noted) => on({ operation: "restart", ...(cold && { cold }) }, mine, plugin, options, noted)),
+      reconfigure: ({ cold, onFailure, ...given }) => {
         const { config: _, configFrom: __, ...options } = given
-        return up(onFailure, (noted) => on({ operation: "reconfigure", config: nextOf(given) }, mine, plugin, options, noted))
+        return up(onFailure, (noted) => on({ operation: "reconfigure", config: nextOf(given), ...(cold && { cold }) }, mine, plugin, options, noted))
       },
       disable: (options) => on({ operation: "disable" }, mine, plugin, options),
       enable: ({ onFailure, ...options } = {}) => up(onFailure, (noted) => on({ operation: "enable" }, mine, plugin, options, noted), "in place or waits"),

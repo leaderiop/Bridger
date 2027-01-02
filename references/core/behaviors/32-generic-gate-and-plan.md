@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-BEH-32                                               |
-> | Revision       | 0.42                                                         |
+> | Revision       | 0.43                                                         |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.42 (2027-01-02): *Source*: an undo hands state on as any `replace` (CCR-BR-219)<br>0.41 (2027-01-01): BEH-BR-317, 319: a plan says and compares `pruneAcknowledgeLeaks`; BEH-BR-326: a forward removal that leaks may leave nothing (CCR-BR-217)<br>0.40 (2027-01-01): BEH-BR-313 to 316, 321: `Gate`, `Draft` and the adapters exist; who asks is seen; a deadline shortens the wait; what is no decision refuses; a version may fail to be read (CCR-BR-216)<br>0.39 (2027-01-01): BEH-BR-319, 320, 328: `expect` exists; "skip" compares too; the place of an entry among those of both plans; what makes an irreversible removal go first, and the wait before it (CCR-BR-215)<br>0.38 (2027-01-01): BEH-BR-317, 318, 327: `Host.plan` exists; `ListOptions`, `onFailure`, a resolved `drain`, `RealmRetiring`; a plan is of one revision (CCR-BR-214)<br>0.37 (2027-01-01): BEH-BR-317: a refused entry keeps its place for the others (CCR-BR-209)<br>0.36 (2027-01-01): Source: `Plan.ts` has the diff; BEH-BR-318, 319: `retryFailed`, `retry` and three more errors (CCR-BR-206)<br>0.35 (2027-01-01): BEH-BR-322: a list that is taken back waits for its own realm only (CCR-BR-201)<br>0.34 (2027-01-01): BEH-BR-322: one that is removed during the wait, and one that waits after the undo (CCR-BR-189)<br>0.33 (2026-12-31): BEH-BR-322: when it is decided what an undo starts again (CCR-BR-182)<br>0.32 (2026-12-31): BEH-BR-322: the same of an undo, which also names what has failed (CCR-BR-175)<br>0.31 (2026-12-31): BEH-BR-322: the same of an undo (CCR-BR-174)<br>0.30 (2026-12-31): BEH-BR-322, 323: an undo also for a plugin that the list has broken, which then runs again (CCR-BR-172)<br>0.29 (2026-12-31): BEH-BR-322: `waited` in place of `timedOut` (CCR-BR-170)<br>0.28 (2026-12-30): BEH-BR-326: "undo" for a caller that holds a plugin (CCR-BR-169)<br>0.27 (2026-12-31): BEH-BR-322: `atomic` is `onFailure: "undo"`, with a `timeout` (CCR-BR-167)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-32) |
+> | Change History | 0.43 (2027-01-02): `cold` of the plan and of `expect` is no longer planned (CCR-BR-220)<br>0.42 (2027-01-02): *Source*: an undo hands state on as any `replace` (CCR-BR-219)<br>0.41 (2027-01-01): BEH-BR-317, 319: a plan says and compares `pruneAcknowledgeLeaks`; BEH-BR-326: a forward removal that leaks may leave nothing (CCR-BR-217)<br>0.40 (2027-01-01): BEH-BR-313 to 316, 321: `Gate`, `Draft` and the adapters exist; who asks is seen; a deadline shortens the wait; what is no decision refuses; a version may fail to be read (CCR-BR-216)<br>0.39 (2027-01-01): BEH-BR-319, 320, 328: `expect` exists; "skip" compares too; the place of an entry among those of both plans; what makes an irreversible removal go first, and the wait before it (CCR-BR-215)<br>0.38 (2027-01-01): BEH-BR-317, 318, 327: `Host.plan` exists; `ListOptions`, `onFailure`, a resolved `drain`, `RealmRetiring`; a plan is of one revision (CCR-BR-214)<br>0.37 (2027-01-01): BEH-BR-317: a refused entry keeps its place for the others (CCR-BR-209)<br>0.36 (2027-01-01): Source: `Plan.ts` has the diff; BEH-BR-318, 319: `retryFailed`, `retry` and three more errors (CCR-BR-206)<br>0.35 (2027-01-01): BEH-BR-322: a list that is taken back waits for its own realm only (CCR-BR-201)<br>0.34 (2027-01-01): BEH-BR-322: one that is removed during the wait, and one that waits after the undo (CCR-BR-189)<br>0.33 (2026-12-31): BEH-BR-322: when it is decided what an undo starts again (CCR-BR-182)<br>0.32 (2026-12-31): BEH-BR-322: the same of an undo, which also names what has failed (CCR-BR-175)<br>0.31 (2026-12-31): BEH-BR-322: the same of an undo (CCR-BR-174)<br>0.30 (2026-12-31): BEH-BR-322, 323: an undo also for a plugin that the list has broken, which then runs again (CCR-BR-172)<br>0.29 (2026-12-31): BEH-BR-322: `waited` in place of `timedOut` (CCR-BR-170)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-32) |
 
 ---
 
@@ -425,8 +425,7 @@ interface ReconcilePlan {
   readonly retryFailed: boolean                      // the option of 18, which adds "retry" actions; compared by `expect`
   readonly pruneAcknowledgeLeaks: boolean            // whether a leak is forgotten (18, BEH-BR-155); compared by `expect`
   readonly onFailure: "fail" | "report" | "undo"     // the option the plan was computed with (BEH-BR-322)
-  readonly cold: boolean                             // (planned, with 34)
-                                                     //                            // the cold option the plan was computed with, false when absent
+  readonly cold: boolean                             // the cold option the plan was computed with, false when absent
                                                      // (34, BEH-BR-353); compared by `expect` (BEH-BR-319, CCR-BR-039)
 }
 
@@ -550,7 +549,7 @@ interface ReconcileOptions extends StopOptions {
   /* drain, onDrainTimeout, scope, prune, pruneAcknowledgeLeaks: 18, BEH-BR-155 */
   readonly expect?: ReconcilePlan          // apply only if the diff still equals this plan
   readonly onFailure?: OnListFailure       // "undo": all entries or none (BEH-BR-322)
-  readonly cold?: boolean                  // skip a handoff in every replace and reconfigure issued (34, BEH-BR-353); planned
+  readonly cold?: boolean                  // skip a handoff in every replace and reconfigure issued (34, BEH-BR-353)
 }
 
 class PlanStale extends Schema.TaggedError<PlanStale>()("PlanStale", {

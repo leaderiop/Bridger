@@ -65,6 +65,8 @@ export const AuditRecord = Schema.Struct({
   configChange: Schema.optionalKey(ConfigChange),
   /** Of every `replace` and `reconfigure`, and of the call that carries on a parked one. */
   configFrom: Schema.optionalKey(ConfigMove),
+  /** Of a call with `cold: true`. Of "handoff": such a call is why the state of the plugin was not handed on, so it is no loss. */
+  cold: Schema.optionalKey(Schema.Literal(true)),
   /** Of every `reconcile`; its changes follow from it by `causationId`. */
   list: Schema.optionalKey(ListScope),
   /** Of a call: its labels whose key declares "audit", by id. */

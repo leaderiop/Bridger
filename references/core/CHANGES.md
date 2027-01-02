@@ -23,6 +23,8 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/README.md`
 
+- 0.173 (2026-12-31): CCR-BR-185 registered (CCR-BR-185)
+- 0.172 (2026-12-31): CCR-BR-184 registered (CCR-BR-184)
 - 0.171 (2026-12-31): CCR-BR-183 registered (CCR-BR-183)
 - 0.170 (2026-12-31): CCR-BR-182 registered (CCR-BR-182)
 - 0.169 (2026-12-31): CCR-BR-181 registered (CCR-BR-181)
@@ -290,6 +292,8 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/overview.md`
 
+- 0.30 (2026-12-29): `@bridger/core/testing` exists (CCR-BR-102)
+- 0.29 (2026-12-29): `RealmHandle`, `Host.realm` (CCR-BR-086)
 - 0.28 (2026-12-29): `GateRefused`; `CloseReport.audit` (CCR-BR-081)
 - 0.27 (2026-12-29): `Plugin.Optional` listed (CCR-BR-080)
 - 0.26 (2026-12-29): `DesiredChange` and `DesiredPatch` listed (CCR-BR-079)
@@ -529,6 +533,7 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/gxp/03-risk-assessment.md`
 
+- 0.29 (2026-11-22): RSK-BR-008 residual: plugin-authored error text copied into a record is not scrubbed by core (improvement report 06, follow-up review)
 - 0.28 (2026-11-22): RSK-BR-028 control and residual: `bridger:via` names the provider on a mutation (BEH-BR-282) (improvement report 06, R6)
 - 0.27 (2026-11-22): RSK-BR-001 residual: stored references and the closed context (improvement report 06, R1)
 - 0.26 (2026-11-11): RSK-BR-017 controls: a catalog acceptance admits only while contributed by the catalog activation that recorded it, its end leaving it withdrawn (loader CCR-LD-012, SPEC-AUDIT-09 L1); RSK-BR-044 controls: the round-8 loader controls CCR-LD-011 named but did not write — a revocation removal is never caused by a loader's stop or a catalog withdrawal, and a held run is released only by the reviewed run id, now "<startId>-<n>" from `IdGenerator` (SPEC-AUDIT-09 PL8, L2) (loader CCR-LD-011, CCR-LD-012); scores unchanged; RSK-BR-009 controls, risks and verification: a child whose cleanup fails in a removal not under shutdown is unregistered at once with the leak logged as acknowledged, and families and ephemeral realms remove their own before retiring the realm; RSK-BR-011: a take-over never waits for a build; RSK-BR-011 risks introduced: a handed-off removal's revocation of a parent's `background` fiber lease fails the parent under "fail-plugin" (SPEC-AUDIT-09 CL4); RSK-BR-016: background fibers supervised from outside and re-forked after a revocation under "restart"; RSK-BR-023: a parent's cascade waits for a take-over begun by a sub-scope close or `unmount`; RSK-BR-034, 035: the failed-cleanup and take-over rules (SPEC-AUDIT-09 R1, C10, C11) (CCR-BR-041); scores unchanged; second pass (cleanest design): RSK-BR-009 and RSK-BR-034 controls name the one system acknowledgement of BEH-BR-047 with its `leak-acknowledged` record and the families' `pruneAcknowledgeLeaks` prune in place of the second prune, and RSK-BR-009's introduced risk the review of `leak-acknowledged` records in place of log monitoring (CCR-BR-041); scores unchanged
@@ -1113,6 +1118,7 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/behaviors/18-reconciliation-and-confluence.md`
 
+- 0.36 (2026-12-30): BEH-BR-154: a list that removes all that another left says so; `ReplaceError` is gone (CCR-BR-158)
 - 0.35 (2026-12-30): BEH-BR-154, 157: words for a replacement without a version, and for a refused entry (CCR-BR-157)
 - 0.34 (2026-12-30): BEH-BR-153, 154: `retryFailed`; BEH-BR-156: removals that need not wait for each other do not (CCR-BR-156)
 - 0.33 (2026-12-30): `DefinitionError` in place of `InstallError` (CCR-BR-154)
@@ -1443,6 +1449,8 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/behaviors/32-generic-gate-and-plan.md`
 
+- 0.28 (2026-12-30): BEH-BR-326: "undo" for a caller that holds a plugin (CCR-BR-169)
+- 0.27 (2026-12-31): BEH-BR-322: `atomic` is `onFailure: "undo"`, with a `timeout` (CCR-BR-167)
 - 0.26 (2026-12-30): BEH-BR-322: `awaitSettled` is gone (CCR-BR-161)
 - 0.25 (2026-12-30): BEH-BR-322: the failure is told once what ran before runs again (CCR-BR-159)
 - 0.24 (2026-12-30): `ReplaceError` is gone (CCR-BR-158)
@@ -1490,6 +1498,7 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/behaviors/34-state-handoff.md`
 
+- 0.12 (2026-11-11): BEH-BR-351 the rule abandoning a handoff when the plugin is replaced again, and the rule keeping a held value across a superseding `restart` or `reconfigure`, both except a superseding call with `cold: true` (C6); BEH-BR-353 the `cold` mismatch fails `Conflict` with `reason` "cold-mismatch" and `inspect().pending.cold` shows the operation's `cold` (CL1); REQ-BR-088 and REQ-BR-103 rows (SPEC-AUDIT-08) (CCR-BR-040)
 - 0.11 (2026-11-11): `cold` made part of the operation (decision R5): BEH-BR-353 a join requires equal `cold`, a different one is `Conflict` (C7); BEH-BR-351 a `cold: true` call that supersedes abandons the handoff with the skip record (C7); BEH-BR-350 the skip record is the one record of such an abandoned handoff and is reported by no host event (CL5); BEH-BR-353 the exclusion names the skip record (C6) and the plan carries `cold` (C8); REQ-BR-103 row (SPEC-AUDIT-07) (CCR-BR-039)
 - 0.10 (2026-11-11): BEH-BR-350 a handoff skipped by `cold: true` writes one `handoff` record with `cold: true` and no `error`; BEH-BR-353 `cold` carried on the gate request and the call's records (and those of the actions a cold `reconcile` issues), no longer kept out of them; REQ-BR-103 row (C7) (SPEC-AUDIT-06) (CCR-BR-038)
 - 0.9 (2026-11-11): BEH-BR-346 and BEH-BR-353 `replace` and `reconcile` take `cold` (`ReplaceOptions.cold`, `ReconcileOptions.cold` applied to every replace and restarting reconfigure it issues), Settled (1); REQ-BR-103 row (H9) (SPEC-AUDIT-05) (CCR-BR-037)
@@ -1634,3 +1643,10 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 - 0.3 (2026-11-08): References: hook points for policied dispatch (ADR-BR-046), the bus unchanged (CCR-BR-019); listeners run under their owner's principal and a wired access policy (CCR-BR-018); the companion `@bridger/durable-bus` is a separate contract (CCR-BR-021)
 - 0.2 (2026-10-03): Listeners run with `CurrentActor` reset (BEH-BR-144) (consistency pass) (CCR-BR-013)
 - 0.1 (2026-10-02): Initial draft (CCR-BR-001)
+
+## BRIDGER-ADR-049
+
+`core/decisions/049-state-handoff-on-replace.md`
+
+- 0.2 (2026-11-08): Alternative "Hand off on restart and reconfigure too" adopted as an opt-in (BEH-BR-353) (CCR-BR-025)
+- 0.1 (2026-11-08): Initial draft (CCR-BR-019)                
