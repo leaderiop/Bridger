@@ -73,7 +73,7 @@ This document carries the rest of the chain.
 | BEH-BR-289–296 | [30-operation-context-annotations.md](behaviors/30-operation-context-annotations.md) | `packages/core/src/Annotations.ts`, `packages/core/src/Attribution.ts` |
 | BEH-BR-297–312 | [31-hook-points.md](behaviors/31-hook-points.md) | `packages/core/src/Selector.ts` *(Planned)* |
 | BEH-BR-313–328 | [32-generic-gate-and-plan.md](behaviors/32-generic-gate-and-plan.md) | `packages/core/src/Gate.ts`, `packages/core/src/Plan.ts`, `packages/core/src/ReconcilePlan.ts`, `packages/core/src/Reconcile.ts`, `packages/core/test/generic-gate.test.ts`, `packages/core/test/reconcile-plan.test.ts`, `packages/core/test/expect.test.ts`, `packages/core/test/atomic.test.ts` |
-| BEH-BR-329–338 | [33-realm-families.md](behaviors/33-realm-families.md) | `packages/core/src/RealmFamily.ts` *(Planned)*, `packages/core/src/Host.ts`, `packages/core/src/Realms.ts`, `packages/core/src/Attribution.ts`, `packages/core/src/Reference.ts` |
+| BEH-BR-329–338 | [33-realm-families.md](behaviors/33-realm-families.md) | `packages/core/src/RealmFamily.ts`, `packages/core/src/EphemeralRealm.ts`, `packages/core/test/realm-family.test.ts`, `packages/core/src/Host.ts`, `packages/core/src/Realms.ts`, `packages/core/src/Attribution.ts`, `packages/core/src/Reference.ts` |
 | BEH-BR-345–353 | [34-state-handoff.md](behaviors/34-state-handoff.md) | `packages/core/src/Handoff.ts` *(Planned)*, `packages/core/src/Lifecycle.ts` |
 
 ## §2 Invariant traceability

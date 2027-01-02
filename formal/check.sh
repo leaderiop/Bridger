@@ -126,6 +126,12 @@ if has smaller; then
     for m in late-look stops-at-stuck waits-for-caller; do sed "s/Mutant = \"none\"/Mutant = \"$m\"/" wanted.cfg >"$out/wanted-$m.cfg"; tlc "wanted-$m" "$out/wanted-$m.cfg" 1; done
   ) &
   (
+    module=RealmFamily; tlc realm-family realm-family.cfg 1 -coverage 1; tlc realm-family-forever realm-family-forever.cfg 1
+    for m in one-each blind-idle revokes deaf-close late-create tries-again; do mutant "$m" realm-family.cfg; tlc "$m" "$out/$m.cfg" 1; done
+    mutant other-list realm-family.cfg; sed -i.bak 's/^PROPERTIES.*/PROPERTIES UsesEnd/' "$out/other-list.cfg"; tlc other-list "$out/other-list.cfg" 1
+    mutant waits-for-own-eviction realm-family-forever.cfg; sed -i.bak 's/^PROPERTIES.*/PROPERTIES InsideEnds/' "$out/waits-for-own-eviction.cfg"; tlc waits-for-own-eviction "$out/waits-for-own-eviction.cfg" 1
+  ) &
+  (
     module=DispatchWait; tlc dispatch-wait dispatch-wait.cfg 1 -coverage 1
     for m in forgets-at-close misses-all skips-the-stopped wakes-nobody; do mutant "$m" dispatch-wait.cfg; tlc "$m" "$out/$m.cfg" 1; done
     # Other models have mutants of these names.
@@ -164,13 +170,21 @@ if has stop-protocol; then
   breaks patient-revoke "Temporal properties were violated"
 fi
 if has smaller; then
-  for case in turns turns-two turns-limited build-work retire retire-closing retire-two port-call member-call member-again late-plugins late-realms aftermath aftermath-held own-wait own-wait-four wait-for wait-for-time way-in wanted dispatch-wait list-realm; do passes "$case"; done
+  for case in turns turns-two turns-limited build-work retire retire-closing retire-two port-call member-call member-again late-plugins late-realms aftermath aftermath-held own-wait own-wait-four wait-for wait-for-time way-in wanted dispatch-wait list-realm realm-family realm-family-forever; do passes "$case"; done
   never="$(comm -12 <(idle turns-two) <(idle turns-limited))"
   [ -z "$never" ] || bad turns-two "actions that never happen: $never"
-  for case in build-work retire port-call member-call late-plugins late-realms aftermath own-wait wait-for way-in wanted dispatch-wait list-realm; do [ -z "$(idle "$case")" ] || bad "$case" "actions that never happen: $(idle "$case")"; done
+  for case in build-work retire port-call member-call late-plugins late-realms aftermath own-wait wait-for way-in wanted dispatch-wait list-realm realm-family; do [ -z "$(idle "$case")" ] || bad "$case" "actions that never happen: $(idle "$case")"; done
   for m in blind-queue blind-to-stop; do breaks "$m" "Temporal properties were violated"; done
   breaks no-refusal "Temporal properties were violated"
   breaks no-look-ahead "Invariant WholeSeesItself is violated"
+  breaks one-each "Invariant OneCreation is violated"
+  breaks blind-idle "Action property IdleIsUnused is violated"
+  breaks revokes "Invariant NeverForced is violated"
+  breaks deaf-close "Invariant NothingLeft is violated"
+  breaks late-create "Invariant NothingLeft is violated"
+  breaks tries-again "Action property RefusedStays is violated"
+  breaks other-list "Temporal properties were violated"
+  breaks waits-for-own-eviction "Temporal properties were violated"
   breaks waits-for-own "Temporal properties were violated"
   breaks first-stuck "Action property ToldAtRest is violated"
   breaks no-proof "Action property ForGoodLast is violated"

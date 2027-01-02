@@ -7,7 +7,7 @@ import { CurrentWork, type Work } from "./internal/blame.js"
 import { CurrentDispatchChain, CurrentWaiters, nobodyWaits, type Waiters } from "./internal/inside.js"
 import { Carried } from "./internal/principal.js"
 import { applicationContext, closedContext, detachedContext } from "./internal/closedContext.js"
-import { HeldPlugins, ScopedPlugins, type Hold } from "./Lease.js"
+import { HeldPlugins, holdingAs, ScopedPlugins, type Hold } from "./Lease.js"
 import type { PortRun, Wired } from "./Port.js"
 import { ActivePlugin, nameOf, type Owner, type Registration } from "./Registration.js"
 import type { PluginId } from "./Snapshot.js"
@@ -131,5 +131,14 @@ export const runAs = (run: Run) => <A, E>(code: Effect.Effect<A, E>): Effect.Eff
     Context.add(CurrentActor, actor), Context.add(CurrentAnnotations, annotations), Context.add(Correlation, correlation), Context.add(HostLink.reference, link), Context.add(CurrentWork, partOf),
     Context.add(CurrentDispatchChain, chain), Context.add(CurrentWaiters, waiters))
 })
+/**
+ * For a helper that goes on with work of its own, whoever's call makes it necessary: runs that as the code that `made` the helper, a plugin's or the application's, and with nothing of the call.
+ * With a `waiter`, who cannot go on before it has ended, it holds what they hold, so that it does not wait for them.
+ */
+export const runAsMaker = (made: Context.Context<never>) => (waiter?: Context.Context<never>) => <A, E>(work: Effect.Effect<A, E>): Effect.Effect<A, E> => {
+  const owner = Option.getOrUndefined(Context.get(made, ActivePlugin))
+  const inside = Effect.updateContext(work, (own: Context.Context<never>) => holdingAs(waiter ?? Context.empty())(Context.add(own, CurrentTransition, waiter ? Context.get(waiter, CurrentTransition) : Option.none())))
+  return Effect.updateContext(runAs(owner ? { kind: "beside", owner } : { kind: "told", given: made })(inside), () => made)
+}
 /** What the application gives a host in that context. */
 export const wiredIn = (given: Context.Context<never>) => <Port>(port: Port): Wired<Port> => ({ port, runs: (run) => runAs({ ...run, given }) })

@@ -10,7 +10,6 @@ the real one exists. No line here is a promise of a date.
 | What | Status |
 | ---- | ------ |
 | `handoff`, state that a replacement takes over ([core 34](../../references/core/behaviors/34-state-handoff.md)) | Prototype only. A replacement starts empty; [keep the state in a plugin of its own](./cookbook/06-keep-state.md). |
-| `Realm.family`, a tenant that comes and goes with its use ([core 33](../../references/core/behaviors/33-realm-families.md)) | Not built. [Define it with its first request](./hosting-guide.md#tenants). |
 | `it.plugin`, `PluginTest` and the rest of `@bridger/kit/testing` ([kit 02](../../references/kit/behaviors/02-plugin-test.md)) | Prototype only. `TestHost` and `SteppedHost` are there, in `@bridger/core/testing`. |
 | `bridger create`, `bridger dev`, `bridger inspect`, `bridger check` and the other commands ([kit 04](../../references/kit/behaviors/04-cli.md)) | Prototype only, and there without `pack`, `publish` and `countersign`. |
 | The SDK for partners who do not use Effect ([partner SDK guide](./partner-sdk-guide.md), [kit 05](../../references/kit/behaviors/05-promise-sdk.md)) | Prototype only. The guide describes the prototype. |

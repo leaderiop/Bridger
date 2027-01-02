@@ -23,6 +23,8 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/README.md`
 
+- 0.171 (2026-12-31): CCR-BR-183 registered (CCR-BR-183)
+- 0.170 (2026-12-31): CCR-BR-182 registered (CCR-BR-182)
 - 0.169 (2026-12-31): CCR-BR-181 registered (CCR-BR-181)
 - 0.168 (2026-12-31): CCR-BR-180 registered (CCR-BR-180)
 - 0.167 (2026-12-31): CCR-BR-179 registered (CCR-BR-179)
@@ -1458,6 +1460,7 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/behaviors/33-realm-families.md`
 
+- 0.11 (2026-11-22): BEH-BR-331 creation waits by subscribing to the host's snapshot changes, never by polling (report 02 D-07)
 - 0.10 (2026-11-11): BEH-BR-333 a plugin the prune of an idle eviction, `family.evict` or `family.reset` leaves `failed(cleanup)` is removed as BEH-BR-047 allows by a second prune before `retireRealm`, and a parent's children are unregistered by the host at once; BEH-BR-329 and BEH-BR-336 cite it; REQ-BR-085 row (C11); second pass (cleanest design): the second prune removed — every prune a family or ephemeral realm issues to empty a realm passes `pruneAcknowledgeLeaks: true`, so a cleanup failing in it is unregistered by the system acknowledgement of 06, BEH-BR-047 (`leak-acknowledged` record), its `CleanupError` entry not stopping the eviction; a plugin already `failed(cleanup)` is acknowledged by the prune's own `remove` (SPEC-AUDIT-09) (CCR-BR-041)
 - 0.9 (2026-11-11): BEH-BR-336 `Realm.ephemeral` checks the segment, given or drawn as is from `IdGenerator`, and the owner actor before any host call, failing with `InvalidRealm`; REQ-BR-086 row (C7) (SPEC-AUDIT-05) (CCR-BR-037)
 - 0.8 (2026-11-10): BEH-BR-329 `FamilyEvictionError` declared, carrying the stopping step, its error and the outcome; BEH-BR-333 `family.evict` and `reset` fail with it, "realm-kept" for `RealmInUse` (CL5); BEH-BR-336 `Realm.ephemeral`'s union gains `HostClosed`, a rejected reconcile entry fails creation with `FamilyMemberUnavailable` "rejected" (CL4); REQ-BR-085 and REQ-BR-086 extended (CCR-BR-036)

@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-BEH-33                                               |
-> | Revision       | 0.26                                                         |
+> | Revision       | 0.27                                                         |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.26 (2027-01-01): BEH-BR-335: `retire({ plugins: "refuse" })` takes out only an empty realm; BEH-BR-337 exists (CCR-BR-217)<br>0.25 (2027-01-01): Source: `Reference.ts` (CCR-BR-196)<br>0.24 (2026-12-31): BEH-BR-335: a `retire` whose turn comes once the host closes changes nothing (CCR-BR-178)<br>0.23 (2026-12-31): `mount` of `Plugin.Runtime` (CCR-BR-172)<br>0.22 (2026-12-31): BEH-BR-335: a realm that is retired takes nothing in (CCR-BR-170)<br>0.21 (2026-12-31): BEH-BR-335: `retire` of a handle removes the plugins first; `retireRealm` is the step that takes an empty realm out (CCR-BR-167)<br>0.20 (2026-12-30): BEH-BR-335: `removeAll` names all that failed (CCR-BR-157)<br>0.19 (2026-12-30): BEH-BR-335: `removeAll` removes at the same time (CCR-BR-156)<br>0.18 (2026-12-30): BEH-BR-335: `removeAll` (CCR-BR-155)<br>0.17 (2026-12-29): BEH-BR-335 is implemented; a `reconcile` whose realm was retired fails as a whole (CCR-BR-119)<br>0.16 (2026-12-29): BEH-BR-329 to 333 and 336: the family prunes through `reconcile` of the member's `RealmHandle`, with `drain` and `onDrainTimeout`; an eviction out of time is undone and parks nothing(CCR-BR-109, CCR-BR-110, CCR-BR-112)<br>0.15 (2026-12-29): BEH-BR-332, 336: `use` goes through the `RealmHandle` (CCR-BR-086)<br>0.14 (2026-12-28): `use` of a family and of an ephemeral realm takes a record of keys, as `useAll` does (CCR-BR-072)<br>0.13 (2026-12-28): `Attribution.ts` exists, without `Actor.narrow` (CCR-BR-056)<br>0.12 (2026-11-22): BEH-BR-330 a member realm is defined with `provideNonIsolated: "refuse"`, so a member plugin providing a key the realm does not isolate is rejected (report 02 R6)<br>0.11 (2026-11-22): BEH-BR-331 creation waits by subscribing to the host's snapshot changes, never by polling (report 02 D-07)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-33) |
+> | Change History | 0.27 (2027-01-01): BEH-BR-329–334, 336 and 338 are implemented: `idleAfter` and `drain`; typed errors; a member keeps its list until it is out; who uses a member does not wait for its eviction (CCR-BR-218)<br>0.26 (2027-01-01): BEH-BR-335: `retire({ plugins: "refuse" })` takes out only an empty realm; BEH-BR-337 exists (CCR-BR-217)<br>0.25 (2027-01-01): Source: `Reference.ts` (CCR-BR-196)<br>0.24 (2026-12-31): BEH-BR-335: a `retire` whose turn comes once the host closes changes nothing (CCR-BR-178)<br>0.23 (2026-12-31): `mount` of `Plugin.Runtime` (CCR-BR-172)<br>0.22 (2026-12-31): BEH-BR-335: a realm that is retired takes nothing in (CCR-BR-170)<br>0.21 (2026-12-31): BEH-BR-335: `retire` of a handle removes the plugins first; `retireRealm` is the step that takes an empty realm out (CCR-BR-167)<br>0.20 (2026-12-30): BEH-BR-335: `removeAll` names all that failed (CCR-BR-157)<br>0.19 (2026-12-30): BEH-BR-335: `removeAll` removes at the same time (CCR-BR-156)<br>0.18 (2026-12-30): BEH-BR-335: `removeAll` (CCR-BR-155)<br>0.17 (2026-12-29): BEH-BR-335 is implemented; a `reconcile` whose realm was retired fails as a whole (CCR-BR-119)<br>0.16 (2026-12-29): BEH-BR-329 to 333 and 336: the family prunes through `reconcile` of the member's `RealmHandle`, with `drain` and `onDrainTimeout`; an eviction out of time is undone and parks nothing(CCR-BR-109, CCR-BR-110, CCR-BR-112)<br>0.15 (2026-12-29): BEH-BR-332, 336: `use` goes through the `RealmHandle` (CCR-BR-086)<br>0.14 (2026-12-28): `use` of a family and of an ephemeral realm takes a record of keys, as `useAll` does (CCR-BR-072)<br>0.13 (2026-12-28): `Attribution.ts` exists, without `Actor.narrow` (CCR-BR-056)<br>0.12 (2026-11-22): BEH-BR-330 a member realm is defined with `provideNonIsolated: "refuse"`, so a member plugin providing a key the realm does not isolate is rejected (report 02 R6)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-33) |
 
 ---
 
@@ -23,8 +23,7 @@ workspace, per open document — for keys that are not known when the host
 starts, most of which are idle most of the time. Others need a realm per
 *task*: a short-lived scope for delegated work, such as a sub-agent with its
 own tools, that disappears when the task ends. Today both must be assembled
-by hand from `defineRealm`, `install` and `remove`, and neither can give a
-realm back, because realms live as long as their host. This file adds three
+by hand from `realms.open`, `reconcile` and `retire`. This file adds three
 helpers — `Realm.family`, created lazily per key and evicted when idle only
 through lease drain; `Realm.ephemeral`, bound to a scope; and `Actor.narrow`,
 a derived label for work done on someone's behalf — and one operation of a realm,
@@ -50,7 +49,9 @@ numbers 339–344 of the block are reserved.
 Source: `RealmHandle.retire` (BEH-BR-335) in `packages/core/src/Realms.ts`, and
 `packages/core/src/Reference.ts` for calls that outlive their realm.
 `packages/core/src/Attribution.ts` has `Actor.narrow` and `Actor.isWithin` (BEH-BR-337).
-Planned source: `packages/core/src/RealmFamily.ts` *(Planned)*.
+`packages/core/src/RealmFamily.ts` has `Realm.family` and `packages/core/src/EphemeralRealm.ts` has
+`Realm.ephemeral`; what they share is in `packages/core/src/internal/ownRealm.ts`. Tests:
+`packages/core/test/realm-family.test.ts`. Model: `formal/RealmFamily.tla`.
 
 ## BEH-BR-329: A realm family is a helper outside the Host, with one owner
 
@@ -61,69 +62,69 @@ Planned source: `packages/core/src/RealmFamily.ts` *(Planned)*.
 
 ```ts
 // illustrative — not type-checked
-interface RealmFamilyOptions<K extends string> {
-  readonly id: string                                          // family id; member realms are `${id}/${key}`
-  readonly realm: (key: K) => RealmOptions                     // must return equal options for one key every time
-  readonly plugins: (key: K) => readonly DesiredPlugin[]       // the member's plugin set; no entry names a realm (18)
-  readonly context: OperationContext                           // actor and reason for every host call the family makes
-  readonly idleEvict?: { readonly after: Duration.Input; readonly drain?: Duration.Input } | "never"
-                                                               // default "never"
+interface FamilyOptions<K extends string> {
+  readonly id: string                                          // member realms are `${id}/${key}`
+  readonly realm: (key: K) => RealmOptions & { readonly provideNonIsolated?: "refuse" }   // equal for one key every time
+  readonly plugins: (key: K) => ReadonlyArray<DesiredPlugin>   // asked when a member is made
+  readonly context: OperationContext                           // of every host call the family makes
+  readonly idleAfter?: Duration.Input | "never"                // default "never"
+  readonly drain?: Duration.Input                              // default: the host's `timeouts.drain`
   readonly activationTimeout?: Duration.Input                  // default 30 seconds
 }
 
 interface RealmFamily<K extends string> {
-  readonly use: <A, E, R, Keys extends Readonly<Record<string, Context.Key<any, any>>>>(
-    key: K, keys: Keys, run: (services: ServicesOf<Keys>) => Effect.Effect<A, E, R>,   // as Host.useAll (09)
-    options?: { readonly timeout?: Duration.Input }
-  ) => Effect.Effect<A, E | FamilyMemberUnavailable | ServiceUnavailable | KeyMismatch | UnknownRealm | LeaseRevoked
-                        | LeaseTimeout | ResolutionRefused | HostClosed, R>
-  readonly members: Effect.Effect<readonly { readonly key: K; readonly realm: string;
-    readonly status: "creating" | "ready" | "failed" | "evicting"; readonly holders: number }[]>
-  readonly events: Stream.Stream<FamilyEvent>     // BEH-BR-333; the family's own feed, not Host.events
+  readonly use: <const Keys extends Plugin.NamedKeys, A, E, R>(
+    key: K, keys: Keys, run: (services: Plugin.ServicesOf<Keys>) => Effect.Effect<A, E, R>,   // as `useAll` (09)
+    options?: ServiceOptions
+  ) => Effect.Effect<A, E | UseError | UnknownRealm | FamilyMemberUnavailable, R>
+  readonly members: Effect.Effect<ReadonlyArray<{ readonly key: K; readonly realm: string;
+    readonly status: "creating" | "ready" | "failed" | "evicting"; readonly holders: number }>>
+  readonly events: Stream.Stream<FamilyEvent<K>>  // BEH-BR-333; the family's own feed, not Host.events
   readonly evict: (key: K, options?: OperationOptions) => Effect.Effect<void, FamilyEvictionError>
-  readonly reset: (key: K, options: { readonly context: OperationContext }) => Effect.Effect<void, FamilyEvictionError>
+  readonly reset: (key: K, options: Required<OperationOptions>) => Effect.Effect<void, FamilyEvictionError>
 }
 
 declare const Realm: {
-  family<K extends string>(host: Host, options: RealmFamilyOptions<K>):
+  family<K extends string>(host: Host, options: FamilyOptions<K>):
     Effect.Effect<RealmFamily<K>, never, Scope.Scope>
 }
 
-interface FamilyEvent {
+interface FamilyEvent<K extends string> {
   readonly type: "family-eviction"
   readonly family: string
-  readonly key: string
-  readonly outcome: "completed" | "incomplete" | "realm-kept" | "forced" | "refused"
-                                  // "refused": a step failed with an error other than DrainTimeout
-                                  // or RealmInUse — a gate refusal, the latch, HostClosed (BEH-BR-329, 333)
+  readonly key: K
+  readonly outcome: "completed" | "incomplete" | "realm-kept" | "refused"
+                                  // "refused": anything was in the way but a lease or a plugin of
+                                  // somebody else, such as a gate, the latch or HostClosed
+  readonly at: string; readonly seq: number   // without a gap, from 1
 }
 
 class FamilyMemberUnavailable extends Schema.TaggedError<FamilyMemberUnavailable>()("FamilyMemberUnavailable", {
   family: Schema.String, key: Schema.String,
-  reason: Schema.Literal("rejected", "failed", "activation-timeout", "options-changed", "invalid-key", "closed")
+  why: Schema.Union([   // the reason, and the typed error that belongs to it
+    Schema.Struct({ reason: Schema.Literals(["invalid-key", "closed"]) }),
+    Schema.Struct({ reason: Schema.Literal("options-changed"), error: RealmMismatch }),
+    Schema.Struct({ reason: Schema.Literal("rejected"), error: RejectedError }),   // ListNotApplied among them
+    Schema.Struct({ reason: Schema.Literals(["failed", "not-ready"]), error: Schema.Union([NotActive, WouldDeadlock]) })
+  ])
 }) {}
 
 class FamilyEvictionError extends Schema.TaggedError<FamilyEvictionError>()("FamilyEvictionError", {
   family: Schema.String, key: Schema.String,
-  outcome: Schema.Literal("incomplete", "realm-kept", "refused"),   // the eviction's `family-eviction` outcome (BEH-BR-333)
-  step: Schema.Literal("reconcile", "retireRealm"),                 // the step that stopped the eviction
-  error: Schema.Unknown   // a FamilyStepError (CCR-BR-036)
+  // of the step that stopped it: ListNotApplied and WouldDeadlock are the `reconcile`'s, RealmInUse the `retire`'s
+  error: Schema.Union([ListNotApplied, RealmInUse, RealmRetiring, WouldDeadlock, HostClosed,
+    Unattributed, ReasonRequired, AuditUnavailable, OperationRejected])
 }) {}
-// the error of the step that stopped the eviction: a `reconcile` entry's `reason` (18, BEH-BR-153),
-// an error of `reconcile` itself, or an error of `retireRealm` (BEH-BR-335)
-type FamilyStepError =
-  | ReconcileReport["rejected"][number]["reason"]      // DrainTimeout, OperationRejected among them
-  | Unattributed | ReasonRequired | AuditUnavailable | HostClosed | UnknownRealm | RealmInUse
 ```
 
 ```
 REQUIREMENT: `Realm.family` MUST be a helper outside the `Host` interface.
              Every change it makes MUST be made through public host
-             operations — `defineRealm`, `reconcile` of the member's
+             operations — `realms.open`, `reconcile` of the member's
              `RealmHandle` (with `drain`, `onDrainTimeout` and
              `pruneAcknowledgeLeaks`, 18 — Reconciliation and Confluence,
              BEH-BR-155),
-             `retireRealm` — under
+             `retire({ plugins: "refuse" })` (BEH-BR-335) — under
              `options.context`, so that each is attributed, gated and
              audited as every operator mutation is (22 — Attributable
              Operations, 25 — Operation Gate).
@@ -151,8 +152,9 @@ REQUIREMENT: When the scope given to `Realm.family` closes, the family MUST
              stop creating members and MUST evict every member as
              BEH-BR-333 specifies, except that it MUST pass
              `onDrainTimeout: "revoke"`, so that a lease still held at the
-             limit is taken back, report each eviction that took one back as
-             "forced", and then retire the realm. A plugin whose cleanup
+             limit is taken back (the host reports each such plugin with
+             `lease-revoked`, 13), and then retire the realm. It MUST first
+             wait for a creation or an eviction that has begun. A plugin whose cleanup
              fails during that eviction MUST be handled as BEH-BR-333
              states — unregistered by the system acknowledgement of the
              prune (06 — Removal, BEH-BR-047) — and retirement MUST follow, as for an ephemeral
@@ -169,9 +171,11 @@ REQUIREMENT: When a step of the scope-close eviction of a member cannot
              (BEH-BR-333) — the family MUST treat that member as BEH-BR-336
              treats a teardown step that cannot complete: no bypass of the
              gate or the latch, no retry, the realm left defined with the
-             plugins not removed, an error-level log naming the realm, the
-             step and the error, and a `family-eviction` event with outcome
-             "refused" ("realm-kept" for `RealmInUse`). It MUST then go on
+             plugins not removed, an error-level log naming the realm and
+             the error, and a `family-eviction` event with outcome
+             "refused" ("realm-kept" for `RealmInUse`, "incomplete" when only
+             leases were in the way). Of a host that has closed there is
+             nothing to log: it takes everything with it. The family MUST then go on
              with the other members, and the close MUST complete, since it
              runs in a finalizer (CCR-BR-035).
 ```
@@ -185,7 +189,8 @@ remove) and why (the context's reason), and the gate sees every one.
 **Settled here.** (1) A family takes an `OperationContext`, not an implicit
 actor: the calls it makes are made on behalf of whoever configured it,
 usually a service actor, and nothing in an end user's request is carried
-into them. (2) The scope-close path forces at the limit, as a generation's
+into them. What the context leaves out is that of the fiber that makes the
+family. A plugin that makes a family is named in `onBehalfOf` of each record. (2) The scope-close path forces at the limit, as a generation's
 scope close does (BEH-BR-169): a finalizer must end. Idle eviction never
 forces (BEH-BR-333).
 
@@ -198,9 +203,10 @@ forces (BEH-BR-333).
 ```
 REQUIREMENT: The member of key K MUST be the realm `${id}/${K}` together
              with the plugins installed in it by the reconcile scope
-             `family:${id}/${K}`. A key that is empty, contains "/", or
-             begins with "bridger:" MUST be refused with
-             `FamilyMemberUnavailable { reason: "invalid-key" }` and MUST
+             `family:${id}/${K}`. A key that is empty, has
+             surrounding whitespace, contains "/", or begins with "bridger:"
+             MUST be refused with
+             `FamilyMemberUnavailable` ("invalid-key") and MUST
              cause no host call.
 ```
 
@@ -226,7 +232,8 @@ REQUIREMENT: When a member realm is defined again after retirement, the
              interceptor objects in the same order. While the realm is
              still defined, a `use` whose `realm(K)` returns different
              options MUST fail with
-             `FamilyMemberUnavailable { reason: "options-changed" }`.
+             `FamilyMemberUnavailable` ("options-changed"), whose
+             `RealmMismatch` names the options that differ.
 ```
 
 Realm definitions are immutable (BEH-BR-145), so a key must mean the same
@@ -242,8 +249,7 @@ differently on two days, which is a configuration change no operation named.
 
 ```
 REQUIREMENT: The first `use` of a key with no member MUST create it:
-             `defineRealm(${id}/${K}, realm(K))` when the realm is not
-             defined, then `reconcile(family:${id}/${K},
+             `realms.open(${id}/${K}, realm(K))`, then `reconcile(family:${id}/${K},
              plugins(K), { onFailure: "report" })` of its `RealmHandle`, both with
              `options.context`. Creation MUST be serialized per key:
              concurrent `use` calls of one key MUST share one creation.
@@ -253,42 +259,39 @@ REQUIREMENT: The first `use` of a key with no member MUST create it:
 REQUIREMENT: When `defineRealm` fails, or the reconcile fails or reports
              any entry in `rejected`, the member MUST be marked "failed" and
              the waiting calls MUST fail with
-             `FamilyMemberUnavailable { reason: "rejected" }`. Entry actions
-             that completed MUST NOT be undone.
+             `FamilyMemberUnavailable` ("rejected") and the error. Entry
+             actions that completed MUST NOT be undone. When `realm` or
+             `plugins` itself dies, the call that asked dies with it, and
+             the next one asks again.
 ```
 
 ```
-REQUIREMENT: After the reconcile, creation MUST wait, bounded by
-             `activationTimeout` and woken by the host's snapshot changes
-             (13, BEH-BR-029), never by polling, until the member is *ready*: every plugin
+REQUIREMENT: After the reconcile, each call MUST wait with `requireActive`,
+             bounded by `activationTimeout` and never by polling, until the
+             member is *ready*: every plugin
              of the member is `active`, `dormant` (a lazy plugin nothing has
              triggered, 27 — Manifest and Lazy Activation, BEH-BR-244), or
              `disabled` by an operator (its entry's `disabled: true`, or an
              operator's `disable`; no `reason`). The member is then "ready".
-             A plugin that ends `failed` MUST mark the member "failed"
-             (`reason: "failed"`); a plugin that ends `disabled` with reason
+             A plugin that is `failed` MUST make the member "failed"
+             (reason "failed"); one that is `disabled` with reason
              "refused-digest" (28 — Plugin Principal and Mandatory Policy,
-             BEH-BR-267) MUST mark it "failed" (`reason: "rejected"`).
-             These two rules MUST hold for as long as the member is
-             "creating" — during a wait and after a wait expired
-             (below) — and after it is "ready": a plugin of such a member
-             that enters `failed` (any phase) or `disabled` with reason
-             "refused-digest" MUST mark the member "failed" with the same
-             `reason`, so that BEH-BR-334 governs it and idle eviction
-             never takes a member with a failed or refused plugin
-             (CCR-BR-035).
+             BEH-BR-267) MUST make it "failed" (reason "rejected").
+             Both MUST be read from the host each time, so that they hold
+             whenever it happens: BEH-BR-334 then governs the member, and
+             idle eviction never takes it (CCR-BR-035, CCR-BR-218).
 ```
 
 ```
-REQUIREMENT: When `activationTimeout` expires first, the waiting calls MUST
-             fail with `reason: "activation-timeout"`, and the member MUST
-             stay "creating": the family MUST make no host call for it, and
-             its plugins continue as the host moves them. The next `use` of
-             the key MUST NOT create the member again; it MUST wait again
-             for readiness, bounded by `activationTimeout`, with the same
-             outcomes, and concurrent `use` calls MUST share that wait.
-             `family.evict` and `family.reset` MAY be called on such a
-             member, and idle eviction applies to it (BEH-BR-333).
+REQUIREMENT: When `activationTimeout` expires first, or a plugin waits for a
+             service that nobody is about to bring, the waiting calls MUST
+             fail with reason "not-ready" and the `NotActive` that says
+             which, and the member MUST stay "creating": the family MUST
+             make no host call for it, and its plugins continue as the host
+             moves them. The next `use` of the key MUST NOT create the
+             member again; it MUST wait again for readiness, with the same
+             outcomes. `family.evict` and `family.reset` MAY be called on
+             such a member, and idle eviction applies to it (BEH-BR-333).
 ```
 
 ```
@@ -314,6 +317,14 @@ family prunes only what it installed for that key, an operator's hand-installed
 diagnostic plugin in the same realm is never touched, and a member's plugin
 set can be changed by the next creation without a second mechanism.
 
+`plugins(K)` is asked when a member is made, and not again before that has
+been taken out. An eviction that did not get to its end leaves plugins that
+run; definitions made anew would replace those, which waits for the very lease
+that stopped the eviction (CCR-BR-218).
+
+A realm that somebody else has retired is no member: the next `use` makes it
+anew.
+
 ## BEH-BR-332: Use through the family holds the member
 
 > **Invariant:** [INV-BR-006](../invariants.md#inv-br-006-a-leased-provider-does-not-close-under-its-lease), [INV-BR-044](../invariants.md#inv-br-044-a-realm-is-retired-only-when-empty-and-eviction-never-forces)
@@ -330,8 +341,15 @@ REQUIREMENT: `family.use(K, keys, run)` MUST ensure the member is "ready",
 
 ```
 REQUIREMENT: A `use` that arrives while the member is "evicting" MUST wait
-             for the eviction to settle and then create the member again,
-             within the call's `timeout` when one is given.
+             for the eviction to settle and then create the member again. Its
+             `timeout` counts from when it has the services (09).
+```
+
+```
+REQUIREMENT: A fiber that uses a plugin of the member MUST NOT wait for an
+             eviction of it, which waits for that fiber: its `use` MUST go to
+             the realm as it is, and its `evict` MUST fail with
+             `WouldDeadlock` or a `ListNotApplied` that holds it.
 ```
 
 ```
@@ -353,16 +371,15 @@ therefore still protected, even though the family did not see it.
 > **Risk:** [RSK-BR-034](../gxp/03-risk-assessment.md#rsk-br-034), [RSK-BR-015](../gxp/03-risk-assessment.md#rsk-br-015)
 
 ```
-REQUIREMENT: When `idleEvict` is set and a "ready" member, or a "creating"
+REQUIREMENT: When `idleAfter` is a duration and a "ready" member, or a "creating"
              member whose wait expired (BEH-BR-331) and that no call is
-             waiting on, has had no holder for `idleEvict.after`, the family
+             waiting on, has had no holder for that long, the family
              MUST evict it: mark it
              "evicting", call `reconcile(family:${id}/${K}, [], { onFailure: "report",
-             drain: idleEvict.drain, pruneAcknowledgeLeaks: true })` of
+             drain, pruneAcknowledgeLeaks: true })` of
              the realm's `RealmHandle`
-             with `options.context` (`drain` defaulting to
-             `BridgerOptions.drainTimeout`, 18 — Reconciliation and
-             Confluence, BEH-BR-155), and then `retireRealm(${id}/${K})`
+             with `options.context` (18 — Reconciliation and Confluence,
+             BEH-BR-155), and then `retire({ plugins: "refuse" })`
              (BEH-BR-335).
 ```
 
@@ -371,15 +388,15 @@ REQUIREMENT: Idle eviction MUST leave `onDrainTimeout` at its default,
              "abort", and MUST NOT revoke a lease. When a prune fails with
              `DrainTimeout`, that plugin and what depends on it run on as if
              nobody had asked (08 — Operation Legality, BEH-BR-074); the
-             eviction MUST stop before `retireRealm`, the family MUST report
-             it as incomplete, and MUST re-issue the eviction at its next
-             idle check. A `use` before that MUST create the member again,
+             eviction MUST stop before the `retire`, the family MUST report
+             it as incomplete, and MUST re-issue the eviction once the
+             member has been idle for `idleAfter` again. A `use` before that MUST create the member again,
              which puts back what the eviction has removed already
              (CCR-BR-109, CCR-BR-110).
 ```
 
 ```
-REQUIREMENT: When `retireRealm` fails with `RealmInUse` — a plugin not owned
+REQUIREMENT: When the `retire` fails with `RealmInUse` — a plugin not owned
              by the family's scope is installed in the realm — the family
              MUST leave the realm defined, MUST mark the member absent, and
              MUST report it. A later `use` MUST reinstall into the existing
@@ -395,8 +412,8 @@ REQUIREMENT: Every prune a family issues to empty a member realm — idle
              fails during the prune is then unregistered by the system
              acknowledgement (06 — Removal, BEH-BR-047), its entry listed
              in `rejected` with `CleanupError`; such an entry, whose plugin
-             is gone, MUST NOT stop the eviction, which goes on to
-             `retireRealm`. A plugin the prune finds already `failed` with
+             is gone, MUST NOT stop the eviction, which goes on to the
+             `retire`. A plugin the prune finds already `failed` with
              phase "cleanup" is unregistered by the prune's own `remove`,
              the operator acknowledgement of 06, BEH-BR-047, under the
              call's context, since the call named it; gated, it stops the
@@ -412,20 +429,19 @@ REQUIREMENT: Every prune a family issues to empty a member realm — idle
 ```
 REQUIREMENT: `family.evict(K)` MUST perform the same eviction at once, with
              the caller's context when given, and MUST fail with
-             `FamilyEvictionError` carrying the step and the error of the
-             step that stopped the eviction, and the eviction's outcome,
-             when it cannot complete: "incomplete" for a `DrainTimeout`,
-             "refused" for any other error of the `reconcile` or of
-             `retireRealm` (a prune entry rejected with `CleanupError` whose
-             plugin the system acknowledgement unregistered is none, above) (a gate refusal, the latch, `HostClosed`), and
-             "realm-kept" for `RealmInUse`, which fails the call after the
-             member is marked absent as the rule above states.
-             `family.reset` MUST fail the same way (CCR-BR-036).
+             `FamilyEvictionError` carrying the typed error of the step that
+             stopped the eviction when it cannot complete: a `ListNotApplied`
+             with every plugin that was not removed and why, the `RealmInUse`
+             of the `retire`, which fails the call after the
+             member is marked absent as the rule above states, or what
+             either call itself failed with. `family.reset` MUST fail the
+             same way. Of a key without a member it MUST do nothing
+             (CCR-BR-036, CCR-BR-218).
 ```
 
 ```
 REQUIREMENT: Every eviction outcome — completed, incomplete, realm kept,
-             forced, refused (an eviction step failing with any other error,
+             refused (an eviction step failing with any other error,
              such as a gate refusal or the latch, which stops the eviction
              as `DrainTimeout` does, above, and never bypasses the gate or
              the latch) — MUST be logged and published on the family's own
@@ -456,8 +472,7 @@ as for any call that runs out of time (CCR-BR-109).
 ```
 REQUIREMENT: A member marked "failed" MUST NOT be evicted by idleness and
              MUST NOT be created again by `use`; `use` MUST fail with
-             `FamilyMemberUnavailable` carrying the `reason` the member was
-             marked with — "failed" for a failed plugin, "rejected" for a
+             `FamilyMemberUnavailable` carrying the reason — "failed" for a failed plugin, "rejected" for a
              rejected creation or a refused digest (BEH-BR-331) — until the
              member is reset or recovers.
 ```
@@ -637,26 +652,20 @@ after the last snapshot.
 ```ts
 // illustrative — not type-checked
 interface EphemeralRealm {
-  readonly realm: string                          // `ephemeral/${segment}`
+  readonly realm: RealmHandle                     // of `ephemeral/${segment}`: its `use` and `useAll` are for the work
   readonly context: OperationContext              // { actor: Actor.narrow(owner.actor, segment), correlationId: owner's }
-  readonly use: <A, E, R, Keys extends Readonly<Record<string, Context.Key<any, any>>>>(
-    keys: Keys, run: (services: ServicesOf<Keys>) => Effect.Effect<A, E, R>,   // as Host.useAll (09)
-    options?: { readonly timeout?: Duration.Input }) =>
-    Effect.Effect<A, E | ServiceUnavailable | KeyMismatch | UnknownRealm | LeaseRevoked | LeaseTimeout
-      | ResolutionRefused, R>
 }
 
 declare const Realm: {
   ephemeral(host: Host, options: {
     readonly segment?: string                     // default: IdGenerator.next, used as drawn
     readonly realm: RealmOptions
-    readonly plugins: readonly DesiredPlugin[]
+    readonly plugins: ReadonlyArray<DesiredPlugin>
     readonly context: OperationContext            // the owner's context
-    readonly drain?: Duration.Input               // default BridgerOptions.drainTimeout
+    readonly drain?: Duration.Input               // default: the host's `timeouts.drain`
     readonly activationTimeout?: Duration.Input   // default 30 seconds
   }): Effect.Effect<EphemeralRealm,
-      InvalidRealm | RealmMismatch | FamilyMemberUnavailable | Unattributed | ReasonRequired | AuditUnavailable | OperationRejected
-      | HostClosed,
+      InvalidRealm | RealmMismatch | RealmRetiring | FamilyMemberUnavailable | Refusal | HostClosed,
       Scope.Scope>
 }
 ```
@@ -673,7 +682,9 @@ REQUIREMENT: `Realm.ephemeral` MUST check, before any host call, that the
              "ephemeral/" + segment, reason }`, `reason` naming the segment
              or the actor rule broken, MUST NOT call `Actor.narrow` and MUST
              make no host call, so nothing is defined, reconciled or
-             recorded (CCR-BR-037).
+             recorded (CCR-BR-037). It MUST fail the same way when a realm of
+             that name is there: the end would take that away from its owner
+             (CCR-BR-218).
 ```
 
 ```
@@ -683,7 +694,7 @@ REQUIREMENT: `Realm.ephemeral` MUST define the realm `ephemeral/${segment}`,
              `activationTimeout`, until its plugins are ready as BEH-BR-331
              defines readiness, all with `options.context`. A failure at any
              step — an expiry of that wait included, failing with
-             `FamilyMemberUnavailable { reason: "activation-timeout" }` —
+             `FamilyMemberUnavailable` ("not-ready") —
              MUST undo the steps already taken, in reverse order, before the
              effect fails. An undo step that cannot complete MUST be handled
              as a teardown step that cannot complete (below): the undo stops
@@ -691,7 +702,7 @@ REQUIREMENT: `Realm.ephemeral` MUST define the realm `ephemeral/${segment}`,
              the effect fails with the original error (CCR-BR-035).
              A `reconcile` whose report lists a rejected entry fails that
              step: the effect MUST fail with `FamilyMemberUnavailable
-             { family: "ephemeral", key: segment, reason: "rejected" }`,
+             { family: "ephemeral", key: segment }` and reason "rejected",
              and a plugin that ends `failed` or `disabled` with reason
              "refused-digest" during the wait with that error and reason
              "failed" or "rejected", as BEH-BR-331 marks a member; every
@@ -704,8 +715,8 @@ REQUIREMENT: When the caller's scope closes, the ephemeral realm MUST be
              torn down with `options.context`: `reconcile(ephemeral:${segment}, [],
              { onFailure: "report", drain: options.drain, onDrainTimeout:
              "revoke", pruneAcknowledgeLeaks: true })` of its `RealmHandle`,
-             reporting each plugin whose leases were taken back, and then
-             `retireRealm`. Every prune of `Realm.ephemeral`, the undo of a
+             the host reporting each plugin whose leases were taken back, and
+             then `retire({ plugins: "refuse" })`. Every prune of `Realm.ephemeral`, the undo of a
              failed creation included, MUST pass `pruneAcknowledgeLeaks:
              true`, and a plugin whose cleanup fails, or that the prune
              finds already `failed` with phase "cleanup", MUST be handled
@@ -715,28 +726,27 @@ REQUIREMENT: When the caller's scope closes, the ephemeral realm MUST be
 
 ```
 REQUIREMENT: When a teardown step cannot complete — any error of any step,
-             including an entry action or `retireRealm` itself refused by
+             including an entry action or the `retire` itself refused by
              the `OperationGate` (`OperationRejected`), the call failing
              with `AuditUnavailable` (the audit-degraded latch),
              `Unattributed`, `ReasonRequired` or `HostClosed`, and
-             `retireRealm` failing with `RealmInUse`, but not a prune entry
+             the `retire` failing with `RealmInUse`, but not a prune entry
              rejected with `CleanupError` whose plugin the system
              acknowledgement unregistered (BEH-BR-333) — the teardown MUST
              NOT bypass the gate or the latch and MUST NOT retry; it MUST
              stop at that step, leave the realm defined with the plugins it
-             did not remove, log at error level naming the realm, the step
-             and the error, and
+             did not remove, log at error level naming the realm and the
+             error (nothing when the host has closed), and
              then complete, since it runs in a finalizer that cannot fail.
              What it left stays visible in the snapshot until an operator
              removes it and retires the realm.
 ```
 
 ```
-REQUIREMENT: `EphemeralRealm.use(keys, run, options)` MUST be
-             `useAll(keys, run, options)` of the ephemeral realm's
-             `RealmHandle`, with the same callback shape and error union
-             (02 — Host Construction, BEH-BR-013; 09 — Leases); after the
-             realm is retired it fails with `UnknownRealm`.
+REQUIREMENT: `EphemeralRealm.realm` MUST be the `RealmHandle` of the realm
+             (02 — Host Construction, BEH-BR-013; 09 — Leases), so that the
+             work uses it as it would any other; after the realm is retired
+             each of its calls fails with `UnknownRealm`.
 ```
 
 ```
@@ -869,14 +879,14 @@ realm belongs to and how many of its own calls hold it.
 ## Acceptance checks
 
 These checks extend BEH-BR-184 (21 — Testing Host); their scenarios are
-allocated in [traceability.md](../traceability.md) §5. Each will be a tagged
-scenario once code exists; none has run.
+allocated in [traceability.md](../traceability.md) §5. Those of families and ephemeral realms are in
+`packages/core/test/realm-family.test.ts`, by behaviour.
 
 | Scenario | Check | Behaviours |
 | --- | --- | --- |
-| REQ-BR-084 | A family creates a member once per key on first use through attributed, gated, audited `defineRealm` and `reconcile`; concurrent uses share one creation; invalid keys and changed options are refused; a member is ready when every plugin is `active`, `dormant` or disabled by an operator, and a "refused-digest" plugin fails it; after the activation timeout the member stays "creating", the next use waits again without a host call, and idle eviction can evict it unless a plugin has since failed or been refused, which marks it "failed"; a failed member is not recreated until reset or recovery, and `use` fails with the reason it was marked with | BEH-BR-329, BEH-BR-330, BEH-BR-331, BEH-BR-333, BEH-BR-334 |
-| REQ-BR-085 | Idle eviction prunes with drain and never forces: a held host lease makes it time out, the plugin it holds runs on, and the eviction is retried at the next check; a use during or after it creates the member again; `retireRealm` refuses a non-empty realm and "default", retires an empty one in one revision, and allows redefinition; `family.evict` that cannot complete fails with `FamilyEvictionError` carrying the stopping step, its error and the outcome ("realm-kept" for `RealmInUse`); a plugin whose cleanup fails during an eviction, `reset` or teardown, a parent's child included, is unregistered by the system acknowledgement (a `leak-acknowledged` record) before `retireRealm`, and the member's next creation succeeds | BEH-BR-332, BEH-BR-333, BEH-BR-335, BEH-BR-338 |
-| REQ-BR-086 | `Realm.ephemeral` refuses with `InvalidRealm`, before any host call, a segment (given or generated) or an owner actor that `Actor.narrow` would refuse; it defines, installs and activates under the owner's context, undoes on failure (an expired readiness wait included, and a rejected reconcile entry, which fails it with `FamilyMemberUnavailable` "rejected"), its `use` behaves as `Host.useAll` with the realm, tears down at scope close (forcing only at the limit, reported) and retires its realm, and a teardown or undo step failing with any error stops, logs and leaves the realm (per member, with a "refused" event, at a family's scope close); `Actor.narrow` returns the documented value at every depth, refuses invalid input and reserved actors, and is recorded as any actor; `Actor.isWithin` recognises the actor itself and every narrowing of it, and nothing else, among ids that keep the delimiter rule | BEH-BR-336, BEH-BR-337 |
+| REQ-BR-084 | A family creates a member once per key on first use through attributed, gated, audited `defineRealm` and `reconcile`; concurrent uses share one creation; invalid keys and changed options are refused; a member is ready when every plugin is `active`, `dormant` or disabled by an operator, and a "refused-digest" plugin fails it; after the activation timeout ("not-ready") the member stays "creating", the next use waits again without a host call, and idle eviction can evict it unless a plugin has since failed or been refused, which marks it "failed"; a failed member is not recreated until reset or recovery, and `use` fails with the reason it was marked with | BEH-BR-329, BEH-BR-330, BEH-BR-331, BEH-BR-333, BEH-BR-334 |
+| REQ-BR-085 | Idle eviction prunes with drain and never forces: a held host lease makes it time out, the plugin it holds runs on, and the eviction is retried at the next check; a use during or after it creates the member again; `retireRealm` refuses a non-empty realm and "default", retires an empty one in one revision, and allows redefinition; `family.evict` that cannot complete fails with `FamilyEvictionError` carrying the error of the step that stopped it; a plugin whose cleanup fails during an eviction, `reset` or teardown, a parent's child included, is unregistered by the system acknowledgement (a `leak-acknowledged` record) before `retireRealm`, and the member's next creation succeeds | BEH-BR-332, BEH-BR-333, BEH-BR-335, BEH-BR-338 |
+| REQ-BR-086 | `Realm.ephemeral` refuses with `InvalidRealm`, before any host call, a segment (given or generated) or an owner actor that `Actor.narrow` would refuse; it defines, installs and activates under the owner's context, undoes on failure (an expired readiness wait included, and a rejected reconcile entry, which fails it with `FamilyMemberUnavailable` "rejected"), its `realm` is the handle of the realm, tears down at scope close (forcing only at the limit, reported) and retires its realm, and a teardown or undo step failing with any error stops, logs and leaves the realm (per member, with a "refused" event, at a family's scope close); `Actor.narrow` returns the documented value at every depth, refuses invalid input and reserved actors, and is recorded as any actor; `Actor.isWithin` recognises the actor itself and every narrowing of it, and nothing else, among ids that keep the delimiter rule | BEH-BR-336, BEH-BR-337 |
 
 ---
 

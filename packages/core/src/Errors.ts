@@ -439,6 +439,30 @@ export class ListNotApplied extends Schema.TaggedError<ListNotApplied>()("ListNo
 export class RealmInUse extends Schema.TaggedError<RealmInUse>()("RealmInUse", { id: Schema.String, plugins: Schema.Array(Schema.Struct({ id: Schema.String, reason: Schema.optionalKey(EntryReason) })) }) {
   override get message() { return this.id === DEFAULT ? `realm ${this.id} cannot be retired: every host has it` : `realm ${this.id} is still in use: ${this.plugins.map(({ id, reason }) => `plugin ${id}${reason ? `: ${reason.message}` : ""}`).join("; ")}` }
 }
+/** Why there is no realm with its plugins running. "rejected": one did not get in, or the refusal list keeps it off. "not-ready": its plugins do not run yet, as the time is up, or one waits for a service that nobody is about to bring. */
+const Unavailable = Schema.Union([
+  Schema.Struct({ reason: Schema.Literals(["invalid-key", "closed"]) }),
+  Schema.Struct({ reason: Schema.Literal("options-changed"), error: RealmMismatch }),
+  Schema.Struct({ reason: Schema.Literal("rejected"), error: Schema.Union([InvalidRealm, RealmRetiring, UnknownRealm, ListNotApplied, NotActive, WouldDeadlock, Unattributed, ReasonRequired, AuditUnavailable, OperationRejected]) }),
+  Schema.Struct({ reason: Schema.Literals(["failed", "not-ready"]), error: Schema.Union([NotActive, WouldDeadlock]) })
+])
+const whyUnavailable = (why: typeof Unavailable.Type): string => {
+  switch (why.reason) {
+    case "invalid-key": return "the key is empty, has surrounding whitespace or a \"/\", or begins with \"bridger:\""
+    case "closed": return "the family is closed"
+    case "options-changed": case "rejected": case "failed": case "not-ready": return why.error.message
+  }
+}
+/** The plugins of that key are not there to be used. `family` is "ephemeral" for a realm of `Realm.ephemeral`, and `key` its segment. */
+export class FamilyMemberUnavailable extends Schema.TaggedError<FamilyMemberUnavailable>()("FamilyMemberUnavailable", { family: Schema.String, key: Schema.String, why: Unavailable }) {
+  override get message() { return `${this.family}/${this.key} is not available (${this.why.reason}): ${whyUnavailable(this.why)}` }
+}
+/** The member was not taken out as a whole. `RealmInUse`: its own plugins are gone, and the realm stays for those that somebody else has installed there. */
+export class FamilyEvictionError extends Schema.TaggedError<FamilyEvictionError>()("FamilyEvictionError", {
+  family: Schema.String, key: Schema.String, error: Schema.Union([ListNotApplied, RealmInUse, RealmRetiring, WouldDeadlock, HostClosed, Unattributed, ReasonRequired, AuditUnavailable, OperationRejected])
+}) {
+  override get message() { return `${this.family}/${this.key} is not taken out: ${this.error.message}` }
+}
 /** A `reconcile` with `onFailure: "undo"` did not get all that the list wants, and every plugin is again what it was before. Those that had stopped have started afresh by now, or cannot. */
 export class ApplyRolledBack extends Schema.TaggedError<ApplyRolledBack>()("ApplyRolledBack", OfApply) {
   override get message() { return `the list was not applied: ${whatFailed(this.failed, this.undone)}` }

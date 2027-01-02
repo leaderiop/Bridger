@@ -50,7 +50,7 @@ The `HostEventBody` tags of the prototype. "Specified in" lists the behaviour fi
 | `drain-timeout` | `leases, target?` | 08, 09, 13 |
 | `handoff-imported` | — | 13, 34 |
 | `handoff-lost` | `tag` | 13, 34 |
-| `lease-revoked` | `leases, generation?` | 09, 10, 12, 13, 19, 20, 22, 23, 25 |
+| `lease-revoked` | `leases, generation?` | 09, 10, 12, 13, 19, 20, 22, 23, 25, 33 |
 | `listener-failed` | `event, listenerId, message` | 13, 16, 21, 27 |
 | `listener-overflow` | `event, listenerId, bound, dropped, ended?` | 13, 16 |
 | `plugin-installed` | — | 03, 13 |

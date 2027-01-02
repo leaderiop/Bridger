@@ -43,7 +43,7 @@ export const Actor: {
   isWithin: (actor, ancestor) => actor.id === ancestor.id || actor.id.startsWith(`${ancestor.id}/`)
 }
 /** Its id is one that no caller may give, but for `unattributed`. */
-const isOfHost = ({ id }: Actor) => id.startsWith("bridger:")
+export const isOfHost = ({ id }: Actor) => id.startsWith("bridger:")
 
 export interface OperationContext {
   /** Default: `CurrentActor`. */
