@@ -23,6 +23,8 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/README.md`
 
+- 0.175 (2026-12-31): CCR-BR-187 registered (CCR-BR-187)
+- 0.174 (2026-12-31): CCR-BR-186 registered (CCR-BR-186)
 - 0.173 (2026-12-31): CCR-BR-185 registered (CCR-BR-185)
 - 0.172 (2026-12-31): CCR-BR-184 registered (CCR-BR-184)
 - 0.171 (2026-12-31): CCR-BR-183 registered (CCR-BR-183)
@@ -654,6 +656,8 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/behaviors/02-host-construction.md`
 
+- 0.47 (2026-12-30): BEH-BR-010: `HeldPlugins` holds `Hold`s (CCR-BR-152)
+- 0.46 (2026-12-30): BEH-BR-013: what `rollback` waits for (CCR-BR-150)
 - 0.45 (2026-12-30): BEH-BR-013: `requireApplied`; `wake` acts in one realm (CCR-BR-149)
 - 0.44 (2026-12-29): `interceptions`, `mandatoryInterceptions`, `interceptionCatalog`, `mandatoryInterceptionIds` (CCR-BR-136)
 - 0.43 (2026-12-29): BEH-BR-013: a `RealmHandle` takes a `PluginRef` (CCR-BR-133)
@@ -1639,6 +1643,8 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/behaviors/30-operation-context-annotations.md`
 
+- 0.4 (2026-11-09): BEH-BR-292 a handoff's `export`, `upgrade` and `import` run with `Annotations.empty`, whatever the call that caused the stop carries (U-04) (CCR-BR-033)
+- 0.3 (2026-11-08): BEH-BR-292 `CallerContext` carries `correlationId` and `serve` sets `CurrentCorrelation` (G58); check 106 (CCR-BR-026)
 - 0.2 (2026-11-08): a deadline shortens the per-call timeout of `use`/`useAll` only (not `lease`, not an absent timeout); flow "wire" and `Annotations.decode` for host boundaries (BEH-BR-296, `Deadline` never crosses); `CallerContext` for code served on behalf of a caller; `reconcile` entry records carry the parent call's annotations (CCR-BR-022)
 - 0.1 (2026-11-08): Initial draft (CCR-BR-018); hook dispatch among the waits a deadline shortens (CCR-BR-019)
 
