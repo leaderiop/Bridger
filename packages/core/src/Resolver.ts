@@ -12,7 +12,7 @@ import { isLazy, type Declared, type Installable } from "./Plugin.js"
 import { keyOf, scopeOf, sharesSlot, type Realm } from "./Realm.js"
 import { only } from "./internal/only.js"
 import { present } from "./internal/present.js"
-import { canReturn, codeOf, driveOf, incoming, isAtRest, isBuilding, isOver, isParked, nameOf, pendingOf, runOf, type Activation, type Drive, type Lease, type Owner, type Provider, type Registration, type Returnable, type Status, type Stopping } from "./Registration.js"
+import { canReturn, codeOf, driveOf, incoming, isAtRest, isBuilding, isOver, isParked, nameOf, pendingOf, rollbackOf, runOf, type Activation, type Drive, type Lease, type Owner, type Provider, type Registration, type Returnable, type Status, type Stopping } from "./Registration.js"
 import { type Blocker, DEFAULT, type InactivePlugin, type PluginId } from "./Snapshot.js"
 
 /**
@@ -183,7 +183,7 @@ export const isRequiredBy = (provider: Defined, consumer: Defined): boolean => r
  * What a plugin holds the services and dependencies of. Any state but `disabled` counts, so that timing never decides who
  * provides a service (BEH-BR-019), and a `replace` holds those of every definition it may still put in place (BEH-BR-050).
  */
-const held = (r: Registration): ReadonlyArray<Declared> => r.status.state === "disabled" ? [] : [r.def, incoming(r)?.def, incoming(r)?.fallback?.def, r.fallback?.asked.def].filter((def) => def !== undefined)
+const held = (r: Registration): ReadonlyArray<Declared> => r.status.state === "disabled" ? [] : [r.def, incoming(r)?.def, rollbackOf(incoming(r)?.wayBack)?.def, rollbackOf(r.wayBack?.asked)?.def].filter((def) => def !== undefined)
 
 /** Where a definition is or will be: its realm, and for a child the plugin that mounts it. */
 export type Site = Pick<Registration, "realm"> & { readonly parent?: Pick<Owner, "registration"> }
@@ -192,7 +192,7 @@ export const holderOf = ({ plugins }: Registry, realm: Realm, serviceId: string,
   const holds = (r: Registration) => keyOf(nameOf(r)) !== except && held(r).some(({ provides }) => provides.some((k) => k.key === serviceId))
   for (const r of plugins.providing(realm, serviceId)) if (holds(r)) return r
   // What a `replace` may still put in place is not its definition yet.
-  for (const r of plugins.values()) if ((incoming(r) || r.fallback) && sharesSlot(r.realm, realm, serviceId) && holds(r)) return r
+  for (const r of plugins.values()) if ((incoming(r) || rollbackOf(r.wayBack?.asked)) && sharesSlot(r.realm, realm, serviceId) && holds(r)) return r
   return undefined
 }
 

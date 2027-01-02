@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-INV                                                  |
-> | Revision       | 0.85                                                         |
+> | Revision       | 0.86                                                         |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.85 (2027-01-02): INV-BR-045: `cold`, `restart` and `reconfigure` are tested (CCR-BR-220)<br>0.84 (2027-01-02): INV-BR-045: source and verification (CCR-BR-219)<br>0.83 (2027-01-01): Source: `Plan.ts` (CCR-BR-206)<br>0.82 (2027-01-01): INV-BR-006: a call of a listener that does not end (CCR-BR-203)<br>0.81 (2027-01-01): INV-BR-052: Source (CCR-BR-197)<br>0.80 (2027-01-01): INV-BR-015: Source (CCR-BR-195)<br>0.79 (2026-12-31): INV-BR-005, 016: Source: `Reentrancy.ts` (CCR-BR-183)<br>0.78 (2026-12-31): INV-BR-044: its source is `Realms.ts` (CCR-BR-178)<br>0.77 (2026-12-31): `mount` of `Plugin.Runtime` (CCR-BR-172)<br>0.76 (2026-12-31): the operations have their places (ADR-BR-059) (CCR-BR-167)<br>0.75 (2026-12-30): INV-BR-012: `ReplaceError` is gone (CCR-BR-158)<br>0.74 (2026-12-30): `DefinitionError` in place of `InstallError` (CCR-BR-154)<br>0.73 (2026-12-30): INV-BR-016: a lease that has ended does not count (CCR-BR-152)<br>0.72 (2026-12-30): INV-BR-046: also a veto that a running plugin has not added (CCR-BR-149)<br>0.71 (2026-12-30): decisions with `Proposals.decide` in place of hook points (CCR-BR-148)<br>0.70 (2026-12-30): `requireActive` of a handle (CCR-BR-146)<br>0.69 (2026-12-29): `interceptions`, `mandatoryInterceptions`, `interceptionCatalog`, `mandatoryInterceptionIds` (CCR-BR-136)<br>0.68 (2026-12-29): INV-BR-031: the schemas fit (CCR-BR-135)<br>0.67 (2026-12-29): INV-BR-047: the lease that closes the gap before delivery (CCR-BR-125)<br>0.66 (2026-12-29): INV-BR-048 is implemented (CCR-BR-122)<br>0.65 (2026-12-29): INV-BR-005, 006, 009, 017, 030: a stop drains, then ends; INV-BR-012, 013, 022, 027, 028: what a record tells of a configuration; INV-BR-015, 031: keys of the base; INV-BR-016: `check` and `ask`; INV-BR-021: a list is that of one realm; the introduction: part of it is implemented (CCR-BR-109 to CCR-BR-116)<br>0.64 (2026-12-29): Sources of INV-BR-038 and 052 (CCR-BR-108)<br>Earlier revisions: [CHANGES.md](CHANGES.md#bridger-inv) |
+> | Change History | 0.86 (2027-01-02): INV-BR-045: the definition that a call brings back (CCR-BR-224)<br>0.85 (2027-01-02): INV-BR-045: `cold`, `restart` and `reconfigure` are tested (CCR-BR-220)<br>0.84 (2027-01-02): INV-BR-045: source and verification (CCR-BR-219)<br>0.83 (2027-01-01): Source: `Plan.ts` (CCR-BR-206)<br>0.82 (2027-01-01): INV-BR-006: a call of a listener that does not end (CCR-BR-203)<br>0.81 (2027-01-01): INV-BR-052: Source (CCR-BR-197)<br>0.80 (2027-01-01): INV-BR-015: Source (CCR-BR-195)<br>0.79 (2026-12-31): INV-BR-005, 016: Source: `Reentrancy.ts` (CCR-BR-183)<br>0.78 (2026-12-31): INV-BR-044: its source is `Realms.ts` (CCR-BR-178)<br>0.77 (2026-12-31): `mount` of `Plugin.Runtime` (CCR-BR-172)<br>0.76 (2026-12-31): the operations have their places (ADR-BR-059) (CCR-BR-167)<br>0.75 (2026-12-30): INV-BR-012: `ReplaceError` is gone (CCR-BR-158)<br>0.74 (2026-12-30): `DefinitionError` in place of `InstallError` (CCR-BR-154)<br>0.73 (2026-12-30): INV-BR-016: a lease that has ended does not count (CCR-BR-152)<br>0.72 (2026-12-30): INV-BR-046: also a veto that a running plugin has not added (CCR-BR-149)<br>0.71 (2026-12-30): decisions with `Proposals.decide` in place of hook points (CCR-BR-148)<br>0.70 (2026-12-30): `requireActive` of a handle (CCR-BR-146)<br>0.69 (2026-12-29): `interceptions`, `mandatoryInterceptions`, `interceptionCatalog`, `mandatoryInterceptionIds` (CCR-BR-136)<br>0.68 (2026-12-29): INV-BR-031: the schemas fit (CCR-BR-135)<br>0.67 (2026-12-29): INV-BR-047: the lease that closes the gap before delivery (CCR-BR-125)<br>0.66 (2026-12-29): INV-BR-048 is implemented (CCR-BR-122)<br>Earlier revisions: [CHANGES.md](CHANGES.md#bridger-inv) |
 
 ---
 
@@ -2184,7 +2184,9 @@ State exported during a `replace`, or during a `restart` or restarting
 step, is held only in memory until it is imported into a build that will be
 published, appears in no record, event, log, snapshot, inspection or error,
 outlives a build that a `restart` or `reconfigure` supersedes without being
-given to it, is dropped once imported or abandoned, and every attempt yields
+given to it, is dropped once the run that has imported it is published or it
+is abandoned, never reaches a run after another one has been published
+(BEH-BR-352; CCR-BR-224), and every attempt yields
 exactly one `handoff` record (with a sink wired) saying whether it was
 imported; a handoff skipped because the call passed `cold: true` — or
 abandoned because a call with `cold: true` superseded it — yields one such
@@ -2201,7 +2203,7 @@ core-written message.
 miss in the trail, and state never leaks through the observation surfaces.
 
 **Verification**: `packages/core/test/handoff.test.ts`: scenarios with every loss path, asserting one record before `system-start`; random histories, in which each state that
-was exported gets to one run at most and has one record, and each skip is the doing of one call with `cold: true`; a scan of records, events, logs and snapshots
+was exported gets to one run at most that keeps it, with `rollback` too, and none that is older than what a run has served since, and each skip is the doing of one call with `cold: true`; a scan of records, events, logs and snapshots
 for a sentinel value placed in the state; the model `formal/Handoff.tla`. *Planned*: checks 87, 88 and 103 as tagged scenarios.
 
 **Related**: [BEH-BR-348](behaviors/34-state-handoff.md), [BEH-BR-349](behaviors/34-state-handoff.md), [BEH-BR-350](behaviors/34-state-handoff.md), [BEH-BR-351](behaviors/34-state-handoff.md), [BEH-BR-353](behaviors/34-state-handoff.md), [ADR-BR-049](decisions/049-state-handoff-on-replace.md).

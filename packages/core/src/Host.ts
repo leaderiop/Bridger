@@ -372,7 +372,7 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
         // Another id would leave the plugin under a name that is not its own.
         if (def.id !== plugin.id) return Effect.fail(new InvalidDefinition({ id: def.id, reason: `it is to replace plugin ${plugin.id}, and has another id` }))
         if (rollback) checkNames("replace with a rollback", { ...STOP, cold: true }, { ...options, onFailure })
-        const replaced = (noted?: Aftermath["of"]) => doneTo({ operation: "replace", def, config, ...(rollback && { fallback: { def: rollback } }), ...(cold && { cold }) }, mine, plugin, options, noted)
+        const replaced = (noted?: Aftermath["of"]) => doneTo({ operation: "replace", def, config, ...(rollback && { wayBack: { by: "rollback", def: rollback } }), ...(cold && { cold }) }, mine, plugin, options, noted)
         return Effect.andThen(lost, (rollback ? replaced() : up(onFailure, replaced)).pipe(
           Effect.catch((error): Effect.Effect<never, Effect.Error<Replaced<Rollback>>> => isErrorWith(rollback, error) ? Effect.fail(error) : Effect.die(error)),
           Effect.map(handleOf)))
@@ -597,7 +597,7 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
   })
   const reconcile = makeReconcile({
     ...checks, planning,
-    registry, settling, between: revisions.between, byList: oversight.byList, operate: operations.operate, revive: operations.revive,
+    registry, settling, between: revisions.between, byList: oversight.byList, operate: operations.operate, revive: operations.revive, endWayBack: operations.endWayBack,
     install: (ask, { realm, scope }, def, config, options) => installs(references.fromRealm(realm), def, config, options, scope)(ask),
     tell: (event) => revisions.report((w) => { w.event(event) })
   })

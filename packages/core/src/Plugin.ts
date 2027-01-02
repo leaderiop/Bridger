@@ -226,7 +226,7 @@ export interface Handoff<R> extends HandsOff {
 /**
  * For `handoff` of a definition: what the plugin holds in memory goes along when a `replace` puts another definition in its place, if both have one. The old run stops first, as always;
  * between the two the host keeps the state in memory, and shows it to nobody. If it cannot be carried over the new run starts without it, and a record and an event say so.
- * It does not outlive the process, and a `replace` that failed does not get it back. With `alsoOn` the same holds for a `restart` or a `reconfigure`; a call with `cold: true` leaves the state behind.
+ * It does not outlive the process. If the new definition does not start and the call brings the old one back, that one has its state again. With `alsoOn` the same holds for a `restart` or a `reconfigure`; a call with `cold: true` leaves the state behind.
  *
  * @example
  * ```ts

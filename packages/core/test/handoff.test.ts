@@ -680,18 +680,27 @@ const Steps = Arbitrary.array(Arbitrary.schema(Schema.Struct({
   cold: Schema.Boolean,
   op: Schema.Literals(["replace", "restart", "disable", "enable", "remove", "restart a"]), waits: Schema.Literals(["no", "a little", "until all is at rest"]),
   /** Of what it puts in place, if it is a `replace`. */
-  build: Schema.Literals(["good", "fails"]), import: Schema.Literals(["good", "fails"])
+  build: Schema.Literals(["good", "fails"]), import: Schema.Literals(["good", "fails"]),
+  /** Of a `replace`: the call names what comes back if that does not stand. */
+  rollback: Schema.Boolean
 })), { maxLength: 16 })
 it.effect.prop("INV-BR-045: whatever is done to a plugin, each state that it exports gets to one run at most, and has one record", [Steps], ([steps]) => Effect.gen(function* () {
-  let states = 0
+  let states = 0, refused = 0, isLatest = true
   const exported: Array<number> = [], got: Array<number> = [], sink = audit(), meanwhile = Effect.andThen(Effect.yieldNow, settle)
   const made = (step?: typeof steps[number]) => counter(Plugin.handoff({
     version: "1", schema: Schema.Finite, alsoOn: ["restart"], export: Effect.andThen(meanwhile, Effect.sync(() => { exported.push(++states); return states })),
-    import: (state) => Effect.andThen(meanwhile, Effect.suspend(() => { got.push(state); return step?.import === "fails" ? Effect.fail("no") : Effect.void }))
+    import: (state) => Effect.andThen(meanwhile, Effect.suspend(() => {
+      // No run has served since it was exported.
+      isLatest &&= state === states
+      if (step?.import === "fails") return Effect.sync(() => { refused++ }).pipe(Effect.andThen(Effect.fail("no")))
+      got.push(state)
+      return Effect.void
+    }))
   }), { requires: [A], build: Effect.andThen(meanwhile, step?.build === "fails" ? Effect.fail("no") : Effect.void) })
   const { close, host } = yield* sink.wired(installed([service("a", A, []), made()])), handle = host.plugin("counter")
   for (const step of steps) {
-    const call: Effect.Effect<unknown, unknown> = step.op === "replace" ? handle.replace(made(step), { configFrom: "source", onFailure: "report", cold: step.cold }) : step.op === "restart" ? handle.restart({ cold: step.cold, onFailure: "report" }) : step.op === "restart a" ? host.plugin("a").restart({ onFailure: "report" })
+    const call: Effect.Effect<unknown, unknown> = step.op === "replace" && step.rollback ? handle.replace(made(step), { configFrom: "source", rollback: made(), cold: step.cold })
+      : step.op === "replace" ? handle.replace(made(step), { configFrom: "source", onFailure: "report", cold: step.cold }) : step.op === "restart" ? handle.restart({ cold: step.cold, onFailure: "report" }) : step.op === "restart a" ? host.plugin("a").restart({ onFailure: "report" })
       : step.op === "remove" ? Effect.andThen(handle.remove(), host.install(made(step), { onFailure: "report" })) : step.op === "disable" ? handle.disable() : handle[step.op]({ onFailure: "report" })
     yield* Effect.forkDetach(Effect.exit(call), { startImmediately: true })
     if (step.waits === "a little") yield* Effect.yieldNow
@@ -701,14 +710,15 @@ it.effect.prop("INV-BR-045: whatever is done to a plugin, each state that it exp
   const all = yield* next(sink.records), outcomes = handoffs(all)
   // The close can cut one export short, which is on record too.
   const cut = outcomes.filter((x) => x !== "left behind").length - exported.length
-  expect(cut).toBeLessThanOrEqual(1)
+  // One that an import has refused may go back to the version before, which has a record of its own.
+  expect(cut).toBeLessThanOrEqual(1 + (steps.some(({ rollback }) => rollback) ? refused : 0))
   // A call for a cold start that came after the export had begun has the one record of that.
   expect(cut).toBeGreaterThanOrEqual(-outcomes.filter((x) => x === "left behind").length)
   // Each is the doing of one call that asked for it.
   const cold = new Set(all.flatMap((x) => x.cold && x.phase === "requested" ? [x.recordId] : [])), behind = all.flatMap((x) => x.operation === "handoff" && x.cold ? [x.causationId] : [])
   expect(behind.every((id) => id !== undefined && cold.has(id)) && new Set(behind).size === behind.length).toBe(true)
-  expect(new Set(got).size).toBe(got.length)
-  // What an import had begun with is there, or that import failed, or its run broke or was cut short.
+  expect([new Set(got).size, isLatest]).toEqual([got.length, true])
+  // What an import has ended with is there, or its run broke or was cut short.
   expect(outcomes.filter((x) => x === "imported").length).toBeLessThanOrEqual(got.length)
   expect(got.every((state) => exported.includes(state))).toBe(true)
 }), { timeout: 30_000, arbitrary: { runs: 100, size: 16 } })
@@ -725,3 +735,103 @@ it("BEH-BR-345: a handoff that is not one is refused with the definition", () =>
     ...Array.from({ length: 3 }, () => `the alsoOn of its handoff is not a list of "restart" and "reconfigure", each once at most`)
   ])
 })
+
+// ---- the version that a call brings back
+const bad = Plugin.fromLayer({ id: "bad" }, () => Layer.effectDiscard(Effect.fail("no")))
+let itsRuntime: Plugin.RuntimeShape | undefined
+const selfBroken = counter(Plugin.handoff({ ...spec, import: () => Effect.suspend(() => the(itsRuntime).reportFailure(Cause.fail("broken"))) }), { version: "2", build: untyped<Effect.Effect<void>>(Effect.map(Plugin.Runtime, (given) => { itsRuntime = given })) })
+/** How the new version can fail, what the old one has then, and what is told of the state. */
+const ways: ReadonlyArray<readonly [string, Plugin.Any, Readonly<Record<string, number>>, ReadonlyArray<string>]> = [
+  ["its build fails", counter(plain, { version: "2", build: Effect.fail("no") }), { x: 2 }, ["imported"]],
+  ["its build fails, and it has no handoff", counter(undefined, { version: "2", build: Effect.fail("no") }), { x: 2 }, ["imported"]],
+  ["its import fails", counter(Plugin.handoff({ ...spec, import: () => Effect.fail("no") }), { version: "2" }), { x: 2 }, ["HandoffImportFailed", "imported"]],
+  ["it reports itself broken during the import", selfBroken, { x: 2 }, ["HandoffAbandoned", "imported"]],
+  ["it lacks a service", counter(plain, { version: "2", requires: [B] }), { x: 2 }, ["imported"]]
+]
+for (const [why, young, left, said] of ways) for (const by of ["rollback", "list"] as const) it.effect(`BEH-BR-352: the old version has its state back when ${why}, by a ${by}`, () => Effect.gen(function* () {
+  const old = counter(plain), { host, lost, records } = yield* counting(old)
+  if (by === "rollback") yield* Effect.flip(host.plugin("counter").replace(young, { configFrom: "source", rollback: old }))
+  else {
+    yield* Effect.exit(host.plugin("counter").remove())
+    yield* host.reconcile("l", [{ plugin: old }])
+    yield* add(host); yield* add(host)
+    yield* lost; yield* next(records)
+    yield* Effect.flip(host.reconcile("l", [{ plugin: young }], { onFailure: "undo" }))
+  }
+  yield* host.awaitIdle()
+  expect([(yield* host.plugin("counter").inspect).meta?.version, yield* counts(host), handoffs(yield* next(records)), (yield* lost).slice(-said.length)]).toEqual(["1", left, said, said])
+}))
+
+it.effect("BEH-BR-352: a new version that went up cold, and is taken back, hands on what it has", () => Effect.gen(function* () {
+  const old = counter(plain), { host, records } = yield* counting(), list = (...plugins: ReadonlyArray<Plugin.Any>) => host.reconcile("l", plugins.map((plugin) => ({ plugin })), { onFailure: "undo" })
+  yield* host.plugin("counter").remove()
+  yield* list(old)
+  yield* add(host)
+  yield* next(records)
+  // It reads no version but its own, so it begins without the state: what the old one had is not for anybody after that.
+  yield* Effect.flip(list(counter(Plugin.handoff({ ...spec, version: "9" }), { version: "2" }), bad))
+  expect([yield* counts(host), handoffs(yield* next(records))]).toEqual([{}, ["HandoffVersionUnaccepted", "HandoffVersionUnaccepted"]])
+}))
+
+it.effect("BEH-BR-352: the state goes with the call that could have brought the old version back", () => Effect.gen(function* () {
+  const old = counter(plain), { host, lost, records } = yield* counting(old), open = yield* Deferred.make<void>()
+  const call = yield* fork(Effect.exit(host.plugin("counter").replace(counter(plain, { version: "2", build: Deferred.await(open) }), { configFrom: "source", rollback: old })))
+  yield* settle
+  // Another call is there first, with a version that has no use for the state.
+  const other = yield* fork(Effect.exit(replace(host, counter(undefined, { version: "3" }))))
+  yield* Deferred.succeed(open, undefined)
+  yield* Fiber.join(call); yield* Fiber.join(other)
+  yield* host.awaitIdle()
+  expect([yield* counts(host), handoffs(yield* next(records)), yield* lost]).toEqual([{}, ["HandoffAbandoned"], ["HandoffAbandoned"]])
+}))
+
+it.effect("BEH-BR-352: a `replace` with `cold` brings the old version back without its state", () => Effect.gen(function* () {
+  const old = counter(plain), { host, records } = yield* counting(old)
+  yield* Effect.flip(host.plugin("counter").replace(counter(plain, { version: "2", build: Effect.fail("no") }), { configFrom: "source", rollback: old, cold: true }))
+  expect([yield* counts(host), handoffs(yield* next(records))]).toEqual([{}, ["left behind"]])
+}))
+
+/** One whose gate answers a way back with `undone`. */
+const askedBack = (old: Plugin.Any, undone: Effect.Effect<void, GateRefused>) =>
+  Effect.provideService(counting(old), OperationGate, OperationGate.of({ authorize: ({ undo }) => undo ? undone : Effect.void }))
+
+it.effect("BEH-BR-352: a state that waited for a way back which the gate refuses goes with the call", () => Effect.gen(function* () {
+  const old = counter(plain), { host, lost, records } = yield* askedBack(old, Effect.fail(new GateRefused({ reason: "no" })))
+  expect(yield* Effect.flip(host.plugin("counter").replace(counter(plain, { version: "2", build: Effect.fail("no") }), { configFrom: "source", rollback: old }))).toMatchObject({ _tag: "ReplaceRolledBack", rollback: { state: "failed" } })
+  expect([states(yield* host.snapshot), handoffs(yield* next(records)), yield* lost]).toEqual([{ counter: "failed" }, ["HandoffAbandoned"], ["HandoffAbandoned"]])
+}))
+
+it.effect("BEH-BR-352: so does one that waited for a list to take its change back", () => Effect.gen(function* () {
+  const old = counter(plain), { host, lost } = yield* askedBack(old, Effect.fail(new GateRefused({ reason: "no" })))
+  yield* host.plugin("counter").remove()
+  yield* host.reconcile("l", [{ plugin: old }])
+  expect(yield* lost).toEqual([])
+  expect(yield* Effect.flip(host.reconcile("l", [{ plugin: counter(plain, { version: "2", build: Effect.fail("no") }) }], { onFailure: "undo" }))).toMatchObject({ _tag: "PartialApply" })
+  expect([states(yield* host.snapshot), yield* lost]).toEqual([{ counter: "failed" }, ["HandoffAbandoned"]])
+}))
+
+it.effect("BEH-BR-352: once the new version has gone up without the state, that is gone, though the list goes on", () => Effect.gen(function* () {
+  const old = counter(plain), { host, lost } = yield* counting(old), hold = yield* Deferred.make<void>()
+  yield* host.plugin("counter").remove()
+  yield* host.reconcile("l", [{ plugin: old }])
+  yield* add(host)
+  const call = yield* fork(Effect.exit(host.reconcile("l", [{ plugin: counter(undefined, { version: "2" }) }, { plugin: rising("b", B, Effect.andThen(Deferred.await(hold), Effect.die("no"))) }], { onFailure: "undo" })))
+  yield* settle
+  expect([states(yield* host.snapshot), yield* lost]).toEqual([{ counter: "active", b: "starting" }, ["HandoffAbandoned"]])
+  yield* Deferred.succeed(hold, undefined)
+  yield* Fiber.join(call)
+  yield* host.awaitIdle()
+  expect([(yield* host.plugin("counter").inspect).meta?.version, yield* counts(host), yield* lost]).toEqual(["1", {}, ["HandoffAbandoned"]])
+}))
+
+it.effect("BEH-BR-352: the state that waits for a way back is not for a third version, though it could read it", () => Effect.gen(function* () {
+  const answer = yield* Deferred.make<void>(), old = counter(plain), { host, lost } = yield* askedBack(old, Deferred.await(answer))
+  const call = yield* fork(Effect.exit(host.plugin("counter").replace(counter(plain, { version: "2", build: Effect.fail("no") }), { configFrom: "source", rollback: old })))
+  yield* settle
+  expect([states(yield* host.snapshot), yield* lost]).toEqual([{ counter: "failed" }, []])
+  yield* replace(host, counter(plain, { version: "3" }))
+  yield* Deferred.succeed(answer, undefined)
+  yield* Fiber.join(call)
+  yield* host.awaitIdle()
+  expect([(yield* host.plugin("counter").inspect).meta?.version, yield* counts(host), yield* lost]).toEqual(["3", {}, ["HandoffAbandoned"]])
+}))

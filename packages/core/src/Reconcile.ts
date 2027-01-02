@@ -19,7 +19,7 @@ import { mismatchesOf, type Planning, type ReconcilePlan } from "./ReconcilePlan
 import { admitting, isOpen, keyOf, type Realm } from "./Realm.js"
 import { callerIn } from "./Reentrancy.js"
 import { namedIn, namedLike, type Named } from "./Reference.js"
-import { nameOf, type Own, type Registration, type Removing } from "./Registration.js"
+import { nameOf, type Own, type Registration, type Removing, type WayBack } from "./Registration.js"
 import { isClosing, needsIn, type Registry } from "./Resolver.js"
 import type { Revisions } from "./Revisions.js"
 import type { Awaited, Settling } from "./Settling.js"
@@ -106,6 +106,7 @@ export interface Hosting extends Checks {
   /** `find` is asked again until the operation is decided. */
   readonly operate: (ask: Ask, request: Asked, find: () => Registration | undefined, target: PluginId, options?: StopOptions) => Effect.Effect<unknown, OperationError>
   readonly revive: Operations["revive"]
+  readonly endWayBack: Operations["endWayBack"]
   readonly settling: Settling
   readonly planning: Planning
   readonly tell: (event: { readonly type: "reconcile-partial"; readonly realm: string; readonly scope: string; readonly correlationId: string; readonly notUndone: ReadonlyArray<PluginId & { readonly action: Action["do"] }> }) => Effect.Effect<void>
@@ -153,7 +154,7 @@ interface Turns {
   readonly awaited: SubscriptionRef.SubscriptionRef<ReadonlyArray<Awaited>>
 }
 /** `reconcile` of a realm, but for the place of a build that calls it. */
-export const makeReconcile = ({ between, byList, fits, install, operate, planning, refusal, registry, revive, settling, tell }: Hosting) => {
+export const makeReconcile = ({ between, byList, endWayBack, fits, install, operate, planning, refusal, registry, revive, settling, tell }: Hosting) => {
   const wanting = makeWanting({ registry, settling })
   const thereIn = (realm: Realm) => ({ id }: PluginId) => namedIn(registry, realm, id).find()
   /** What a list asks for that is not to be taken back. */
@@ -189,13 +190,13 @@ export const makeReconcile = ({ between, byList, fits, install, operate, plannin
     return Effect.acquireUseRelease(SubscriptionRef.update(awaited, (all) => [...all, ...these]), () => during, () => SubscriptionRef.update(awaited, (all) => all.filter((x) => !these.includes(x))))
   })
   /** The operation that a caller would use for it. */
-  const perform = (ask: Ask, target: PluginId, action: Action, domain: Domain, { cold, onLeak, ...limits }: StopLimits, isMeant: (r: Registration) => boolean = () => true): Effect.Effect<unknown, OperationError> => {
+  const perform = (ask: Ask, target: PluginId, action: Action, domain: Domain, { cold, onLeak, ...limits }: StopLimits, { isMeant = () => true, wayBack }: { readonly isMeant?: (r: Registration) => boolean; readonly wayBack?: WayBack | undefined } = {}): Effect.Effect<unknown, OperationError> => {
     const named = namedIn(registry, domain.realm, target.id)
     // By now somebody else may have installed another one under that name, which is not the list's to change.
     const own = () => { const r = named.find(); return r && isPartOf(domain)(r) && isMeant(r) ? r : undefined }
     switch (action.do) {
       case "install": return install(ask, domain, action.def, action.config, { disabled: action.disabled, ...action.policy })
-      case "replace": return awaiting(domain.realm, "stop", [named])(operate(ask, { operation: "replace", def: action.def, config: action.config, ...(cold && { cold }) }, own, target, limits))
+      case "replace": return awaiting(domain.realm, "stop", [named])(operate(ask, { operation: "replace", def: action.def, config: action.config, ...only("wayBack", wayBack), ...(cold && { cold }) }, own, target, limits))
       case "reconfigure": return awaiting(domain.realm, "stop", [named])(operate(ask, { operation: "reconfigure", config: action.config, ...(cold && { cold }) }, own, target, limits))
       case "disable": return awaiting(domain.realm, "stop", [named])(operate(ask, { operation: "disable" }, own, target, limits))
       case "remove": return awaiting(domain.realm, "stop", [named])(operate(ask, { operation: "remove", onLeak }, own, target, limits))
@@ -234,7 +235,7 @@ export const makeReconcile = ({ between, byList, fits, install, operate, plannin
     const undone: Array<ApplyRolledBack["undone"][number]> = [], notUndone: Array<PartialApply["notUndone"][number]> = []
     for (const { action, made, target, undo } of applied.toReversed()) {
       if (!undo) continue
-      const reason = yield* Effect.matchEffect(mayGoOn, { onFailure: Effect.succeed, onSuccess: () => wrongWith(perform(undoing(made), target, undo.back, domain, limits, undo.isDue)) })
+      const reason = yield* Effect.matchEffect(mayGoOn, { onFailure: Effect.succeed, onSuccess: () => wrongWith(perform(undoing(made), target, undo.back, domain, limits, { isMeant: undo.isDue })) })
       const change = { ...target, action: action.do }
       if (!reason) undone.push(change)
       else notUndone.push({ ...change, reason: reason._tag === "UnknownPlugin" ? new ChangedSinceApply(target) : reason })
@@ -297,12 +298,15 @@ export const makeReconcile = ({ between, byList, fits, install, operate, plannin
       const { target } = step
       if (i === 0 && step.isIrreversible) yield* proven(found.steps.slice(at))
       let change: Applied | undefined
+      const before = action.do === "replace" ? thereIn(domain.realm)(target) : undefined, wayBack: WayBack | undefined = before && { by: "undo", def: before.def }
+      // Until the list stands as a whole, or is taken back.
+      if (before && wayBack) yield* Effect.addFinalizer(() => endWayBack(before, wayBack))
       // Read when it is approved: that may take long, and others go on meanwhile.
       const ask: Ask = (operation, subject, run) => list.ask(operation, subject, (call) => Effect.suspend(() => {
         change = { target, action, undo: undoOf(action, thereIn(domain.realm)(target)), made: call.origin }
         return run(call)
       }))
-      const reason = yield* Effect.matchEffect(list.mayGoOn, { onFailure: Effect.succeed, onSuccess: () => wrongWith(perform(wants.of(ask), target, action, domain, limits)) })
+      const reason = yield* Effect.matchEffect(list.mayGoOn, { onFailure: Effect.succeed, onSuccess: () => wrongWith(perform(wants.of(ask), target, action, domain, limits, { wayBack })) })
       if (!reason) { applied.push(present(change, "the change that was made")); continue }
       return yield* giveUp([{ ...target, reason }], isHalfDone(reason) ? [{ ...target, action: action.do, reason }] : [])
     }
@@ -310,7 +314,7 @@ export const makeReconcile = ({ between, byList, fits, install, operate, plannin
     const report = reportOf(found)
     for (const { action, target } of applied) report[LISTS[action.do]].push(target)
     return report
-  })
+  }, Effect.scoped)
   return (scope: string, given: ReadonlyArray<DesiredPlugin>, { cold = LIST.cold, drain, expect, onDrainTimeout, onFailure = LIST.onFailure, onUnchanged = "record", prune = LIST.prune, pruneAcknowledgeLeaks = LIST.pruneAcknowledgeLeaks, retryFailed = LIST.retryFailed, timeout, ...options }: ReconcileOptions = {}) => {
     const desired = asGiven(given), waits: StopOptions = { ...only("drain", drain), ...only("onDrainTimeout", onDrainTimeout) }, limits: StopLimits = { ...waits, cold, onLeak: pruneAcknowledgeLeaks ? "acknowledge" : "keep" }
     return (realm: Realm): Effect.Effect<ReconcileReport, UnknownRealm | AnyFailure> => {

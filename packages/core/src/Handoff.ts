@@ -18,6 +18,10 @@ import { about, type Transitions } from "./Transitions.js"
 export interface Exported { readonly version: string; readonly encoded: Schema.Json }
 /** How a step has ended. That of a host which closes has neither failed nor succeeded: nobody would use what it makes. */
 type Ended<A> = { readonly as: "done"; readonly value: A } | { readonly as: "failed" } | { readonly as: "cut short" }
+/** A state that a build was given, and whose it was. */
+export interface Taken { readonly exported: Exported; readonly from: Activation; readonly origin: Origin }
+/** How a handoff went for the build that took it. */
+export interface Handed { readonly taken: Taken; readonly received: Received }
 /** How a handoff went for a build. */
 export type Received =
   | { readonly as: "imported" }
@@ -50,13 +54,15 @@ export interface Handoffs {
   /** The one record of a state that was not exported, as the call asked for a cold start. No event: nothing has arrived, and nothing was lost. */
   readonly skip: (w: Writer, r: Registration, origin: Origin) => void
   /** From here on whoever takes it tells how it went. Only while it is held. */
-  readonly take: (r: Registration) => { readonly exported: Exported; readonly origin: Origin } | undefined
+  readonly take: (r: Registration) => Taken | undefined
+  /** The build that took it has failed, which is on record. It is held again if the call may still bring another definition back, which reads it. */
+  readonly giveBack: (r: Registration, taken: Taken) => void
   /** Brings the state into a run that is built, and not yet published. */
   readonly receive: (owner: Owner, built: Built, handoff: Plugin.Handoff<unknown>, exported: Exported) => Effect.Effect<Received>
   /** The one record of a handoff, and its event: without a `loss` the state has arrived. */
   readonly tell: (w: Writer, r: Registration, origin: Origin, loss?: HandoffLoss) => void
-  /** The plugin gets another definition. What was exported for that one stays; anything else was meant for the one that goes. */
-  readonly redefines: (w: Writer, r: Registration) => void
+  /** The plugin gets another definition. What was exported for that one stays, and so it does for the one that a call brings back; anything else was meant for the one that goes. */
+  readonly redefines: (w: Writer, r: Registration, by: Plugin.Installable) => void
   /** Part of every change: gives up what can reach no build any more. */
   readonly sweep: (w: Writer) => void
 }
@@ -66,7 +72,7 @@ type OnItsWay =
   | { readonly as: "exporting" }
   /** The export still runs, and a call has made an end of the handoff, which is on record. */
   | { readonly as: "given up" }
-  | { readonly as: "held"; readonly exported: Exported; readonly from: Activation; readonly origin: Origin }
+  | { readonly as: "held" } & Taken
 
 /** Names the kind of failure alone: its text may quote the state, as that of a schema does. */
 const kindOf = (exit: Exit.Failure<unknown, unknown>): string => {
@@ -156,6 +162,7 @@ export const makeHandoffs = ({ handoffTimeout, injection, note, registry }: {
       if (mine) onItsWay.delete(r)
       return mine
     },
+    giveBack: (r, { exported, from, origin }) => { if (mayStillTake(registry, r, from)) onItsWay.set(r, { as: "held", exported, from, origin }) },
     receive: (owner, built, handoff, { encoded, version }) => Effect.gen(function* (): Effect.fn.Return<Received> {
       const isOwn = version === handoff.version, upgrade = handoff.upgrades && Object.hasOwn(handoff.upgrades, version) ? handoff.upgrades[version] : undefined
       if (!isOwn && !upgrade) return { as: "cold", loss: "HandoffVersionUnaccepted" }
@@ -174,9 +181,9 @@ export const makeHandoffs = ({ handoffTimeout, injection, note, registry }: {
         case "cut short": return { as: "cold", loss: "HandoffAbandoned" }
       }
     }),
-    redefines: (w, r) => {
+    redefines: (w, r, by) => {
       const mine = heldFor(r)
-      if (mine && runOf(r) !== mine.from) letGo(w, r)
+      if (mine && runOf(r) !== mine.from && r.wayBack?.asked.def !== by) letGo(w, r)
     },
     sweep: (w) => { for (const [r, mine] of onItsWay) if (mine.as === "held" && !mayStillTake(registry, r, mine.from)) letGo(w, r) }
   }

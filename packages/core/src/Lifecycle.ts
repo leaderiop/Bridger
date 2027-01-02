@@ -17,7 +17,7 @@ import { rescued } from "./internal/rescued.js"
 import { watchedContext } from "./internal/watchedContext.js"
 import { OptionalLookup, undeclared } from "./internal/optional.js"
 import * as Plugin from "./Plugin.js"
-import { codeOf, nameOf, type Activation, type Broken, type Building, type Built, type Course, type Leaked, type Leak, type Owner, type Registration, type Woken, type TurnedOff } from "./Registration.js"
+import { codeOf, nameOf, rollbackOf, type Activation, type Broken, type Building, type Built, type Course, type Leaked, type Leak, type Owner, type Registration, type Woken, type TurnedOff } from "./Registration.js"
 import { incompatible, idOfProvider } from "./Resolver.js"
 import type { PluginFailure } from "./Snapshot.js"
 import { MADE_BY } from "./internal/pointName.js"
@@ -133,7 +133,7 @@ export const build = (
   // The full cause goes to the log alone: a snapshot, an event and an error carry its message (BEH-BR-116).
   const fail = (failure: PluginFailure, end: BuildFailure["end"], cause: Cause.Cause<unknown> = Cause.empty) =>
     // Whoever has named a rollback is told of the failure, and has an answer to it.
-    Effect.andThen(Effect.suspend(() => (options.superseded() ? Effect.logInfo : registration.fallback ? Effect.logWarning : Effect.logError)(`Bridger: plugin ${installed.id} did not start: ${failure.message}`, cause)), Effect.fail<BuildFailure>({ message: failure.message, failure, end }))
+    Effect.andThen(Effect.suspend(() => (options.superseded() ? Effect.logInfo : rollbackOf(registration.wayBack?.asked) ? Effect.logWarning : Effect.logError)(`Bridger: plugin ${installed.id} did not start: ${failure.message}`, cause)), Effect.fail<BuildFailure>({ message: failure.message, failure, end }))
   /** Before anything of the plugin has run. */
   const unbegun = (phase: "load" | "activation") => (code: PluginFailure["code"], message: string, cause?: Cause.Cause<unknown>) => fail({ phase, code, message }, (clear) => Effect.as(clear, []), cause)
   const activation = unbegun("activation"), there = codeOf(registration)

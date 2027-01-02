@@ -31,7 +31,7 @@ export type Replace = <Raw, Rollback extends Fallback = undefined>(plugin: Plugi
 export interface PluginHandle<Raw = unknown> extends PluginControl<Raw> {
   /**
    * Stops the plugin as `remove` does, puts the new definition, which has the same id, in its place, and waits until that runs and the plugins
-   * that need it have started again, or cannot. What the plugin had in memory is gone unless both definitions have a `handoff`, also when a rollback brings the old version back.
+   * that need it have started again, or cannot. What the plugin had in memory is gone unless both definitions have a `handoff`. One that a rollback brings back has its state again, if it has a `handoff` and the new one has not run.
    * The definition and its configuration are checked before anything stops, that of the source only for a plugin
    * that runs; the build reads the source again. Should it fail to build, the plugin is `failed`: the
    * old one does not come back by itself, unless `rollback` names it: then the call fails with

@@ -34,14 +34,13 @@ it("customers go on filling their baskets while the basket is replaced, and noth
   expect((yield* ask("GET", "/shops/north/baskets/constructor")).body).toEqual({})
 })))
 
-it("a version that does not start is taken back, the other shop does not notice, and the open baskets are lost", run(Effect.gen(function* () {
+it("a version that does not start is taken back, the other shop does not notice, and the open baskets are still there", run(Effect.gen(function* () {
   const desk = yield* opened(yield* directory), { ask, host } = desk, south = yield* host.realms.get("south"), before = yield* south.snapshot
   for (const shop of ["north", "south"]) yield* ask("PUT", `/shops/${shop}/baskets/ada/chair`, { quantity: 1 })
   expect(yield* upgraded(desk, "2.1.0")).toMatchObject({ body: { progress: { state: "failed" } } })
   expect((yield* south.snapshot).plugins).toEqual(before.plugins)
   expect((yield* ask("GET", "/shops/south/baskets/ada")).body).toEqual({ chair: 1 })
-  // The core keeps no state for the way back. See docs/improvement-reports/17-example-app-findings.md.
-  expect(yield* ask("GET", "/shops/north/baskets/ada")).toEqual({ status: 200, body: {} })
+  expect(yield* ask("GET", "/shops/north/baskets/ada")).toEqual({ status: 200, body: { chair: 1 } })
 })))
 
 it("the new basket forgets one that nobody has changed for 30 days", run(Effect.gen(function* () {

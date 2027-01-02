@@ -91,12 +91,15 @@ export const isSuperseded = (registry: Registry, owner: Owner, mine: Origin): bo
   }
 }
 
+/** Whether a build of it takes the state of another run. */
+const reads = (def: Plugin.Installable | undefined): boolean => def !== undefined && !Plugin.isLazy(def) && def.handoff !== undefined
 /** Whether what follows a stop for `request` can take the state that `mine` exports. */
 const takesState = (request: Request, mine: Plugin.Handoff<unknown>): boolean => {
   switch (request.operation) {
     case "remove": case "disable": return false
     // Nothing of a lazy one has run that could take it, and nobody knows when that will be.
-    case "replace": return !Plugin.isLazy(request.def) && request.def.handoff !== undefined
+    // Or what comes back for it: a new version without a handoff that does not start loses nobody's state.
+    case "replace": return reads(request.def) || reads(request.wayBack?.def)
     case "restart": case "reconfigure": return mine.alsoOn?.includes(request.operation) ?? false
   }
 }
@@ -123,21 +126,26 @@ const buildsAgain = ({ operation }: Request): boolean => {
     case "remove": case "disable": case "replace": return false
   }
 }
-/** Whether what the run `from` has exported can still reach a build that will be published (BEH-BR-351). A call for a cold start has made an end of it before this is asked (`Handoffs.giveUp`). It waits for nothing else: not for a service to come back, nor for somebody to turn the plugin on. */
+/**
+ * Whether the state that the run `from` has exported can still reach a build of the plugin. Nothing of it has gone up since: a run that does has the state, or begins
+ * without it, and makes one of its own. So whoever gets it has what was there when somebody last used the plugin (formal/Handoff.tla).
+ */
 export const mayStillTake = (registry: Registry, r: Registration, from: Activation): boolean => {
   if (isClosing(registry) || !isInstalled(registry, r)) return false
-  const { status } = r, pending = pendingOf(r)
+  const { status } = r, pending = pendingOf(r), comesBack = reads(r.wayBack?.asked.def), nextReads = comesBack || reads(codeOf(r))
   switch (status.state) {
     case "starting": switch (status.phase) {
-      case "queued": return true
-      case "building": return pending === undefined || buildsAgain(pending.request)
-      case "clearing": return pending !== undefined && buildsAgain(pending.request)
+      case "queued": return nextReads
+      case "building": return nextReads && (pending === undefined || buildsAgain(pending.request))
+      case "clearing": return pending === undefined ? comesBack : nextReads && buildsAgain(pending.request)
       // It has it already.
       case "importing": return false
     }
     // The stop that it was exported in, or that of a build which was discarded.
-    case "stopping": return status.running === from ? passesOn(registry, r).kind === "is handed on" : pending !== undefined && buildsAgain(pending.request)
-    case "dormant": case "waiting": case "active": case "failed": case "disabled": return false
+    case "stopping": return status.running === from ? passesOn(registry, r).kind === "is handed on" : pending === undefined ? comesBack : nextReads && buildsAgain(pending.request)
+    // The call that brought this definition may still take it back.
+    case "waiting": case "failed": return comesBack
+    case "dormant": case "active": case "disabled": return false
   }
 }
 

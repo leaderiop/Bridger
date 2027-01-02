@@ -53,6 +53,10 @@ empty, and the log, the event `handoff-lost` and a record of the audit trail say
 so. If `import` fails the new version does not start, as it may have a part of
 the state. Both versions need a `handoff`.
 
+If the new version does not start, and the call brings the old one back, by `rollback` or by `onFailure: "undo"` of a list, the
+old one has its state again. So let `import` write into the services of the plugin alone: what it has
+written elsewhere by the time it fails stays there. A `replace` that you make later yourself finds no state any more.
+
 After a `restart` the plugin is empty, which is often what a restart is for. If it
 should keep its state then too, and when a new configuration restarts it, the
 handoff says so: `alsoOn: ["restart", "reconfigure"]`. A call can still ask for an
