@@ -18,13 +18,57 @@ pnpm --dir examples/order-desk start  # until Ctrl+C
 
 `DESK_PORT` says another port than 8080, and `DESK_DIRECTORY` another place for the databases than `data`.
 
-## Buy something
+## Try it
 
-```sh
-curl -X PUT localhost:8080/shops/north/baskets/ada/chair -H 'content-type: application/json' -d '{"quantity":1}'
-curl -X POST localhost:8080/shops/north/orders -H 'content-type: application/json' -d '{"customer":"ada","destination":"home"}'
-curl localhost:8080/shops/north/receipts
+With the desk running, in another terminal in `examples/order-desk`. A test runs all of this and compares the answers.
+
+Ada puts a lamp into her basket. It is too small an order for the shop in the north, and she adds a chair:
+
+```sh walkthrough
+$ curl -s -X PUT localhost:8080/shops/north/baskets/ada/lamp -H 'content-type: application/json' -d '{"quantity":1}'
+{"lamp":1}
+$ curl -s -X POST localhost:8080/shops/north/orders -H 'content-type: application/json' -d '{"customer":"ada","destination":"home"}'
+{"reasons":["order for 3000 cents at least"]}
+$ curl -s -X PUT localhost:8080/shops/north/baskets/ada/chair -H 'content-type: application/json' -d '{"quantity":1}'
+{"lamp":1,"chair":1}
 ```
+
+Meanwhile Eve, an operator, wants version 2.0.0 of the basket, which forgets those that nobody uses. She tries it out, and
+Bob approves it:
+
+```sh walkthrough
+$ curl -s -X POST localhost:8080/operator/shops/north/changes -H 'x-user: eve' -H 'content-type: application/json' -d @north-basket-2.0.0.json | grep -o '"progress".*'
+"progress":{"state":"waiting"}}
+$ curl -s -X POST localhost:8080/operator/changes/change-1/rehearse -H 'x-user: eve'
+{"ran":true}
+$ curl -s -X POST localhost:8080/operator/changes/change-1/approve -H 'x-user: eve'
+{"reasons":["somebody else has to approve what you or your agent have asked for"]}
+$ curl -s -X POST localhost:8080/operator/changes/change-1/approve -H 'x-user: bob' | grep -o '"progress".*'
+"progress":{"state":"approved","approvedBy":{"id":"bob","kind":"user"}}}
+$ curl -s -X POST localhost:8080/operator/changes/change-1/apply -H 'x-user: eve' | grep -o '"progress".*'
+"progress":{"state":"applied","approvedBy":{"id":"bob","kind":"user"},"appliedBy":{"id":"eve","kind":"user"}}}
+```
+
+Ada's basket was in memory, and the new version has it from the old one:
+
+```sh walkthrough
+$ curl -s localhost:8080/shops/north/baskets/ada
+{"lamp":1,"chair":1}
+$ curl -s -X POST localhost:8080/shops/north/orders -H 'content-type: application/json' -d '{"customer":"ada","destination":"home"}'
+{"id":1,"customer":"ada","destination":"home","itemsCents":6800,"carrier":"courier","shippingCents":1000,"lines":{"lamp":1,"chair":1}}
+```
+
+Version 2.1.0 does not start. A rehearsal says so before any customer notices:
+
+```sh walkthrough
+$ curl -s -X POST localhost:8080/operator/shops/north/changes -H 'x-user: eve' -H 'content-type: application/json' -d @north-basket-2.1.0.json | grep -o '"progress".*'
+"progress":{"state":"waiting"}}
+$ curl -s -X POST localhost:8080/operator/changes/change-2/rehearse -H 'x-user: eve' | grep -o 'the basket has no room' | head -1
+the basket has no room
+```
+
+Applied all the same, it would be taken back, and the shop would go on with 2.0.0. **The open baskets would be lost:** the
+state that a plugin hands on is not kept for the way back.
 
 ## Change a shop
 
