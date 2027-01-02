@@ -12,22 +12,18 @@ new one:
 import { Bridger, Plugin } from "@bridger/core"
 import { Console, Context, Effect, Ref, References, Schema } from "effect"
 
-interface Count { readonly next: Effect.Effect<string>; readonly get: Effect.Effect<number>; readonly set: (n: number) => Effect.Effect<void> }
-class Counter extends Context.Service<Counter, Count>()("example/Counter") {}
+class Counter extends Context.Service<Counter, { readonly next: Effect.Effect<string> }>()("example/Counter") {}
 
 const counter = (version: string) => Plugin.define({
   id: "example/counter",
   provides: { counter: Counter },
   meta: { version },
-  handoff: Plugin.handoff({
-    // Of the form of the state. When that changes, so does this, and `upgrades` says how to read the old one
-    version: "1",
-    schema: Schema.Finite,
-    export: Effect.flatMap(Counter, (counter) => counter.get),
-    import: (n) => Effect.flatMap(Counter, (counter) => counter.set(n))
-  })
+  // `version` is that of the form of the state. When that changes, so does this, and `upgrades` says how to read the old one
+  handoff: { version: "1", schema: Schema.Finite }
 }, () => Effect.map(Ref.make(0), (count) => ({
-  counter: { next: Effect.map(Ref.updateAndGet(count, (n) => n + 1), (n) => `${version} counts ${n}`), get: Ref.get(count), set: (n) => Ref.set(count, n) }
+  counter: { next: Effect.map(Ref.updateAndGet(count, (n) => n + 1), (n) => `${version} counts ${n}`) },
+  // For the host alone: no other plugin sees them
+  handoff: { export: Ref.get(count), import: (n) => Ref.set(count, n) }
 })))
 
 await Effect.runPromise(Effect.scoped(Effect.gen(function* () {
@@ -51,10 +47,11 @@ The old version stops before the new one starts, and nobody uses either while
 the state is on its way. If it cannot be carried over, the new version starts
 empty, and the log, the event `handoff-lost` and a record of the audit trail say
 so. If `import` fails the new version does not start, as it may have a part of
-the state. Both versions need a `handoff`.
+the state. Both versions need a `handoff`. A plugin of `Plugin.fromLayer` has nothing but services: there `handoff` is
+`Plugin.handoff({ version, schema, export, import })`, whose steps use the services that it provides.
 
 If the new version does not start, and the call brings the old one back, by `rollback` or by `onFailure: "undo"` of a list, the
-old one has its state again. So let `import` write into the services of the plugin alone: what it has
+old one has its state again. So let `import` write into what the plugin holds in memory alone: what it has
 written elsewhere by the time it fails stays there. A `replace` that you make later yourself finds no state any more.
 
 After a `restart` the plugin is empty, which is often what a restart is for. If it

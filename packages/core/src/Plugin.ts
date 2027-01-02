@@ -6,6 +6,7 @@ import type { NamedKeys, OptionalService, ServicesOf } from "./internal/services
 import { Brand, Context, Effect, Layer, Predicate, type Cause, type Duration, type Exit, type Schedule, type Schema, type Scope, type Stream } from "effect"
 import { declaredIn } from "./internal/declared.js"
 import { OPTIONAL } from "./internal/optional.js"
+import { fromMake, OwnSteps } from "./internal/ownSteps.js"
 import type { EventRef, Partly } from "./Contract.js"
 import { manifestOf, type ManifestDetails } from "./internal/manifestOf.js"
 import type { GivesWork, Returned, Unrun, Whole } from "./internal/work.js"
@@ -224,7 +225,7 @@ export interface Handoff<R> extends HandsOff {
   readonly alsoOn?: ReadonlyArray<HandoffOccasion>
 }
 /**
- * For `handoff` of a definition: what the plugin holds in memory goes along when a `replace` puts another definition in its place, if both have one. The old run stops first, as always;
+ * For `handoff` of `fromLayer`, whose layer has nothing but services; `define` takes a `HandoffForm`. What the plugin holds in memory goes along when a `replace` puts another definition in its place, if both have one. The old run stops first, as always;
  * between the two the host keeps the state in memory, and shows it to nobody. If it cannot be carried over the new run starts without it, and a record and an event say so.
  * It does not outlive the process. If the new definition does not start and the call brings the old one back, that one has its state again. With `alsoOn` the same holds for a `restart` or a `reconfigure`; a call with `cold: true` leaves the state behind.
  *
@@ -239,6 +240,25 @@ export interface Handoff<R> extends HandsOff {
  * ```
  */
 export const handoff = <S, RE = never, RI = never>(spec: HandoffSpec<S, RE, RI>): Handoff<RE | RI> => ({ ...spec, ...handsOff })
+/**
+ * What `define` takes as `handoff`: the form of the state. `make` returns the steps, as `handoff` beside the services, so they reach whatever it has made and no service has to show it.
+ *
+ * @example
+ * ```ts
+ * Plugin.define({ id: "acme/counter", provides: { counter: Counter }, handoff: { version: "1", schema: Schema.Finite } }, () => Effect.map(Ref.make(0), (count) => ({
+ *   counter: { next: Ref.updateAndGet(count, (n) => n + 1) },
+ *   handoff: { export: Ref.get(count), import: (n) => Ref.set(count, n) }
+ * })))
+ * ```
+ */
+export interface HandoffForm<S> extends Pick<HandoffSpec<S, never, never>, "version" | "schema" | "upgrades" | "alsoOn"> { readonly export?: never; readonly import?: never }
+/** What `make` returns as `handoff`: for the host alone. */
+export interface HandoffSteps<S> {
+  /** Takes the state out of the run that stops. Nobody uses the plugin any more, and what it has acquired is still open. */
+  readonly export: Effect.Effect<S, unknown>
+  /** Puts it into the run that follows, before anybody can use that. If this fails the plugin does not start, as it may have a part of the state. */
+  readonly import: (state: S) => Effect.Effect<void, unknown>
+}
 
 /** `C` is the decoded configuration, `Raw` its encoded form: what `install`, `replace` and a source give. */
 export interface PluginDefinition<Requires extends Keys, Provides extends Keys, E, C = void, Raw = never, Optionals extends Keys = readonly [], Volatile extends string = never> {
@@ -412,7 +432,7 @@ interface Declares {
   readonly declares?: OwnDetails
 }
 interface SpecOf<Id extends string, Requires extends Keys, P extends ServicesByName, C, Raw, Optionals extends Keys, V extends string>
-  extends Omit<PluginDefinition<Requires, ListOf<P>, unknown, C, Raw, Optionals>, "id" | "requires" | "provides" | "config" | "volatile" | "manifest" | "build">, Declares {
+  extends Omit<PluginDefinition<Requires, ListOf<P>, unknown, C, Raw, Optionals>, "id" | "requires" | "provides" | "config" | "volatile" | "manifest" | "build" | "handoff">, Declares {
   /** Names the plugin in its realm, where no other may have it: such as "acme/orders". No blank before or after it. A plugin that another mounts is "<parent>/<id>" there. */
   readonly id: Id
   /** The plugin starts once all of these are there, and stops before one of them leaves. Default: none. */
@@ -426,8 +446,14 @@ interface WithConfig<C, Raw> {
   /** Decoded before each build. */
   readonly config?: Schema.Codec<C, Raw>
 }
+interface HandsOn<S> {
+  /** The form of the state that it hands to the run which takes its place. `make` returns how, as `handoff`. */
+  readonly handoff?: HandoffForm<S>
+}
+/** What `make` returns, by name: its services, and the steps of its handoff if there is one. */
+type Returns<P, S> = [S] extends [never] ? P : P & { readonly handoff: Context.Key<HandoffSteps<S>, HandoffSteps<S>> & { readonly key: "the steps of its handoff" } }
 /** The definition that `define` takes. */
-export interface PluginSpec<Id extends string, Requires extends Keys, P extends ServicesByName, C, Raw, Optionals extends Keys, V extends string> extends SpecOf<Id, Requires, P, C, Raw, Optionals, V>, WithConfig<C, Raw> {}
+export interface PluginSpec<Id extends string, Requires extends Keys, P extends ServicesByName, C, Raw, Optionals extends Keys, V extends string, S = never> extends SpecOf<Id, Requires, P, C, Raw, Optionals, V>, WithConfig<C, Raw>, HandsOn<S> {}
 /**
  * `T`, but a call that is written there gets no type to expect. As soon as the compiler meets a generic call that does, such as `config: Schema.Struct({ … })`, it settles for all calls in `make`
  * what `define` has inferred until then, which is nothing: the parameters of a method that `Effect.fn` makes would be `any`. It sees through a condition, but not to a branch that may be `unknown`.
@@ -453,20 +479,20 @@ type Unprompted<T, C> = C extends unknown ? T : unknown
  * )
  * ```
  */
-export function define<const Id extends string, E, M, const P extends ServicesByName = {}, const Requires extends Keys = readonly [], const Optionals extends Keys = readonly [], C = void, Raw = never, const V extends FieldOf<C> = never>(
-  definition: SpecOf<Id, Requires, P, C, Raw, Optionals, V> & Unprompted<WithConfig<C, Raw>, C> & Versioned,
-  make: Checked<Id, M, NoInfer<P>, Allowed<NoInfer<Requires>, NoInfer<Optionals>, NoInfer<C>, NoInfer<V>>,
-    Make<Implementation<NoInfer<P>>, E, Allowed<NoInfer<Requires>, NoInfer<Optionals>, NoInfer<C>, NoInfer<V>>, C, V>,
-    Make<Implementation<NoInfer<P>>, E, Allowed<NoInfer<Requires>, NoInfer<Optionals>, NoInfer<C>, NoInfer<V>>, Known<C, void>, Known<V, never>>>
+export function define<const Id extends string, E, M, const P extends ServicesByName = {}, const Requires extends Keys = readonly [], const Optionals extends Keys = readonly [], C = void, Raw = never, const V extends FieldOf<C> = never, S = never>(
+  definition: SpecOf<Id, Requires, P, C, Raw, Optionals, V> & HandsOn<S> & Unprompted<WithConfig<C, Raw>, C> & Versioned,
+  make: Checked<Id, M, Returns<NoInfer<P>, NoInfer<S>>, Allowed<NoInfer<Requires>, NoInfer<Optionals>, NoInfer<C>, NoInfer<V>>,
+    Make<Implementation<Returns<NoInfer<P>, NoInfer<S>>>, E, Allowed<NoInfer<Requires>, NoInfer<Optionals>, NoInfer<C>, NoInfer<V>>, C, V>,
+    Make<Implementation<Returns<NoInfer<P>, NoInfer<S>>>, E, Allowed<NoInfer<Requires>, NoInfer<Optionals>, NoInfer<C>, NoInfer<V>>, Known<C, void>, Known<V, never>>>
 ): Plugin<Given<Requires>, ListOf<P>, E, Given<C>, Raw, Given<Optionals>, Given<V>>
 // The types of the fields are lost from here on, which takes no assertion: this overload is not visible to callers.
-export function define({ provides = {}, requires = [], volatile, ...rest }: PluginSpec<string, Keys, ServicesByName, Fields, unknown, Keys, string>, make: Make<unknown, unknown, unknown, Fields, never>): Any {
+export function define({ handoff: form, provides = {}, requires = [], volatile, ...rest }: PluginSpec<string, Keys, ServicesByName, Fields, unknown, Keys, string, unknown>, make: Make<unknown, unknown, unknown, Fields, never>): Any {
   const made = Effect.flatMap(Config<Fields>(), ({ config, current, changes }) => make({ config, current, changes }))
   // A service that is missing all the same is left out, and the host reports it.
   const build = Layer.effectContext(Effect.map(made, (services) => Context.makeUnsafe<unknown>(new Map(
-    Object.entries(provides).flatMap(([name, { key }]) => Predicate.hasProperty(services, name) ? [[key, services[name]]] : [])
+    Object.entries({ ...provides, ...(form && { handoff: OwnSteps }) }).flatMap(([name, { key }]) => Predicate.hasProperty(services, name) ? [[key, services[name]]] : [])
   ))))
-  const plugin = defineLayer({ ...rest, requires, provides: Object.values(provides), build })
+  const plugin = defineLayer({ ...rest, requires, provides: Object.values(provides), build, ...(form && { handoff: { ...form, ...handsOff, ...fromMake } }) })
   // `Fields` names no field, so the names can only be added to what is defined already.
   return volatile ? { ...plugin, volatile, ...(plugin.manifest?.config && { manifest: { ...plugin.manifest, config: { ...plugin.manifest.config, volatile } } }) } : plugin
 }

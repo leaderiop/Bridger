@@ -205,6 +205,22 @@ const MISTAKES: Record<string, readonly [definition: string, ...messages: Readon
     `{ id: "mail", provides: { db: Db } }, Layer.succeed(Db, { url: "" })`,
     says(`"mail: make is not a function that returns an Effect"`)
   ],
+  "the steps of the handoff forgotten": [
+    `{ id: "mail", provides: { db: Db }, handoff: { version: "1", schema: Schema.Finite } }, () => Effect.succeed({ db: { url: "" } })`,
+    says(`"mail: make does not return the steps of its handoff as handoff"`)
+  ],
+  "one step of the handoff forgotten": [
+    `{ id: "mail", handoff: { version: "1", schema: Schema.Finite } }, () => Effect.succeed({ handoff: { export: Effect.succeed(1) } })`,
+    says(`"mail: make does not return the steps of its handoff as handoff: import is missing"`)
+  ],
+  "steps without a handoff": [
+    `{ id: "mail", provides: { db: Db } }, () => Effect.succeed({ db: { url: "" }, handoff: { export: Effect.succeed(1), import: () => Effect.void } })`,
+    says(`"mail: make returns handoff, which provides does not name"`)
+  ],
+  "a step of the handoff that uses a service": [
+    `{ id: "mail", requires: [Db], handoff: { version: "1", schema: Schema.Finite } }, () => Effect.succeed({ handoff: { export: Effect.as(Db, 1), import: () => Effect.void } })`,
+    says(`"mail: make does not return the steps of its handoff as handoff: export uses app/Db, which a method does not have: get it in make"`)
+  ],
   "no function at all": [
     `{ id: "mail" }`,
     "Expected 2 arguments, but got 1."
@@ -260,7 +276,7 @@ const ALL = [
 const found = compile({
   [`${DIR}/prelude.ts`]: PRELUDE,
   ...Object.fromEntries(ALL.map(({ code }, index) => [fileOf(index),
-    `import { Bridger, Pay, PayKey, untypedValue, Plugin, Db, Cache, Mailer, Reader, Shop, Gone, Settings, sent, send, read, all } from "./prelude.js"\nimport { Effect, Layer, Stream } from "effect"\nexport const used = { Bridger, Pay, PayKey, untypedValue, Plugin, Db, Cache, Mailer, Reader, Shop, Gone, Settings, sent, send, read, all, Effect, Layer, Stream }\n${code}\n`]))
+    `import { Bridger, Pay, PayKey, untypedValue, Plugin, Db, Cache, Mailer, Reader, Shop, Gone, Settings, sent, send, read, all } from "./prelude.js"\nimport { Effect, Layer, Schema, Stream } from "effect"\nexport const used = { Bridger, Pay, PayKey, untypedValue, Plugin, Db, Cache, Mailer, Reader, Shop, Gone, Settings, sent, send, read, all, Effect, Layer, Schema, Stream }\n${code}\n`]))
 })
 
 it("nothing else is wrong with the examples", () => {

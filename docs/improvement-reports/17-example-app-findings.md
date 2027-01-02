@@ -14,7 +14,7 @@ Findings 1 to 3 are fixed since: [report 18](18-realm-of-a-call/README.md), CCR-
 | 2 | A plugin that requires an extension point from another file cannot be exported with declarations | **Fix** |
 | 3 | `Actor` has no schema | **Fix** |
 | 4 | A failed upgrade loses the state, also when the old version comes back | **Decided again**, and built with CCR-BR-224 ([report 19](./19-state-on-the-way-back/README.md)) |
-| 5 | What is handed on has to be a service that others can see | **Improve** |
+| 5 | What is handed on has to be a service that others can see | **Improved** with CCR-BR-225 |
 | 6 | `Selector` was not needed | **Withdraw it from the specification** |
 | 7 | `Realm.family` cannot bring a changed list to a member that runs | Leave, and say so in the guide |
 | 8 | Each application writes its own way from a stored list to `DesiredPlugin` | Leave until a second application has written it |

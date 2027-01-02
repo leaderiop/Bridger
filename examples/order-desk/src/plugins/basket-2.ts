@@ -1,6 +1,6 @@
 // The basket since 2.0.0: it forgets one that nobody has changed for 30 days. Its state has a new form for that.
 import { Plugin } from "@bridger/core"
-import { Clock, Context, Duration, Effect, Ref, Schema } from "effect"
+import { Clock, Duration, Effect, Ref, Schema } from "effect"
 import { Basket, Customer, Lines } from "../contracts.ts"
 import { digestOf } from "../digest.ts"
 import { Baskets1, withLine } from "./basket.ts"
@@ -8,7 +8,6 @@ import { Baskets1, withLine } from "./basket.ts"
 const NONE: Lines = {}, KEPT = Duration.toMillis("30 days")
 const Baskets = Schema.ReadonlyMap(Customer, Schema.Struct({ lines: Lines, changedAt: Schema.Finite }))
 type Baskets = typeof Baskets.Type
-export class BasketState extends Context.Service<BasketState, Ref.Ref<Baskets>>()("desk/BasketState@2") {}
 
 /** 1.0.0 does not say when a basket was changed, so for each it is now. */
 const from1 = (old: Schema.Json) => Effect.zipWith(Schema.decodeUnknownEffect(Schema.toCodecJson(Baskets1))(old), Clock.currentTimeMillis,
@@ -16,15 +15,9 @@ const from1 = (old: Schema.Json) => Effect.zipWith(Schema.decodeUnknownEffect(Sc
 
 const definition = <E>(version: string, opening: Effect.Effect<void, E>) => Plugin.define({
   id: "desk/basket",
-  provides: { basket: Basket, state: BasketState },
+  provides: { basket: Basket },
   meta: { version, digest: digestOf(import.meta.url) },
-  handoff: Plugin.handoff({
-    version: "2",
-    schema: Baskets,
-    export: Effect.flatMap(BasketState, Ref.get),
-    import: (baskets) => Effect.flatMap(BasketState, Ref.set(baskets)),
-    upgrades: { "1": from1 }
-  })
+  handoff: { version: "2", schema: Baskets, upgrades: { "1": from1 } }
 }, Effect.fnUntraced(function* () {
   yield* opening
   const state = yield* Ref.make<Baskets>(new Map())
@@ -35,7 +28,7 @@ const definition = <E>(version: string, opening: Effect.Effect<void, E>) => Plug
   }))
   const set = (customer: string, to: (lines: Lines) => Lines) => change(customer, (before) => { const lines = to(before); return { gives: lines, lines } })
   return {
-    state,
+    handoff: { export: Ref.get(state), import: (baskets) => Ref.set(state, baskets) },
     basket: {
       lines: (customer) => Effect.zipWith(Ref.get(state), Clock.currentTimeMillis, (all, now) => live(all, customer, now)),
       put: (customer, item, quantity) => set(customer, (lines) => withLine(lines, item, quantity)),

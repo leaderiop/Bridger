@@ -1,13 +1,11 @@
 import { Plugin } from "@bridger/core"
-import { Context, Effect, Ref, Schema } from "effect"
+import { Effect, Ref, Schema } from "effect"
 import { Basket, Customer, Lines } from "../contracts.ts"
 import { digestOf } from "../digest.ts"
 
 const NONE: Lines = {}
 export const Baskets1 = Schema.ReadonlyMap(Customer, Lines)
 type Baskets = typeof Baskets1.Type
-/** For the handoff alone: it reaches only what the plugin provides. */
-export class BasketState extends Context.Service<BasketState, Ref.Ref<Baskets>>()("desk/BasketState@1") {}
 
 const without = <K, V>(all: ReadonlyMap<K, V>, key: K) => [...all].filter(([id]) => id !== key)
 export const withLine = (lines: Lines, item: string, quantity: number): Lines =>
@@ -16,14 +14,9 @@ export const withLine = (lines: Lines, item: string, quantity: number): Lines =>
 /** Keeps the open baskets in memory, and hands them to the version that replaces it. */
 export const basket = Plugin.define({
   id: "desk/basket",
-  provides: { basket: Basket, state: BasketState },
+  provides: { basket: Basket },
   meta: { version: "1.0.0", digest: digestOf(import.meta.url) },
-  handoff: Plugin.handoff({
-    version: "1",
-    schema: Baskets1,
-    export: Effect.flatMap(BasketState, Ref.get),
-    import: (baskets) => Effect.flatMap(BasketState, Ref.set(baskets))
-  })
+  handoff: { version: "1", schema: Baskets1 }
 }, Effect.fnUntraced(function* () {
   const state = yield* Ref.make<Baskets>(new Map())
   const change = (customer: string, to: (lines: Lines) => Lines) => Ref.modify(state, (all) => {
@@ -32,7 +25,7 @@ export const basket = Plugin.define({
   })
   const take = (customer: string) => Ref.modify(state, (all) => [all.get(customer) ?? NONE, new Map(without(all, customer))])
   return {
-    state,
+    handoff: { export: Ref.get(state), import: (baskets) => Ref.set(state, baskets) },
     basket: {
       lines: (customer) => Effect.map(Ref.get(state), (all) => all.get(customer) ?? NONE),
       put: (customer, item, quantity) => change(customer, (lines) => withLine(lines, item, quantity)),
