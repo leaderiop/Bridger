@@ -9,3 +9,4 @@ lib/
 coverage/
 *.tsbuildinfo
 .turbo/
+examples/*/data/

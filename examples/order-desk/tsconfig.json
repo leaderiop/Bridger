@@ -1,0 +1,16 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "include": ["src", "test", "vitest.config.ts"],
+  "compilerOptions": {
+    "noEmit": true,
+    "types": ["node"],
+    // Nobody imports an application.
+    "declaration": false,
+    "declarationMap": false,
+    // The built package, as anybody else gets it, and not its source.
+    "paths": {},
+    // `node src/main.ts` runs the source as it is.
+    "allowImportingTsExtensions": true,
+    "erasableSyntaxOnly": true
+  }
+}
