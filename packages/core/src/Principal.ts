@@ -5,7 +5,7 @@ import { CalledIn } from "./internal/calledIn.js"
 import { only } from "./internal/only.js"
 import { Carried, type PluginPrincipal } from "./internal/principal.js"
 import { mayAct, nameOf, type Owner, type Registration } from "./Registration.js"
-import type { PrincipalRef } from "./Snapshot.js"
+import { DEFAULT, type PrincipalRef } from "./Snapshot.js"
 
 export type { PluginPrincipal } from "./internal/principal.js"
 
@@ -36,8 +36,8 @@ export const callingOwner: Effect.Effect<Owner | undefined> = Effect.flatMap(Car
   const claimed = claimedBy(carried)
   return claimed === undefined ? Effect.undefined : ownerOf(claimed)
 })
-/** The realm that a call is about: that of the plugin on whose behalf the fiber runs, or the one that the application took the service from. */
-export const callingRealm: Effect.Effect<string> = Effect.flatMap(callingOwner, (owner) => owner ? Effect.succeed(owner.registration.realm.id) : CalledIn)
+/** The realm that a call is about: the one whose handle it was made on, or else that of the plugin on whose behalf the fiber runs. */
+export const callingRealm: Effect.Effect<string> = Effect.zipWith(callingOwner, CalledIn, (owner, named) => named ?? owner?.registration.realm.id ?? DEFAULT)
 /** Nobody acts for a run that is over. */
 export const acting = (owner: Owner): Effect.Effect<Owner> => mayAct(owner) ? Effect.succeed(owner) : Effect.die(new PrincipalRetired({ id: owner.running.principal.id }))
 /** The same as `callingOwner`, for what is done and not only read. */
@@ -57,10 +57,12 @@ export const CurrentPlugin: {
   require: Effect.flatMap(callingOwner, (owner) => owner ? Effect.succeed(owner.running.principal) : Effect.fail(new NoPluginPrincipal()))
 }
 /**
- * The realm that a call is about: for a service that serves several tenants, the one to keep apart by. It is that of the plugin on whose behalf the fiber runs, or the one
- * that the application took the service from: "acme" for `acme.use(Orders, …)`. Without realms it is "default".
+ * The realm that a call is about: for a service that serves several tenants, the one to keep apart by. It is the one on whose handle the call was made, "acme" for what runs in
+ * `acme.use(Orders, …)`, whoever makes it; or else that of the plugin on whose behalf the fiber runs. Without realms it is "default".
+ *
+ * A service from `lease` of a handle is called later and by itself, so the handle says nothing of that call: use it with `use` where the realm counts.
  */
 export const CurrentRealm: { readonly get: Effect.Effect<string> } = { get: callingRealm }
 /** Runs `effect` for the plugin itself, whoever has called it. */
 export const actingAs = (owner: Owner) => <A, E, R>(effect: Effect.Effect<A, E, R>): Effect.Effect<A, E, R> =>
-  Effect.andThen(acting(owner), Effect.provideService(effect, Carried, Option.some(owner.running.principal)))
+  Effect.andThen(acting(owner), effect.pipe(Effect.provideService(Carried, Option.some(owner.running.principal)), Effect.provideService(CalledIn, undefined)))

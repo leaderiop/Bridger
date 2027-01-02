@@ -4,9 +4,8 @@
   "compilerOptions": {
     "noEmit": true,
     "types": ["node"],
-    // Nobody imports an application.
-    "declaration": false,
-    "declarationMap": false,
+    // As a package of plugins has them: a type that `@bridger/core` gives no path to is an error then.
+    "declaration": true,
     // The built package, as anybody else gets it, and not its source.
     "paths": {},
     // `node src/main.ts` runs the source as it is.

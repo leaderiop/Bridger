@@ -1,11 +1,11 @@
 // The record of every change and the port that takes it (references/core behaviours 23 and 24).
 import { Context, Schema, type Effect } from "effect"
 import { AnnotationEntry } from "./Annotations.js"
+import { ActorRef } from "./Attribution.js"
 import { LazyTrigger } from "./internal/manifest.js"
 import { Causes, ConfigOrigin, Mutation, PluginId, PluginState, PrincipalRef, Resource } from "./Snapshot.js"
 
 const Text = Schema.optionalKey(Schema.String)
-const ActorRef = Schema.Struct({ id: Schema.String, kind: Schema.Literals(["user", "service", "system"]), display: Text })
 const Version = { version: Text, digest: Text }
 /** A plugin at one moment; `revision` is that of the host's snapshot. */
 const Described = Schema.Struct({ state: PluginState, ...Version, revision: Schema.Natural })

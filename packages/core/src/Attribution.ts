@@ -1,23 +1,25 @@
 // Who asks for a change, why, and as part of what (references/core behaviour 22).
-import { Context, Effect, Equal, Option } from "effect"
+import { Context, Effect, Equal, Option, Schema } from "effect"
 import { Annotation, annotationsOf, combining, type Annotations } from "./Annotations.js"
 import { ReasonRequired, Unattributed } from "./Errors.js"
 import { only } from "./internal/only.js"
 import { wellFormed } from "./internal/wellFormed.js"
 import type { Mutation, PluginId } from "./Snapshot.js"
 
+/** What a record has of one. */
+export const ActorRef = Schema.Struct({
+  /** Ids that begin with "bridger:" are the host's own. */
+  id: Schema.String,
+  /** Tells a person from a program in a record; it grants nothing. */
+  kind: Schema.Literals(["user", "service", "system"]),
+  display: Schema.optionalKey(Schema.String)
+})
 /**
  * Whoever answers for a change. The host takes it as given: it does not authenticate, and never guesses. Binding it to a
  * proven identity, and limiting who may call the host at all, is the application's part.
  */
-export interface Actor {
-  /** Ids that begin with "bridger:" are the host's own. */
-  readonly id: string
-  /** Tells a person from a program in a record; it grants nothing. */
-  readonly kind: "user" | "service" | "system"
-  readonly display?: string
-}
-export const Actor: {
+export type Actor = typeof ActorRef.Type
+const members: {
   readonly system: Actor
   readonly unattributed: Actor
   /**
@@ -42,6 +44,8 @@ export const Actor: {
   },
   isWithin: (actor, ancestor) => actor.id === ancestor.id || actor.id.startsWith(`${ancestor.id}/`)
 }
+/** Also its schema, for an application that stores who has asked or approved. */
+export const Actor = Object.assign(ActorRef, members)
 /** Its id is one that no caller may give, but for `unattributed`. */
 export const isOfHost = ({ id }: Actor) => id.startsWith("bridger:")
 

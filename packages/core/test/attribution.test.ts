@@ -1,6 +1,6 @@
 // Who asks for a change, why, and as part of what (references/core behaviour 22, BEH-BR-185 to 192).
 import { expect } from "@effect/vitest"
-import { Cause, Deferred, Effect, Exit, Fiber, Layer, Option, Scope, Stream, Tracer, type Context, Struct } from "effect"
+import { Cause, Deferred, Effect, Exit, Fiber, Layer, Option, Scope, Stream, Tracer, type Context, Struct, Schema } from "effect"
 import { TestClock } from "effect/testing"
 import { Actor, Bridger, CurrentActor, CurrentCorrelation, IdGenerator, Plugin, type OperationContext, type OperationOptions } from "../src/index.js"
 import { A, B, chain, closable, failureOf, holding, installed, logged, service, settle, ann, field, loaded, pass } from "./support.js"
@@ -316,4 +316,10 @@ it("BEH-BR-337: an actor that is narrowed is a service that tells for whom it wo
 it("BEH-BR-337: a segment that would hide where it begins, and an actor of the host's own, are not narrowed", () => {
   for (const segment of ["", "a/b", "/"]) expect(() => Actor.narrow(ann, segment)).toThrow(/^Actor\.narrow: the segment ".*" is empty or contains "\/"$/)
   for (const actor of [Actor.system, Actor.unattributed]) expect(() => Actor.narrow(actor, "x")).toThrow(`Actor.narrow: ${actor.id} is no actor of the application`)
+})
+
+it("BEH-BR-185: an application can store an actor, and read it back", () => {
+  const stored = Schema.fromJsonString(Schema.Struct({ approvedBy: Actor })), agent = Actor.narrow(ann, "task-7")
+  expect(Schema.decodeUnknownSync(stored)(Schema.encodeSync(stored)({ approvedBy: agent }))).toEqual({ approvedBy: agent })
+  expect(() => Schema.decodeUnknownSync(Actor)({ id: "u-1", kind: "robot" })).toThrow("kind")
 })

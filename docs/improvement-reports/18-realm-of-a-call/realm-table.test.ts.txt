@@ -1,0 +1,52 @@
+import { writeFileSync } from "node:fs"
+import { it } from "@effect/vitest"
+import { Context, Deferred, Effect, Stream } from "effect"
+import { Bridger, ContributionRegistry, CurrentPlugin, CurrentRealm, Event, Plugin } from "../src/index.js"
+interface Shape { readonly am: Effect.Effect<string>; readonly viaShared: Effect.Effect<string>; readonly viaHost: Effect.Effect<string>; readonly rules: Effect.Effect<string>; readonly self: Effect.Effect<string>; readonly heard: Effect.Effect<string>; readonly emitted: Effect.Effect<string>; readonly started: Effect.Effect<string>; readonly who: Effect.Effect<string>; readonly forked: Effect.Effect<string> }
+class Local extends Context.Service<Local, Shape>()("t/Local") {}
+class Shared extends Context.Service<Shared, Shape>()("t/Shared") {}
+class Deep extends Context.Service<Deep, { readonly am: Effect.Effect<string> }>()("t/Deep") {}
+class Rules extends Context.Service<Rules, ContributionRegistry.Registry<string>>()("t/Rules") {}
+const Ask = Event.parallel<null, string>("t/ask"), Tell = Event.emit<Deferred.Deferred<string>>("t/tell")
+const deep = Plugin.define({ id: "deep", provides: { deep: Deep } }, () => Effect.succeed({ deep: { am: CurrentRealm.get } }))
+const shape = Effect.gen(function* () {
+  const host = yield* Bridger.Host, { am } = yield* Deep, rules = yield* Rules, events = yield* Bridger.Events, { asSelf, start } = yield* Plugin.Runtime
+  const later = (run: (to: Deferred.Deferred<string>) => Effect.Effect<unknown>) => Effect.gen(function* () { const to = yield* Deferred.make<string>(); yield* run(to); return yield* Deferred.await(to) })
+  return {
+    am: CurrentRealm.get, viaShared: am, viaHost: host.use(Deep, (x) => x.am), self: asSelf(am),
+    rules: Effect.map(rules.view, ({ entries }) => entries.map(({ value }) => value).join() || "none"),
+    heard: Effect.map(events.parallel(Ask, null), (all) => all.join()), emitted: later((to) => events.emit(Tell, to)),
+    started: later((to) => start("x", Effect.flatMap(am, (x) => Deferred.succeed(to, x)), { onFailure: "ignore" })),
+    forked: later((to) => Effect.forkDetach(Effect.flatMap(am, (x) => Deferred.succeed(to, x)))),
+    who: Effect.map(CurrentPlugin.get, (x) => x._tag === "Some" ? `${x.value.realm}:${x.value.id}` : "application")
+  }
+})
+const needs = [Bridger.Host, Deep, Rules, Bridger.Events] as const
+const local = Plugin.define({ id: "local", requires: needs, provides: { local: Local } }, () => Effect.map(shape, (local) => ({ local })))
+const shared = Plugin.define({ id: "shared", requires: needs, provides: { shared: Shared } }, () => Effect.map(shape, (shared) => ({ shared })))
+const ear = Plugin.define({ id: "ear", requires: [Bridger.Events] }, () => Effect.flatMap(Bridger.Events, (events) => Effect.andThen(events.on(Ask, () => CurrentRealm.get), events.on(Tell, (to) => Effect.asVoid(Effect.flatMap(CurrentRealm.get, (x) => Deferred.succeed(to, x)))))))
+const rule = (name: string) => Plugin.define({ id: "rule", requires: [Rules] }, () => Effect.flatMap(Rules, (rules) => rules.add("rule", name)))
+const asked = (x: Shape) => Effect.all({ am: x.am, viaShared: x.viaShared, viaHost: x.viaHost, rules: x.rules, self: x.self, heard: x.heard, emitted: x.emitted, started: x.started, forked: x.forked, who: x.who })
+it.live("table", () => Effect.gen(function* () {
+  const rows: Record<string, unknown> = {}
+  const host = yield* Bridger.make({ base: Bridger.baseOf([Rules, yield* ContributionRegistry.make<string>({ name: "rules" })]) })
+  for (const plugin of [deep, shared, ear]) yield* host.install(plugin)
+  const row = <E>(name: string, work: Effect.Effect<unknown, E>) => Effect.map(Effect.orDie(work), (x) => { rows[name] = x })
+  for (const id of ["acme", "globex"]) { const realm = yield* host.realms.open(id, { isolate: [Local] }); yield* realm.install(local); yield* realm.install(rule(`rule of ${id}`)) }
+  const acme = yield* host.realms.get("acme")
+  yield* row("app  > acme.use(Local)", acme.use(Local, asked)); yield* row("app  > acme.use(Shared)", acme.use(Shared, asked)); yield* row("app  > host.use(Shared)", host.use(Shared, asked))
+  yield* row("app  > acme.use(> host.use(Shared))", acme.use(Local, () => host.use(Shared, asked)))
+  yield* row("app  > acme.lease(Local)", Effect.scoped(Effect.flatMap(acme.lease({ local: Local }), ({ local }) => asked(local))))
+  const as = (realm: string, id: string) => Plugin.define({ id, requires: [Bridger.Host, Shared] }, () => Effect.gen(function* () {
+    const own = yield* Bridger.Host, mine = yield* Shared, { afterPublish } = yield* Plugin.Runtime, to = yield* own.realms.get("acme")
+    const go = Effect.gen(function* () {
+      yield* row(`${realm} > acme.use(Local)`, to.use(Local, asked)); yield* row(`${realm} > acme.use(Shared)`, to.use(Shared, asked)); yield* row(`${realm} > own host.use(Shared)`, own.use(Shared, asked)); yield* row(`${realm} > required Shared`, asked(mine))
+      yield* row(`${realm} > acme.use(> own host.use(Shared))`, to.use(Local, () => own.use(Shared, asked)))
+      yield* row(`${realm} > acme.lease(Local)`, Effect.scoped(Effect.flatMap(to.lease({ local: Local }), ({ local }) => asked(local))))
+      yield* row(`${realm} > after acme.use, am`, Effect.andThen(to.use(Local, (x) => x.am), Effect.map(CurrentRealm.get, (am) => ({ am }))))
+    })
+    void afterPublish; yield* go
+  }))
+  yield* host.install(as("def ", "web")); const globex = yield* host.realms.get("globex"); yield* globex.install(as("glob", "web"))
+  writeFileSync(process.env["TABLE"] ?? "table.json", JSON.stringify(rows)); void Stream
+}))

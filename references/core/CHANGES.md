@@ -294,6 +294,7 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/overview.md`
 
+- 0.31 (2026-12-29): what stops is undone at the drain limit; the exported names: `StopOptions`, `NextConfig`, `Bridger.base`, `Event.check` and `ask`, `Contract*`, `ConfigMove`, `ListScope`; `DrainTimeout.stop`, `GenerationDrainTimeout`; `@bridger/kit` exists (CCR-BR-109 to CCR-BR-116)
 - 0.30 (2026-12-29): `@bridger/core/testing` exists (CCR-BR-102)
 - 0.29 (2026-12-29): `RealmHandle`, `Host.realm` (CCR-BR-086)
 - 0.28 (2026-12-29): `GateRefused`; `CloseReport.audit` (CCR-BR-081)
@@ -329,6 +330,8 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/roadmap.md`
 
+- 0.167 (2026-12-31): CCR-BR-184 row (CCR-BR-184)
+- 0.166 (2026-12-31): CCR-BR-183 row (CCR-BR-183)
 - 0.165 (2026-12-31): CCR-BR-182 row (CCR-BR-182)
 - 0.164 (2026-12-31): CCR-BR-181 row (CCR-BR-181)
 - 0.163 (2026-12-31): CCR-BR-180 row (CCR-BR-180)
@@ -1089,6 +1092,7 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/behaviors/17-realms-and-interception.md`
 
+- 0.33 (2026-12-30): BEH-BR-147: `requireApplied` and `wake` act in the realm they are called on (CCR-BR-149)
 - 0.32 (2026-12-30): BEH-BR-145: the host acts in the realm of whoever has it (CCR-BR-140)
 - 0.31 (2026-12-29): BEH-BR-151: a plugin extends through `Extensible` (CCR-BR-137)
 - 0.30 (2026-12-29): `interceptions`, `mandatoryInterceptions`, `interceptionCatalog`, `mandatoryInterceptionIds` (CCR-BR-136)
@@ -1248,6 +1252,8 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/behaviors/22-attributable-operations.md`
 
+- 0.29 (2026-12-29): BEH-BR-188: steps 4 and 4a cover `replace` with `config` (CCR-BR-076)
+- 0.28 (2026-12-28): Source: `Oversight.ts` and `CodeContext.ts` (CCR-BR-070)
 - 0.27 (2026-12-28): Source: the actions of a `reconcile` are attributed to its call (CCR-BR-069)
 - 0.26 (2026-12-28): Source: child mounts and unmounts are recorded (CCR-BR-063)
 - 0.25 (2026-12-28): Source: `annotations` exists; `background` work that a service starts for a caller sees no actor (CCR-BR-060)

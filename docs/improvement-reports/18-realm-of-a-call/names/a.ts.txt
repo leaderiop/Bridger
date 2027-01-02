@@ -1,0 +1,19 @@
+import { Bridger, Plugin } from "@bridger/core"
+import { Effect } from "effect"
+import { Carrier, Carriers, Ext, Pages, registry, Rule, Rules, Said, V1 } from "./c.js"
+export const plain = Plugin.define({ id: "a/plain" }, () => Effect.void)
+export const host = Plugin.define({ id: "a/host", requires: [Bridger.Host, Bridger.Events] }, () => Effect.void)
+export const service = Plugin.define({ id: "a/service", requires: [Carrier] }, () => Effect.void)
+export const contract = Plugin.define({ id: "a/contract", requires: [V1] }, () => Effect.void)
+export const provides = Plugin.define({ id: "a/provides", provides: { c: V1 } }, () => Effect.succeed({ c: { quote: Effect.succeed } }))
+export const point = Plugin.define({ id: "a/point", requires: [Pages] }, () => Effect.void)
+export const optional = Plugin.define({ id: "a/optional", optional: [Pages] }, () => Effect.void)
+export const pointOf = Plugin.define({ id: "a/pointof", requires: [Carriers] }, () => Effect.void)
+export const extension = Plugin.define({ id: "a/extension", requires: [Ext] }, () => Effect.void)
+export const owner = Plugin.define({ id: "a/owner", provides: { pages: Pages } }, () => Effect.map(Pages.make(), (pages) => ({ pages })))
+export const made = registry
+export const keys = [Pages, Carriers, Ext] as const
+export const proposal = Plugin.define({ id: "a/proposal", requires: [Rule] }, () => Effect.void)
+export const proposals = Plugin.define({ id: "a/proposals", requires: [Rules] }, () => Effect.void)
+export const contributes = Plugin.define({ id: "a/contributes", requires: [Pages], declares: { contributions: [Pages.contribution({ id: "x" })] }, meta: { version: "1.0.0" } }, () => Effect.void)
+export { Said }

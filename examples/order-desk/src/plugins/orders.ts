@@ -25,7 +25,7 @@ export const orders = Plugin.define({
   meta: { version: "1.0.0", digest: digestOf(import.meta.url) }
 }, Effect.fnUntraced(function* ({ config: { prices } }) {
   const { query } = yield* Database, basket = yield* Basket, carrier = yield* Carrier, rules = yield* OrderRules, events = yield* Bridger.Events
-  const { asSelf, plugin: { realm: shop } } = yield* Plugin.Runtime
+  const { plugin: { realm: shop } } = yield* Plugin.Runtime
   yield* query("create table if not exists orders (id integer primary key, customer text not null, lines text not null, destination text not null, itemsCents integer not null, carrier text not null, shippingCents integer not null)")
   const decoded = (rows: unknown) => Effect.orDie(Schema.decodeUnknownEffect(Schema.Array(Stored))(rows))
 
@@ -38,8 +38,7 @@ export const orders = Plugin.define({
   return {
     orders: {
       all: Effect.flatMap(query("select * from orders order by id"), decoded),
-      // `asSelf`: a method runs for whoever calls it. For the web server, which is of no shop, neither the rules of this shop nor its carrier would count.
-      place: (customer, destination) => asSelf(basket.checkout(customer, Effect.fnUntraced(function* (lines) {
+      place: (customer, destination) => basket.checkout(customer, Effect.fnUntraced(function* (lines) {
         const itemsCents = yield* total(lines)
         const verdict = yield* Proposals.decide(rules, "judge", { customer, itemsCents }, { timeout: "1 second" })
         if (verdict._tag === "Refused") return yield* refused(...verdict.refusals.map(words))
@@ -52,7 +51,7 @@ export const orders = Plugin.define({
         if (order === undefined) return yield* Effect.die(new Error("the database has not returned the order"))
         yield* events.emit(OrderPlaced, { shop, order })
         return order
-      })))
+      }))
     }
   }
 }))

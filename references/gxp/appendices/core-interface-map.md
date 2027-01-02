@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-GX-APP-01                                            |
-> | Revision       | 0.192                                                        |
+> | Revision       | 0.193                                                        |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-GX-03 §5)           |
 > | Approved by    | — (pending; single maintainer, see PROC-GX-03 §5)            |
 > | Classification | Appendix                                                     |
-> | Change History | 0.192 (2027-01-02): §6 re-pinned and §8 assesses CCR-BR-222 (CCR-GX-190)<br>0.191 (2027-01-02): §6 re-pinned and §8 assesses CCR-BR-221 (CCR-GX-189)<br>0.190 (2027-01-02): §6 re-pinned and §8 assesses CCR-BR-220 (CCR-GX-188)<br>0.189 (2027-01-02): §6 re-pinned and §8 assesses CCR-BR-219 (CCR-GX-187)<br>0.188 (2027-01-01): §6 re-pinned and §8 assesses CCR-BR-218 (CCR-GX-186)<br>0.187 (2027-01-01): §6 re-pinned and §8 assesses CCR-BR-217 (CCR-GX-185)<br>0.186 (2027-01-01): §6 re-pinned and §8 assesses CCR-BR-216 (CCR-GX-184)<br>0.185 (2027-01-01): §6 re-pinned and §8 assesses CCR-BR-215 (CCR-GX-183)<br>0.184 (2027-01-01): §6 re-pinned and §8 assesses CCR-BR-214 (CCR-GX-182)<br>0.183 (2027-01-01): §6 re-pinned and §8 assesses CCR-BR-213 (CCR-GX-181)<br>0.182 (2027-01-01): §6 re-pinned and §8 assesses CCR-BR-210 to 212 (CCR-GX-180)<br>0.181 (2027-01-01): §6 re-pinned and §8 assesses CCR-BR-208, 209 (CCR-GX-179)<br>0.180 (2027-01-01): §6 re-pinned and §8 assesses CCR-BR-207 (CCR-GX-178)<br>0.179 (2027-01-01): §6 re-pinned and §8 assesses CCR-BR-206 (CCR-GX-177)<br>0.178 (2027-01-01): §6 re-pinned and §8 assesses CCR-BR-205 (CCR-GX-176)<br>0.177 (2027-01-01): §6 re-pinned and §8 assesses CCR-BR-204 (CCR-GX-175)<br>0.176 (2027-01-01): §6 re-pinned and §8 assesses CCR-BR-203 (CCR-GX-174)<br>0.175 (2027-01-01): §6 re-pinned and §8 assesses CCR-BR-202 (CCR-GX-173)<br>0.174 (2027-01-01): §6 re-pinned and §8 assesses CCR-BR-201 (CCR-GX-172)<br>0.173 (2027-01-01): §6 re-pinned and §8 assesses CCR-BR-200 (CCR-GX-171)<br>0.172 (2027-01-01): §6 re-pinned and §8 assesses CCR-BR-199 (CCR-GX-170)<br>0.171 (2027-01-01): §6 re-pinned and §8 assesses CCR-BR-198 (CCR-GX-169)<br>0.170 (2027-01-01): §6 re-pinned and §8 assesses CCR-BR-197 (CCR-GX-168)<br>0.169 (2027-01-01): §6 re-pinned and §8 assesses CCR-BR-196 (CCR-GX-167)<br>0.168 (2027-01-01): §6 re-pinned and §8 assesses CCR-BR-195 (CCR-GX-166)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-gx-app-01) |
+> | Change History | 0.193 (2027-01-02): §6 re-pinned and §8 assesses CCR-BR-223 (CCR-GX-191)<br>0.192 (2027-01-02): §6 re-pinned and §8 assesses CCR-BR-222 (CCR-GX-190)<br>0.191 (2027-01-02): §6 re-pinned and §8 assesses CCR-BR-221 (CCR-GX-189)<br>0.190 (2027-01-02): §6 re-pinned and §8 assesses CCR-BR-220 (CCR-GX-188)<br>0.189 (2027-01-02): §6 re-pinned and §8 assesses CCR-BR-219 (CCR-GX-187)<br>0.188 (2027-01-01): §6 re-pinned and §8 assesses CCR-BR-218 (CCR-GX-186)<br>0.187 (2027-01-01): §6 re-pinned and §8 assesses CCR-BR-217 (CCR-GX-185)<br>0.186 (2027-01-01): §6 re-pinned and §8 assesses CCR-BR-216 (CCR-GX-184)<br>0.185 (2027-01-01): §6 re-pinned and §8 assesses CCR-BR-215 (CCR-GX-183)<br>0.184 (2027-01-01): §6 re-pinned and §8 assesses CCR-BR-214 (CCR-GX-182)<br>0.183 (2027-01-01): §6 re-pinned and §8 assesses CCR-BR-213 (CCR-GX-181)<br>0.182 (2027-01-01): §6 re-pinned and §8 assesses CCR-BR-210 to 212 (CCR-GX-180)<br>0.181 (2027-01-01): §6 re-pinned and §8 assesses CCR-BR-208, 209 (CCR-GX-179)<br>0.180 (2027-01-01): §6 re-pinned and §8 assesses CCR-BR-207 (CCR-GX-178)<br>0.179 (2027-01-01): §6 re-pinned and §8 assesses CCR-BR-206 (CCR-GX-177)<br>0.178 (2027-01-01): §6 re-pinned and §8 assesses CCR-BR-205 (CCR-GX-176)<br>0.177 (2027-01-01): §6 re-pinned and §8 assesses CCR-BR-204 (CCR-GX-175)<br>0.176 (2027-01-01): §6 re-pinned and §8 assesses CCR-BR-203 (CCR-GX-174)<br>0.175 (2027-01-01): §6 re-pinned and §8 assesses CCR-BR-202 (CCR-GX-173)<br>0.174 (2027-01-01): §6 re-pinned and §8 assesses CCR-BR-201 (CCR-GX-172)<br>0.173 (2027-01-01): §6 re-pinned and §8 assesses CCR-BR-200 (CCR-GX-171)<br>0.172 (2027-01-01): §6 re-pinned and §8 assesses CCR-BR-199 (CCR-GX-170)<br>0.171 (2027-01-01): §6 re-pinned and §8 assesses CCR-BR-198 (CCR-GX-169)<br>0.170 (2027-01-01): §6 re-pinned and §8 assesses CCR-BR-197 (CCR-GX-168)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-gx-app-01) |
 
 ---
 
@@ -157,7 +157,7 @@ documents that rely on the identifier; it is a guide, not a complete index.
 ## 6. Core and audit-chain document revisions relied on
 
 The companion is specified against these revisions of core documents and of
-the `@bridger/audit-chain` documents it adopts (CCR-BR-014 to CCR-BR-222
+the `@bridger/audit-chain` documents it adopts (CCR-BR-014 to CCR-BR-223
 assessed in §8; audit-chain through CCR-AC-011, assessed in §8 by
 CCR-GX-005 to CCR-GX-052). Every core document this map
 links is pinned. A later revision of any of them is assessed under the
@@ -167,12 +167,12 @@ current Document Control.
 
 | Document | Document ID | Revision |
 | -------- | ----------- | -------- |
-| `core/README.md` | BRIDGER-00 | 0.207 |
+| `core/README.md` | BRIDGER-00 | 0.208 |
 | `core/behaviors/02-host-construction.md` | BRIDGER-BEH-02 | 0.65 |
 | `core/behaviors/11-configuration.md` | BRIDGER-BEH-11 | 0.39 |
 | `core/behaviors/12-shutdown-and-hosting.md` | BRIDGER-BEH-12 | 0.42 |
 | `core/behaviors/21-testing-host.md` | BRIDGER-BEH-21 | 0.62 |
-| `core/behaviors/22-attributable-operations.md` | BRIDGER-BEH-22 | 0.48 |
+| `core/behaviors/22-attributable-operations.md` | BRIDGER-BEH-22 | 0.49 |
 | `core/behaviors/23-audit-sink-and-record.md` | BRIDGER-BEH-23 | 0.55 |
 | `core/behaviors/24-time-ids-and-sequence.md` | BRIDGER-BEH-24 | 0.26 |
 | `core/behaviors/25-operation-gate.md` | BRIDGER-BEH-25 | 0.28 |
@@ -471,6 +471,7 @@ way the companion relies on.
 | CCR-BR-220 | A restart can keep the state of a plugin, and a call can leave it behind | CCR-GX-188: no text here changes. Re-pinned the core documents it touched (§6) |
 | CCR-BR-221 | A build can leave something for when it is published, and hears that nobody wants it | CCR-GX-189: no text here changes. Re-pinned the core documents it touched (§6) |
 | CCR-BR-222 | The notes on what is missing say what is missing | CCR-GX-190: no text here changes. Re-pinned the core documents it touched (§6) |
+| CCR-BR-223 | The handle of a realm says what a call is about; paths for the types; a schema for `Actor` | CCR-GX-191: who acts, and what a record says of them, is as before; no text here changes. Re-pinned the core documents it touched (§6) |
 
 Finding C-08 (a `superseded` record's `causationId` names the superseding
 call's `requested` record, not its own, so the companion's pairing on read
