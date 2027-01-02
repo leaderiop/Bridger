@@ -855,8 +855,9 @@ While it is not there, every call is a defect that says so.
 ## For which tenant
 
 A service that serves several [tenants](./hosting-guide.md#tenants) asks for whom it is called: `yield* CurrentRealm.get`
-inside the method. That is the realm of the plugin that calls, or the one that the application has called on: "acme" for
-`acme.use(Orders, …)`. Without tenants it is "default". `CurrentPlugin.get` says which plugin calls, and nothing for the application.
+inside the method. It is "acme" for everything that runs in `acme.use(Orders, …)`, whoever makes that call, and else the realm of the
+plugin that calls. Without tenants it is "default". Registries, brokers and `Proposals.decide` go by the same realm: the rules of acme count for it.
+Work that a plugin does for itself, in `start`, a listener or `asSelf`, is for its own realm. `CurrentPlugin.get` says which plugin calls, and nothing for the application.
 
 ## Adding to a list
 

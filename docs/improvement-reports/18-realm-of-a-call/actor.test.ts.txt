@@ -1,0 +1,14 @@
+import { expect, it } from "vitest"
+import { Schema } from "effect"
+import { Actor, AuditRecord } from "../src/index.js"
+it("actor", () => {
+  const ada: Actor = { id: "ada", kind: "user" }, agent = Actor.narrow(ada, "task-7", "Agent")
+  const stored = Schema.fromJsonString(Schema.Struct({ by: Actor }))
+  const back = Schema.decodeUnknownSync(stored)(Schema.encodeSync(stored)({ by: agent }))
+  expect(back.by).toEqual(agent); expect(Actor.isWithin(back.by, ada)).toBe(true)
+  expect(Schema.decodeUnknownSync(Actor)(Actor.system)).toEqual(Actor.system)
+  expect(() => Schema.decodeUnknownSync(Actor)({ id: "x", kind: "robot" })).toThrow()
+  // what would be lost: a helper of the schema that has the name of one of the members
+  expect(["system", "unattributed", "narrow", "isWithin"].filter((name) => name in AuditRecord.fields.actor && !Object.hasOwn(Actor, name))).toEqual([])
+  expect(Schema.isSchema(Actor)).toBe(true)
+})

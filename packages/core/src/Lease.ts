@@ -9,7 +9,6 @@ import type { Get } from "./internal/servicesOf.js"
 import { isRun, toldIfKept } from "./internal/work.js"
 import { HostClosed, KeyMismatch, LeaseRevoked, LeaseTimeout, ServiceUnavailable, type Leased, type LeaseError, type ResolutionRefused, type UseError } from "./Errors.js"
 import { HostLink } from "./HostLink.js"
-import { CalledIn } from "./internal/calledIn.js"
 import type * as Plugin from "./Plugin.js"
 import { ActivePlugin, nameOf, type Activation, type Held, type Lease, type Provider } from "./Registration.js"
 import { absenteeOf, isClosing, resolve, versionsOf, type Registry } from "./Resolver.js"
@@ -323,7 +322,7 @@ export const makeLeases = (
         const given = Effect.map(taking(route, scope), (get): Get => (key) => { const service = get(key); lent.push(service); return service })
         // What the application or the host itself provides does not go away.
         const ran = Effect.suspend(() => on.size === 0 ? run(given) : Effect.tap(run(given), toldIfKept(`a use of ${first ?? "a service"}`, lent)))
-        const work = Effect.ensuring(ran, Scope.close(scope, Exit.void)).pipe(Effect.provideService(HostLink.reference, Option.some(link)), Effect.provideService(CalledIn, realm.id))
+        const work = Effect.ensuring(ran, Scope.close(scope, Exit.void)).pipe(Effect.provideService(HostLink.reference, Option.some(link)))
         return { on, over: begin(), use: (runLeased) => runWithin(runLeased, work, {
           timeout, first: first === undefined ? undefined : { kind: "service", id: first },
           tell: Effect.suspend(() => first === undefined ? Effect.void : timedOut(first, Array.from(on.values()).find(({ of }) => of.id === first)?.plugin))

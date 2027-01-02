@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-BEH-22                                               |
-> | Revision       | 0.48                                                         |
+> | Revision       | 0.49                                                         |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.48 (2027-01-01): Source: `Actor.narrow` exists (CCR-BR-217)<br>0.47 (2026-12-31): BEH-BR-187: the policy, the sinks and `onClose` find no correlation; `Port.ts` (CCR-BR-179)<br>0.46 (2026-12-31): `mount` of `Plugin.Runtime` (CCR-BR-172)<br>0.45 (2026-12-31): BEH-BR-188: `configFrom` in place of `NextConfig` (CCR-BR-171)<br>0.44 (2026-12-31): the operations have their places (ADR-BR-059) (CCR-BR-167)<br>0.43 (2026-12-30): `awaitSettled` is gone (CCR-BR-161)<br>0.42 (2026-12-30): BEH-BR-185, 187: `actor` of a context may be left out (CCR-BR-157)<br>0.41 (2026-12-30): decisions with `Proposals.decide` in place of hook points (CCR-BR-148)<br>0.40 (2026-12-30): `install` checks `config` (CCR-BR-144)<br>0.39 (2026-12-29): `interceptions`, `mandatoryInterceptions`, `interceptionCatalog`, `mandatoryInterceptionIds` (CCR-BR-136)<br>0.38 (2026-12-29): `requireActive` is read-only (CCR-BR-128)<br>0.37 (2026-12-29): BEH-BR-186: `StopOptions`, `ReplaceOptions.rollback` and `NextConfig`; BEH-BR-188: what the source has is decoded at step 4 too, and a clear by `replace` asks no port (CCR-BR-110, CCR-BR-114); BEH-BR-190: the cause of an `intent-ended` record of an undone operation (CCR-BR-109)<br>0.36 (2026-12-29): Source: `Operations.ts` (CCR-BR-094)<br>0.35 (2026-12-29): Source: `Configuration.ts` (CCR-BR-093)<br>0.34 (2026-12-29): BEH-BR-188: the port has one method, `forChange` (CCR-BR-088)<br>0.33 (2026-12-29): BEH-BR-186: no `realm` in the options (CCR-BR-086)<br>0.32 (2026-12-29): BEH-BR-186: the type of `acknowledgeAuditDegraded` asks for a `reason` (CCR-BR-084)<br>0.31 (2026-12-29): BEH-BR-191: `CloseReport.audit` (CCR-BR-081)<br>0.30 (2026-12-29): `unmount` belongs to the handle of a child (CCR-BR-078)<br>0.29 (2026-12-29): BEH-BR-188: steps 4 and 4a cover `replace` with `config` (CCR-BR-076)<br>0.28 (2026-12-28): Source: `Oversight.ts` and `CodeContext.ts` (CCR-BR-070)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-22) |
+> | Change History | 0.49 (2027-01-02): BEH-BR-185: `Actor` is also its schema (CCR-BR-223)<br>0.48 (2027-01-01): Source: `Actor.narrow` exists (CCR-BR-217)<br>0.47 (2026-12-31): BEH-BR-187: the policy, the sinks and `onClose` find no correlation; `Port.ts` (CCR-BR-179)<br>0.46 (2026-12-31): `mount` of `Plugin.Runtime` (CCR-BR-172)<br>0.45 (2026-12-31): BEH-BR-188: `configFrom` in place of `NextConfig` (CCR-BR-171)<br>0.44 (2026-12-31): the operations have their places (ADR-BR-059) (CCR-BR-167)<br>0.43 (2026-12-30): `awaitSettled` is gone (CCR-BR-161)<br>0.42 (2026-12-30): BEH-BR-185, 187: `actor` of a context may be left out (CCR-BR-157)<br>0.41 (2026-12-30): decisions with `Proposals.decide` in place of hook points (CCR-BR-148)<br>0.40 (2026-12-30): `install` checks `config` (CCR-BR-144)<br>0.39 (2026-12-29): `interceptions`, `mandatoryInterceptions`, `interceptionCatalog`, `mandatoryInterceptionIds` (CCR-BR-136)<br>0.38 (2026-12-29): `requireActive` is read-only (CCR-BR-128)<br>0.37 (2026-12-29): BEH-BR-186: `StopOptions`, `ReplaceOptions.rollback` and `NextConfig`; BEH-BR-188: what the source has is decoded at step 4 too, and a clear by `replace` asks no port (CCR-BR-110, CCR-BR-114); BEH-BR-190: the cause of an `intent-ended` record of an undone operation (CCR-BR-109)<br>0.36 (2026-12-29): Source: `Operations.ts` (CCR-BR-094)<br>0.35 (2026-12-29): Source: `Configuration.ts` (CCR-BR-093)<br>0.34 (2026-12-29): BEH-BR-188: the port has one method, `forChange` (CCR-BR-088)<br>0.33 (2026-12-29): BEH-BR-186: no `realm` in the options (CCR-BR-086)<br>0.32 (2026-12-29): BEH-BR-186: the type of `acknowledgeAuditDegraded` asks for a `reason` (CCR-BR-084)<br>0.31 (2026-12-29): BEH-BR-191: `CloseReport.audit` (CCR-BR-081)<br>0.30 (2026-12-29): `unmount` belongs to the handle of a child (CCR-BR-078)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-22) |
 
 ---
 
@@ -71,7 +71,7 @@ interface Actor {
   readonly kind: "user" | "service" | "system"
   readonly display?: string
 }
-declare const Actor: {
+declare const Actor: Schema.Codec<Actor> & {   // also its schema (CCR-BR-223)
   readonly system: Actor        // { id: "bridger:system",       kind: "system", display: "Bridger host" }
   readonly unattributed: Actor  // { id: "bridger:unattributed", kind: "system", display: "Unattributed" }
 }
@@ -92,6 +92,11 @@ type SystemTransition =
   | "system-start" | "system-stop" | "runtime-failure" | "lease-revoked" | "health-degraded"
   | "intent-ended" | "lazy-triggered" | "lazy-idle" | "handoff" | "start-refused" | "unmount-requested"
   | "leak-acknowledged"
+```
+
+```
+REQUIREMENT: `Actor` MUST also be the schema of an actor, the one that a record has (23), so that an
+             application can store who has asked or approved (CCR-BR-223).
 ```
 
 `annotations` is the extensible bag of

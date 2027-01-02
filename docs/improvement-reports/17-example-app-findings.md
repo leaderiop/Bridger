@@ -6,6 +6,8 @@
 
 ## Recommendations
 
+Findings 1 to 3 are fixed since: [report 18](18-realm-of-a-call/README.md), CCR-BR-223.
+
 | | Finding | Recommendation |
 |---|---|---|
 | 1 | A shared plugin that calls a service of a shop silently gets the rules of no shop | **Fix** |

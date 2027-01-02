@@ -1,0 +1,14 @@
+import { Broker, Contract, ContributionRegistry, Event, Extensible, Proposals } from "@bridger/core"
+import { Context, Effect, Schema } from "effect"
+export class Carrier extends Context.Service<Carrier, { readonly quote: (n: number) => Effect.Effect<number> }>()("t/Carrier@1") {}
+export const V1 = Contract.make(Carrier, { version: "1.0.0", methods: { quote: Contract.method({ payload: Schema.Number, success: Schema.Number }) } })
+export const Carriers = ContributionRegistry.pointOf(V1)
+export const Pages = ContributionRegistry.point("a/pages@1", { version: "1.0.0", entry: Schema.String })
+export const Ext = Extensible.pointOf(V1)
+export const Said = Event.emit<string>("t/said")
+export const registry = ContributionRegistry.make<string>({ name: "x" })
+void Broker; void Proposals; void Effect
+const Judgement = Proposals.Answer({ no: { n: Schema.Number } })
+export class Judge extends Context.Service<Judge, { readonly judge: (x: { readonly n: number }) => Effect.Effect<typeof Judgement.Type> }>()("t/Judge@1") {}
+export const Rule = Contract.proposal(Judge, { version: "1.0.0", methods: { judge: Contract.method({ payload: Schema.Struct({ n: Schema.Number }), success: Judgement }) } })
+export const Rules = ContributionRegistry.pointOf(Rule)

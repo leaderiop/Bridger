@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-BEH-17                                               |
-> | Revision       | 0.49                                                         |
+> | Revision       | 0.50                                                         |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.49 (2027-01-01): BEH-BR-147: a call whose realm is replaced meanwhile; Source: `Reference.ts` (CCR-BR-196)<br>0.48 (2027-01-01): BEH-BR-152: another key object goes before another version (CCR-BR-195)<br>0.47 (2026-12-31): BEH-BR-151: an activation whose stop is undone is not told of again (CCR-BR-181)<br>0.46 (2026-12-31): BEH-BR-151: `Interception.make` names the members that it changes, `every` stands in front of all, `replace` gives another service (CCR-BR-177)<br>0.45 (2026-12-31): BEH-BR-151: the warning also for mandatory interceptions of an installation (CCR-BR-172)<br>0.44 (2026-12-31): BEH-BR-145: `realms.open` of a realm that is retiring (CCR-BR-170)<br>0.43 (2026-12-30): BEH-BR-145: `RealmMismatch` says what counts as the same (CCR-BR-168)<br>0.42 (2026-12-31): BEH-BR-145: `realms.open` gives the realm that is there, `RealmMismatch`; BEH-BR-147: `realms.get`, `plugin` (CCR-BR-167)<br>0.41 (2026-12-30): BEH-BR-147: `awaitSettled` is gone (CCR-BR-161)<br>0.40 (2026-12-30): BEH-BR-145: `CurrentRealm`; BEH-BR-151: a wrapper adds no member (CCR-BR-160)<br>0.39 (2026-12-30): BEH-BR-145: `arrange` of a realm (CCR-BR-159)<br>0.38 (2026-12-30): BEH-BR-147: `PluginRef` takes a definition (CCR-BR-158)<br>0.37 (2026-12-30): BEH-BR-146: refusals say what to do; BEH-BR-147: a handle ends with its realm; BEH-BR-151: a service cannot be changed (CCR-BR-157)<br>0.36 (2026-12-30): BEH-BR-149: the snapshot of one realm; BEH-BR-151: an interception that wraps nothing (CCR-BR-156)<br>0.35 (2026-12-30): BEH-BR-145: the id of a realm is a name, and each of the two options of `defineRealm` is checked by itself (CCR-BR-153)<br>0.34 (2026-12-30): BEH-BR-151: a copy of what `wrap` is given is complete (CCR-BR-151)<br>0.33 (2026-12-30): BEH-BR-147: `requireApplied` and `wake` act in the realm they are called on (CCR-BR-149)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-17) |
+> | Change History | 0.50 (2027-01-02): BEH-BR-145: the handle of a realm says what a call is about, whoever makes it, and the host names no realm (CCR-BR-223)<br>0.49 (2027-01-01): BEH-BR-147: a call whose realm is replaced meanwhile; Source: `Reference.ts` (CCR-BR-196)<br>0.48 (2027-01-01): BEH-BR-152: another key object goes before another version (CCR-BR-195)<br>0.47 (2026-12-31): BEH-BR-151: an activation whose stop is undone is not told of again (CCR-BR-181)<br>0.46 (2026-12-31): BEH-BR-151: `Interception.make` names the members that it changes, `every` stands in front of all, `replace` gives another service (CCR-BR-177)<br>0.45 (2026-12-31): BEH-BR-151: the warning also for mandatory interceptions of an installation (CCR-BR-172)<br>0.44 (2026-12-31): BEH-BR-145: `realms.open` of a realm that is retiring (CCR-BR-170)<br>0.43 (2026-12-30): BEH-BR-145: `RealmMismatch` says what counts as the same (CCR-BR-168)<br>0.42 (2026-12-31): BEH-BR-145: `realms.open` gives the realm that is there, `RealmMismatch`; BEH-BR-147: `realms.get`, `plugin` (CCR-BR-167)<br>0.41 (2026-12-30): BEH-BR-147: `awaitSettled` is gone (CCR-BR-161)<br>0.40 (2026-12-30): BEH-BR-145: `CurrentRealm`; BEH-BR-151: a wrapper adds no member (CCR-BR-160)<br>0.39 (2026-12-30): BEH-BR-145: `arrange` of a realm (CCR-BR-159)<br>0.38 (2026-12-30): BEH-BR-147: `PluginRef` takes a definition (CCR-BR-158)<br>0.37 (2026-12-30): BEH-BR-146: refusals say what to do; BEH-BR-147: a handle ends with its realm; BEH-BR-151: a service cannot be changed (CCR-BR-157)<br>0.36 (2026-12-30): BEH-BR-149: the snapshot of one realm; BEH-BR-151: an interception that wraps nothing (CCR-BR-156)<br>0.35 (2026-12-30): BEH-BR-145: the id of a realm is a name, and each of the two options of `defineRealm` is checked by itself (CCR-BR-153)<br>0.34 (2026-12-30): BEH-BR-151: a copy of what `wrap` is given is complete (CCR-BR-151)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-17) |
 
 ---
 
@@ -177,13 +177,32 @@ nobody had asked for the realm. (6) Until CCR-BR-167 a second definition failed 
 once, so every application wrote the same retry around it.
 
 ```
-REQUIREMENT: `CurrentRealm.get` MUST give the realm of the plugin on whose behalf the fiber runs, or
-             else the one on whose handle the application has made the call, and
-             "default" when there is none (CCR-BR-160).
+REQUIREMENT: `CurrentRealm.get` MUST give the realm on whose handle the call was made: inside `use` and
+             `useAll` of a `RealmHandle`, the innermost if there are several, whoever acts. Else it MUST
+             give the realm of the plugin on whose behalf the fiber runs, and "default" when there is
+             none. `use` and `useAll` of a host name no realm and MUST leave it as it is. What asks for
+             the caller's realm, such as a registry, a broker, `Proposals.decide`, and `wake` and
+             `awaitContributors` without a `realm`, MUST get the same answer (CCR-BR-223).
+```
+
+```
+REQUIREMENT: Code that the host runs for a plugin (a build, a finalizer, a listener, work of `start`),
+             and what runs in `asSelf`, MUST be for the realm of that plugin, whatever the call that led
+             to it was about. The realm that a handle names MUST NOT change who acts (BEH-BR-258)
+             (CCR-BR-223).
 ```
 
 A service in "default" that keeps the data of tenants apart could not tell for whom the application
 called it: `CurrentPlugin` has nothing to say there.
+
+**Settled here (CCR-BR-223).** (1) Until then the realm of a plugin that called went before that of the
+handle. A web server of "default" that called a service of a tenant with `acme.use` so got the rules
+and the implementations of no tenant, and nobody was told: a veto of acme did not count. The
+same call by the application did get them, so that no test found it that called from outside. (2) The host names no realm,
+also not its own. If it did, a shared service would forget for whom it was called as soon as it
+used the host that it was built with. (3) A service from `lease` is called after `lease` has
+returned, and by itself, so the handle says nothing of that call: it is for whoever makes it. To wrap each
+leased service for that would cost every call, and `use` is there.
 
 ## BEH-BR-146: A key resolves inside a realm only when the realm isolates it
 

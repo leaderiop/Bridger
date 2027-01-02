@@ -2,6 +2,7 @@
 import { Effect } from "effect"
 import type { UnknownRealm } from "./Errors.js"
 import type { HostLink } from "./HostLink.js"
+import { CalledIn } from "./internal/calledIn.js"
 import { isDefined, standing, type Realm } from "./Realm.js"
 import { nameOf, type Registration } from "./Registration.js"
 import { find, isInstalled, type Registry } from "./Resolver.js"
@@ -35,6 +36,8 @@ export const namedLike = (registry: Pick<Registry, "plugins">, { def: { id }, re
 /** A realm as whoever has its handle, or the host in it, means it. `E` is how a call fails once that is retired. */
 export interface Standpoint<E> {
   readonly id: string
+  /** Runs what uses a service taken from here. On the handle of a realm that is about this realm, whoever acts; the host names none. */
+  readonly about: <A, E, R>(work: Effect.Effect<A, E, R>) => Effect.Effect<A, E, R>
   /** To be asked at each step of a call. */
   readonly realm: Effect.Effect<Realm, E>
   /** It was retired in the middle of a call. */
@@ -70,6 +73,7 @@ export const makeReferences = ({ link, ...registry }: Pick<Registry, "plugins" |
       const named: Named = { id, find: bound?.find ?? (() => find(registry, id)) }
       return id.realm === realm.id ? within(realm, named) : named
     },
+    about: (work) => reaches === "itself" ? Effect.provideService(work, CalledIn, realm.id) : work,
     covers: (plugin) => plugin.realm === realm.id && isDefined(registry, realm)
   })
   return {

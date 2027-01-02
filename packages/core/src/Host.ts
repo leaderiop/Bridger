@@ -447,9 +447,9 @@ export const makeHost = (options: HostConfig): Effect.Effect<Host, never, Scope.
       },
       plugin: giving(GRANTABLE, <Raw>(ref: PluginRef) => handleFor<Raw>(into.meant(ref))),
       use: (key, run, options) => withNames("use", USE, options)(waitingFor({ realm: into.realm, keys: [key], waitFor: options?.waitFor }, (granted) => Effect.flatMap(leases, (from) =>
-        from.useAll("use", [key], (taking) => { granted(); return Effect.flatMap(taking, (get) => run(get(key))) }, options)))),
+        from.useAll("use", [key], (taking) => { granted(); return Effect.flatMap(taking, (get) => into.about(run(get(key)))) }, options)))),
       useAll: (keys, run, options) => withNames("useAll", USE, options)(waitingFor({ realm: into.realm, keys: Object.values(keys), waitFor: options?.waitFor }, (granted) => Effect.flatMap(leases, (from) =>
-        from.useAll("useAll", Object.values(keys), (taking) => { granted(); return Effect.flatMap(taking, (get) => run(servicesOf(keys, get))) }, options)))),
+        from.useAll("useAll", Object.values(keys), (taking) => { granted(); return Effect.flatMap(taking, (get) => into.about(run(servicesOf(keys, get)))) }, options)))),
       lease: (keys, options) => withNames("lease", LEASE, options)(waitingFor({ realm: into.realm, keys: Object.values(keys), waitFor: options?.waitFor }, () => Effect.flatMap(leases, (from) => leasedOrLost(Effect.map(from.lease(Object.values(keys)), (get) => servicesOf(keys, get)))))),
       reconcile: <const Raws extends ReadonlyArray<unknown>, Mode extends OnListFailure = "fail", Expect extends ReconcilePlan | undefined = undefined>(name: string, desired: { readonly [I in keyof Raws]: DesiredPlugin<Raws[I]> }, options?: ReconcileOptions<Mode, Expect>) => {
         // Read now, not when the effect runs.

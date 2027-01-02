@@ -501,6 +501,10 @@ why. The realm stays closed to anything new, as there is no way back: call `reti
 Code that knows only of its own plugins removes those and calls `retire({ plugins: "refuse" })`: the realm goes when it is empty, and else stays open for the others, with `RealmInUse`.
 When it empties the realm by `reconcile("shop", [], …)` and nobody is there to look at a cleanup that fails, `pruneAcknowledgeLeaks: true` forgets such a plugin all the same. It is still in `rejected`, and its leak is in the log and on record.
 
+**A call is for the tenant on whose handle you make it.** In `acme.use(…)` the rules, the implementations and the entries of acme count,
+also in the shared services that are called from there, and also when a shared plugin such as a web server makes the call. `lease` cannot do that: a
+service from `acme.lease(…)` is that of acme, but each call of it is for whoever makes it. Use `use` where the tenant counts.
+
 **A tenant that comes with its first request** may come twice at the same time. `open` gives the realm that is there when it has
 the same options, and the list changes nothing when it fits already, so the code is the same for every request:
 

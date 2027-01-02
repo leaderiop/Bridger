@@ -1,5 +1,5 @@
 // What outlives the process and is of no shop: what each shop runs, who asked for which change and what became of it, and the audit trail.
-import { AuditRecord, AuditWriteFailed, ReconcilePlan } from "@bridger/core"
+import { Actor, AuditRecord, AuditWriteFailed, ReconcilePlan } from "@bridger/core"
 import { Context, Effect, Schema } from "effect"
 import { DatabaseSync } from "node:sqlite"
 import { Shop } from "./shops.ts"
@@ -13,9 +13,6 @@ export const Entry = Schema.Struct({
 })
 export const Entries = Schema.Array(Entry)
 export type Entries = typeof Entries.Type
-
-/** The core has a schema for an actor only as a part of a record. */
-const { actor: Actor } = AuditRecord.fields
 
 /** What has become of a change. Only one that is "approved" can be applied, and only once. */
 export const Progress = Schema.Union([

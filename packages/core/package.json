@@ -7,6 +7,16 @@
   "sideEffects": false,
   "exports": {
     ".": { "types": "./lib/index.d.ts", "default": "./lib/index.js" },
+    "./Bridger": { "types": "./lib/Bridger.d.ts", "default": "./lib/Bridger.js" },
+    "./Broker": { "types": "./lib/Broker.d.ts", "default": "./lib/Broker.js" },
+    "./Contract": { "types": "./lib/public/Contract.d.ts", "default": "./lib/public/Contract.js" },
+    "./ContributionRegistry": { "types": "./lib/ContributionRegistry.d.ts", "default": "./lib/ContributionRegistry.js" },
+    "./Extensible": { "types": "./lib/Extensible.d.ts", "default": "./lib/Extensible.js" },
+    "./Generation": { "types": "./lib/Generation.d.ts", "default": "./lib/Generation.js" },
+    "./Manifest": { "types": "./lib/Manifest.d.ts", "default": "./lib/Manifest.js" },
+    "./Plugin": { "types": "./lib/Plugin.d.ts", "default": "./lib/Plugin.js" },
+    "./Proposals": { "types": "./lib/Proposals.d.ts", "default": "./lib/Proposals.js" },
+    "./Realm": { "types": "./lib/public/Realm.d.ts", "default": "./lib/public/Realm.js" },
     "./testing": { "types": "./lib/testing/TestHost.d.ts", "default": "./lib/testing/TestHost.js" }
   },
   "files": ["lib"],
