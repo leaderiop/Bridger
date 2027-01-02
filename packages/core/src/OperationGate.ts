@@ -4,6 +4,7 @@ import { Annotations } from "./Annotations.js"
 import type { Actor } from "./Attribution.js"
 import type { ConfigChange, ConfigMove } from "./Audit.js"
 import type { Refused } from "./Errors.js"
+import { decided, type Draft, type Gate } from "./Gate.js"
 import type { PluginManifest } from "./internal/manifest.js"
 import { askPort, type Wired } from "./Port.js"
 import type { Mutation, PluginId, PrincipalRef } from "./Snapshot.js"
@@ -62,7 +63,25 @@ export class GateRefused extends Schema.TaggedError<GateRefused>()("GateRefused"
  * It guards one host. Another host, code that acts without the host and what a plugin's own code does are out of its reach.
  * Approvals and electronic signatures connect here: storing them, and proving who gave them, is the application's part.
  */
-export class OperationGate extends Context.Service<OperationGate, { readonly authorize: (request: OperationRequest) => Effect.Effect<void, GateRefused> }>()("@bridger/core/OperationGate") {}
+export class OperationGate extends Context.Service<OperationGate, { readonly authorize: (request: OperationRequest) => Effect.Effect<void, GateRefused> }>()("@bridger/core/OperationGate") {
+  /**
+   * The port that asks a `Gate`, which may be several combined by `Gate.all`. To the host a request that it defers is refused, and nothing waits: once the draft is approved, make the call again, which is then asked about again.
+   * `deferReason` is what the caller and the audit trail read then; default: "deferred", as a draft may hold what is not for the trail.
+   */
+  static readonly fromGate = (gate: Gate<OperationRequest>, { deferReason = () => "deferred" }: { readonly deferReason?: (draft: Draft<OperationRequest>) => string } = {}): OperationGate["Service"] => ({
+    authorize: (request) => Effect.flatMap(decided(gate, request, { annotations: request.annotations }), (decision) => {
+      switch (decision._tag) {
+        case "Allow": return Effect.void
+        case "Refuse": return Effect.fail(new GateRefused({ reason: decision.reason }))
+        case "Defer": return Effect.fail(new GateRefused({ reason: deferReason(decision.draft) }))
+      }
+    })
+  })
+  /** A port as a `Gate`, to combine it with others. It never defers. */
+  static readonly asGate = ({ authorize }: OperationGate["Service"]): Gate<OperationRequest> => ({
+    decide: (request) => authorize(request).pipe(Effect.as({ _tag: "Allow" } as const), Effect.catchTag("GateRefused", ({ reason }) => Effect.succeed({ _tag: "Refuse", reason } as const)))
+  })
+}
 
 const host = (reason: Extract<Refused, { readonly by: "host" }>["reason"]): Refused => ({ by: "host", reason })
 /**

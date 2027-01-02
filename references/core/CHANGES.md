@@ -23,6 +23,8 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/README.md`
 
+- 0.169 (2026-12-31): CCR-BR-181 registered (CCR-BR-181)
+- 0.168 (2026-12-31): CCR-BR-180 registered (CCR-BR-180)
 - 0.167 (2026-12-31): CCR-BR-179 registered (CCR-BR-179)
 - 0.166 (2026-12-31): CCR-BR-178 registered (CCR-BR-178)
 - 0.165 (2026-12-31): CCR-BR-177 registered (CCR-BR-177)
@@ -1166,6 +1168,7 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/behaviors/21-testing-host.md`
 
+- 0.41 (2026-12-29): `scriptedAccessPolicy` and `scriptedRefusalList` exist (CCR-BR-107)
 - 0.40 (2026-12-29): `Fault.loadFails` exists; where its message is seen (CCR-BR-106)
 - 0.39 (2026-12-29): Check 102: `dependent` of a registry (CCR-BR-105)
 - 0.38 (2026-12-29): BEH-BR-177, 178, 180: `TestHost` exists; `PendingStep.plugin`, the order and the owner of items, what is no item (CCR-BR-102)
@@ -1418,6 +1421,9 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/behaviors/32-generic-gate-and-plan.md`
 
+- 0.24 (2026-12-30): `ReplaceError` is gone (CCR-BR-158)
+- 0.23 (2026-12-30): `DefinitionError` in place of `InstallError` (CCR-BR-154)
+- 0.22 (2026-12-30): decisions with `Proposals.decide` in place of hook points (CCR-BR-148)
 - 0.21 (2026-12-30): BEH-BR-322: what had failed before counts (CCR-BR-139)
 - 0.20 (2026-12-29): `interceptions`, `mandatoryInterceptions`, `interceptionCatalog`, `mandatoryInterceptionIds` (CCR-BR-136)
 - 0.19 (2026-12-29): BEH-BR-322: a listed plugin that comes to wait for good did not start (CCR-BR-128)
