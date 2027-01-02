@@ -11,10 +11,10 @@ import { checkNames, type Names } from "./internal/options.js"
 import { isRun } from "./internal/work.js"
 import { servicesOf } from "./internal/servicesOf.js"
 import { holdingNothing, leasing, type Leases } from "./Lease.js"
-import { messagesOf } from "./Lifecycle.js"
+import { failuresOf, messagesOf, ReleaseOf } from "./Lifecycle.js"
 import * as Plugin from "./Plugin.js"
 import { actingAs, callingOwner } from "./Principal.js"
-import { buildOf, isUp, nameOf, type Activation, type Background, type HealthCheck, type Registration } from "./Registration.js"
+import { buildOf, isUp, nameOf, type Acquired, type Activation, type Background, type HealthCheck, type Leak, type Registration } from "./Registration.js"
 import type { Health } from "./Snapshot.js"
 import { identified } from "./Telemetry.js"
 
@@ -61,6 +61,7 @@ const needsOnlyScope = <A, E>(work: Effect.Effect<A, E, unknown>): work is Effec
 const alone = <A, E>(work: Effect.Effect<A, E, unknown>): Effect.Effect<A, E, Scope.Scope> => needsOnlyScope(work) ? work : Effect.die(new Error("Bridger: this is no Effect"))
 const WHEN_AVAILABLE: Names<Plugin.WhenAvailableOptions> = { name: true, onFailure: true, schedule: true, resetAfter: true }
 const BACKGROUND: Names<Plugin.BackgroundOptions> = { onFailure: true, schedule: true, resetAfter: true }
+const ACQUIRE: Names<Plugin.AcquireOptions> = { irreversible: true }
 const HEALTH: Names<Plugin.HealthOptions> = { every: true, timeout: true, failureThreshold: true }
 
 export const makeRuntime = (registration: Registration, running: Activation, { fail, mayRunAgain }: Watch, leases: Leases, changes: Stream.Stream<unknown>, mount: Plugin.RuntimeShape["mount"], { def } = registration): Context.Context<Plugin.Runtime> => {
@@ -98,11 +99,11 @@ export const makeRuntime = (registration: Registration, running: Activation, { f
   /** For work of a method, which runs for its caller: whoever closes a scope at the end of a call, as `Effect.scoped` does, ends it there. */
   const lost = (name: string) => Effect.suspend(() => isUp({ registration, running })
     ? identified(nameOf(registration))(Effect.logWarning(`Bridger: plugin ${def.id}: background ${name} was cut short by the end of the call that started it: use Plugin.Runtime.start for work that outlives a call`)) : Effect.void)
-  const logUnclean = (what: string, messages: ReadonlyArray<string>) => Effect.forEach(messages, (message) => identified(nameOf(registration))(Effect.logError(`Bridger: plugin ${def.id}: ${what}: a finalizer failed: ${message}`)), { discard: true })
+  const logUnclean = (what: string, failures: ReadonlyArray<Leak>) => Effect.forEach(failures, ({ message }) => identified(nameOf(registration))(Effect.logError(`Bridger: plugin ${def.id}: ${what}: a finalizer failed: ${message}`)), { discard: true })
   /** What failed as work was made to end: a part of the cleanup when the plugin itself ends, and not when a scope inside it does. */
-  const unclean = (what: string, messages: ReadonlyArray<string>) => Effect.suspend(() => {
-    if (isUp({ registration, running })) return logUnclean(what, messages)
-    running.failed.push(...messages.map((message) => ({ message: `${what}: ${message}` })))
+  const unclean = (what: string, failures: ReadonlyArray<Leak>) => Effect.suspend(() => {
+    if (isUp({ registration, running })) return logUnclean(what, failures)
+    running.failed.push(...failures.map((failure) => ({ ...failure, message: `${what}: ${failure.message}` })))
     return Effect.void
   })
 
@@ -128,7 +129,7 @@ export const makeRuntime = (registration: Registration, running: Activation, { f
         const begun = yield* Clock.currentTimeMillis
         const fiber = yield* Effect.forkChild(Effect.scoped(alone(effect)))
         work.state = "running"
-        const exit = yield* Fiber.await(fiber).pipe(Effect.onInterrupt(() => Effect.flatMap(Effect.andThen(Fiber.interrupt(fiber), Fiber.await(fiber)), (end) => unclean(what, messagesOf(end)))))
+        const exit = yield* Fiber.await(fiber).pipe(Effect.onInterrupt(() => Effect.flatMap(Effect.andThen(Fiber.interrupt(fiber), Fiber.await(fiber)), (end) => unclean(what, failuresOf(end)))))
         work.state = "between restarts"
         if (Exit.isSuccess(exit) || !(yield* failed(exit.cause, (yield* Clock.currentTimeMillis) - begun)) || !(yield* mayRunAgain)) return
         work.restarts++
@@ -151,6 +152,17 @@ export const makeRuntime = (registration: Registration, running: Activation, { f
   const runtime: Plugin.RuntimeShape = {
     plugin: nameOf(registration), mount, principal: running.principal, asSelf: actingAs({ registration, running }),
     reportFailure: (cause) => fail(messageOf(cause), cause),
+    acquire: (label, acquire, release, options: Plugin.AcquireOptions = {}) => Effect.suspend(() => {
+      checkNames(`plugin ${def.id}, acquire ${label}`, ACQUIRE, options)
+      const resource: Acquired = { label, irreversible: options.irreversible === true, state: "held" }
+      return Effect.acquireRelease(Effect.tap(acquire, () => Effect.sync(() => { running.resources.add(resource) })), (value, exit) => Effect.suspend(() => release(value, exit)).pipe(
+        // `retryCleanup` runs all of this again.
+        Effect.tap(() => Effect.sync(() => { running.resources.delete(resource) })),
+        Effect.catchCause((cause) => {
+          resource.state = "release-failed"
+          return Effect.failCause(Cause.annotate(cause, Context.make(ReleaseOf, label), { overwrite: true }))
+        })))
+    }),
     checkHealth: (check, options = {}) => Effect.sync(() => {
       const { every = "30 seconds", failureThreshold = 3, timeout = "5 seconds" } = options, what = `plugin ${def.id}, checkHealth`
       checkNames(what, HEALTH, options)
@@ -173,7 +185,7 @@ export const makeRuntime = (registration: Registration, running: Activation, { f
       running.reactive = [...running.reactive, work]
       yield* Effect.addFinalizer(() => Effect.sync(() => { running.reactive = running.reactive.filter((x) => x !== work) }))
       /** What failed as a run was made to end. */
-      let messages: ReadonlyArray<string> = [], begun = 0
+      let unreleased: ReadonlyArray<Leak> = [], begun = 0
       const failed = failures(what, options)
       /** One run, until it fails or a service leaves; the lease ends after what the run acquired is released. */
       const once = Effect.gen(function* () {
@@ -185,7 +197,7 @@ export const makeRuntime = (registration: Registration, running: Activation, { f
           const given = Effect.tapError(taking, () => Effect.sync(() => { isRefused = true }))
           const fiber = yield* Effect.forkChild(Effect.scoped(Effect.andThen(
             Effect.flatMap(given, (get) => { work.running = true; begun = clock.currentTimeMillisUnsafe(); return alone(run(servicesOf(named, get))) }), Effect.never)))
-          const end = Effect.map(Effect.andThen(Fiber.interrupt(fiber), Fiber.await(fiber)), (exit) => { messages = messagesOf(exit) })
+          const end = Effect.map(Effect.andThen(Fiber.interrupt(fiber), Fiber.await(fiber)), (exit) => { unreleased = failuresOf(exit) })
           const exit = yield* Effect.onInterrupt(restore(Effect.raceFirst(Fiber.await(fiber), Effect.as(left, undefined))), () => end)
           if (exit === undefined) yield* end
           return isRefused ? REFUSED : exit && Exit.isFailure(exit) ? { state: "failed" as const, cause: exit.cause } : LEFT
@@ -208,8 +220,8 @@ export const makeRuntime = (registration: Registration, running: Activation, { f
           if (isRepeat && !(yield* mayRunAgain)) return
           isRepeat = false
           const { end, left } = yield* once
-          yield* logUnclean(what, messages)
-          messages = []
+          yield* logUnclean(what, unreleased)
+          unreleased = []
           switch (end.state) {
             case "left": break
             // Asked again when it comes back.
@@ -220,7 +232,7 @@ export const makeRuntime = (registration: Registration, running: Activation, { f
               else return
           }
         }
-      }).pipe(Effect.onInterrupt(() => unclean(what, messages))))
+      }).pipe(Effect.onInterrupt(() => unclean(what, unreleased))))
     })
   }
   return Context.mergeAll(Context.make(Plugin.Runtime, runtime), ...optionals.map((service) => Context.make(Plugin.Optional(service.key), service)))

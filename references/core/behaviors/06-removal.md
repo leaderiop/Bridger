@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-BEH-06                                               |
-> | Revision       | 0.20                                                         |
+> | Revision       | 0.21                                                         |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.20 (2026-12-31): BEH-BR-045: "revoke" ends also with a holder that does not, and `DrainTimeout` names the holders (CCR-BR-170)<br>0.19 (2026-12-30): BEH-BR-045: "revoke" ends a build that runs (CCR-BR-162)<br>0.18 (2026-12-29): BEH-BR-042, 043, 045: a stop drains as a whole before anything closes, and a drain that times out is undone unless the call says otherwise; `StopOptions` (CCR-BR-110) (CCR-BR-109)<br>0.17 (2026-12-29): Source: `Operations.ts` (CCR-BR-094)<br>0.16 (2026-12-29): Source: `Stops.ts` (CCR-BR-092)<br>0.15 (2026-12-29): `unmount` belongs to the handle of a child (CCR-BR-078)<br>0.14 (2026-12-28): Source: who has to stop first (CCR-BR-070)<br>0.13 (2026-12-28): BEH-BR-046 what counts as a cleanup failure of a failed build; a close that timed out keeps the causes known by then (CCR-BR-064)<br>0.12 (2026-12-28): Source: children exist (CCR-BR-063)<br>0.11 (2026-12-28): Source (CCR-BR-051)<br>0.10 (2026-12-28): `remove` exists (CCR-BR-049)<br>0.9 (2026-12-27): Source exists in part (CCR-BR-046)<br>0.14 (2026-11-22): BEH-BR-047 `retryCleanup` re-runs the failed finalizers of the activation's layers (improvement report 03, R8)<br>0.13 (2026-11-22): BEH-BR-046 a plugin definition may override `closeTimeout` (improvement report 03, R1)<br>0.12 (2026-11-22): BEH-BR-047 `retryCleanup` is the one operation a `failed(cleanup)` plugin accepts besides `remove` (improvement report 03, R8)<br>0.11 (2026-11-22): BEH-BR-046 and BEH-BR-047 `CleanupError`, the failure and the `leak-acknowledged` error list every failed finalizer in `causes` (improvement report 03, R2, T3)<br>0.10 (2026-11-22): BEH-BR-046 closing an activation scope is bounded by `closeTimeout`; the close continues detached and claims no release (improvement report 03, R1, T1)<br>0.9 (2026-11-21): BEH-BR-045 a parked stop is republished only by `abort` (improvement report 01, R5)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-06) |
+> | Change History | 0.21 (2027-01-01): Source: the `label` of a cause exists (CCR-BR-213)<br>0.20 (2026-12-31): BEH-BR-045: "revoke" ends also with a holder that does not, and `DrainTimeout` names the holders (CCR-BR-170)<br>0.19 (2026-12-30): BEH-BR-045: "revoke" ends a build that runs (CCR-BR-162)<br>0.18 (2026-12-29): BEH-BR-042, 043, 045: a stop drains as a whole before anything closes, and a drain that times out is undone unless the call says otherwise; `StopOptions` (CCR-BR-110) (CCR-BR-109)<br>0.17 (2026-12-29): Source: `Operations.ts` (CCR-BR-094)<br>0.16 (2026-12-29): Source: `Stops.ts` (CCR-BR-092)<br>0.15 (2026-12-29): `unmount` belongs to the handle of a child (CCR-BR-078)<br>0.14 (2026-12-28): Source: who has to stop first (CCR-BR-070)<br>0.13 (2026-12-28): BEH-BR-046 what counts as a cleanup failure of a failed build; a close that timed out keeps the causes known by then (CCR-BR-064)<br>0.12 (2026-12-28): Source: children exist (CCR-BR-063)<br>0.11 (2026-12-28): Source (CCR-BR-051)<br>0.10 (2026-12-28): `remove` exists (CCR-BR-049)<br>0.9 (2026-12-27): Source exists in part (CCR-BR-046)<br>0.14 (2026-11-22): BEH-BR-047 `retryCleanup` re-runs the failed finalizers of the activation's layers (improvement report 03, R8)<br>0.13 (2026-11-22): BEH-BR-046 a plugin definition may override `closeTimeout` (improvement report 03, R1)<br>0.12 (2026-11-22): BEH-BR-047 `retryCleanup` is the one operation a `failed(cleanup)` plugin accepts besides `remove` (improvement report 03, R8)<br>0.11 (2026-11-22): BEH-BR-046 and BEH-BR-047 `CleanupError`, the failure and the `leak-acknowledged` error list every failed finalizer in `causes` (improvement report 03, R2, T3)<br>0.10 (2026-11-22): BEH-BR-046 closing an activation scope is bounded by `closeTimeout`; the close continues detached and claims no release (improvement report 03, R1, T1)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-06) |
 
 ---
 
@@ -33,10 +33,8 @@ Source: `packages/core/src/Lifecycle.ts`, `packages/core/src/Resolver.ts` (who h
 to stop first), `packages/core/src/Stops.ts` (how a stop goes, under whose limits,
 and how a run ends), `packages/core/src/Operations.ts` (the call) and
 `packages/core/src/Host.ts` (the members)
-implement `remove`, on the host and on a handle (BEH-BR-041 to 047). Not
-implemented: the `label` of a cause, a
-plugin's own `closeTimeout`, and what concerns attribution, the gate and the
-audit trail.
+implement `remove`, on the host and on a handle (BEH-BR-041 to 047). Attribution,
+the gate and the audit trail are those of files 22 and 23.
 
 `remove` is a mutating operation. Like every such operation it is attributed,
 gated and audited as specified in

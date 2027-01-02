@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-00                                                   |
-> | Revision       | 0.197                                                        |
+> | Revision       | 0.198                                                        |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification — Master Index                      |
-> | Change History | 0.197 (2027-01-01): CCR-BR-210 to 212 registered (CCR-BR-210 to 212)<br>0.196 (2027-01-01): CCR-BR-208, 209 registered (CCR-BR-208, 209)<br>0.195 (2027-01-01): CCR-BR-207 registered (CCR-BR-207)<br>0.194 (2027-01-01): CCR-BR-206 registered (CCR-BR-206)<br>0.193 (2027-01-01): CCR-BR-205 registered (CCR-BR-205)<br>0.192 (2027-01-01): CCR-BR-204 registered (CCR-BR-204)<br>0.191 (2027-01-01): CCR-BR-203 registered (CCR-BR-203)<br>0.190 (2027-01-01): CCR-BR-202 registered (CCR-BR-202)<br>0.189 (2027-01-01): CCR-BR-201 registered (CCR-BR-201)<br>0.188 (2027-01-01): CCR-BR-200 registered (CCR-BR-200)<br>0.187 (2027-01-01): CCR-BR-199 registered (CCR-BR-199)<br>0.186 (2027-01-01): CCR-BR-198 registered (CCR-BR-198)<br>0.185 (2027-01-01): CCR-BR-197 registered (CCR-BR-197)<br>0.184 (2027-01-01): CCR-BR-196 registered (CCR-BR-196)<br>0.183 (2027-01-01): CCR-BR-195 registered (CCR-BR-195)<br>0.182 (2027-01-01): CCR-BR-194 registered (CCR-BR-194)<br>0.181 (2027-01-01): CCR-BR-193 registered (CCR-BR-193)<br>0.180 (2027-01-01): CCR-BR-192 registered (CCR-BR-192)<br>0.179 (2027-01-01): CCR-BR-188 registered (CCR-BR-188)<br>0.178 (2027-01-01): CCR-BR-191 registered (CCR-BR-191)<br>0.177 (2027-01-01): CCR-BR-190 registered (CCR-BR-190)<br>0.176 (2027-01-01): CCR-BR-189 registered (CCR-BR-189)<br>0.175 (2026-12-31): CCR-BR-187 registered (CCR-BR-187)<br>0.174 (2026-12-31): CCR-BR-186 registered (CCR-BR-186)<br>0.173 (2026-12-31): CCR-BR-185 registered (CCR-BR-185)<br>0.172 (2026-12-31): CCR-BR-184 registered (CCR-BR-184)<br>0.171 (2026-12-31): CCR-BR-183 registered (CCR-BR-183)<br>0.170 (2026-12-31): CCR-BR-182 registered (CCR-BR-182)<br>0.169 (2026-12-31): CCR-BR-181 registered (CCR-BR-181)<br>0.168 (2026-12-31): CCR-BR-180 registered (CCR-BR-180)<br>0.167 (2026-12-31): CCR-BR-179 registered (CCR-BR-179)<br>0.166 (2026-12-31): CCR-BR-178 registered (CCR-BR-178)<br>Earlier revisions: [CHANGES.md](CHANGES.md#bridger-00) |
+> | Change History | 0.198 (2027-01-01): CCR-BR-213 registered (CCR-BR-213)<br>0.197 (2027-01-01): CCR-BR-210 to 212 registered (CCR-BR-210 to 212)<br>0.196 (2027-01-01): CCR-BR-208, 209 registered (CCR-BR-208, 209)<br>0.195 (2027-01-01): CCR-BR-207 registered (CCR-BR-207)<br>0.194 (2027-01-01): CCR-BR-206 registered (CCR-BR-206)<br>0.193 (2027-01-01): CCR-BR-205 registered (CCR-BR-205)<br>0.192 (2027-01-01): CCR-BR-204 registered (CCR-BR-204)<br>0.191 (2027-01-01): CCR-BR-203 registered (CCR-BR-203)<br>0.190 (2027-01-01): CCR-BR-202 registered (CCR-BR-202)<br>0.189 (2027-01-01): CCR-BR-201 registered (CCR-BR-201)<br>0.188 (2027-01-01): CCR-BR-200 registered (CCR-BR-200)<br>0.187 (2027-01-01): CCR-BR-199 registered (CCR-BR-199)<br>0.186 (2027-01-01): CCR-BR-198 registered (CCR-BR-198)<br>0.185 (2027-01-01): CCR-BR-197 registered (CCR-BR-197)<br>0.184 (2027-01-01): CCR-BR-196 registered (CCR-BR-196)<br>0.183 (2027-01-01): CCR-BR-195 registered (CCR-BR-195)<br>0.182 (2027-01-01): CCR-BR-194 registered (CCR-BR-194)<br>0.181 (2027-01-01): CCR-BR-193 registered (CCR-BR-193)<br>0.180 (2027-01-01): CCR-BR-192 registered (CCR-BR-192)<br>0.179 (2027-01-01): CCR-BR-188 registered (CCR-BR-188)<br>0.178 (2027-01-01): CCR-BR-191 registered (CCR-BR-191)<br>0.177 (2027-01-01): CCR-BR-190 registered (CCR-BR-190)<br>0.176 (2027-01-01): CCR-BR-189 registered (CCR-BR-189)<br>0.175 (2026-12-31): CCR-BR-187 registered (CCR-BR-187)<br>0.174 (2026-12-31): CCR-BR-186 registered (CCR-BR-186)<br>0.173 (2026-12-31): CCR-BR-185 registered (CCR-BR-185)<br>0.172 (2026-12-31): CCR-BR-184 registered (CCR-BR-184)<br>0.171 (2026-12-31): CCR-BR-183 registered (CCR-BR-183)<br>0.170 (2026-12-31): CCR-BR-182 registered (CCR-BR-182)<br>0.169 (2026-12-31): CCR-BR-181 registered (CCR-BR-181)<br>0.168 (2026-12-31): CCR-BR-180 registered (CCR-BR-180)<br>0.167 (2026-12-31): CCR-BR-179 registered (CCR-BR-179)<br>0.166 (2026-12-31): CCR-BR-178 registered (CCR-BR-178)<br>Earlier revisions: [CHANGES.md](CHANGES.md#bridger-00) |
 
 ---
 
@@ -23,21 +23,17 @@ which the Bridger ERP is built. It replaces the design document
 `docs/SPEC.md`, which remains in the repository as design history and is no
 longer normative.
 
-## Status: mostly prospective
+## Status: implemented in part
 
-`packages/core` implements the plugin definition and its rules (BEH-BR-001 to
-004, except handoffs, contracts and manifests), host construction, and
-installation, activation, leases, removal, replacement, reconfiguration,
-restart, disabling, enabling, the recovery from a failure, a parked stop or a
-failed cleanup, runtime failure, background work and health checks
-in any number of realms, with configuration, snapshots, events,
-`inspect`, `controls`, `shutdown` with its report, spans, metrics and logs, the attribution of
-every operation and, with an `AuditSink`, its audit trail and, with an `OperationGate`, its approval,
-both with the fingerprints of a `ConfigFingerprinter` and the annotations of the call, the typed event bus between plugins, optional and reactive dependencies, and
-children and groups;
-the *Source* paragraph of behaviours 01 to 17, 22 to 25 and 30 states which part of each. Nothing else
-described here is implemented. Every document is a
-`Draft`, every decision is `Proposed`, and every source or test path that does
+`packages/core` implements this specification but for what follows. The *Source*
+paragraph of each behaviour says where, and what is missing from it. Not implemented:
+
+- the generic gate, `Host.plan` and `expect` ([32](./behaviors/32-generic-gate-and-plan.md)), with what other documents say of them;
+- realm families ([33](./behaviors/33-realm-families.md)) and state handoff ([34](./behaviors/34-state-handoff.md)), with the `cold` of operations and records;
+- `Selector` ([31](./behaviors/31-hook-points.md)) and `ActivePlugin.report` ([13](./behaviors/13-observability-and-diagnostics.md));
+- the smaller members that a *Source* paragraph names.
+
+Every document is a `Draft`, every decision is `Proposed`, and every source or test path that does
 not exist is marked *Planned*. The line `implementation: partial` above is
 read by `scripts/verify-traceability.sh`; while it said `absent`, the script
 refused any document that calls itself Effective and any decision that calls
@@ -407,3 +403,4 @@ Changes follow [change control](./process/change-control.md).
 | CCR-BR-210 | 2027-01-01 | **Fixed:** work that leads to its own next round through an event kept memory for each round. **Changed:** work of `background`, `start` and `whenAvailable`, a health check and a listener of `emit`, or one that observes, know the span of their cause by its ids alone, so `Effect.currentSpan` finds none there; what is exported stays the same (BEH-BR-036, 116). core 05, 13 |
 | CCR-BR-211 | 2027-01-01 | **Changed:** while `limits.listenerConcurrency` calls of one listener, extension or participant that were given up still run, the next one fails at once. **Added:** `HostLink.listenerConcurrency` (BEH-BR-011, 142, 168, 236, 237). core 02, 16, 19, 26, 27, ADR-BR-020, 056, 057 |
 | CCR-BR-212 | 2027-01-01 | **Fixed:** the host kept every finished work of `start` that had a name of its own. **Changed:** `inspect` lists work of `start` only until it is over (BEH-BR-090, 118). core 10, 13 |
+| CCR-BR-213 | 2027-01-01 | **Added:** `Plugin.Runtime.acquire`; `resources` of an inspection; `label` of a cause; `causes` and `resources` in the `error` of a `leak-acknowledged` record (BEH-BR-046, 119, 195, 199). **Changed:** BEH-BR-119 says how long a resource is listed. The status section of this file says what is not implemented. core 06, 13, 23 |

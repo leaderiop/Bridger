@@ -3,6 +3,7 @@ import { Deferred, Effect, Exit } from "effect"
 import { Actor, type Origin } from "./Attribution.js"
 import type { AuditRecord, SystemTransition } from "./Audit.js"
 import { versionOf, type RecordDraft } from "./AuditWriter.js"
+import type { CleanupError } from "./Errors.js"
 import type { HostEvent } from "./Events.js"
 import type { Plugins } from "./Installed.js"
 import { only } from "./internal/only.js"
@@ -10,7 +11,7 @@ import { reasonOf } from "./Observation.js"
 import type { Subject } from "./Oversight.js"
 import type * as Plugin from "./Plugin.js"
 import { keyOf } from "./Realm.js"
-import { become, leakOf, nameOf, pendingIn, type Activation, type Active, type Built, type Registration, type Status, type Stopping, type Unnumbered } from "./Registration.js"
+import { become, leakOf, nameOf, pendingIn, resourcesOf, type Activation, type Active, type Built, type Registration, type Status, type Stopping, type Unnumbered } from "./Registration.js"
 import { logRefusal } from "./RefusalList.js"
 import { isInstalled, type Registry, type Placed } from "./Resolver.js"
 import type { Why, Writer } from "./Revisions.js"
@@ -140,9 +141,13 @@ export const makeTransitions = ({ follows, plugins, redacted, registry, revision
     if (leak) w.after(Effect.logWarning(`Bridger: plugin ${r.def.id} was removed although its cleanup had failed; what it leaked is acknowledged, not released: ${leak.causes.map(({ message }) => message).join("; ")}`).pipe(identified(nameOf(r))))
     unregister(w, r)
   }
+  const acknowledged = (r: Registration, { causes, message }: CleanupError): NonNullable<AuditRecord["error"]> => {
+    const resources = resourcesOf(r)
+    return { ...redacted("CleanupError", message), causes: causes.map((cause) => ({ ...cause, message: redacted("CleanupError", cause.message).message })), ...only("resources", resources.length > 0 ? resources : undefined) }
+  }
   const drop = (w: Writer, r: Registration, origin: Origin) => {
     const leak = leakOf(r)
-    note(w, leak ? "leak-acknowledged" : "system-stop", r, origin, only("error", leak && redacted("CleanupError", leak.message)))
+    note(w, leak ? "leak-acknowledged" : "system-stop", r, origin, only("error", leak && acknowledged(r, leak)))
     forget(w, r)
   }
   return { installedAs, note, letGo, failed, move, turnAway, register, redefine: (w, r, def) => plugins.redefine(w, r, def), unregister, forget, drop }

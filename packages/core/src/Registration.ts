@@ -18,7 +18,7 @@ import * as Plugin from "./Plugin.js"
 import type { Policy } from "./Policy.js"
 import type { Realm } from "./Realm.js"
 import type { Locked } from "./Revisions.js"
-import type { CleanupFailure, Health, Holder, PluginFailure, PluginId, PrincipalRef } from "./Snapshot.js"
+import type { CleanupFailure, Health, Holder, PluginFailure, PluginId, PrincipalRef, Resource } from "./Snapshot.js"
 
 /** What leases can be held on: an activation, a listener of the event bus, a contribution to a registry, or a value of a generation. */
 export interface Held {
@@ -128,8 +128,17 @@ export interface Flight extends Drive {
 /** One reason why a cleanup failed. */
 export interface Leak {
   readonly message: string
+  /** The resource that it was to release, when `Plugin.Runtime.acquire` has one. */
+  readonly label?: string
   /** Runs the finalizer again; absent when it was not kept, or still runs. */
   readonly again?: Effect.Effect<void>
+}
+
+/** What a plugin has acquired with a name for it. */
+export interface Acquired {
+  readonly label: string
+  readonly irreversible: boolean
+  state: Resource["state"]
 }
 
 /** Work that a plugin runs beside answering calls. */
@@ -167,6 +176,8 @@ export interface Activation extends Held {
   readonly contributions: Set<{ readonly registry: string; readonly id: string; readonly policed: boolean; readonly refresh: Effect.Effect<void> }>
   /** The registries that it has made, by name, while they last. */
   readonly registries: Set<string>
+  /** What it has acquired with `Plugin.Runtime.acquire`, each until it is released. */
+  readonly resources: Set<Acquired>
   background: ReadonlyArray<Background>
   health: Health
   /** What the build has given to `Plugin.Runtime.checkHealth`. */
@@ -568,6 +579,18 @@ export const runConfigOf = ({ status }: Registration): RunConfig | undefined => 
 }
 export const nameOf = ({ def, realm }: Pick<Registration, "realm"> & { readonly def: Pick<Plugin.Declared, "id"> }): PluginId => ({ id: def.id, realm: realm.id })
 
+/** What its run has acquired with a name and not released, or the run that could not be cleaned up. */
+export const resourcesOf = (r: Registration): ReadonlyArray<Resource> => {
+  const heldBy = (running: Activation | undefined) => Array.from(running?.resources ?? [], ({ irreversible, label, state }): Resource => ({ label, ...(irreversible && { irreversible }), state }))
+  switch (r.status.state) {
+    case "starting": case "active": case "stopping": return heldBy(runOf(r))
+    case "failed": switch (r.status.phase) {
+      case "broken": return []
+      case "leaked": case "cleaning": return heldBy(r.status.of)
+    }
+    case "dormant": case "waiting": case "disabled": return []
+  }
+}
 /** Why it could not be cleaned up, if that is so. */
 export const leakOf = (r: Registration): CleanupError | undefined => {
   if (r.status.state !== "failed") return undefined

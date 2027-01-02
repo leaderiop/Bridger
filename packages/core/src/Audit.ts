@@ -2,7 +2,7 @@
 import { Context, Schema, type Effect } from "effect"
 import { AnnotationEntry } from "./Annotations.js"
 import { LazyTrigger } from "./internal/manifest.js"
-import { ConfigOrigin, Mutation, PluginId, PluginState, PrincipalRef } from "./Snapshot.js"
+import { Causes, ConfigOrigin, Mutation, PluginId, PluginState, PrincipalRef, Resource } from "./Snapshot.js"
 
 const Text = Schema.optionalKey(Schema.String)
 const ActorRef = Schema.Struct({ id: Schema.String, kind: Schema.Literals(["user", "service", "system"]), display: Text })
@@ -77,7 +77,11 @@ export const AuditRecord = Schema.Struct({
     _tag: Schema.String,
     message: Schema.String,
     /** Of "OperationRejected", always: whose words `message` are. A gate can write what the host would. */
-    refusedBy: Schema.optionalKey(Schema.Literals(["gate", "host", "refusal-list"]))
+    refusedBy: Schema.optionalKey(Schema.Literals(["gate", "host", "refusal-list"])),
+    /** Of "leak-acknowledged": why the cleanup failed, one for each finalizer. */
+    causes: Schema.optionalKey(Causes),
+    /** Of "leak-acknowledged": what the plugin had acquired with `Plugin.Runtime.acquire` and had not released. Absent when that is nothing. */
+    resources: Schema.optionalKey(Schema.Array(Resource))
   })),
   /** Of `acknowledgeAuditDegraded`: how many records were lost to a full queue since the previous one. */
   droppedSinceAck: Schema.optionalKey(Schema.Natural),
