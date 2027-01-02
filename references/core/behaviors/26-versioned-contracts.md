@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-BEH-26                                               |
-> | Revision       | 0.40                                                         |
+> | Revision       | 0.41                                                         |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.40 (2027-01-01): BEH-BR-236, 237: a participant of which too many calls are left behind counts as late at once (CCR-BR-211)<br>0.39 (2027-01-01): BEH-BR-236: a participant that asks its own registry through code that it waits for (CCR-BR-202)<br>0.38 (2027-01-01): BEH-BR-229: an optional key that meets another key object; Source: `Fit.ts` (CCR-BR-195)<br>0.37 (2026-12-31): BEH-BR-228: `IncompatibleEvent` in `DefinitionError`; BEH-BR-238: a point takes only its own registry (CCR-BR-172)<br>0.36 (2026-12-31): Example: `fromLayer` with a function (CCR-BR-170)<br>0.35 (2026-12-30): BEH-BR-236, 237: a veto is missed by its plugin and id; `requiredFrom` (CCR-BR-169)<br>0.34 (2026-12-30): BEH-BR-227: a package can export a plugin that requires a range with `sometimes` (CCR-BR-168)<br>0.33 (2026-12-30): BEH-BR-225: a local contract says which methods return a `Stream` (CCR-BR-162)<br>0.32 (2026-12-30): BEH-BR-239: the members that an extension changes are compared before anything stops (CCR-BR-160)<br>0.31 (2026-12-30): BEH-BR-227, 228: a method that a provider lacks counts unless `sometimes` lists it; BEH-BR-235: `participants` (CCR-BR-159)<br>0.30 (2026-12-30): BEH-BR-238, 239 added: an extension point is a key with a version (CCR-BR-158)<br>0.29 (2026-12-30): BEH-BR-227: `sometimes` has a key of its own; BEH-BR-233: an earlier version is accepted (CCR-BR-157)<br>0.28 (2026-12-30): BEH-BR-227: `sometimes`; BEH-BR-236, 237: sleeping participants are started first (CCR-BR-156)<br>0.27 (2026-12-30): BEH-BR-237: a refusal has details (CCR-BR-155)<br>0.26 (2026-12-30): `DefinitionError` in place of `InstallError` (CCR-BR-154)<br>0.25 (2026-12-30): BEH-BR-236: a veto that a running plugin has not added (CCR-BR-149)<br>0.24 (2026-12-30): BEH-BR-237, `Proposals.decide`; BEH-BR-236: `deadline` (CCR-BR-148)<br>0.23 (2026-12-30): BEH-BR-236: a declared veto that does not run is absent (CCR-BR-142)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-26) |
+> | Change History | 0.41 (2027-01-02): BEH-BR-233: a range is that of `within` alone (CCR-BR-226)<br>0.40 (2027-01-01): BEH-BR-236, 237: a participant of which too many calls are left behind counts as late at once (CCR-BR-211)<br>0.39 (2027-01-01): BEH-BR-236: a participant that asks its own registry through code that it waits for (CCR-BR-202)<br>0.38 (2027-01-01): BEH-BR-229: an optional key that meets another key object; Source: `Fit.ts` (CCR-BR-195)<br>0.37 (2026-12-31): BEH-BR-228: `IncompatibleEvent` in `DefinitionError`; BEH-BR-238: a point takes only its own registry (CCR-BR-172)<br>0.36 (2026-12-31): Example: `fromLayer` with a function (CCR-BR-170)<br>0.35 (2026-12-30): BEH-BR-236, 237: a veto is missed by its plugin and id; `requiredFrom` (CCR-BR-169)<br>0.34 (2026-12-30): BEH-BR-227: a package can export a plugin that requires a range with `sometimes` (CCR-BR-168)<br>0.33 (2026-12-30): BEH-BR-225: a local contract says which methods return a `Stream` (CCR-BR-162)<br>0.32 (2026-12-30): BEH-BR-239: the members that an extension changes are compared before anything stops (CCR-BR-160)<br>0.31 (2026-12-30): BEH-BR-227, 228: a method that a provider lacks counts unless `sometimes` lists it; BEH-BR-235: `participants` (CCR-BR-159)<br>0.30 (2026-12-30): BEH-BR-238, 239 added: an extension point is a key with a version (CCR-BR-158)<br>0.29 (2026-12-30): BEH-BR-227: `sometimes` has a key of its own; BEH-BR-233: an earlier version is accepted (CCR-BR-157)<br>0.28 (2026-12-30): BEH-BR-227: `sometimes`; BEH-BR-236, 237: sleeping participants are started first (CCR-BR-156)<br>0.27 (2026-12-30): BEH-BR-237: a refusal has details (CCR-BR-155)<br>0.26 (2026-12-30): `DefinitionError` in place of `InstallError` (CCR-BR-154)<br>0.25 (2026-12-30): BEH-BR-236: a veto that a running plugin has not added (CCR-BR-149)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-26) |
 
 ---
 
@@ -891,7 +891,7 @@ yield* wholesalers.add("acme", acmeApi, { implements: Ordering })               
 yield* wholesalers.add("beta", betaApi, { implements: Contract.at(Ordering, "2.1.4", { methods: ["placeOrder", "status"] }) })
 yield* wholesalers.add("gamma", gammaApi, { implements: Shipping })   // does not compile; untyped: IncompatibleContract, `provided` absent
 
-const pick = Selector.make(wholesalers, choosePerBranch, { range: "^2.3" })   // only "acme" can be chosen
+const newer = yield* wholesalers.within("^2.3")   // only "acme" is in it
 ```
 
 ```
@@ -961,9 +961,7 @@ REQUIREMENT: On a contract registry, `within(range)` MUST return a reader
              absent: `get` returns `None`, views omit it, `use` fails with
              `ContributionUnavailable`; the reader holds and drains exactly
              as the registry does (19 — Contribution Registry, BEH-BR-166,
-             BEH-BR-167). `Selector.make(registry, choose, { range })`
-             (31 — Selecting an Implementation, BEH-BR-307) MUST pass `choose` the view of
-             `within(range)` and MUST accept only ids in it. A `range` that
+             BEH-BR-167). A `range` that
              breaks BEH-BR-226 or leaves the registry contract's major MUST
              be a defect at the call.
 ```
@@ -984,7 +982,7 @@ because a registry is not a plugin. `implements` takes the same reference as
 `provides` for the same reason: a contributor that names a version as text has
 nothing whose schemas could be compared (CCR-BR-116). (2) Range filters
 are per call: one registry can serve a consumer that needs 2.3 and another
-that is content with 2.1, without two registries. (3) A `Selector` over a contract registry
+that is content with 2.1, without two registries. (3) A contract registry
 (31 — Selecting an Implementation, BEH-BR-307) is where several implementations of one
 contract meet and are checked (CCR-BR-029, agent review R1-14).
 
@@ -1267,7 +1265,7 @@ expressed in the contract's own `success` schema, and is not a failure.
 
 **Settled here.** (1) `timeout` has no default: how long an order may wait
 is a business rule. (2) `required` names contribution ids rather than plugin
-ids, as `Selector` does (31, BEH-BR-307). An empty registry
+ids, as a registry does. An empty registry
 with no `required` and no declared veto returns no proposals: the application
 that needs a participant says so. A veto of a disabled or failed plugin counts
 too, and one that its plugin has not added, as when the ids differ by a letter:
@@ -1459,7 +1457,7 @@ scenario once code exists; none has run.
 
 | Scenario | Check | Behaviours |
 | --- | --- | --- |
-| REQ-BR-102 | A contract registry refuses an `add` that claims nothing of its contract, a version below its range or too few methods with `IncompatibleContract` naming `{ registry }`, and registers nothing; a compatible `add` registers with its version in the view; `within(range)` and `Selector.make` with a range hide out-of-range entries; `implements` on a plain registry is a defect; a method `timeout` appears in `descriptor.timeouts`, is never enforced in-process and never fails a check, and an invalid one makes the contract invalid | BEH-BR-163, BEH-BR-165, BEH-BR-225, BEH-BR-233, BEH-BR-234 |
+| REQ-BR-102 | A contract registry refuses an `add` that claims nothing of its contract, a version below its range or too few methods with `IncompatibleContract` naming `{ registry }`, and registers nothing; a compatible `add` registers with its version in the view; `within(range)` hides out-of-range entries; `implements` on a plain registry is a defect; a method `timeout` appears in `descriptor.timeouts`, is never enforced in-process and never fails a check, and an invalid one makes the contract invalid | BEH-BR-163, BEH-BR-165, BEH-BR-225, BEH-BR-233, BEH-BR-234 |
 | REQ-BR-118 | A proposal contract with a stream, a missing schema or a method needing its caller's environment is invalid or does not compile; a plugin declaring a local contract or a withheld key, itself, through a parent or in a lazily loaded definition, is refused with `AccessDenied` and registers nothing; collection returns every proposal in view order from copies, or fails with `ProposalsFailed` naming each participant that is absent, unsupported, failed, defective, late, withdrawn or invalid, so that nothing is written; no service of the caller reaches a participant; a `deadline` ends the whole collection and names who was late; a decision is allowed only when every rule says so, and else names each that refuses or has not answered | BEH-BR-235, BEH-BR-236, BEH-BR-237 |
 
 _Previous: [25 — Operation Gate](./25-operation-gate.md)_ · _Next: [27 — Manifest and Lazy Activation](./27-manifest-and-lazy-activation.md)_

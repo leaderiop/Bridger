@@ -130,6 +130,7 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `kit/behaviors/07-error-catalog.md`
 
+- 0.51 (2026-12-29): `DuplicateContribution`: per realm, `owner` (CCR-KT-030)
 - 0.50 (2026-12-29): `NotActive`, `RuleMissing`; `InvalidDefinition`: an unknown field of an entry (CCR-KT-029)
 - 0.49 (2026-12-29): `InvalidDefinition`: core's `Plugin.define` (CCR-KT-028)
 - 0.48 (2026-12-29): `GenerationDrainTimeout`; `DrainTimeout.stop`; `Conflict`, `ReplaceRolledBack`, `ServiceUnavailable`, `LeaseRevoked`, `LeaseTimeout`, `KeyMismatch`, `CleanupError`, `UndeclaredCallTimeUse` (CCR-KT-027) (CCR-BR-109, CCR-BR-110, CCR-BR-113, CCR-BR-116)

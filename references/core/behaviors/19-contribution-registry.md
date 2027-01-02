@@ -5,14 +5,14 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-BEH-19                                               |
-> | Revision       | 0.41                                                        |
+> | Revision       | 0.42                                                         |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.41 (2027-01-01): BEH-BR-168: no call begins while too many of the same extension are left behind (CCR-BR-211)<br>0.40 (2027-01-01): BEH-BR-168: `stepTimeout` also ends the call of an extension that ignores its interruption (CCR-BR-208)<br>0.39 (2027-01-01): BEH-BR-168: `requiredFrom` names the plugins that must have an extension (CCR-BR-207)<br>0.38 (2027-01-01): BEH-BR-168: a required extension that goes before its turn is missed (CCR-BR-205)<br>0.37 (2027-01-01): BEH-BR-168: the trigger of `open` (CCR-BR-194)<br>0.36 (2027-01-01): BEH-BR-163: what `declared` of an arrangement may give (CCR-BR-192)<br>0.35 (2026-12-31): BEH-BR-163: an arrangement of a host that closes, or of a realm that is being retired, is not told of (CCR-BR-181)<br>0.34 (2026-12-31): BEH-BR-168: the same, also for an implementation; a stream that comes back to itself (CCR-BR-180)<br>0.33 (2026-12-30): BEH-BR-168: what a `Broker` can send; BEH-BR-238: the points of a service have a type that a package can name (CCR-BR-162)<br>0.32 (2026-12-30): BEH-BR-161: one name in one realm; BEH-BR-168: a required extension (CCR-BR-160)<br>0.31 (2026-12-30): BEH-BR-163: a realm arranges, and an entry keeps the place that its manifest gives; BEH-BR-168: a broker chooses by the realm; the owner calls its service as it is extended (CCR-BR-159)<br>0.30 (2026-12-30): BEH-BR-168: a broker takes a point, and what it does not cover is said; limits of an extension (CCR-BR-158)<br>0.29 (2026-12-30): BEH-BR-163: what is said of an arrangement; BEH-BR-165: an entry moves itself; BEH-BR-168: `open` (CCR-BR-157)<br>0.28 (2026-12-30): BEH-BR-163: `schema`, and an arrangement by the application; BEH-BR-165: `before` and `after`; BEH-BR-168: `Extensible.opening`, and sleeping contributors come first (CCR-BR-156)<br>0.27 (2026-12-30): BEH-BR-163: `arrange`; BEH-BR-168: a call fails only with what its service declares (CCR-BR-155)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-19) |
+> | Change History | 0.42 (2027-01-02): `Selector` withdrawn (CCR-BR-226)<br>0.41 (2027-01-01): BEH-BR-168: no call begins while too many of the same extension are left behind (CCR-BR-211)<br>0.40 (2027-01-01): BEH-BR-168: `stepTimeout` also ends the call of an extension that ignores its interruption (CCR-BR-208)<br>0.39 (2027-01-01): BEH-BR-168: `requiredFrom` names the plugins that must have an extension (CCR-BR-207)<br>0.38 (2027-01-01): BEH-BR-168: a required extension that goes before its turn is missed (CCR-BR-205)<br>0.37 (2027-01-01): BEH-BR-168: the trigger of `open` (CCR-BR-194)<br>0.36 (2027-01-01): BEH-BR-163: what `declared` of an arrangement may give (CCR-BR-192)<br>0.35 (2026-12-31): BEH-BR-163: an arrangement of a host that closes, or of a realm that is being retired, is not told of (CCR-BR-181)<br>0.34 (2026-12-31): BEH-BR-168: the same, also for an implementation; a stream that comes back to itself (CCR-BR-180)<br>0.33 (2026-12-30): BEH-BR-168: what a `Broker` can send; BEH-BR-238: the points of a service have a type that a package can name (CCR-BR-162)<br>0.32 (2026-12-30): BEH-BR-161: one name in one realm; BEH-BR-168: a required extension (CCR-BR-160)<br>0.31 (2026-12-30): BEH-BR-163: a realm arranges, and an entry keeps the place that its manifest gives; BEH-BR-168: a broker chooses by the realm; the owner calls its service as it is extended (CCR-BR-159)<br>0.30 (2026-12-30): BEH-BR-168: a broker takes a point, and what it does not cover is said; limits of an extension (CCR-BR-158)<br>0.29 (2026-12-30): BEH-BR-163: what is said of an arrangement; BEH-BR-165: an entry moves itself; BEH-BR-168: `open` (CCR-BR-157)<br>0.28 (2026-12-30): BEH-BR-163: `schema`, and an arrangement by the application; BEH-BR-165: `before` and `after`; BEH-BR-168: `Extensible.opening`, and sleeping contributors come first (CCR-BR-156)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-19) |
 
 ---
 
@@ -809,15 +809,14 @@ One provider per key ([ADR-BR-003](../decisions/003-one-provider-per-key-per-rea
 and a registry for everything that needs many are two halves of one design:
 the provider is the unambiguous owner that removal ordering and leases need,
 and the registry is where many plugins meet without any of them owning the
-others. A broker and a `Selector` both choose one
-contribution for a call. With a broker the consumer does not know that there are
-several: it calls the service, and the choice follows from the arguments. With a
-`Selector` the consumer holds the registry and says for which site it asks, which
-also serves a registry without a contract. A decision over
+others. With a broker the consumer does not know that there are
+several: it calls the service, and the choice follows from the arguments. One that
+chooses by something else holds the registry, and takes an id of its `view` for
+`use` ([31](./31-hook-points.md), BEH-BR-307). A decision over
 contributions is `Proposals.decide`
 ([26 — Versioned Contracts](./26-versioned-contracts.md), BEH-BR-237). When the
 implementations behind a registry are versions of one contract, the registry
-declares the contract and a selector can be limited to a range
+declares the contract and `within` limits the choice to a range
 ([26 — Versioned Contracts](./26-versioned-contracts.md), BEH-BR-233).
 
 ```

@@ -5,22 +5,22 @@
 > | Property       | Value                                                        |
 > | -------------- | ------------------------------------------------------------ |
 > | Document ID    | BRIDGER-BEH-31                                               |
-> | Revision       | 0.21                                                         |
+> | Revision       | 0.22                                                         |
 > | Effective Date | — (pending approval)                                         |
 > | Status         | Draft                                                        |
 > | Author         | Bridger Engineering                                          |
 > | Reviewed by    | — (no independent reviewer yet; see PROC-03 §5)              |
 > | Approved by    | — (pending; single maintainer, see PROC-03 §5)               |
 > | Classification | Functional Specification                                     |
-> | Change History | 0.21 (2026-12-30): hook points withdrawn, BEH-BR-307 stays (CCR-BR-148)<br>0.20 (2026-12-29): BEH-BR-299: the bus orders by id as well (CCR-BR-121)<br>0.19 (2026-12-29): BEH-BR-307: a `Selector` beside the `Broker` of 19 (CCR-BR-116)<br>0.19 (2026-12-29): BEH-BR-299: a dispatch holds the plugins of its contributions, whose stop waits for it (CCR-BR-116)<br>0.18 (2026-12-29): `DeclaredContribution.owner` (CCR-BR-106)<br>0.17 (2026-12-27): BEH-BR-309 a declared veto of any plugin that is not active is decided, never absent; status "inactive"; Settled (5) closes URS gap G64 (CCR-BR-043)<br>0.16 (2026-11-22): BEH-BR-306: the dispatch input is deep-frozen for every phase (improvement report 06, S28)<br>0.15 (2026-11-22): BEH-BR-297 the roles a point serves are its type arguments, listed in the event catalog and checked at a `register` call (improvement report 05 R6)<br>0.14 (2026-11-22): BEH-BR-297 `allowSkipOnVeto`: a point with codes whose `onError` lets a veto fail open must state it; the option defaults table (improvement report 04, R5, EV-10)<br>0.13 (2026-11-11): Settled (2) the loader's kill switch removes a revoked plugin only when it is of its scope and reports it otherwise (loader BEH-LD-031) (CL3) (SPEC-AUDIT-08) (CCR-BR-040)<br>0.12 (2026-11-11): BEH-BR-298 Settled (2): the loader's kill switch removes a revoked plugin with `Host.remove`, not through `reconcile` (CL12) (SPEC-AUDIT-07) (CCR-BR-039)<br>0.11 (2026-11-11): BEH-BR-302 `settle` runs in a hook-point-supervised fiber that the dispatch never awaits; BEH-BR-303 Settled (4) (C8) (SPEC-AUDIT-05) (CCR-BR-037)<br>0.10 (2026-11-10): BEH-BR-306 a hook inherits `CurrentTransition` beside `HeldPlugins` (H1) (CCR-BR-035)<br>0.9 (2026-11-10): BEH-BR-307 `Selector.use` fails `NoImplementation` when the chosen id leaves the view before its hold is taken (audit round 2, Low) (CCR-BR-034)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-31) |
+> | Change History | 0.22 (2027-01-02): BEH-BR-307: `Selector` and `NoImplementation` withdrawn (CCR-BR-226)<br>0.21 (2026-12-30): hook points withdrawn, BEH-BR-307 stays (CCR-BR-148)<br>0.20 (2026-12-29): BEH-BR-299: the bus orders by id as well (CCR-BR-121)<br>0.19 (2026-12-29): BEH-BR-307: a `Selector` beside the `Broker` of 19 (CCR-BR-116)<br>0.19 (2026-12-29): BEH-BR-299: a dispatch holds the plugins of its contributions, whose stop waits for it (CCR-BR-116)<br>0.18 (2026-12-29): `DeclaredContribution.owner` (CCR-BR-106)<br>0.17 (2026-12-27): BEH-BR-309 a declared veto of any plugin that is not active is decided, never absent; status "inactive"; Settled (5) closes URS gap G64 (CCR-BR-043)<br>0.16 (2026-11-22): BEH-BR-306: the dispatch input is deep-frozen for every phase (improvement report 06, S28)<br>0.15 (2026-11-22): BEH-BR-297 the roles a point serves are its type arguments, listed in the event catalog and checked at a `register` call (improvement report 05 R6)<br>0.14 (2026-11-22): BEH-BR-297 `allowSkipOnVeto`: a point with codes whose `onError` lets a veto fail open must state it; the option defaults table (improvement report 04, R5, EV-10)<br>0.13 (2026-11-11): Settled (2) the loader's kill switch removes a revoked plugin only when it is of its scope and reports it otherwise (loader BEH-LD-031) (CL3) (SPEC-AUDIT-08) (CCR-BR-040)<br>0.12 (2026-11-11): BEH-BR-298 Settled (2): the loader's kill switch removes a revoked plugin with `Host.remove`, not through `reconcile` (CL12) (SPEC-AUDIT-07) (CCR-BR-039)<br>0.11 (2026-11-11): BEH-BR-302 `settle` runs in a hook-point-supervised fiber that the dispatch never awaits; BEH-BR-303 Settled (4) (C8) (SPEC-AUDIT-05) (CCR-BR-037)<br>0.10 (2026-11-10): BEH-BR-306 a hook inherits `CurrentTransition` beside `HeldPlugins` (H1) (CCR-BR-035)<br>Earlier revisions: [CHANGES.md](../CHANGES.md#bridger-beh-31) |
 
 ---
 
 Several plugins can implement one contract: three suppliers behind one
 ordering API, chosen per branch. One key has one provider
 ([ADR-BR-003](../decisions/003-one-provider-per-key-per-realm.md)), so the
-provider is a registry, the implementations contribute to it, and a
-**selector** picks one for a call (BEH-BR-307).
+provider is a registry, the implementations contribute to it, and the
+caller or a `Broker` picks one for a call (BEH-BR-307).
 
 This file used to specify hook points as well: a dispatch of its own for a
 decision that several plugins take. They are withdrawn before any code
@@ -30,7 +30,7 @@ Such a decision is asked of a contract registry with `Proposals.decide`
 numbers BEH-BR-297–306 and BEH-BR-308–312 stay reserved, each with what
 applies instead.
 
-Source: `packages/core/src/Selector.ts` *(Planned)*. The required acceptance
+Source: `packages/core/src/ContributionRegistry.ts`, `packages/core/src/Broker.ts`. The required acceptance
 check is 80 of BEH-BR-184 ([21 — Testing Host](./21-testing-host.md)).
 
 ## BEH-BR-297: A hook point is a helper over a registry, outside the Host
@@ -133,7 +133,7 @@ REQUIREMENT: BEH-BR-306 is withdrawn. It MUST NOT be implemented, cited as a
              requirement or reused; BEH-BR-236 applies instead.
 ```
 
-## BEH-BR-307: Several implementations of one contract: a registry and a selector per site
+## BEH-BR-307: Several implementations of one contract are contributions to one registry
 
 > **Invariant:** [INV-BR-001](../invariants.md#inv-br-001-one-provider-per-service-key-per-realm), [INV-BR-006](../invariants.md#inv-br-006-a-leased-provider-does-not-close-under-its-lease)
 > **See:** [ADR-BR-057](../decisions/057-decisions-are-asked-of-a-registry.md), [ADR-BR-003](../decisions/003-one-provider-per-key-per-realm.md)
@@ -141,32 +141,15 @@ REQUIREMENT: BEH-BR-306 is withdrawn. It MUST NOT be implemented, cited as a
 
 ```ts
 // illustrative — not type-checked
-interface Selector<A, Site> {
-  readonly candidates: (site: Site) => Effect.Effect<readonly string[]>      // ordered ids chosen by the policy
-  readonly use: <B, E, R>(
-    site: Site,
-    run: (implementation: A, id: string) => Effect.Effect<B, E, R>,
-    options?: { readonly timeout?: Duration.Input }
-  ) => Effect.Effect<B, E | NoImplementation | LeaseRevoked | LeaseTimeout, R>
-}
-
-declare const Selector: {
-  make<A, Site>(
-    registry: ContributionRegistry.Registry<A>,
-    choose: (view: ContributionRegistry.RegistryView<A>, site: Site) => readonly string[],  // pure
-    options?: { readonly range?: ContractRange }   // contract registries only: `choose` sees only registry.within(range) (26, BEH-BR-233)
-  ): Selector<A, Site>
-}
-
-class NoImplementation extends Schema.TaggedError<NoImplementation>()("NoImplementation", {
-  registry: Schema.String
-}) {}
-
 // The contract key has one provider: the registry. Implementations contribute to it.
-class Wholesalers extends Context.Service<Wholesalers, ContributionRegistry.Registry<OrderingApi>>()("example/Wholesalers") {}
-const pick = Selector.make(wholesalers, (view, site: { readonly branch: string }) =>
-  preferenceTable[site.branch] ?? view.entries.map((e) => e.id))
-yield* pick.use({ branch: "north" }, (api) => api.placeOrder(order), { timeout: "5 seconds" })
+const Wholesalers = ContributionRegistry.pointOf(Ordering)
+
+// Who holds the registry chooses from its view, and uses that one
+const order = (branch: string, asked: Order) => Effect.flatMap(wholesalers.view, (view) =>
+  wholesalers.use(preferred(view, branch), (api) => api.placeOrder(asked), { timeout: "5 seconds" }))
+
+// Who need not know that there are several takes a broker, which chooses by the arguments
+const { registry, service } = yield* Broker.make(Wholesalers, { select: preferredFor, unavailable: Effect.die })
 ```
 
 ```
@@ -177,58 +160,39 @@ REQUIREMENT: A contract with several implementations MUST be expressed as
              resolution scope to express it (ADR-BR-003).
 ```
 
-A consumer that need not know that there are several takes a `Broker`
-([BEH-BR-168](./19-contribution-registry.md#beh-br-168-a-generic-extension-point-that-reports-ownership)),
-which exists. A `Selector` is for one that says for which site it asks.
-
 ```
-REQUIREMENT: `Selector.use(site, run)` MUST evaluate `choose(view, site)`
-             against the current view, take the first returned id that is in
-             the view, and run `run` through the registry's `use` for that
-             id, so that the chosen implementation is held against removal
-             for the call (BEH-BR-166). When no returned id is in the view it
-             MUST fail with `NoImplementation` without running `run`. When
-             the chosen id has left the view by the time the registry's
-             `use` takes its hold (`ContributionUnavailable`, BEH-BR-166),
-             `use` MUST likewise fail with `NoImplementation`, without
-             running `run` and without trying another id; that error never
-             leaves `Selector.use`.
+REQUIREMENT: Core MUST NOT try another implementation when a call to the
+             chosen one fails, times out or is revoked.
 ```
 
 ```
-REQUIREMENT: A selector MUST NOT fall back to another implementation when
-             `run` fails, times out or is revoked. Core MUST NOT provide
-             automatic failover. `candidates(site)` MUST return the chosen
-             ids that are in the view, in the policy's order, for a caller
-             that implements failover itself.
+REQUIREMENT: Choosing, removing or adding an implementation MUST NOT stop,
+             restart or rebind a plugin that uses the registry. Such a
+             plugin captures the registry, never an implementation.
 ```
 
-```
-REQUIREMENT: `choose` MUST be a pure function of the view and the site. The
-             selector MUST NOT cache a choice across calls.
-```
+The provider is the registry, which removal ordering and leases need to be
+unambiguous. Each implementation is a contribution, which can come and go
+without restarting anyone. The choice is made for each call, so another
+preference changes the next call and nothing else.
 
-```
-REQUIREMENT: Selecting, removing or adding an implementation MUST NOT stop,
-             restart or rebind any plugin. A dependent captures the
-             registry, never an implementation.
-```
-
-The architecture review asked for "several implementations behind one
-contract, plus a provider selector per site". One provider per key stays
-exactly as it is: the provider is the registry, which removal ordering and
-leases need to be unambiguous, and each implementation is a contribution,
-which can come and go without restarting anyone. The selection is per call,
-so changing the policy table changes the next call and nothing else.
+What holds the chosen one for the call is `use` of the registry
+([BEH-BR-166](./19-contribution-registry.md)); it fails with
+`ContributionUnavailable` when that one is not there, or has gone since the
+choice. For a contract registry `within(range)` leaves out what is of another
+version ([26](./26-versioned-contracts.md), BEH-BR-233). A consumer that need
+not know that there are several takes a `Broker`
+([BEH-BR-168](./19-contribution-registry.md#beh-br-168-a-generic-extension-point-that-reports-ownership)).
 
 **Settled here.** (1) No automatic failover. A call that timed out against
 one implementation may have taken effect there; sending it to a second
 implementation could perform it twice. Whether a call is safe to repeat
-elsewhere is a property of the contract, which only the application knows;
-`candidates` gives it what it needs to decide. (2) The selector is a function
-over a registry, not a new kind of service. An application that wants plugins
-to *advise* the choice asks them first with `Proposals.collect` (BEH-BR-236)
-and passes the advice to `choose` through the site value.
+elsewhere is a property of the contract, which only the application knows.
+(2) There is no helper for the choice. Until CCR-BR-226 this behaviour had a
+`Selector` with an error of its own, `NoImplementation`. Neither was built:
+what it did is the two lines above, and the example application, whose
+carriers are chosen for each shop, needed only a `Broker`. An application that wants plugins
+to *advise* the choice asks them first with `Proposals.collect` (BEH-BR-236).
 
 ## BEH-BR-308: What a hook point is not
 
@@ -283,12 +247,12 @@ REQUIREMENT: BEH-BR-312 is withdrawn. It MUST NOT be implemented, cited as a
 ## Acceptance checks
 
 This check extends BEH-BR-184 (21 — Testing Host); its scenario is
-allocated in [traceability.md](../traceability.md) §5. Each will be a tagged
-scenario once code exists; none has run.
+allocated in [traceability.md](../traceability.md) §5. Its test is
+`packages/core/test/one-of-several.test.ts`.
 
 | Scenario | Check | Behaviours |
 | --- | --- | --- |
-| REQ-BR-080 | A selector holds the chosen implementation for the call, fails with `NoImplementation` when none is chosen, never fails over, and never restarts a plugin | BEH-BR-307 |
+| REQ-BR-080 | The implementation that is chosen from a registry is held for the call; when it fails no other is tried, and none that comes or goes restarts a plugin | BEH-BR-307 |
 
 REQ-BR-077 to 079 and 093 to 095 are withdrawn with hook points (CCR-BR-148).
 
