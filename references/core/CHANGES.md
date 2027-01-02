@@ -338,6 +338,8 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/roadmap.md`
 
+- 0.173 (2027-01-01): CCR-BR-191 row (CCR-BR-191)
+- 0.172 (2027-01-01): CCR-BR-190 row (CCR-BR-190)
 - 0.171 (2027-01-01): CCR-BR-189 row (CCR-BR-189)
 - 0.170 (2026-12-31): CCR-BR-187 row (CCR-BR-187)
 - 0.169 (2026-12-31): CCR-BR-186 row (CCR-BR-186)
@@ -970,6 +972,7 @@ the document they belong to (`python3 references/core/scripts/split-history.py`)
 
 `core/behaviors/12-shutdown-and-hosting.md`
 
+- 0.24 (2026-12-28): BEH-BR-107 a shutdown ends although a step of the host dies (CCR-BR-066)
 - 0.23 (2026-12-28): `durationMs` and the one limit do not follow a wall clock that is set (CCR-BR-065)
 - 0.22 (2026-12-28): Source: a closing host ends what a gate is deciding; BEH-BR-108 its record comes before the last one (CCR-BR-058)
 - 0.21 (2026-12-28): Source: attribution, `auditLastSeq` and the audit trail of a shutdown exist; BEH-BR-108 the outcome of a shutdown comes after that of every other call (CCR-BR-057)
