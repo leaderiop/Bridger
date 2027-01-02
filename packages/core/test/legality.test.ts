@@ -22,7 +22,8 @@ const next = service("a", A, [])
 /** The operation of that name; a `reconfigure` brings `value`. */
 const requestOf = (operation: Request["operation"], value?: unknown): Request => {
   switch (operation) {
-    case "remove": case "disable": case "restart": return { operation }
+    case "remove": return { operation, onLeak: "keep" }
+    case "disable": case "restart": return { operation }
     case "reconfigure": return { operation, config: { override: { raw: value } } }
     case "replace": return { operation, def: next, config: { override: undefined } }
   }

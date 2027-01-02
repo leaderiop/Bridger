@@ -22,7 +22,9 @@ CONSTANTS
   Tops,        \* the plugins that `install` and lists bring
   Parent,      \* [Kids -> Tops]: the children that a plugin of the realm mounts there
   Foreign,     \* the children that a plugin of another realm mounts there
-  Retirers, Installers, Mutant, None
+  Retirers,
+  Refusers,    \* those of the Retirers whose call takes the realm only when it is empty: `plugins: "refuse"`
+  Installers, Mutant, None
 
 Kids == DOMAIN Parent
 MountedByA == [k \in {"k"} |-> "a"]                                \* `Parent` in retire.cfg
@@ -73,7 +75,7 @@ Found(n) == in[n] \cap Tops                                       \* children go
 InTheWay(c) == \E p \in in[of[c]] : Kin(p) \cap holds[c] # {}     \* `holdsUp("stop")` of Reentrancy.ts
 (* The commit that closes the realm to anything new. The approval and the record of the request come before it, so the host may have closed. *)
 Begin(c) ==
-  /\ retire[c] = "asked"
+  /\ retire[c] = "asked" /\ c \notin Refusers
   /\ IF host # "open" /\ Mutant # "late-begin" THEN retire' = [retire EXCEPT ![c] = "host closed"] /\ UNCHANGED <<realm, todo>>
      ELSE IF realm[of[c]] = "gone" THEN retire' = [retire EXCEPT ![c] = "unknown"] /\ UNCHANGED <<realm, todo>>
      ELSE IF InTheWay(c) /\ Mutant # "unseen-caller" THEN retire' = [retire EXCEPT ![c] = "refused"] /\ UNCHANGED <<realm, todo>>
@@ -81,6 +83,15 @@ Begin(c) ==
           /\ realm' = [realm EXCEPT ![of[c]] = IF Mutant = "early-find" THEN @ ELSE "retiring"]
           /\ todo' = [todo EXCEPT ![c] = Found(of[c])]
   /\ UNCHANGED <<host, in, used, of, holds, failed, installs>>
+(* With `plugins: "refuse"`: in one step, and nothing is done to a realm with a plugin in it. *)
+TakeEmpty(c) ==
+  /\ retire[c] = "asked" /\ c \in Refusers
+  /\ LET n == of[c] IN
+     IF host # "open" THEN retire' = [retire EXCEPT ![c] = "host closed"] /\ UNCHANGED realm
+     ELSE IF realm[n] = "gone" THEN retire' = [retire EXCEPT ![c] = "unknown"] /\ UNCHANGED realm
+     ELSE IF in[n] # {} /\ Mutant # "takes-full" THEN retire' = [retire EXCEPT ![c] = "in use"] /\ realm' = [realm EXCEPT ![n] = IF Mutant = "marks-refused" THEN "retiring" ELSE @]
+     ELSE retire' = [retire EXCEPT ![c] = "done"] /\ realm' = [realm EXCEPT ![n] = "gone"]
+  /\ UNCHANGED <<host, in, used, of, holds, todo, failed, installs>>
 (* What there is to remove is read after that commit, not in it. *)
 Find(c) ==
   /\ retire[c] = "begun" /\ retire' = [retire EXCEPT ![c] = "removes"]
@@ -152,7 +163,7 @@ CloseDown(n) ==
   /\ UNCHANGED <<host, realm, retires, installs>>
 EndClose == host = "closing" /\ (\A n \in Lives : in[n] = {}) /\ host' = "closed" /\ UNCHANGED <<realm, in, used, retires, installs>>
 
-Step(c) == Begin(c) \/ Find(c) \/ Remove(c) \/ End(c)
+Step(c) == Begin(c) \/ TakeEmpty(c) \/ Find(c) \/ Remove(c) \/ End(c)
 CloseStep == EndClose \/ \E n \in Lives : CloseDown(n)
 Next ==
   \/ \E c \in Retirers : Ask(c) \/ Step(c) \/ TimesOut(c)
@@ -169,6 +180,8 @@ HeldForEver == Init /\ [][Next]_vars /\ Live
 (* From when `retire` has begun nothing comes in but what a plugin of the realm mounts (BEH-BR-335). *)
 NothingNew == [][\A n \in Lives : realm[n] \in {"retiring", "gone"} => \A p \in in'[n] \ in[n] : p \in Kids /\ Parent[p] \in in[n]]_vars
 NeverOpensAgain == [][\A n \in Lives : (realm[n] = "retiring" => realm'[n] # "open") /\ (realm[n] = "gone" => realm'[n] = "gone")]_vars
+(* A call that is to refuse leaves a realm with a plugin in it as it is. *)
+RefusedStays == [][\A c \in Refusers : retire[c] = "asked" /\ retire'[c] = "in use" => UNCHANGED <<realm, in>>]_vars
 (* A realm goes only when it is empty (INV-BR-044). *)
 GoneIsEmpty == \A n \in Lives : realm[n] = "gone" => in[n] = {}
 (* A call that could remove all that it found fails only for what is not its to remove. So calling it again gets there. *)

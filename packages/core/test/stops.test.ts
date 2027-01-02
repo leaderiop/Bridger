@@ -69,12 +69,12 @@ it.effect("BEH-BR-079: who takes a stop over gives it its own limit, and only it
 it.effect("ADR-BR-038: a provider closes after its dependent, and both park when that one is still in use", () => Effect.gen(function* () {
   const { add, asked, begin, stops, log, revisions } = yield* made, a = add("a", A), b = add("b", B, [A]), gate = yield* Deferred.make<void>()
   yield* use(b, gate)
-  const first = asked(a, { operation: "remove" }, "1 second")
+  const first = asked(a, { operation: "remove", onLeak: "keep" }, "1 second")
   yield* begin(a, first)
   yield* pass("1 second")
   expect([phaseOf(a), phaseOf(b), yield* answer(first)]).toEqual(["parked", "parked", { error: new DrainTimeout({ ...id("b"), leases: 1, holders: [{ of: { kind: "service", id: "s" }, leases: 1 }], target: id("a"), stop: { state: "parked", because: "asked" } }) }])
   log.length = 0
-  const again = asked(a, { operation: "remove" }, "1 second", { onDrainTimeout: "revoke" })
+  const again = asked(a, { operation: "remove", onLeak: "keep" }, "1 second", { onDrainTimeout: "revoke" })
   yield* revisions.commit((w) => Effect.sync(() => { if (isParked(a.status)) stops.resume(w, a, a.status, { asked: "operator", flight: again }) }))
   yield* settle
   // It stays parked until the provider can no longer be taken back; the limit of that takes its lease back.
@@ -86,7 +86,7 @@ it.effect("ADR-BR-038: a provider closes after its dependent, and both park when
 it.effect("a parked stop that is taken back runs on, and its operation is forgotten", () => Effect.gen(function* () {
   const { add, asked, begin, stops, revisions } = yield* made, a = add("a", A), gate = yield* Deferred.make<void>()
   yield* use(a, gate)
-  yield* begin(a, asked(a, { operation: "remove" }, "1 second"))
+  yield* begin(a, asked(a, { operation: "remove", onLeak: "keep" }, "1 second"))
   yield* pass("1 second")
   yield* revisions.commit((w) => Effect.sync(() => { if (a.status.state === "stopping") stops.undo(w, new Map([[a, a.status]]), drive().origin) }))
   yield* Deferred.succeed(gate, undefined)

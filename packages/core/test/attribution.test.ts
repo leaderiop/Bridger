@@ -303,3 +303,17 @@ it.effect("BEH-BR-118, 192: only an inspection shows the correlation of what is 
     expect(JSON.stringify([during, error, yield* Fiber.join(report), yield* Stream.runCollect(host.events), lines])).not.toContain("secret")
   }).pipe(Effect.provide(layer))
 })
+
+it("BEH-BR-337: an actor that is narrowed is a service that tells for whom it works", () => {
+  const ada: Actor = { id: "u-1", kind: "user", display: "Ada" }, task = Actor.narrow(ada, "task-7", "Research"), step = Actor.narrow(task, "step-1")
+  expect([task, step]).toEqual([{ id: "u-1/task-7", kind: "service", display: "Research" }, { id: "u-1/task-7/step-1", kind: "service" }])
+  expect("display" in step).toBe(false)
+  for (const actor of [ada, task, step]) expect(Actor.isWithin(actor, ada)).toBe(true)
+  // Neither the other way round, nor for an id that only begins like it.
+  for (const [actor, ancestor] of [[ada, task], [{ ...ada, id: "u-10" }, ada], [Actor.narrow({ ...ada, id: "u-10" }, "task-7"), ada], [Actor.narrow(ada, "task-70"), task]] as const) expect(Actor.isWithin(actor, ancestor)).toBe(false)
+})
+
+it("BEH-BR-337: a segment that would hide where it begins, and an actor of the host's own, are not narrowed", () => {
+  for (const segment of ["", "a/b", "/"]) expect(() => Actor.narrow(ann, segment)).toThrow(/^Actor\.narrow: the segment ".*" is empty or contains "\/"$/)
+  for (const actor of [Actor.system, Actor.unattributed]) expect(() => Actor.narrow(actor, "x")).toThrow(`Actor.narrow: ${actor.id} is no actor of the application`)
+})

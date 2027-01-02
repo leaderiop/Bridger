@@ -2,6 +2,7 @@
 import { Context, Effect, Equal, Option } from "effect"
 import { Annotation, annotationsOf, combining, type Annotations } from "./Annotations.js"
 import { ReasonRequired, Unattributed } from "./Errors.js"
+import { only } from "./internal/only.js"
 import { wellFormed } from "./internal/wellFormed.js"
 import type { Mutation, PluginId } from "./Snapshot.js"
 
@@ -16,12 +17,33 @@ export interface Actor {
   readonly kind: "user" | "service" | "system"
   readonly display?: string
 }
-export const Actor: { readonly system: Actor; readonly unattributed: Actor } = {
+export const Actor: {
+  readonly system: Actor
+  readonly unattributed: Actor
+  /**
+   * For work that is done on somebody's behalf, such as that of an agent: a "service" whose id is that of `parent`, "/" and `segment`, so that a record tells for whom. It is a label: it gives and takes no right, which is
+   * for a gate or a capability policy to do. Throws for a segment that is empty or has a "/", and for an actor of the host's own.
+   */
+  readonly narrow: (parent: Actor, segment: string, display?: string) => Actor
+  /**
+   * Whether it is `ancestor` or was narrowed from it, at any depth: for a gate that lets nobody approve what they or their agents have asked for. It looks at the ids alone, so "/" is kept for `narrow`:
+   * an application whose own ids have one, as in "acme/alice", maps them to others first, or "acme" counts as the ancestor of that.
+   */
+  readonly isWithin: (actor: Actor, ancestor: Actor) => boolean
+} = {
   /** The host itself: no caller may pass for it. */
   system: { id: "bridger:system", kind: "system", display: "Bridger host" },
   /** Nobody was named. */
-  unattributed: { id: "bridger:unattributed", kind: "system", display: "Unattributed" }
+  unattributed: { id: "bridger:unattributed", kind: "system", display: "Unattributed" },
+  narrow: (parent, segment, display) => {
+    if (segment === "" || segment.includes("/")) throw new Error(`Actor.narrow: the segment ${JSON.stringify(segment)} is empty or contains "/"`)
+    if (isOfHost(parent)) throw new Error(`Actor.narrow: ${parent.id} is no actor of the application`)
+    return { id: `${parent.id}/${segment}`, kind: "service", ...only("display", display) }
+  },
+  isWithin: (actor, ancestor) => actor.id === ancestor.id || actor.id.startsWith(`${ancestor.id}/`)
 }
+/** Its id is one that no caller may give, but for `unattributed`. */
+const isOfHost = ({ id }: Actor) => id.startsWith("bridger:")
 
 export interface OperationContext {
   /** Default: `CurrentActor`. */
@@ -112,7 +134,7 @@ export const checkAttribution = (operation: Mutation, given: OperationContext | 
   const actor = given?.actor ?? (yield* CurrentActor), reason = given?.reason
   const { require = false } = policy
   // The default stands for "nobody" and is honest about it; any other reserved id would pass for the host.
-  if (isBlank(actor.id) || (actor.id.startsWith("bridger:") && (require || actor.id !== Actor.unattributed.id))) return yield* new Unattributed({ operation })
+  if (isBlank(actor.id) || (isOfHost(actor) && (require || actor.id !== Actor.unattributed.id))) return yield* new Unattributed({ operation })
   const lacking = lacksReason(policy, reason, () => [operation, ...alsoFor()])
   if (lacking) return yield* lacking
   return { actor, reason, annotations: yield* annotationsOf(given?.annotations) }

@@ -66,6 +66,7 @@ export const ReconcilePlan = Schema.Struct({
   scope: Schema.String,
   prune: Schema.Boolean,
   retryFailed: Schema.Boolean,
+  pruneAcknowledgeLeaks: Schema.Boolean,
   onFailure: OnListFailure,
   /** In milliseconds; that of the host when the options say nothing. */
   drain: Schema.Union([Schema.Finite, Schema.Literal("forever")]),
@@ -90,7 +91,7 @@ export const ReconcilePlan = Schema.Struct({
 export type ReconcilePlan = typeof ReconcilePlan.Type
 
 const { drain, onDrainTimeout } = STOP
-export const PLAN: Names<ListOptions> = { drain, onDrainTimeout, onFailure: true, prune: true, retryFailed: true }
+export const PLAN: Names<ListOptions> = { drain, onDrainTimeout, onFailure: true, prune: true, retryFailed: true, pruneAcknowledgeLeaks: true }
 
 const reasonOf = (reason: Objection): ReconcilePlan["rejected"][number]["reason"] =>
   ({ _tag: reason._tag, message: reason._tag === "OperationRejected" ? refusedDigest(reason.refusal.reason) : reason.message })
@@ -105,7 +106,7 @@ const requestOf = (action: Action): Extract<Given, { readonly operation: "replac
 type Mismatch = PlanStale["mismatches"][number]
 /** All that two plans say otherwise, of what was agreed to. Who else stops, what an undo would do and which operations need a reason all follow from the rest, and `revision` may be another one. */
 export const mismatchesOf = (agreed: ReconcilePlan, now: ReconcilePlan): ReadonlyArray<Mismatch> => {
-  const ofCall = (["hostId", "realm", "scope", "prune", "retryFailed", "onFailure", "drain", "onDrainTimeout"] as const).flatMap((field): ReadonlyArray<Mismatch> =>
+  const ofCall = (["hostId", "realm", "scope", "prune", "retryFailed", "pruneAcknowledgeLeaks", "onFailure", "drain", "onDrainTimeout"] as const).flatMap((field): ReadonlyArray<Mismatch> =>
     agreed[field] === now[field] ? [] : [{ reason: `${field} was ${JSON.stringify(agreed[field])} and is ${JSON.stringify(now[field])}` }])
   const standings = (plan: ReconcilePlan) => new Map<string, { readonly of: PluginId; readonly as: "to be changed" | "as the list wants it" | "rejected"; readonly entry?: PlannedEntry; readonly why?: unknown }>([
     ...plan.entries.map((entry) => [keyOf(entry.target), { of: entry.target, as: "to be changed", entry }] as const),
@@ -144,7 +145,7 @@ export const makePlanning = ({ attribution: { requireReason = [] }, between, con
   readonly configurations: Pick<Configurations, "ofInstall" | "prepare">
   readonly drainTimeout: Duration.Duration
   readonly startedBy: Operations["startedBy"]
-}) => (scope: string, given: ReadonlyArray<DesiredPlugin>, { drain = drainTimeout, onDrainTimeout = "abort", onFailure = LIST.onFailure, prune = LIST.prune, retryFailed = LIST.retryFailed }: ListOptions = {}) => {
+}) => (scope: string, given: ReadonlyArray<DesiredPlugin>, { drain = drainTimeout, onDrainTimeout = "abort", onFailure = LIST.onFailure, prune = LIST.prune, pruneAcknowledgeLeaks = LIST.pruneAcknowledgeLeaks, retryFailed = LIST.retryFailed }: ListOptions = {}) => {
   const desired = asGiven(given)
   return (realm: Realm): Effect.Effect<Planned, HostClosed | UnknownRealm | RealmRetiring> => {
     const thereFor = ({ target }: Step) => namedIn(registry, realm, target.id).find()
@@ -192,7 +193,7 @@ export const makePlanning = ({ attribution: { requireReason = [] }, between, con
       }
       const operations = new Set<Mutation>(["reconcile", ...operationsOf(plan, onFailure)]), limit = limitOf(drain)
       return {
-        hostId, revision, realm: realm.id, scope, prune, retryFailed, onFailure, drain: Duration.isFinite(limit) ? Math.max(0, Duration.toMillis(limit)) : "forever", onDrainTimeout,
+        hostId, revision, realm: realm.id, scope, prune, retryFailed, pruneAcknowledgeLeaks, onFailure, drain: Duration.isFinite(limit) ? Math.max(0, Duration.toMillis(limit)) : "forever", onDrainTimeout,
         entries, unchanged: plan.unchanged, rejected: rejected.map(({ id, realm, reason }) => ({ id, realm, reason: reasonOf(reason) })), reasonRequiredFor: [...new Set(requireReason)].filter((x) => operations.has(x))
       }
     }

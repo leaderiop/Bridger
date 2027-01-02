@@ -78,7 +78,9 @@ if has smaller; then
     module=BuildWork; tlc build-work build-work.cfg 1 -coverage 1
     for m in unknown-jobs forgets-inner; do mutant "$m" build-work.cfg; tlc "$m" "$out/$m.cfg" 1; done
     module=RealmRetire; tlc retire retire.cfg 1 -coverage 1; tlc retire-closing retire-closing.cfg 1
-    for m in one-look from-outside early-find unseen-caller blind-end by-name reopens still-lent late-begin late-end; do mutant "$m" retire.cfg; tlc "$m" "$out/$m.cfg" 1; done
+    # Both calls remove the plugins.
+    sed 's/Refusers = {c2}/Refusers = {}/' retire.cfg >"$out/retire-two.cfg"; tlc retire-two "$out/retire-two.cfg" 1
+    for m in one-look from-outside early-find unseen-caller blind-end by-name reopens still-lent late-begin late-end takes-full marks-refused; do mutant "$m" retire.cfg; tlc "$m" "$out/$m.cfg" 1; done
     mutant no-limit retire-closing.cfg; tlc no-limit "$out/no-limit.cfg" 1
     module=WayIn; tlc way-in way-in.cfg 1 -coverage 1
     for m in goes-on-unread one-look-in config-first; do mutant "$m" way-in.cfg; tlc "$m" "$out/$m.cfg" 1; done
@@ -162,7 +164,7 @@ if has stop-protocol; then
   breaks patient-revoke "Temporal properties were violated"
 fi
 if has smaller; then
-  for case in turns turns-two turns-limited build-work retire retire-closing port-call member-call member-again late-plugins late-realms aftermath aftermath-held own-wait own-wait-four wait-for wait-for-time way-in wanted dispatch-wait list-realm; do passes "$case"; done
+  for case in turns turns-two turns-limited build-work retire retire-closing retire-two port-call member-call member-again late-plugins late-realms aftermath aftermath-held own-wait own-wait-four wait-for wait-for-time way-in wanted dispatch-wait list-realm; do passes "$case"; done
   never="$(comm -12 <(idle turns-two) <(idle turns-limited))"
   [ -z "$never" ] || bad turns-two "actions that never happen: $never"
   for case in build-work retire port-call member-call late-plugins late-realms aftermath own-wait wait-for way-in wanted dispatch-wait list-realm; do [ -z "$(idle "$case")" ] || bad "$case" "actions that never happen: $(idle "$case")"; done
@@ -182,6 +184,8 @@ if has smaller; then
   breaks unseen-caller "Invariant CallerSeenFirst is violated"
   breaks blind-end "Invariant GoneIsEmpty is violated"
   breaks by-name "Action property OwnRealmOnly is violated"
+  breaks takes-full "Invariant GoneIsEmpty is violated"
+  breaks marks-refused "Action property RefusedStays is violated"
   breaks reopens "Action property NeverOpensAgain is violated"
   breaks still-lent "Temporal properties were violated"
   breaks late-begin "Action property ClosedStays is violated"

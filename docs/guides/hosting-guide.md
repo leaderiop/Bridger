@@ -498,6 +498,9 @@ the snapshot shows the realm as `retiring`. When some plugins cannot be removed 
 why. The realm stays closed to anything new, as there is no way back: call `retire` again to go on. The handle ends with its realm: every later call on it fails with
 `UnknownRealm`, also when another realm has the name since.
 
+Code that knows only of its own plugins removes those and calls `retire({ plugins: "refuse" })`: the realm goes when it is empty, and else stays open for the others, with `RealmInUse`.
+When it empties the realm by `reconcile("shop", [], …)` and nobody is there to look at a cleanup that fails, `pruneAcknowledgeLeaks: true` forgets such a plugin all the same. It is still in `rejected`, and its leak is in the log and on record.
+
 **A tenant that comes with its first request** may come twice at the same time. `open` gives the realm that is there when it has
 the same options, and the list changes nothing when it fits already, so the code is the same for every request:
 
@@ -733,6 +736,9 @@ Every change to a host can carry an `OperationContext`: an actor, and
 optionally a reason and a correlation id. With `attribution: { require: true }`
 a change without an actor fails with `Unattributed`. `CurrentActor` and
 `CurrentCorrelation` give both to a whole request at once; what the context of a call says goes before them.
+
+For an agent or a task that works for somebody, `Actor.narrow(ada, "task-7")` gives the actor `u-1/task-7`, so that each record tells for whom the change was made. It gives and takes no right: that is for a gate
+or a capability policy, which can ask `Actor.isWithin(actor, ada)`, such as to refuse an approval by whoever asked or by an agent of theirs. Keep "/" out of your own ids: to `isWithin`, `acme/alice` works for `acme`.
 
 With an `AuditSink`, the changes yield records in a sequence, so that gaps can
 be detected. With an `OperationGate`, the gate can refuse a change before it

@@ -324,3 +324,9 @@ test("a change of an entry fits the configuration of its plugin, of which it may
   expect(Desired.change).type.not.toBeCallableWith(tuned, { config: { prot: 1 } })
   expect(Desired.change).type.not.toBeCallableWith(tuned, { config: { deep: { on: 1 } } })
 })
+
+test("a realm that goes only when it is empty takes no `drain`, as nothing stops for it", () => {
+  for (const options of [{ plugins: "remove", drain: "forever" }, { drain: 0 }, { plugins: "refuse", context: { reason: "left" } }] as const) expect(realm.retire).type.toBeCallableWith(options)
+  expect(realm.retire).type.not.toBeCallableWith({ plugins: "refuse", drain: 0 })
+  expect(realm.retire).type.not.toBeCallableWith({ plugins: "keep" })
+})
